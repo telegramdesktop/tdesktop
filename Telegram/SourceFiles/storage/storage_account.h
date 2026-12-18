@@ -16,10 +16,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/details/storage_secret_chat_file.h"
 #include "storage/details/storage_secret_chat_master.h"
 #include "storage/details/storage_secret_chat_records.h"
-#include "storage/storage_account_secret_chat_database.h"
 #include "storage/storage_account_secret_chat_delete.h"
 #include "storage/storage_account_secret_chat_drafts.h"
 #include "storage/storage_encryption.h"
+#include "storage/storage_secret_chat_queue.h"
+#include "storage/storage_secret_chat_store.h"
 #include "webview/webview_common.h"
 
 namespace Core::SecretChatsSelftests {
@@ -68,6 +69,7 @@ class SecretChatStoreLock;
 
 class EncryptionKey;
 class VoiceDrafts;
+class SecretChatContext;
 
 using FileKey = quint64;
 
@@ -280,34 +282,37 @@ public:
 	[[nodiscard]] std::vector<QString> walletEngineStorageKeys(
 		const QString &prefix) const;
 
+	template <typename T = void>
+	using SecretTask = SecretChats::Task<T>;
+	[[nodiscard]] SecretChatQueue &secretChatQueue();
+	void cancelSecretChatJobs();
+	[[nodiscard]] SecretTask<> openSecretChats();
+	[[nodiscard]] SecretTask<bool> activateSecretChats();
 	[[nodiscard]] std::vector<SecretChatId> secretChatsIds() const;
 	[[nodiscard]] bool hasStoredSecretChat(SecretChatId id) const;
-	struct DeferredSecretMessage {
-		SecretChatId chatId;
-		uint64 randomId = 0;
-		QByteArray data;
-	};
-	[[nodiscard]] bool enqueueDeferredSecretMessages(
+	using DeferredSecretMessage = SecretChatStore::DeferredSecretMessage;
+	[[nodiscard]] SecretTask<bool> enqueueDeferredSecretMessages(
 		const std::vector<DeferredSecretMessage> &messages,
 		std::optional<int32> qts);
 	[[nodiscard]] auto deferredSecretMessages(
 		SecretChatId id,
 		int limit,
 		qint64 afterId = 0)
-		-> std::optional<
+		-> SecretTask<std::optional<
 			std::vector<
-			details::SecretChatDatabase::Record>>;
-	[[nodiscard]] bool removeDeferredSecretMessages(
+			details::SecretChatDatabase::Record>>>;
+	[[nodiscard]] SecretTask<bool> removeDeferredSecretMessages(
 		SecretChatId id,
 		const std::vector<std::pair<int64, uint64>> &rows);
-	[[nodiscard]] bool clearDeferredSecretMessages(SecretChatId id);
+	[[nodiscard]] auto clearDeferredSecretMessages(SecretChatId id)
+		-> SecretTask<bool>;
 
 	[[nodiscard]] bool hasSecretChatDatabase();
 
 	using SecretChatsProtection = details::SecretChatMasterMode;
 	[[nodiscard]] SecretChatsProtection secretChatsProtection();
-	void retrySecretChatMaster();
-	[[nodiscard]] bool resetIncompatibleSecretChats();
+	[[nodiscard]] SecretTask<> retrySecretChatMaster();
+	[[nodiscard]] SecretTask<bool> resetIncompatibleSecretChats();
 	[[nodiscard]] bool secretChatDatabaseVersionUnsupported() const {
 		return _secretChatDatabaseVersionUnsupported;
 	}
@@ -315,22 +320,23 @@ public:
 	[[nodiscard]] int32 secretChatsQts() const {
 		return _secretChatsQts;
 	}
-	[[nodiscard]] bool writeSecretChatsQts(int32 qts);
-	[[nodiscard]] bool commitSecretChatInbound(
+	[[nodiscard]] SecretTask<bool> writeSecretChatsQts(int32 qts);
+	[[nodiscard]] SecretTask<bool> commitSecretChatInbound(
 		std::optional<int32> qts,
-		const std::function<bool()> &write);
-	[[nodiscard]] bool retryableSecretChatReadError() const;
-	[[nodiscard]] bool secretChatTransaction(
-		const std::function<bool()> &operation,
+		Fn<SecretTask<bool>()> write);
+	[[nodiscard]] SecretTask<bool> retryableSecretChatReadError();
+	[[nodiscard]] SecretTask<bool> secretChatTransaction(
+		Fn<SecretTask<bool>()> operation,
 		bool *retryable = nullptr);
-	[[nodiscard]] bool writeSecretChatSession(
+	[[nodiscard]] SecretTask<bool> writeSecretChatSession(
 		SecretChatId id,
 		const QByteArray &state,
 		const QByteArray &keys);
-	[[nodiscard]] std::optional<std::pair<QByteArray,
-		QByteArray>> readSecretChatSession(SecretChatId id);
+	[[nodiscard]] auto readSecretChatSession(SecretChatId id)
+		-> SecretTask<std::optional<std::pair<QByteArray,
+		QByteArray>>>;
 
-	[[nodiscard]] std::optional<TimeId> nextSecretChatDeadline(
+	[[nodiscard]] SecretTask<std::optional<TimeId>> nextSecretChatDeadline(
 		SecretChatId id,
 		TimeId after);
 	[[nodiscard]] auto expiredSecretChatMessageIds(
@@ -339,15 +345,16 @@ public:
 		int limit,
 		TimeId afterDeadline,
 		int64 afterId)
--> std::optional<std::vector<std::pair<int64, TimeId>>>;
+		-> SecretTask<std::optional<std::vector<std::pair<int64, TimeId>>>>;
 	[[nodiscard]] auto querySecretChatHeads(
 		SecretChatId id,
 		details::SecretChatDatabase::HeadQuery query)
-		-> std::optional<std::vector<details::SecretChatDatabase::Record>>;
-	[[nodiscard]] std::optional<int> countSecretChatHeads(
+		-> SecretTask<std::optional<
+			std::vector<details::SecretChatDatabase::Record>>>;
+	[[nodiscard]] SecretTask<std::optional<int>> countSecretChatHeads(
 		SecretChatId id,
 		details::SecretChatDatabase::HeadQuery query);
-	[[nodiscard]] bool writeSecretChatHead(
+	[[nodiscard]] SecretTask<bool> writeSecretChatHead(
 		SecretChatId id,
 		int64 msgId,
 		const QByteArray &head);
@@ -356,25 +363,25 @@ public:
 		int64 msgId,
 		const QByteArray &payload,
 		bool update)
-		-> std::optional<details::SecretChatLogLocation>;
+		-> SecretTask<std::optional<details::SecretChatLogLocation>>;
 	[[nodiscard]] auto readSecretChatHistoryPayloads(
 		SecretChatId id,
 		const std::vector<
 			std::pair<
 				int64,
 		details::SecretChatLogLocation>> &requests)
-		-> std::optional<std::vector<QByteArray>>;
-	[[nodiscard]] quint64 secretChatPayloadRowsRead() const;
-	[[nodiscard]] quint64 secretChatHeadRowsRead() const;
-	[[nodiscard]] bool loadSecretChatDeletions();
-	[[nodiscard]] DeletionResult beginSecretChatDeletion(
+		-> SecretTask<std::optional<std::vector<QByteArray>>>;
+	[[nodiscard]] SecretTask<quint64> secretChatPayloadRowsRead();
+	[[nodiscard]] SecretTask<quint64> secretChatHeadRowsRead();
+	[[nodiscard]] SecretTask<bool> loadSecretChatDeletions();
+	[[nodiscard]] SecretTask<DeletionResult> beginSecretChatDeletion(
 		details::PendingDeletion request,
 		bool notifyPeer = false,
-		Fn<bool()> rewriteOutbox = nullptr);
-	[[nodiscard]] DeletionResult retrySecretChatDeletion();
+		Fn<SecretTask<bool>()> rewriteOutbox = nullptr);
+	[[nodiscard]] SecretTask<DeletionResult> retrySecretChatDeletion();
 	[[nodiscard]] auto pendingPeerDeletions(SecretChatId id)
-		-> std::optional<std::vector<details::PendingDeletion>>;
-	[[nodiscard]] bool consumePeerDeletion(
+		-> SecretTask<std::optional<std::vector<details::PendingDeletion>>>;
+	[[nodiscard]] SecretTask<bool> consumePeerDeletion(
 		const details::PendingDeletion &request);
 	[[nodiscard]] DeletionResult secretChatDeletionProgress(
 		const details::DeletionToken &token) const;
@@ -387,38 +394,39 @@ public:
 		const std::vector<int64> &msgIds,
 		const std::vector<quint64> &randomIds) const
 	-> std::vector<details::DeletionTarget>;
-	[[nodiscard]] bool removeSecretChatHistoryRecords(
+	[[nodiscard]] SecretTask<bool> removeSecretChatHistoryRecords(
 		SecretChatId id,
 		const std::vector<int64> &msgIds);
-	[[nodiscard]] bool clearSecretChatHistory(SecretChatId id);
+	[[nodiscard]] SecretTask<bool> clearSecretChatHistory(SecretChatId id);
 
-	[[nodiscard]] bool indexSecretChatMessage(
+	[[nodiscard]] SecretTask<bool> indexSecretChatMessage(
 		SecretChatId id,
 		int64 msgId,
 		const QString &folded);
 	[[nodiscard]] auto searchSecretChatMessages(
-			const void *searchOwner,
+			quint64 searchOwner,
 		SecretChatId id,
 		const std::shared_ptr<const QString> &query,
 		int64 below,
 		int limit,
 		TimeId now,
 		std::span<const int64> hidden)
-		-> std::optional<details::SecretChatDatabase::SearchPage>;
+		-> SecretTask<std::optional<details::SecretChatDatabase::SearchPage>>;
 
-	void releaseSecretChatSearch(const void *searchOwner);
+	void releaseSecretChatSearch(quint64 searchOwner);
 
-	[[nodiscard]] bool writeSecretChatOutbox(
+	[[nodiscard]] SecretTask<bool> writeSecretChatOutbox(
 		SecretChatId id,
 		const details::SecretChatLogOp &op);
-	[[nodiscard]] std::vector<QByteArray> readSecretChatOutbox(
+	[[nodiscard]] SecretTask<std::vector<QByteArray>> readSecretChatOutbox(
 		SecretChatId id,
 		bool *loaded = nullptr);
-	[[nodiscard]] bool restoreSecretChatOutbox(SecretChatId id,
+	[[nodiscard]] SecretTask<bool> restoreSecretChatOutbox(SecretChatId id,
 		std::vector<SecretChats::OutboxOp> &result);
-	[[nodiscard]] std::optional<QByteArray> readSecretChatOutboxEntry(
-		SecretChatId id, uint64 randomId);
-	[[nodiscard]] bool removeSecretChat(
+	[[nodiscard]] auto readSecretChatOutboxEntry(
+		SecretChatId id, uint64 randomId)
+		-> SecretTask<std::optional<QByteArray>>;
+	[[nodiscard]] SecretTask<bool> removeSecretChat(
 		SecretChatId id,
 		std::optional<bool> revoke = {});
 
@@ -431,15 +439,16 @@ public:
 		-> const base::flat_map<int32, bool> & {
 		return _secretChatsTombstones;
 	}
-	[[nodiscard]] bool addSecretChatTombstone(
+	[[nodiscard]] SecretTask<bool> addSecretChatTombstone(
 		int32 rawId,
 		bool deleteHistory);
-	void removeSecretChatTombstone(int32 rawId);
+	[[nodiscard]] SecretTask<> removeSecretChatTombstone(int32 rawId);
 
 	[[nodiscard]] QByteArray secretChatsDhVerified() const {
 		return _secretChatsDhVerified;
 	}
-	void setSecretChatsDhVerified(const QByteArray &hash);
+	[[nodiscard]] SecretTask<> setSecretChatsDhVerified(
+		const QByteArray &hash);
 
 	[[nodiscard]] bool encrypt(
 		const void *src,
@@ -518,7 +527,6 @@ private:
 		DraftPart part,
 		details::FileReadDescriptor &data);
 	[[nodiscard]] bool clearDraftFile(PeerId peer, DraftPart part);
-	bool migrateSecretDrafts();
 	void clearDraftCursors(PeerId peerId);
 	void readDraftsWithCursorsLegacy(
 		not_null<History*> history,
@@ -545,18 +553,15 @@ private:
 	void readTrustedPeers();
 	void writeTrustedPeers();
 
-	bool readSecretChats();
-	[[nodiscard]] bool currentSecretChatExists(SecretChatId id) const;
-	[[nodiscard]] int32 currentSecretChatsQts() const;
-	[[nodiscard]] bool writeSecretChatsIndex(int32 qts);
-	[[nodiscard]] details::SecretChatDatabase *secretChatDatabase();
-	[[nodiscard]] std::vector<int64> deniedSecretChatHeadIds(
+	[[nodiscard]] SecretChatContext &secretContext();
+	void applySecretChatOpening(SecretChatOpening result);
+	void updateSecretChatIndex(SecretChatIndex index);
+	void resetSecretChatState(bool logout);
+	[[nodiscard]] SecretTask<bool> ensureSecretChatStorage();
+	[[nodiscard]] bool queueSecretDraft(
 		SecretChatId id,
-		int64 first,
-		int64 last);
-	std::unique_ptr<details::SecretChatStoreLock> _secretChatWriterLock;
-	std::unique_ptr<details::SecretChatDatabase> _secretChatDatabase;
-
+		DraftPart part,
+		QByteArray data);
 	void readMediaLastPlaybackPositions();
 	void writeMediaLastPlaybackPositions();
 
@@ -592,38 +597,17 @@ private:
 	base::flat_map<PeerId, FileKey> _botStoragesMap;
 	base::flat_map<PeerId, bool> _botStoragesNotReadMap;
 
-	using SecretChatChanges = Storage::SecretChatChanges;
-	SecretChatChanges *_secretChatChanges = nullptr;
-	struct SecretChatStorage {
-		FileKey mediaCache = 0;
-	};
+	std::unique_ptr<SecretChatContext> _secretContext;
+	bool _secretChatInitialized = false;
+	bool _secretChatExisting = false;
+	bool _secretChatTransaction = false;
+	bool _secretChatRollback = false;
+	bool _secretChatRefreshIndex = false;
+	bool _secretChatRefreshDeletions = false;
+	SecretChatsProtection _secretChatProtection
+		= SecretChatsProtection::Locked;
 	SecretChatDeletionState _secretChatDeletions;
-	struct SecretChatPendingHidden {
-		std::vector<details::DeletionToken> tokens;
-		std::vector<size_t> targetCounts;
-		std::vector<int64> ids;
-	};
-	base::flat_map<SecretChatId, SecretChatPendingHidden>
-		_secretChatPendingHidden;
-	struct SecretChatDeniedHidden {
-		std::vector<details::DeletionToken> tokens;
-		std::vector<size_t> targetCounts;
-		std::vector<int64> ids;
-	};
-	base::flat_map<SecretChatId, SecretChatDeniedHidden>
-		_secretChatDeniedHidden;
-	[[nodiscard]] bool publishSecretChatDeletions(
-		std::optional<details::DeletionToken> retire = std::nullopt);
-	[[nodiscard]] bool removeSecretChatDeletionSlice(
-		const details::PendingDeletion &request,
-		size_t from,
-		size_t till);
 	base::flat_map<SecretChatId, SecretChatStorage> _secretChatsMap;
-	std::unique_ptr<details::SecretChatMasterKey> _secretChatMaster;
-	bool _secretChatMasterTried = false;
-	bool ensureSecretChatMaster();
-	[[nodiscard]] bool lockSecretChatStore();
-	[[nodiscard]] bool discardOrphanSecretChatWitness();
 	base::flat_map<int32, bool> _secretChatsTombstones;
 	QByteArray _secretChatsDhVerified;
 

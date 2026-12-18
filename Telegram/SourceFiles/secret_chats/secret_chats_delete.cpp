@@ -10,16 +10,16 @@
 
 namespace SecretChats {
 
-Storage::DeletionResult Chat::deleteMessages(
+Task<Storage::DeletionResult> Chat::deleteMessages(
 	const std::vector<int64> &msgIds) {
 	auto targets = std::vector<Storage::details::DeletionTarget>();
 	for (const auto msgId : msgIds) {
-		if (const auto index = ensureHead(msgId); index >= 0) {
+		if (const auto index = co_await ensureHead(msgId); index >= 0) {
 			const auto &record = _history[index];
 			targets.push_back({ record.msgId, record.randomId });
 		}
 	}
-	return deleteRecords(
+	co_return co_await deleteRecords(
 		Deletion::Request(
 			id().bare,
 			Storage::details::DeletionOrigin::User,
@@ -27,15 +27,16 @@ Storage::DeletionResult Chat::deleteMessages(
 			session().local().secretChatDeletionTargets(id(), msgIds, {})));
 }
 
-Storage::DeletionResult Chat::applyDeleteMessages(
+Task<Storage::DeletionResult> Chat::applyDeleteMessages(
 		const QVector<MTPlong> &randomIds,
 		Storage::details::InboundDeletionWitness witness) {
-	auto request = Deletion::PeerRequest(
+	auto request = co_await Deletion::PeerRequest(
 		id().bare,
 		randomIds,
 		witness,
-		[&](std::span<const uint64> batch, int64 first) {
-			return queryHeads({
+		[&](std::span<const uint64> batch, int64 first)
+			-> Task<std::optional<Deletion::Heads>> {
+			co_return co_await queryHeads({
 				.filter = HeadFilter::RandomId,
 				.first = first,
 				.randomIds = batch,
@@ -46,12 +47,12 @@ Storage::DeletionResult Chat::applyDeleteMessages(
 		[&](const std::vector<uint64> &ids) {
 			return session().local().secretChatDeletionTargets(id(), {}, ids);
 		});
-	return request
-		? deleteRecords(std::move(*request))
+	co_return request
+		? co_await deleteRecords(std::move(*request))
 		: Storage::DeletionResult();
 }
 
-Storage::DeletionResult Chat::deleteRecords(
+Task<Storage::DeletionResult> Chat::deleteRecords(
 		Storage::details::PendingDeletion request) {
 	const auto &targets = request.targets;
 	auto indexes = std::vector<int>();
@@ -63,32 +64,34 @@ Storage::DeletionResult Chat::deleteRecords(
 		}
 		indexes.push_back(int(record - _history.data()));
 		if (indexes.size() == 256) {
-			ensureExpiredMediaFiles(indexes);
+			co_await ensureExpiredMediaFiles(indexes);
 			indexes.clear();
 		}
 	}
-	ensureExpiredMediaFiles(indexes);
-	const auto result = beginDeletion(request);
+	co_await ensureExpiredMediaFiles(indexes);
+	const auto result = co_await beginDeletion(request);
 	if (result.token == Storage::details::DeletionToken()
 		&& !result.accepted()) {
-		return result;
+		co_return result;
 	}
 	if (result.accepted()) {
-		scrubDeletedRecords(targets);
+		invalidateViews();
+		co_await scrubDeletedRecords(targets);
 	}
-	_owner->finishDeletion(
+	co_await _owner->finishDeletion(
 		result,
 		request.origin == Storage::details::DeletionOrigin::User);
-	return result.token == Storage::details::DeletionToken()
+	co_return result.token == Storage::details::DeletionToken()
 		? result
 		: session().local().secretChatDeletionProgress(result.token);
 }
 
-void Chat::scrubDeletedRecords(
+Task<> Chat::scrubDeletedRecords(
 		const std::vector<
 			Storage::details::DeletionTarget> &targets) {
 	for (const auto &target : targets) {
-		if (ranges::contains(_pendingScrub, target, &PendingScrub::target)) {
+		_previewDeadlines.remove(target.msgId);
+		if (!_scrubbingIds.emplace(target.msgId).second) {
 			continue;
 		}
 		const auto record = cachedHead(target.msgId);
@@ -99,12 +102,12 @@ void Chat::scrubDeletedRecords(
 				: EnvelopeFile(),
 		});
 	}
-	continueScrubDeletedRecords();
+	co_await continueScrubDeletedRecords();
 }
 
-void Chat::continueScrubDeletedRecords() {
+Task<> Chat::continueScrubDeletedRecords() {
 	if (_scrubbing) {
-		return;
+		co_return;
 	}
 	_scrubbing = true;
 	const auto scrubGuard = gsl::finally([&] { _scrubbing = false; });
@@ -133,15 +136,19 @@ void Chat::continueScrubDeletedRecords() {
 			MsgId(target.msgId))) {
 			item->destroy();
 		}
-		const auto i = ranges::find(
+		const auto i = ranges::lower_bound(
 			_history,
 			target.msgId,
+			ranges::less(),
 			&HistoryRecord::msgId);
-		if (i != end(_history) && i->randomId == target.randomId) {
+		if (i != end(_history)
+			&& i->msgId == target.msgId
+			&& i->randomId == target.randomId) {
 			_randomIdToMsgId.remove(i->randomId);
 			WipeRecord(*i);
 			eraseRecordAt(int(i - begin(_history)));
 		}
+		_scrubbingIds.erase(target.msgId);
 	}
 	_dematerializing = wasDematerializing;
 	_materializing = wasMaterializing;
@@ -151,25 +158,30 @@ void Chat::continueScrubDeletedRecords() {
 			crl::on_main([weak = base::make_weak(this)] {
 				if (weak && weak->_scrubScheduled) {
 					weak->_scrubScheduled = false;
-					weak->continueScrubDeletedRecords();
+					weak->post([=] {
+						return weak->continueScrubDeletedRecords();
+					});
 				}
 			});
 		}
-		return;
+		co_return;
 	}
 	invalidateSearchCache();
-	ensurePreviewMaterialized();
-	applyHistoryCounts();
+	co_await ensurePreviewMaterialized();
+	co_await applyHistoryCounts();
 }
 
-bool Chat::sendDeletionAction(
+Task<bool> Chat::sendDeletionAction(
 		const Storage::details::PendingDeletion &request) {
 	const auto action = Deletion::Action(request, id().bare, _state.state);
-	return action
-		&& sendServiceAction(
+	co_return action
+		&& co_await sendServiceAction(
 			*action,
 			nullptr,
-			[&] { return session().local().consumePeerDeletion(request); });
+			[&]() -> Task<bool> {
+				co_return co_await session().local().consumePeerDeletion(
+					request);
+			});
 }
 
 } // namespace SecretChats

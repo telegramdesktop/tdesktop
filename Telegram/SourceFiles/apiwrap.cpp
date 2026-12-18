@@ -2478,15 +2478,14 @@ void ApiWrap::deleteHistory(
 		bool revoke,
 		int retries) {
 	if (const auto secretChat = peer->asSecretChat()) {
-		if (justClear) {
-			_session->secretChats().clearHistory(
-				secretChat,
-				revoke);
-		} else {
-			_session->secretChats().deleteChat(
-				secretChat,
-				revoke);
-		}
+		_session->secretChats().post([=]() -> SecretChats::Task<> {
+			auto &chats = secretChat->session().secretChats();
+			if (justClear) {
+				co_await chats.clearHistory(secretChat, revoke);
+			} else {
+				co_await chats.deleteChat(secretChat, revoke);
+			}
+		});
 		return;
 	}
 	auto deleteTillId = MsgId(0);
@@ -4884,7 +4883,13 @@ void ApiWrap::sendUploadedPhoto(
 		Api::RemoteFileInfo info,
 		Api::SendOptions options) {
 	if (peerIsSecretChat(localId.peer)) {
-		_session->secretChats().sendUploadedFile(localId, info);
+		_session->secretChats().post([
+			session = _session,
+			localId,
+			info = std::move(info)
+		] {
+			return session->secretChats().sendUploadedFile(localId, info);
+		});
 		return;
 	}
 	if (const auto item = _session->data().message(localId)) {
@@ -4902,7 +4907,13 @@ void ApiWrap::sendUploadedDocument(
 		Api::RemoteFileInfo info,
 		Api::SendOptions options) {
 	if (peerIsSecretChat(localId.peer)) {
-		_session->secretChats().sendUploadedFile(localId, info);
+		_session->secretChats().post([
+			session = _session,
+			localId,
+			info = std::move(info)
+		] {
+			return session->secretChats().sendUploadedFile(localId, info);
+		});
 		return;
 	}
 	if (const auto item = _session->data().message(localId)) {
@@ -5255,10 +5266,7 @@ void ApiWrap::sendMessage(
 	const auto history = message.action.history;
 	const auto peer = history->peer;
 	if (peer->isSecretChat()) {
-		const auto sent = Api::SendSecretText(message);
-		if (finished) {
-			finished(sent);
-		}
+		Api::SendSecretText(message, std::move(finished));
 		return;
 	}
 	const auto &textWithTags = message.textWithTags;

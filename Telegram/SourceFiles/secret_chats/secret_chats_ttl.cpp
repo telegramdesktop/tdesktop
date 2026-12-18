@@ -16,46 +16,52 @@ bool RecordAlive(const HistoryRecord &record) {
 	return !ExpiredAt(record.destroyAt, base::unixtime::now());
 }
 bool Chat::recordAccessible(MsgId msgId) const {
-	if (session().local().secretChatRecordDenied(id(), msgId.bare)) {
+	if (hidden(msgId.bare)) {
 		return false;
 	}
 	if (const auto cached = cachedHead(msgId.bare)) {
 		return RecordAlive(*cached);
 	}
-	const auto record = readHead(msgId.bare);
-	return record && RecordAlive(*record);
+	const auto i = _previewDeadlines.find(msgId.bare);
+	if (i != _previewDeadlines.end()) {
+		if (const auto deadline = i->second.lock()) {
+			return !ExpiredAt(*deadline, base::unixtime::now());
+		}
+	}
+	return false;
 }
 
-void Chat::destroyExpiredRecords() {
+Task<> Chat::destroyExpiredRecords() {
 	const auto now = base::unixtime::now();
-	const auto indexes = _ttlScheduler.expiredIndexes(
+	const auto indexes = co_await _ttlScheduler.expiredIndexes(
 		now,
 		_history,
-		[&](TimeId after, int64 msgId) {
-			return session().local().expiredSecretChatMessageIds(
+		[&](TimeId after, int64 msgId)
+			-> Task<std::optional<Ttl::Deadlines>> {
+			co_return co_await session().local().expiredSecretChatMessageIds(
 				id(),
 				now,
 				Ttl::kExpiredFetch,
 				after,
 				msgId);
 		},
-		[this](int64 id) { return ensureHead(id); });
+		[this](int64 id) -> Task<int> { co_return co_await ensureHead(id); });
 	if (indexes.empty()) {
 		_ttlScheduler.resetRetry();
-		scheduleTtlCheck();
-		return;
+		co_await scheduleTtlCheck();
+		co_return;
 	}
 	auto targets = std::vector<Storage::details::DeletionTarget>();
 	auto expired = std::vector<int64>();
 	targets.reserve(indexes.size());
 	expired.reserve(indexes.size());
-	ensureExpiredMediaFiles(indexes);
+	co_await ensureExpiredMediaFiles(indexes);
 	for (const auto index : indexes) {
 		const auto &record = _history[index];
 		targets.push_back({ record.msgId, record.randomId });
 		expired.push_back(record.msgId);
 	}
-	const auto result = beginDeletion(
+	const auto result = co_await beginDeletion(
 		Deletion::Request(
 			id().bare,
 			Storage::details::DeletionOrigin::Expired,
@@ -84,18 +90,18 @@ void Chat::destroyExpiredRecords() {
 		}
 		invalidateSearchCache();
 	}
-	_owner->finishDeletion(result);
+	co_await _owner->finishDeletion(result);
 	if (result.accepted()) {
 		_ttlScheduler.resetRetry();
 	}
 	if (result.progress == Storage::DeletionProgress::Invalid) {
 		_ttlScheduler.resetRetry();
-		return;
+		co_return;
 	}
 	if (!result.accepted()) {
 		_ttlScheduler.refused(now);
-		scheduleTtlCheck();
-		return;
+		co_await scheduleTtlCheck();
+		co_return;
 	}
 
 	auto keptBefore = 0;
@@ -106,6 +112,7 @@ void Chat::destroyExpiredRecords() {
 		auto &record = _history[index];
 		if (next != end(expired) && record.msgId == *next) {
 			++next;
+			_previewDeadlines.remove(record.msgId);
 			_randomIdToMsgId.remove(record.randomId);
 			WipeRecord(record);
 			continue;
@@ -123,18 +130,18 @@ void Chat::destroyExpiredRecords() {
 	_history.resize(out);
 	_windowLo = keptInside ? keptBefore : -1;
 	_windowHi = keptInside ? keptBefore + keptInside - 1 : -1;
-	ensurePreviewMaterialized();
-	applyHistoryCounts();
+	co_await ensurePreviewMaterialized();
+	co_await applyHistoryCounts();
 	if (indexes.size() == Ttl::kExpiredBatch) {
 		_ttlTimer.cancel();
 		crl::on_main([weak = base::make_weak(this)] {
 			if (weak) {
-				weak->destroyExpiredRecords();
+				weak->post([=] { return weak->destroyExpiredRecords(); });
 			}
 		});
-		return;
+		co_return;
 	}
-	scheduleTtlCheck();
+	co_await scheduleTtlCheck();
 }
 
 } // namespace SecretChats

@@ -12,6 +12,7 @@ struct RecordPreview {
 	TimeId date = 0;
 	bool out = false;
 	QString text;
+	std::shared_ptr<TimeId> deadline;
 };
 
 } // namespace SecretChats

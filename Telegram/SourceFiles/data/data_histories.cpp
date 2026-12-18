@@ -190,7 +190,12 @@ void Histories::clearAll() {
 void Histories::readInbox(not_null<History*> history) {
 	DEBUG_LOG(("Reading: readInbox called."));
 	if (const auto secret = history->peer->asSecretChat()) {
-		secret->session().secretChats().readHistory(secret);
+		const auto observed = base::unixtime::now();
+		secret->session().secretChats().post([=] {
+			return secret->session().secretChats().readHistory(
+				secret,
+				observed);
+		});
 		return;
 	} else if (history->lastServerMessageKnown()) {
 		const auto last = history->lastServerMessage();
@@ -1087,15 +1092,15 @@ void Histories::deleteMessages(const MessageIdsList &ids, bool revoke) {
 		history->owner().histories().deleteMessages(history, ids, revoke);
 	}
 	for (const auto &[peer, msgIds] : secretIdsByPeer) {
-		const auto result
-			= peer->session().secretChats().deleteMessages(
+		peer->session().secretChats().requestDeletion(
 			peer,
-			msgIds);
-		if (!result.accepted()) {
-			Ui::Toast::Show(
-				tr::lng_secret_deletion_not_saved(
-				tr::now));
-		}
+			msgIds,
+			[](bool accepted) {
+				if (!accepted) {
+					Ui::Toast::Show(
+						tr::lng_secret_deletion_not_saved(tr::now));
+				}
+			});
 	}
 	for (const auto &[peer, ids] : scheduledIdsByPeer) {
 		peer->session().api().request(MTPmessages_DeleteScheduledMessages(

@@ -22,18 +22,18 @@ bool HasValidDhConfig(const ChatState &state) {
 			state.dhG);
 }
 
-void Chat::maybeRekey() {
+Task<> Chat::maybeRekey() {
 	if (!_rekeyConfigPending && Rekey::Due(_state, base::unixtime::now())) {
-		initiateRekey();
+		co_await initiateRekey();
 	}
 }
 
-void Chat::initiateRekey() {
+Task<> Chat::initiateRekey() {
 	if (_state.state != State::Ready
 		|| _state.rekeyState != RekeyState::None
 		|| _rekeyConfigPending
 		|| _preparedRekey) {
-		return;
+		co_return;
 	}
 	if (HasValidDhConfig(_state)) {
 		auto random = bytes::vector(kKeySize);
@@ -41,8 +41,8 @@ void Chat::initiateRekey() {
 		const auto wipe = gsl::finally([&] {
 			bytes::set_with_const(random, gsl::byte());
 		});
-		prepareRekey(DhConfig{}, random);
-		return;
+		co_await prepareRekey(DhConfig{}, random);
+		co_return;
 	}
 	_rekeyConfigPending = true;
 	const auto generation = _rekeyConfigGeneration;
@@ -50,9 +50,12 @@ void Chat::initiateRekey() {
 	const auto rawId = _state.rawId;
 	owner->withDhConfig(
 		[=](
-			const DhConfig &config, bytes::const_span random) {
+			const DhConfig &config, bytes::const_span random) -> Task<> {
 		if (const auto chat = owner->chatByRawId(rawId)) {
-			chat->continueRekeyInitiation(config, random, generation);
+			co_await chat->continueRekeyInitiation(
+				config,
+				random,
+				generation);
 		}
 	},
 		[=](const QString &error) {
@@ -74,25 +77,25 @@ void Chat::initiateRekey() {
 	});
 }
 
-void Chat::continueRekeyInitiation(
+Task<> Chat::continueRekeyInitiation(
 		const DhConfig &config,
 		bytes::const_span random,
 		uint64 generation) {
 	if (generation != _rekeyConfigGeneration) {
-		return;
+		co_return;
 	}
 	if (_state.rekeyState == RekeyState::Accepting) {
-		acceptRekeyWith(config, random, generation);
-		return;
+		co_await acceptRekeyWith(config, random, generation);
+		co_return;
 	}
 	_rekeyConfigPending = false;
 	if (!Rekey::Due(_state, base::unixtime::now())) {
-		return;
+		co_return;
 	}
-	prepareRekey(config, random);
+	co_await prepareRekey(config, random);
 }
 
-void Chat::prepareRekey(
+Task<> Chat::prepareRekey(
 		const DhConfig &config,
 		bytes::const_span random) {
 	auto prepared = std::make_unique<PreparedRekey>(_state);
@@ -133,19 +136,21 @@ void Chat::prepareRekey(
 	}
 	bytes::set_with_const(modexp.randomPower, gsl::byte());
 	_preparedRekey = std::move(prepared);
-	commitPreparedRekey();
+	co_await commitPreparedRekey();
 }
 
-bool Chat::commitPreparedRekey() {
+Task<bool> Chat::commitPreparedRekey() {
 	auto prepared = std::move(_preparedRekey);
 	if (!prepared || !Rekey::CanApply(_state, *prepared)) {
-		return false;
+		co_return false;
 	}
 	auto retryable = false;
-	if (commitProtocolState(
-		[&] { return queuePreparedRekey(*prepared); },
+	if (co_await commitProtocolState(
+		[&]() -> Task<bool> {
+			co_return co_await queuePreparedRekey(*prepared);
+		},
 		&retryable)) {
-		return true;
+		co_return true;
 	}
 	if (retryable) {
 		_preparedRekey = std::move(prepared);
@@ -155,13 +160,13 @@ bool Chat::commitPreparedRekey() {
 			).arg(prepared->exchangeId)
 			.arg(_state.rawId));
 	}
-	return false;
+	co_return false;
 }
 
-bool Chat::queuePreparedRekey(const PreparedRekey &prepared) {
+Task<bool> Chat::queuePreparedRekey(const PreparedRekey &prepared) {
 	if (!Rekey::ApplyPrepared(_state, prepared)) {
-		abortRekey(u"Bad g_a in requestKey."_q);
-		return true;
+		co_await abortRekey(u"Bad g_a in requestKey."_q);
+		co_return true;
 	}
 	if (prepared.accepting) {
 		LOG(("SecretChats Info: accepted rekey %1 in chat %2, "
@@ -169,7 +174,7 @@ bool Chat::queuePreparedRekey(const PreparedRekey &prepared) {
 			).arg(prepared.exchangeId)
 			.arg(_state.rawId)
 			.arg(_state.rekeyKeyFingerprint));
-		return sendServiceAction(
+		co_return co_await sendServiceAction(
 			SecretApi::MTP_decryptedMessageActionAcceptKey(
 				MTP_long(prepared.exchangeId),
 				MTP_bytes(prepared.publicValue),
@@ -178,13 +183,13 @@ bool Chat::queuePreparedRekey(const PreparedRekey &prepared) {
 	LOG(("SecretChats Info: requesting rekey %1 in chat %2."
 		).arg(prepared.exchangeId)
 		.arg(_state.rawId));
-	return sendServiceAction(
+	co_return co_await sendServiceAction(
 		SecretApi::MTP_decryptedMessageActionRequestKey(
 			MTP_long(prepared.exchangeId),
 			MTP_bytes(prepared.publicValue)));
 }
 
-void Chat::applyRekeyAccept(
+Task<> Chat::applyRekeyAccept(
 		int64 exchangeId,
 		const QByteArray &gb,
 		uint64 fingerprint) {
@@ -196,25 +201,26 @@ void Chat::applyRekeyAccept(
 			).arg(
 				exchangeId
 			).arg(_state.rawId));
-		return;
+		co_return;
 	}
 	auto computed = MTP::CreateAuthKey(
 		bytes::make_span(gb),
 		bytes::make_span(_state.rekeyExponent),
 		bytes::make_span(_state.dhPrime));
 	if (computed.empty()) {
-		abortRekey(u"Bad g_b in acceptKey."_q);
-		return;
+		co_await abortRekey(u"Bad g_b in acceptKey."_q);
+		co_return;
 	}
 	if (!Rekey::BeginCommit(
 			_state,
 			LeftPaddedKey(std::move(computed)),
 			fingerprint)) {
-		abortRekey(u"Key fingerprint mismatch in acceptKey."_q);
-		return;
+		co_await abortRekey(u"Key fingerprint mismatch in acceptKey."_q);
+		co_return;
 	}
 
-	if (!sendServiceAction(SecretApi::MTP_decryptedMessageActionCommitKey(
+	if (!co_await sendServiceAction(
+		SecretApi::MTP_decryptedMessageActionCommitKey(
 			MTP_long(exchangeId),
 			MTP_long(fingerprint)))) {
 		LOG(("SecretChats Error: did not commit rekey %1 in chat %2: "
@@ -222,7 +228,7 @@ void Chat::applyRekeyAccept(
 			"state did not reach the disk.").arg(
 				exchangeId
 			).arg(_state.rawId));
-		return;
+		co_return;
 	}
 	finishRekeyCommit();
 }
@@ -244,10 +250,10 @@ void Chat::finishRekeyCommit() {
 void Chat::adoptRekeyKey() {
 	Rekey::Adopt(_state, base::unixtime::now());
 	resetRekeyConfig();
-	afterProtocolCommit([this] { _owner->replayDeferredInbound(id()); });
+	_protocol.defer([this] { return _owner->replayDeferredInbound(id()); });
 }
 
-void Chat::abortRekey(const QString &reason) {
+Task<> Chat::abortRekey(const QString &reason) {
 	LOG(("SecretChats Error: rekey %1 aborted in chat %2: %3"
 		).arg(
 			_state.rekeyExchangeId
@@ -256,12 +262,12 @@ void Chat::abortRekey(const QString &reason) {
 		).arg(reason));
 	const auto exchangeId = _state.rekeyExchangeId;
 	clearRekey();
-	sendServiceAction(
+	co_await sendServiceAction(
 		SecretApi::MTP_decryptedMessageActionAbortKey(
 			MTP_long(exchangeId)));
 }
 
-void Chat::applyRekeyRequest(int64 exchangeId, const QByteArray &ga) {
+Task<> Chat::applyRekeyRequest(int64 exchangeId, const QByteArray &ga) {
 	using Request = Rekey::Request;
 	switch (Rekey::ResolveRequest(_state, exchangeId)) {
 	case Request::KeepLocal:
@@ -272,7 +278,7 @@ void Chat::applyRekeyRequest(int64 exchangeId, const QByteArray &ga) {
 				_state.rekeyExchangeId)
 			.arg(exchangeId)
 			.arg(_state.rawId));
-		return;
+		co_return;
 	case Request::CancelBoth:
 		LOG(("SecretChats Info: "
 			"rekey collision with equal ids %1 in chat "
@@ -281,8 +287,8 @@ void Chat::applyRekeyRequest(int64 exchangeId, const QByteArray &ga) {
 				exchangeId)
 			.arg(_state.rawId));
 		clearRekey();
-		persist();
-		return;
+		co_await persist();
+		co_return;
 	case Request::ReuseExponent:
 		LOG(("SecretChats Info: "
 			"rekey collision, theirs %1 wins over %2 in "
@@ -291,8 +297,8 @@ void Chat::applyRekeyRequest(int64 exchangeId, const QByteArray &ga) {
 				exchangeId)
 			.arg(_state.rekeyExchangeId)
 			.arg(_state.rawId));
-		acceptRekeyReusingExponent(exchangeId, ga);
-		return;
+		co_await acceptRekeyReusingExponent(exchangeId, ga);
+		co_return;
 	case Request::Supersede:
 		LOG(("SecretChats Info: "
 			"requestKey %1 supersedes accepted "
@@ -301,7 +307,7 @@ void Chat::applyRekeyRequest(int64 exchangeId, const QByteArray &ga) {
 				exchangeId)
 			.arg(_state.rekeyExchangeId)
 			.arg(_state.rawId));
-		abortRekey(u"Superseded by new requestKey."_q);
+		co_await abortRekey(u"Superseded by new requestKey."_q);
 		break;
 	case Request::Ignore:
 		LOG(
@@ -312,7 +318,7 @@ void Chat::applyRekeyRequest(int64 exchangeId, const QByteArray &ga) {
 				exchangeId)
 				.arg(_state.rekeyExchangeId)
 				.arg(_state.rawId));
-		return;
+		co_return;
 	case Request::Accept:
 		break;
 	}
@@ -324,7 +330,7 @@ void Chat::applyRekeyRequest(int64 exchangeId, const QByteArray &ga) {
 	continueRekeyAccept();
 }
 
-void Chat::acceptRekeyReusingExponent(
+Task<> Chat::acceptRekeyReusingExponent(
 		int64 exchangeId,
 		const QByteArray &ga) {
 	Expects(_state.rekeyState == RekeyState::Requested);
@@ -342,8 +348,8 @@ void Chat::acceptRekeyReusingExponent(
 			computed.empty()
 				? QByteArray()
 				: LeftPaddedKey(std::move(computed)))) {
-		abortRekey(u"Bad g_a in requestKey."_q);
-		return;
+		co_await abortRekey(u"Bad g_a in requestKey."_q);
+		co_return;
 	}
 
 	LOG(("SecretChats Info: accepted rekey %1 in chat %2, fingerprint %3."
@@ -353,14 +359,14 @@ void Chat::acceptRekeyReusingExponent(
 			_state.rawId
 		).arg(_state.rekeyKeyFingerprint));
 
-	sendServiceAction(
+	co_await sendServiceAction(
 		SecretApi::MTP_decryptedMessageActionAcceptKey(
 			MTP_long(_state.rekeyExchangeId),
 			MTP_bytes(gb),
 			MTP_long(_state.rekeyKeyFingerprint)));
 }
 
-void Chat::applyRekeyAbort(int64 exchangeId) {
+Task<> Chat::applyRekeyAbort(int64 exchangeId) {
 	if (!Rekey::CanAbort(_state, exchangeId)) {
 		LOG(("SecretChats Info: "
 			"abortKey for unknown exchange %1 in chat %2, "
@@ -368,14 +374,14 @@ void Chat::applyRekeyAbort(int64 exchangeId) {
 			).arg(
 				exchangeId
 			).arg(_state.rawId));
-		return;
+		co_return;
 	}
 	LOG(("SecretChats Info: peer aborted rekey %1 in chat %2."
 		).arg(
 			exchangeId
 		).arg(_state.rawId));
 	clearRekey();
-	persist();
+	co_await persist();
 }
 
 void Chat::continueRekeyAccept() {
@@ -408,7 +414,14 @@ void Chat::continueRekeyAccept() {
 		const auto wipe = gsl::finally([&] {
 			bytes::set_with_const(random, gsl::byte());
 		});
-		prepareRekey(DhConfig{}, random);
+		post([this, random = std::move(random)]() mutable -> Task<> {
+			const auto wipeKey = gsl::finally([&] {
+				bytes::set_with_const(random, gsl::byte());
+			});
+			if (_state.rekeyState == RekeyState::Accepting) {
+				co_await prepareRekey(DhConfig{}, random);
+			}
+		});
 		return;
 	}
 	_rekeyConfigPending = true;
@@ -417,9 +430,9 @@ void Chat::continueRekeyAccept() {
 	const auto rawId = _state.rawId;
 	owner->withDhConfig(
 		[=](
-			const DhConfig &config, bytes::const_span random) {
+			const DhConfig &config, bytes::const_span random) -> Task<> {
 		if (const auto chat = owner->chatByRawId(rawId)) {
-			chat->acceptRekeyWith(config, random, generation);
+			co_await chat->acceptRekeyWith(config, random, generation);
 		}
 	},
 		[=](const QString &error) {
@@ -462,23 +475,23 @@ void Chat::retryRekeyConfig() {
 		});
 }
 
-void Chat::acceptRekeyWith(
+Task<> Chat::acceptRekeyWith(
 		const DhConfig &config,
 		bytes::const_span random,
 		uint64 generation) {
 	if (generation != _rekeyConfigGeneration) {
-		return;
+		co_return;
 	}
 	_rekeyConfigRetrySeconds = 0;
 	_rekeyConfigPending = false;
 	if (_state.state != State::Ready
 		|| _state.rekeyState != RekeyState::Accepting) {
-		return;
+		co_return;
 	}
-	prepareRekey(config, random);
+	co_await prepareRekey(config, random);
 }
 
-void Chat::applyRekeyCommit(int64 exchangeId, uint64 fingerprint) {
+Task<> Chat::applyRekeyCommit(int64 exchangeId, uint64 fingerprint) {
 	const auto decision = Rekey::CheckCommit(_state, exchangeId, fingerprint);
 	if (decision == Rekey::Commit::Ignore) {
 		LOG(
@@ -488,25 +501,25 @@ void Chat::applyRekeyCommit(int64 exchangeId, uint64 fingerprint) {
 			).arg(
 				exchangeId
 			).arg(_state.rawId));
-		return;
+		co_return;
 	} else if (decision == Rekey::Commit::Discard) {
-		failAndDiscard(u"Key fingerprint mismatch in commitKey."_q);
-		return;
+		co_await failAndDiscard(u"Key fingerprint mismatch in commitKey."_q);
+		co_return;
 	}
 	LOG(("SecretChats Info: peer committed rekey %1 in chat %2."
 		).arg(
 			exchangeId
 		).arg(_state.rawId));
 	adoptRekeyKey();
-	maybeSendNoop();
+	co_await maybeSendNoop();
 }
 
-void Chat::maybeSendNoop() {
+Task<> Chat::maybeSendNoop() {
 	const auto unsent = ranges::any_of(
 		_state.outbox,
 		[](const OutboxOp &op) { return !op.sent; });
 	if (!unsent) {
-		sendServiceAction(
+		co_await sendServiceAction(
 			SecretApi::MTP_decryptedMessageActionNoop());
 	}
 }

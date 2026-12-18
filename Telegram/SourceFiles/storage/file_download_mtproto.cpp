@@ -168,6 +168,32 @@ bool mtpFileLoader::feedPart(int64 offset, const QByteArray &bytes) {
 		&& (_lastComplete || (_fullSize && _nextRequestOffset >= _loadSize));
 	if (finished) {
 		removeFromQueue();
+		const auto storage = std::get_if<StorageFileLocation>(
+			&location().data);
+		if (storage
+			&& storage->type() == StorageFileLocation::Type::Encrypted
+			&& !_session->secretChats().hasFileSecret(objId())) {
+			const auto weak = base::make_weak(static_cast<FileLoader*>(this));
+			const auto request = [weak, this]() -> SecretChats::Task<> {
+				if (!weak || weak->cancelled()) {
+					co_return;
+				}
+				const auto loaded = co_await _session->secretChats()
+					.restoreFileSecret(objId());
+				if (weak && !weak->cancelled()) {
+					if (!loaded) {
+						cancel(FailureReason::OtherFailure);
+					} else if (decryptSecretFile()) {
+						finalizeResult();
+					}
+				}
+			};
+			if (!_session->secretChats().enqueue(request)) {
+				cancel(FailureReason::OtherFailure);
+				return false;
+			}
+			return true;
+		}
 		if (!decryptSecretFile()) {
 			return false;
 		}

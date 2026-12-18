@@ -718,7 +718,9 @@ bool IsEphemeralCommandMedia(const MessageToSend &message) {
 			PrepareExistingMediaCaption(message.textWithTags).text);
 }
 
-bool SendSecretText(const MessageToSend &message) {
+void SendSecretText(
+		const MessageToSend &message,
+		Fn<void(bool)> finished) {
 	const auto history = message.action.history;
 	const auto peer = history->peer->asSecretChat();
 	Expects(peer != nullptr);
@@ -733,13 +735,37 @@ bool SendSecretText(const MessageToSend &message) {
 	TextUtilities::PrepareForSending(text, flags);
 	const auto reply = message.action.replyTo.messageId;
 	const auto replyTo = (reply.peer == peer->id) ? reply.msg : MsgId();
-	if (!session.secretChats().sendText(peer, std::move(text), replyTo)) {
-		return false;
+	const auto bytes = size_t(text.text.size()) * sizeof(QChar);
+	const auto accepted = session.secretChats().enqueue(
+		[
+		peer,
+		history,
+		text = std::move(text),
+		replyTo,
+		draft = message.textWithTags,
+		clear = message.action.clearDraft,
+		finished
+	]() mutable -> SecretChats::Task<> {
+		const auto sent = co_await peer->session().secretChats().sendText(
+			peer,
+			std::move(text),
+			replyTo);
+		if (sent && clear) {
+			const auto local = history->localDraft(MsgId(), PeerId());
+			if (local
+				&& local->textWithTags == draft
+				&& local->reply.messageId.msg == replyTo) {
+				history->clearLocalDraft(MsgId(), PeerId());
+			}
+		}
+		if (finished) {
+			finished(sent);
+		}
+	},
+		bytes);
+	if (!accepted && finished) {
+		finished(false);
 	}
-	if (message.action.clearDraft) {
-		history->clearLocalDraft(MsgId(), PeerId());
-	}
-	return true;
 }
 
 void SendExistingDocument(
@@ -1454,7 +1480,11 @@ void SendConfirmedFile(
 		action.clearDraft = false;
 		action.replyTo = file->to.replyTo;
 		session->api().sendAction(action);
-		session->secretChats().sendFile(peer->asSecretChat(), file);
+		session->secretChats().post([=] {
+			return session->secretChats().sendFile(
+				peer->asSecretChat(),
+				file);
+		});
 		return;
 	}
 	const auto welcomeTemplate = file->to.options.welcomeTemplate;

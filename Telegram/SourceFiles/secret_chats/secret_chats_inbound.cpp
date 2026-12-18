@@ -41,12 +41,12 @@ constexpr auto kMaxUnknownKeyAge = 7 * 24 * 60 * 60;
 
 }
 
-InboundAdmission DeliverEncrypted(
+Task<InboundAdmission> DeliverEncrypted(
 		not_null<Chat*> chat,
 		const MTPEncryptedMessage &message,
 		std::optional<int32> liveQts) {
-	const auto admission = message.match(
-		[&](const MTPDencryptedMessage &data) {
+	const auto admission = co_await message.match(
+		[&](const MTPDencryptedMessage &data) -> Task<InboundAdmission> {
 		const auto file = data.vfile().match([](
 				const MTPDencryptedFile &data) {
 			return EnvelopeFile{
@@ -57,20 +57,21 @@ InboundAdmission DeliverEncrypted(
 				.fingerprint = data.vkey_fingerprint().v,
 			};
 		}, [](const MTPDencryptedFileEmpty &) { return EnvelopeFile(); });
-		return chat->handleEncrypted(
+		co_return co_await chat->handleEncrypted(
 			qba(data.vbytes()),
 			data.vdate().v,
 			file,
 			liveQts);
 	},
-		[&](const MTPDencryptedMessageService &data) {
-		return chat->handleEncrypted(
+		[&](const MTPDencryptedMessageService &data)
+			-> Task<InboundAdmission> {
+		co_return co_await chat->handleEncrypted(
 			qba(data.vbytes()),
 			data.vdate().v,
 			{});
 	});
 	if (admission != InboundAdmission::UnknownKey) {
-		return admission;
+		co_return admission;
 	}
 	const auto now = int64(base::unixtime::now());
 	const auto keep = message.match([&](const auto &data) {
@@ -79,26 +80,26 @@ InboundAdmission DeliverEncrypted(
 			&& age <= kMaxUnknownKeyAge
 			&& data.vbytes().v.size() <= kMaxUnknownKeyBytes;
 	});
-	return keep ? admission : InboundAdmission::Accepted;
+	co_return keep ? admission : InboundAdmission::Accepted;
 }
 
-void Instance::handleUpdate(const MTPDupdateNewEncryptedMessage &data) {
+Task<> Instance::handleUpdate(const MTPDupdateNewEncryptedMessage &data) {
 	beginReplayPass();
 	const auto replayPassGuard = gsl::finally([&] { endReplayPass(); });
-	start();
+	co_await start();
 	if (!updatesAllowed()) {
-		return;
+		co_return;
 	}
 	const auto qts = data.vqts().v;
 	if (_qts >= 0 && qts <= _qts) {
-		return;
+		co_return;
 	}
 	if (_inboundStorageRefused) {
 		if (_pendingMessages.size() < Instance::kMaxRefusedInbound) {
 			_pendingMessages.emplace(qts, data.vmessage());
 		}
 		scheduleDeletionRetry();
-		return;
+		co_return;
 	}
 	if (_qts >= 0 && qts != _qts + 1) {
 		if (_pendingMessages.size() < Instance::kMaxRefusedInbound) {
@@ -107,26 +108,26 @@ void Instance::handleUpdate(const MTPDupdateNewEncryptedMessage &data) {
 		if (!_qtsGapTimer.isActive()) {
 			_qtsGapTimer.callOnce(kQtsGapWait);
 		}
-		return;
+		co_return;
 	}
-	if (!admitLiveMessage(data.vmessage(), qts)) {
+	if (!co_await admitLiveMessage(data.vmessage(), qts)) {
 		if (_pendingMessages.size() < Instance::kMaxRefusedInbound) {
 			_pendingMessages.emplace(qts, data.vmessage());
 		}
 		_inboundStorageRefused = true;
 		scheduleDeletionRetry();
-		return;
+		co_return;
 	}
-	drainPendingMessages();
+	co_await drainPendingMessages();
 }
 
-void Instance::drainPendingMessages() {
+Task<> Instance::drainPendingMessages() {
 	beginReplayPass();
 	const auto replayPassGuard = gsl::finally([&] { endReplayPass(); });
 	auto consumed = _pendingMessages.begin();
 	while (consumed != _pendingMessages.end()
 		&& int64(consumed->first) == int64(_qts) + 1) {
-		if (!admitLiveMessage(consumed->second, consumed->first)) {
+		if (!co_await admitLiveMessage(consumed->second, consumed->first)) {
 			_inboundStorageRefused = true;
 			scheduleDeletionRetry();
 			break;
@@ -134,7 +135,7 @@ void Instance::drainPendingMessages() {
 		++consumed;
 	}
 	_pendingMessages.erase(_pendingMessages.begin(), consumed);
-	if (!flushSecretChatsQts() && !_inboundStorageRefused) {
+	if (!co_await flushSecretChatsQts() && !_inboundStorageRefused) {
 		_inboundStorageRefused = true;
 		scheduleDeletionRetry();
 	}
@@ -147,25 +148,25 @@ void Instance::drainPendingMessages() {
 	}
 }
 
-void Instance::applyClosedRpcError(not_null<Chat*> chat) {
+Task<> Instance::applyClosedRpcError(not_null<Chat*> chat) {
 	if (_initialDifferenceComplete) {
-		chat->applyDiscarded(false);
+		co_await chat->applyDiscarded(false);
 	} else {
 		_earlyClosedChats.emplace(chat->rawId());
 	}
 }
 
-void Instance::finishInitialDifference(int32 serverQts) {
+Task<> Instance::finishInitialDifference(int32 serverQts) {
 	if (_inboundStorageRefused) {
 		_pendingInitialDifferenceQts = std::max(
 			_pendingInitialDifferenceQts,
 			serverQts);
-		return;
+		co_return;
 	}
 	if ((_initialDifferenceComplete && _differenceDiscards.empty())
 		|| !updatesAllowed()
 		|| (serverQts > 0 && qts() < serverQts)) {
-		return;
+		co_return;
 	}
 	_pendingInitialDifferenceQts = -1;
 	_initialDifferenceComplete = true;
@@ -175,7 +176,7 @@ void Instance::finishInitialDifference(int32 serverQts) {
 		}
 	}
 	if (!_differenceDiscards.empty()) {
-		applyDifference({}, std::max(qts(), 0));
+		co_await applyDifference({}, std::max(qts(), 0));
 		if (_inboundStorageRefused) {
 			_pendingInitialDifferenceQts = std::max(
 				_pendingInitialDifferenceQts,
@@ -184,7 +185,7 @@ void Instance::finishInitialDifference(int32 serverQts) {
 	}
 }
 
-void Instance::applyDifference(
+Task<> Instance::applyDifference(
 		const QVector<MTPEncryptedMessage> &messages,
 		int32 stateQts,
 		const base::flat_map<int32, bool> &discards) {
@@ -201,19 +202,19 @@ void Instance::applyDifference(
 		if (stateQts > _qts && stateQts > 0) {
 			_qts = stateQts;
 		}
-		return;
+		co_return;
 	}
 	beginReplayPass();
 	const auto replayPassGuard = gsl::finally([&] { endReplayPass(); });
-	start();
+	co_await start();
 	if (!updatesAllowed()) {
-		return;
+		co_return;
 	}
 	auto refused = QVector<MTPEncryptedMessage>();
 	auto deferred = QVector<MTPEncryptedMessage>();
 	auto deferredChats = base::flat_set<SecretChatId>();
 	for (const auto &message : messages) {
-		switch (processMessage(message)) {
+		switch (co_await processMessage(message)) {
 		case InboundAdmission::Accepted: break;
 		case InboundAdmission::Defer:
 			deferredChats.insert(
@@ -232,13 +233,16 @@ void Instance::applyDifference(
 	}
 	if (!_differenceDiscards.empty() && refused.empty()
 		&& !_inboundStorageRefused) {
-		if (!saveDeferredInbound(deferred, std::nullopt, deferredChats)) {
+		if (!co_await saveDeferredInbound(
+			deferred,
+			std::nullopt,
+			deferredChats)) {
 			refused += deferred;
 		} else {
 			for (auto i = _differenceDiscards.begin();
 					i != _differenceDiscards.end();) {
 				const auto id = secretChatIdFromRawId(i->first);
-				if (!applyDifferenceDiscard(id, i->second)) {
+				if (!co_await applyDifferenceDiscard(id, i->second)) {
 					_inboundStorageRefused = true;
 					++i;
 				} else {
@@ -253,8 +257,8 @@ void Instance::applyDifference(
 		&& stateQts > 0
 		&& stateQts > _qts;
 	const auto saved = canAdvance
-		? advanceQts(stateQts, deferred, deferredChats)
-		: saveDeferredInbound(deferred, std::nullopt, deferredChats);
+		? co_await advanceQts(stateQts, deferred, deferredChats)
+		: co_await saveDeferredInbound(deferred, std::nullopt, deferredChats);
 	if (!saved) {
 		refused += deferred;
 	}
@@ -262,7 +266,7 @@ void Instance::applyDifference(
 		retainRefusedDifference(refused, stateQts);
 		_inboundStorageRefused = true;
 		scheduleDeletionRetry();
-		return;
+		co_return;
 	}
 	auto purged = _pendingMessages.begin();
 	while (purged != _pendingMessages.end()
@@ -270,19 +274,19 @@ void Instance::applyDifference(
 		++purged;
 	}
 	_pendingMessages.erase(_pendingMessages.begin(), purged);
-	drainPendingMessages();
+	co_await drainPendingMessages();
 }
 
-bool Instance::applyDifferenceDiscard(SecretChatId id, bool revoke) {
+Task<bool> Instance::applyDifferenceDiscard(SecretChatId id, bool revoke) {
 	auto &local = _session->local();
-	const auto chat = loadStoredChat(id);
+	const auto chat = co_await loadStoredChat(id);
 	if (!chat) {
-		return !local.hasStoredSecretChat(id)
-			|| !local.retryableSecretChatReadError();
+		co_return !local.hasStoredSecretChat(id)
+			|| !co_await local.retryableSecretChatReadError();
 	}
 	if (chat->state().state == State::Ready) {
 		if (!_replayingDeferred.insert(id).second) {
-			return false;
+			co_return false;
 		}
 		const auto guard = gsl::finally([&] {
 			_replayingDeferred.remove(id);
@@ -295,16 +299,16 @@ bool Instance::applyDifferenceDiscard(SecretChatId id, bool revoke) {
 		auto &budget = _replayPassBudget;
 		if (!budget) {
 			_deferredReplayCursor[id] = afterId;
-			return false;
+			co_return false;
 		}
 		while (chat->state().state == State::Ready && budget > 0) {
 			const auto limit = std::min(budget, kDeferredReplayBatch);
-			const auto rows = local.deferredSecretMessages(
+			const auto rows = co_await local.deferredSecretMessages(
 				id,
 				limit,
 				afterId);
 			if (!rows) {
-				return false;
+				co_return false;
 			}
 			for (const auto &row : *rows) {
 				if (budget <= 0) {
@@ -318,9 +322,11 @@ bool Instance::applyDifferenceDiscard(SecretChatId id, bool revoke) {
 						.arg(id.bare));
 					continue;
 				}
-				const auto admission = DeliverEncrypted(chat, *message);
+				const auto admission = co_await DeliverEncrypted(
+					chat,
+					*message);
 				if (admission == InboundAdmission::RetryStorage) {
-					return false;
+					co_return false;
 				} else if (chat->state().state != State::Ready) {
 					break;
 				} else if (admission == InboundAdmission::Accepted) {
@@ -337,13 +343,15 @@ bool Instance::applyDifferenceDiscard(SecretChatId id, bool revoke) {
 			}
 			if (!budget && (rows->size() == limit || deferred)) {
 				if (!delivered.empty()) {
-					if (!local.removeDeferredSecretMessages(id, delivered)) {
-						return false;
+					if (!co_await local.removeDeferredSecretMessages(
+						id,
+						delivered)) {
+						co_return false;
 					}
 				} else if (!rows->empty()) {
 					_deferredReplayCursor[id] = rows->back().id;
 				}
-				return false;
+				co_return false;
 			}
 			if (rows->size() == limit) {
 				afterId = rows->back().id;
@@ -355,8 +363,8 @@ bool Instance::applyDifferenceDiscard(SecretChatId id, bool revoke) {
 					&& !_replayDeferredAgain.contains(id))) {
 				break;
 			}
-			if (!local.removeDeferredSecretMessages(id, delivered)) {
-				return false;
+			if (!co_await local.removeDeferredSecretMessages(id, delivered)) {
+				co_return false;
 			}
 			_replayDeferredAgain.remove(id);
 			afterId = 0;
@@ -365,28 +373,28 @@ bool Instance::applyDifferenceDiscard(SecretChatId id, bool revoke) {
 			initialSeq = chat->state().inSeqNo;
 		}
 	}
-	if (!chat->applyDiscarded(revoke)) {
-		return false;
+	if (!co_await chat->applyDiscarded(revoke)) {
+		co_return false;
 	}
 	_deferredInboundRetry.remove(id);
 	_unknownKeyRetry.remove(id);
 	_deferredReplayCursor.remove(id);
-	return true;
+	co_return true;
 }
 
-Chat *Instance::loadStoredChat(SecretChatId id) {
+Task<Chat*> Instance::loadStoredChat(SecretChatId id) {
 	const auto rawId = rawIdFromSecretChatId(id);
 	if (const auto existing = chatByRawId(rawId)) {
-		return existing;
+		co_return existing;
 	}
 	auto &local = _session->local();
 	if (!local.hasStoredSecretChat(id)) {
-		return nullptr;
+		co_return nullptr;
 	}
-	auto stored = local.readSecretChatSession(id);
+	auto stored = co_await local.readSecretChatSession(id);
 	if (!stored) {
 		LOG(("SecretChats Error: could not read session %1.").arg(rawId));
-		return nullptr;
+		co_return nullptr;
 	}
 	const auto wipe = gsl::finally([&] {
 		WipeAndClear(stored->first);
@@ -405,23 +413,23 @@ Chat *Instance::loadStoredChat(SecretChatId id) {
 		stored->second)
 		|| !HasRequiredKeyMaterial(*state)) {
 		LOG(("SecretChats Error: invalid session %1.").arg(rawId));
-		return nullptr;
+		co_return nullptr;
 	}
 	LOG(("SecretChats Info: loaded chat %1, state %2, fingerprint %3."
 		).arg(state->rawId)
 		.arg(int(state->state))
 		.arg(state->keyFingerprint));
-	if (!local.restoreSecretChatOutbox(id, state->outbox)) {
+	if (!co_await local.restoreSecretChatOutbox(id, state->outbox)) {
 		LOG(("SecretChats Error: chat %1 has an unreadable outbox.")
 			.arg(rawId));
-		return nullptr;
+		co_return nullptr;
 	}
-	const auto chat = emplaceChat(std::move(*state));
-	chat->resume();
-	return chat;
+	const auto chat = co_await emplaceChat(std::move(*state));
+	co_await chat->resume();
+	co_return chat;
 }
 
-InboundAdmission Instance::processMessage(
+Task<InboundAdmission> Instance::processMessage(
 		const MTPEncryptedMessage &message,
 		std::optional<int32> liveQts) {
 	const auto chatId = message.match([](const auto &data) {
@@ -431,78 +439,80 @@ InboundAdmission Instance::processMessage(
 		_testDropNext = 0;
 		LOG(("SecretChats Info: TEST dropped a message in chat %1."
 			).arg(chatId));
-		return InboundAdmission::Accepted;
+		co_return InboundAdmission::Accepted;
 	}
 	const auto id = secretChatIdFromRawId(chatId);
 	auto chat = chatByRawId(chatId);
 	if (!chat) {
-		chat = loadStoredChat(id);
+		chat = co_await loadStoredChat(id);
 		if (chat) {
-			replayDeferredInbound(id);
+			co_await replayDeferredInbound(id);
 		}
 	}
 	if (!chat) {
-		return _session->local().hasStoredSecretChat(id)
+		co_return _session->local().hasStoredSecretChat(id)
 			? InboundAdmission::Defer
 			: InboundAdmission::Accepted;
 	}
 	if (chat->state().state != State::Closed
 		&& (chat->state().state != State::Ready
 			|| _deferredInboundRetry.contains(id))) {
-		return InboundAdmission::Defer;
+		co_return InboundAdmission::Defer;
 	}
-	return DeliverEncrypted(chat, message, liveQts);
+	co_return co_await DeliverEncrypted(chat, message, liveQts);
 }
 
-bool Instance::advanceQts(
+Task<bool> Instance::advanceQts(
 	int32 qts,
 		const QVector<MTPEncryptedMessage> &deferred,
 		const base::flat_set<SecretChatId> &deferredChats,
 		bool persistQts) {
-	const auto saved = !persistQts
+	const auto saved = (!persistQts
+		&& _session->local().secretChatsQts() >= qts)
 		|| (deferred.empty()
-		? _session->local().writeSecretChatsQts(qts)
-		: saveDeferredInbound(deferred, qts, deferredChats));
+		? co_await _session->local().writeSecretChatsQts(qts)
+		: co_await saveDeferredInbound(deferred, qts, deferredChats));
 	if (!saved) {
-		return false;
+		co_return false;
 	}
 	_qts = qts;
 	if (!_receivedQueueTimer.isActive()) {
 		_receivedQueueTimer.callOnce(kReceivedQueueDelay);
 	}
-	return true;
+	co_return true;
 }
 
-bool Instance::flushSecretChatsQts() {
-	return _qts <= _session->local().secretChatsQts()
-		|| _session->local().writeSecretChatsQts(_qts);
+Task<bool> Instance::flushSecretChatsQts() {
+	co_return _qts <= _session->local().secretChatsQts()
+		|| co_await _session->local().writeSecretChatsQts(_qts);
 }
 
-bool Instance::admitLiveMessage(
+Task<bool> Instance::admitLiveMessage(
 	const MTPEncryptedMessage &message,
 	int32 qts) {
-	switch (processMessage(message, qts)) {
-	case InboundAdmission::Accepted: return advanceQts(qts, {}, {}, false);
+	switch (co_await processMessage(message, qts)) {
+	case InboundAdmission::Accepted:
+		co_return co_await advanceQts(qts, {}, {}, false);
 	case InboundAdmission::Defer:
-		return advanceQts(
+		co_return co_await advanceQts(
 			qts,
 			{ message },
 			{ secretChatIdFromRawId(message.match([](const auto &data) {
 				return data.vchat_id().v;
 			})) });
 	case InboundAdmission::UnknownKey:
-		return advanceQts(qts, { message });
-	case InboundAdmission::RetryStorage: return false;
+		co_return co_await advanceQts(qts, { message });
+	case InboundAdmission::RetryStorage: co_return false;
 	}
 	Unexpected("Inbound admission");
 }
 
-bool Instance::saveDeferredInbound(
+Task<bool> Instance::saveDeferredInbound(
 		const QVector<MTPEncryptedMessage> &messages,
 		std::optional<int32> qts,
 		const base::flat_set<SecretChatId> &deferredChats) {
 	if (messages.empty()) {
-		return true;
+		co_return true;
 	}
 	using Record = Storage::Account::DeferredSecretMessage;
 	auto rows = std::vector<Record>();
@@ -522,8 +532,10 @@ bool Instance::saveDeferredInbound(
 			};
 		}));
 	}
-	if (!_session->local().enqueueDeferredSecretMessages(rows, qts)) {
-		return false;
+	if (!co_await _session->local().enqueueDeferredSecretMessages(
+		rows,
+		qts)) {
+		co_return false;
 	}
 	for (const auto &row : rows) {
 		const auto chat = chatByRawId(rawIdFromSecretChatId(row.chatId));
@@ -535,7 +547,7 @@ bool Instance::saveDeferredInbound(
 			}
 		}
 	}
-	return true;
+	co_return true;
 }
 
 void Instance::scheduleDeferredInboundReplay(SecretChatId id) {
@@ -561,60 +573,67 @@ void Instance::endReplayPass() {
 	}
 }
 
-void Instance::replayDeferredInbound(SecretChatId id) {
+Task<> Instance::replayDeferredInbound(SecretChatId id) {
 	if (_replayPassDepth > 0) {
 		auto &budget = _replayPassBudget;
 		auto advanced = false;
 		if (budget <= 0) {
 			scheduleDeferredInboundReplay(id);
-			return;
+			co_return;
 		}
 		const auto before = budget;
-		replayDeferredInbound(id, budget, advanced);
+		co_await replayDeferredInbound(id, budget, advanced);
 		if (budget == before) {
 			--budget;
 		}
-		return;
+		co_return;
 	}
 	auto budget = kReplayPassBudget;
 	auto advanced = false;
-	replayDeferredInbound(id, budget, advanced);
+	co_await replayDeferredInbound(id, budget, advanced);
 }
 
-void Instance::replayDeferredInbound(
+Task<> Instance::replayDeferredInbound(
 		SecretChatId id,
 		int &budget,
 		bool &advanced) {
 	if (_differenceDiscards.contains(rawIdFromSecretChatId(id))) {
-		return;
+		co_return;
 	}
 	if (budget <= 0) {
 		scheduleDeferredInboundReplay(id);
-		return;
+		co_return;
 	}
 	if (!_replayingDeferred.insert(id).second) {
 		_replayDeferredAgain.insert(id);
-		return;
+		co_return;
 	}
-	const auto guard = gsl::finally([&] {
-		_replayingDeferred.remove(id);
-		if (_replayDeferredAgain.remove(id)) {
-			replayDeferredInbound(id, budget, advanced);
-		}
-	});
+	const auto guard = gsl::finally([&] { _replayingDeferred.remove(id); });
+	do {
+		co_await replayDeferredPage(id, budget, advanced);
+	} while (_replayDeferredAgain.remove(id) && budget > 0);
+	if (!budget) {
+		scheduleDeferredInboundReplay(id);
+	}
+}
+
+Task<> Instance::replayDeferredPage(
+		SecretChatId id,
+		int &budget,
+		bool &advanced) {
 	auto &local = _session->local();
 	if (!local.hasStoredSecretChat(id)) {
 		_deferredInboundRetry.remove(id);
 		_unknownKeyRetry.remove(id);
 		_deferredReplayCursor.remove(id);
-		return;
+		co_return;
 	}
-	const auto chat = loadStoredChat(id);
+	const auto chat = co_await loadStoredChat(id);
 	if (!chat) {
 		scheduleDeferredInboundReplay(id);
-		return;
+		co_return;
 	} else if (chat->state().state == State::Closed) {
-		if (local.clearDeferredSecretMessages(id)) {
+		if (co_await local.clearDeferredSecretMessages(id)) {
 			_deferredInboundRetry.remove(id);
 			_unknownKeyRetry.remove(id);
 			_deferredReplayCursor.remove(id);
@@ -622,12 +641,12 @@ void Instance::replayDeferredInbound(
 		} else {
 			scheduleDeferredInboundReplay(id);
 		}
-		return;
+		co_return;
 	} else if (chat->state().state != State::Ready) {
 		_deferredInboundRetry.remove(id);
 		_unknownKeyRetry.remove(id);
 		_deferredReplayCursor.remove(id);
-		return;
+		co_return;
 	}
 	const auto cursorIt = _deferredReplayCursor.find(id);
 	auto afterId = (cursorIt != end(_deferredReplayCursor))
@@ -639,10 +658,13 @@ void Instance::replayDeferredInbound(
 	auto anyDelivered = false;
 	while (budget > 0 && chat->state().state == State::Ready) {
 		const auto limit = std::min(budget, kDeferredReplayBatch);
-		const auto rows = local.deferredSecretMessages(id, limit, afterId);
+		const auto rows = co_await local.deferredSecretMessages(
+			id,
+			limit,
+			afterId);
 		if (!rows) {
 			scheduleDeferredInboundReplay(id);
-			return;
+			co_return;
 		} else if (rows->empty()) {
 			if (afterId > 0) {
 				_deferredReplayCursor.remove(id);
@@ -655,19 +677,21 @@ void Instance::replayDeferredInbound(
 			_deferredInboundRetry.remove(id);
 			_unknownKeyRetry.remove(id);
 			_deferredReplayCursor.remove(id);
-			return;
+			co_return;
 		}
 		scheduleDeferredInboundReplay(id);
 		auto delivered = std::vector<std::pair<int64, uint64>>();
-		const auto flushDelivered = [&] {
+		const auto flushDelivered = [&]() -> Task<bool> {
 			if (delivered.empty()) {
-				return true;
-			} else if (!local.removeDeferredSecretMessages(id, delivered)) {
-				return false;
+				co_return true;
+			} else if (!co_await local.removeDeferredSecretMessages(
+				id,
+				delivered)) {
+				co_return false;
 			}
 			advanced = true;
 			anyDelivered = true;
-			return true;
+			co_return true;
 		};
 		for (const auto &row : *rows) {
 			const auto parsed = ParseDeferredMessage(id, row.value);
@@ -675,8 +699,8 @@ void Instance::replayDeferredInbound(
 				LOG(("SecretChats Error: invalid deferred message in "
 					"chat %1.")
 					.arg(id.bare));
-				flushDelivered();
-				return;
+				co_await flushDelivered();
+				co_return;
 			}
 			const auto &message = *parsed;
 			if (budget <= 0) {
@@ -685,7 +709,7 @@ void Instance::replayDeferredInbound(
 			--budget;
 			const auto random = message.match([](const auto &data) {
 				return data.vrandom_id().v; });
-			const auto admission = DeliverEncrypted(chat, message);
+			const auto admission = co_await DeliverEncrypted(chat, message);
 			if (admission == InboundAdmission::Defer) {
 				keptDeferred = true;
 				continue;
@@ -693,13 +717,13 @@ void Instance::replayDeferredInbound(
 				keptUnknownKey = true;
 				continue;
 			} else if (admission != InboundAdmission::Accepted) {
-				flushDelivered();
-				return;
+				co_await flushDelivered();
+				co_return;
 			}
 			delivered.push_back({ row.id, random });
 		}
-		if (!flushDelivered()) {
-			return;
+		if (!co_await flushDelivered()) {
+			co_return;
 		}
 		if (!delivered.empty()) {
 			_deferredReplayCursor.remove(id);
@@ -729,7 +753,7 @@ void Instance::replayDeferredInbound(
 	}
 }
 
-bool Instance::retryDeferredInbound() {
+Task<bool> Instance::retryDeferredInbound() {
 	auto ids = base::flat_set<SecretChatId>(_deferredInboundRetry);
 	for (const auto id : _unknownKeyRetry) {
 		ids.insert(id);
@@ -751,12 +775,12 @@ bool Instance::retryDeferredInbound() {
 			continue;
 		}
 		const auto before = budget;
-		replayDeferredInbound(id, budget, advanced);
+		co_await replayDeferredInbound(id, budget, advanced);
 		if (budget == before) {
 			--budget;
 		}
 	}
-	return advanced;
+	co_return advanced;
 }
 
 void Instance::checkQtsGap() {
@@ -771,13 +795,13 @@ void Instance::checkQtsGap() {
 	_session->updates().getDifference();
 }
 
-void Instance::sendReceivedQueue() {
+Task<> Instance::sendReceivedQueue() {
 	if (_qts < 0 || _qts == _ackedQts) {
-		return;
+		co_return;
 	}
-	if (!flushSecretChatsQts()) {
+	if (!co_await flushSecretChatsQts()) {
 		_receivedQueueTimer.callOnce(kReceivedQueueDelay);
-		return;
+		co_return;
 	}
 	_ackedQts = _qts;
 	_session->api().request(

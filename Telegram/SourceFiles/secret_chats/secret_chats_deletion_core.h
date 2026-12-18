@@ -1,6 +1,7 @@
 #pragma once
 
 #include "secret_chats/secret_chats_store.h"
+#include "secret_chats/secret_chats_task.h"
 #include "secret_scheme.h"
 #include "storage/details/storage_secret_chat_deletion_snapshot.h"
 
@@ -28,18 +29,20 @@ constexpr auto kRandomIdBatch = 256;
 		Targets targets,
 		Targets pending = {},
 		std::optional<InboundDeletionWitness> witness = {});
-[[nodiscard]] std::optional<PendingDeletion> PeerRequest(
+[[nodiscard]] Task<std::optional<PendingDeletion>> PeerRequest(
 		uint64 chatId,
 		const QVector<MTPlong> &ids,
 		InboundDeletionWitness witness,
-		const Fn<std::optional<Heads>(std::span<const uint64>, int64)> &query,
+		const Fn<Task<std::optional<Heads>>(
+			std::span<const uint64>, int64)> &query,
 		const Fn<void(HistoryRecord&&)> &cache,
 		const Fn<Targets(const std::vector<uint64>&)> &pending);
-[[nodiscard]] bool ApplyPeer(
+[[nodiscard]] Task<bool> ApplyPeer(
 		uint64 randomId,
 		int32 seq,
-		const Fn<std::optional<bool>()> &seen,
-		const Fn<Storage::DeletionResult(InboundDeletionWitness)> &apply,
+		const Fn<Task<std::optional<bool>>()> &seen,
+		const Fn<Task<Storage::DeletionResult>(
+			InboundDeletionWitness)> &apply,
 		const Fn<void()> &remember);
 [[nodiscard]] bool NotifyPeer(const PendingDeletion &request, State state);
 [[nodiscard]] bool Matches(
@@ -63,11 +66,11 @@ struct Completion {
 
 class Delivery final {
 public:
-	void deliver(
+	Task<> deliver(
 		const ChatState &state,
-		const Fn<std::optional<Requests>()> &fetch,
-		const Fn<bool(const PendingDeletion&)> &send,
-		const Fn<bool(const PendingDeletion&)> &consume);
+		const Fn<Task<std::optional<Requests>>()> &fetch,
+		const Fn<Task<bool>(const PendingDeletion&)> &send,
+		const Fn<Task<bool>(const PendingDeletion&)> &consume);
 	[[nodiscard]] bool full() const;
 	[[nodiscard]] bool advanced() const;
 	[[nodiscard]] bool retry() const;

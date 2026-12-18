@@ -2,12 +2,15 @@
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_store.h"
 #include "storage/details/storage_secret_chat_database.h"
-#include "storage/storage_account.h"
+#include "storage/details/storage_secret_chat_file.h"
+#include "storage/storage_secret_chat_store.h"
 
 #include <QtCore/QtEndian>
 #include <algorithm>
 
 namespace Storage {
+
+using Store = SecretChatStore;
 
 namespace {
 
@@ -178,7 +181,7 @@ bool ErasePendingDeletion(
 		&& current->operations.front().token != op.request.token;
 }
 
-auto Account::pendingPeerDeletions(SecretChatId id)
+auto Store::pendingPeerDeletions(SecretChatId id)
 -> std::optional<std::vector<details::PendingDeletion>> {
 	const auto db = secretChatDatabase();
 	auto result = std::vector<details::PendingDeletion>();
@@ -239,7 +242,7 @@ auto Account::pendingPeerDeletions(SecretChatId id)
 	return result;
 }
 
-bool Account::consumePeerDeletion(const details::PendingDeletion &request) {
+bool Store::consumePeerDeletion(const details::PendingDeletion &request) {
 	const auto db = secretChatDatabase();
 	if (!db) return false;
 	const auto row = DeletionRowId(request.token);
@@ -305,7 +308,7 @@ bool Account::consumePeerDeletion(const details::PendingDeletion &request) {
 }
 
 
-bool Account::loadSecretChatDeletions() {
+bool Store::loadSecretChatDeletions() {
 	auto &state = _secretChatDeletions;
 	if (state.load == SecretChatDeletionState::Load::Ready) {
 		return true;
@@ -321,7 +324,7 @@ bool Account::loadSecretChatDeletions() {
 	return true;
 }
 
-bool Account::publishSecretChatDeletions(
+bool Store::publishSecretChatDeletions(
 		std::optional<details::DeletionToken> retire) {
 	auto &state = _secretChatDeletions;
 	if (state.publishing
@@ -441,26 +444,10 @@ bool Account::publishSecretChatDeletions(
 	return true;
 }
 
-DeletionResult Account::beginSecretChatDeletion(
+DeletionResult Store::beginSecretChatDeletion(
 	details::PendingDeletion request,
-	bool notifyPeer,
-	Fn<bool()> rewriteOutbox) {
-	if (rewriteOutbox) {
-		auto previous = _secretChatDeletions;
-		auto result = DeletionResult();
-		if (secretChatTransaction([&] {
-			if (!rewriteOutbox()) {
-				return false;
-			}
-			result = beginSecretChatDeletion(std::move(request), notifyPeer);
-			return result.accepted();
-		})) {
-			return result;
-		}
-		_secretChatDeletions = std::move(previous);
-		_secretChatDeletions.uncertain = true;
-		return {};
-	}
+	bool notifyPeer) {
+	backupDeletions();
 	if (!loadSecretChatDeletions()) {
 		return {};
 	}
@@ -545,7 +532,7 @@ DeletionResult Account::beginSecretChatDeletion(
 	return result;
 }
 
-DeletionResult Account::secretChatDeletionProgress(
+DeletionResult Store::secretChatDeletionProgress(
 		const details::DeletionToken &token) const {
 	for (const auto &op : _secretChatDeletions.operations) {
 		if (op.request.token == token) {
@@ -557,11 +544,11 @@ DeletionResult Account::secretChatDeletionProgress(
 	return { token, DeletionProgress::Complete };
 }
 
-bool Account::secretChatDeletionPending() const {
+bool Store::secretChatDeletionPending() const {
 	return !_secretChatDeletions.operations.empty();
 }
 
-bool Account::secretChatRecordDenied(SecretChatId id, int64 msgId) {
+bool Store::secretChatRecordDenied(SecretChatId id, int64 msgId) {
 	if (!loadSecretChatDeletions()) {
 		return true;
 	}
@@ -578,7 +565,7 @@ bool Account::secretChatRecordDenied(SecretChatId id, int64 msgId) {
 	return false;
 }
 
-std::vector<details::DeletionTarget> Account::secretChatDeletionTargets(
+std::vector<details::DeletionTarget> Store::secretChatDeletionTargets(
 		SecretChatId id,
 		const std::vector<int64> &msgIds,
 		const std::vector<quint64> &randomIds) const {
@@ -606,7 +593,7 @@ std::vector<details::DeletionTarget> Account::secretChatDeletionTargets(
 	return result;
 }
 
-bool Account::removeSecretChatDeletionSlice(
+bool Store::removeSecretChatDeletionSlice(
 		const details::PendingDeletion &request,
 		size_t from,
 		size_t till) {
@@ -646,7 +633,8 @@ bool Account::removeSecretChatDeletionSlice(
 	});
 }
 
-DeletionResult Account::retrySecretChatDeletion() {
+DeletionResult Store::retrySecretChatDeletion() {
+	backupDeletions();
 	auto &state = _secretChatDeletions;
 	if (!loadSecretChatDeletions()) {
 		return {};

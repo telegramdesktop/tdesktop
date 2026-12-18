@@ -7,9 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_messages_search.h"
 
-#include "storage/storage_account.h"
-
 #include "apiwrap.h"
+#include "base/random.h"
 #include "data/data_channel.h"
 #include "data/data_histories.h"
 #include "data/data_message_reaction_id.h"
@@ -22,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_instance.h"
+#include "storage/storage_account.h"
 
 namespace Api {
 namespace {
@@ -98,12 +98,13 @@ MessagesSearch::MessagesSearch(not_null<History*> history)
 
 MessagesSearch::~MessagesSearch() {
 	if (_history->peer->isSecretChat()) {
-		_history->session().local().releaseSecretChatSearch(this);
+		_history->session().local().releaseSecretChatSearch(
+			_localSearchOwner);
 		if (const auto secret = _history->peer->asSecretChat()) {
 			if (const auto chat
 				= _history->session().secretChats().chatByRawId(
 					secret->rawId())) {
-				chat->wipeSearchCache();
+				chat->wipeSearchCache(_localSearchOwner);
 			}
 		}
 	}
@@ -117,6 +118,7 @@ void MessagesSearch::searchMessages(Request request) {
 	if (base::take(_cacheOutdated)) {
 		_cacheOfStartByToken.clear();
 	}
+	_localSearch = nullptr;
 	_request = std::move(request);
 	_offsetId = {};
 	_localSearchFinished = false;
@@ -127,7 +129,8 @@ void MessagesSearch::searchMore() {
 	if (!_offsetId
 		|| _searchInHistoryRequest
 		|| _requestId
-		|| _localSearchFinished) {
+		|| _localSearchFinished
+		|| _localSearch) {
 		return;
 	}
 	searchRequest();
@@ -201,40 +204,62 @@ void MessagesSearch::searchRequest() {
 }
 
 void MessagesSearch::searchLocal() {
-	auto found = FoundMessages{ 0, {}, RequestToToken(_request) };
-	found.localContinuation = bool(_offsetId);
 	const auto query = _request.query.trimmed();
 	const auto secret = _history->peer->asSecretChat();
-	const auto chat = secret
-		? _history->session().secretChats().chatByRawId(
-			secret->rawId())
-		: nullptr;
-	if (!chat || query.isEmpty()) {
-		if (chat) {
-			chat->wipeSearchCache();
-		}
-		_history->session().local().releaseSecretChatSearch(this);
-	} else {
-		const auto result = chat->searchLocal(
-			query,
-			_offsetId,
-			kSearchPerPage,
-			this);
-		found.total = result.total;
+	auto &chats = _history->session().secretChats();
+	if (!_localSearchOwner) {
+		_localSearchOwner = base::RandomValue<quint64>();
+	}
+	const auto apply = [=](SecretChats::Chat::SearchResult result) {
+		auto found = FoundMessages{ result.total, {}, RequestToToken(
+			_request) };
+		found.localContinuation = bool(_offsetId);
 		found.messages.reserve(result.ids.size());
 		for (const auto msgId : result.ids) {
-			found.messages.push_back({
-				_history->peer->id,
-				MsgId(msgId),
-			});
+			found.messages.push_back({ _history->peer->id, MsgId(msgId) });
 		}
+		if (!found.messages.empty()) {
+			_offsetId = found.messages.back().msg;
+		}
+		_localSearchFinished = found.messages.size() < kSearchPerPage;
+		found.localHasMore = !_localSearchFinished;
+		_localSearch = nullptr;
+		_messagesFounds.fire(std::move(found));
+	};
+	const auto chat = secret ? chats.chatByRawId(secret->rawId()) : nullptr;
+	if (!chat || query.isEmpty()) {
+		if (chat) {
+			chat->wipeSearchCache(_localSearchOwner);
+		}
+		_history->session().local().releaseSecretChatSearch(
+			_localSearchOwner);
+		apply({});
+		return;
 	}
-	if (!found.messages.empty()) {
-		_offsetId = found.messages.back().msg;
+	auto request = [
+		guard = _localSearch.make_guard(),
+		weak = base::make_weak(chat),
+		visible = chat->viewGuard(),
+		owner = _localSearchOwner,
+		offset = _offsetId,
+		query,
+		apply
+	]() -> SecretChats::Task<> {
+		if (!guard) {
+			co_return;
+		}
+		auto result = weak && visible()
+			? co_await weak->searchLocal(query, offset, kSearchPerPage, owner)
+			: SecretChats::Chat::SearchResult();
+		if (guard) {
+			apply(visible()
+				? std::move(result)
+				: SecretChats::Chat::SearchResult());
+		}
+	};
+	if (!chats.enqueue(std::move(request), query.size() * sizeof(QChar))) {
+		apply({});
 	}
-	_localSearchFinished = found.messages.size() < kSearchPerPage;
-	found.localHasMore = !_localSearchFinished;
-	_messagesFounds.fire(std::move(found));
 }
 
 void MessagesSearch::searchReceived(

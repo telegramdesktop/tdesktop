@@ -13,6 +13,7 @@
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_lifetime.h"
+#include "storage/storage_account.h"
 
 namespace SecretChats {
 
@@ -43,8 +44,14 @@ void ApplySecretExpiration(
 } // namespace
 
 bool ExpiredItem(not_null<const HistoryItem*> item) {
-	return item->history()->peer->isSecretChat()
-		&& ExpiredAt(item->ttlDestroyAt(), base::unixtime::now());
+	const auto secret = item->history()->peer->asSecretChat();
+	if (!secret) {
+		return false;
+	}
+	const auto chat = secret->session().secretChats().chatByRawId(
+		secret->rawId());
+	return ExpiredAt(item->ttlDestroyAt(), base::unixtime::now())
+		|| (chat && chat->hidden(item->id.bare));
 }
 
 Fn<bool()> ItemAccessGuard(HistoryItem *item) {
@@ -148,10 +155,7 @@ bool Instance::registerFileSecret(
 				rawIdFromSecretChatId(file.chatId));
 			if (!owner
 				|| ExpiredAt(file.destroyAt, now)
-				|| !owner->recordAccessible(MsgId(file.target.msgId))
-				|| !owner->recordMatches(
-					file.target.msgId,
-					file.target.randomId)) {
+				|| owner->revoked(file.target)) {
 				dead.push_back(id);
 			}
 		}
@@ -188,10 +192,37 @@ void Instance::setFileExpiration(uint64 fileId, TimeId destroyAt) {
 	ApplySecretExpiration(_session->data(), fileId, destroyAt);
 }
 
+void Instance::applyFileDeadlines(
+		SecretChatId chatId,
+		const base::flat_map<int64, TimeId> &deadlines) {
+	if (deadlines.empty()) {
+		return;
+	}
+	for (const auto &[fileId, info] : _registeredFiles) {
+		if (info.chatId == chatId) {
+			const auto i = deadlines.find(info.target.msgId);
+			if (i != deadlines.end()) {
+				setFileExpiration(fileId, i->second);
+			}
+		}
+	}
+}
+
+bool Instance::hasFileSecret(uint64 fileId) const {
+	return _fileSecrets.contains(fileId) && fileAccessible(fileId);
+}
+
 bool Instance::fileAccessible(uint64 fileId) const {
 	const auto i = _registeredFiles.find(fileId);
 	if (i == end(_registeredFiles)
+		|| _session->local().secretChatRecordDenied(
+			i->second.chatId,
+			i->second.target.msgId)
 		|| ExpiredAt(i->second.destroyAt, base::unixtime::now())) {
+		return false;
+	}
+	const auto chat = chatByRawId(rawIdFromSecretChatId(i->second.chatId));
+	if (!chat || chat->revoked(i->second.target)) {
 		return false;
 	}
 	if (const auto document
@@ -218,25 +249,47 @@ std::optional<FileSecret> Instance::fileSecret(uint64 fileId) const {
 		_fileSecretOrder.push_back(fileId);
 		return result;
 	}
-	const auto &bound = _registeredFiles.find(fileId)->second;
+	return std::nullopt;
+}
+
+Task<bool> Instance::restoreFileSecret(uint64 fileId) {
+	if (!fileAccessible(fileId)) {
+		co_return false;
+	} else if (_fileSecrets.contains(fileId)) {
+		co_return true;
+	}
+	const auto bound = _registeredFiles.find(fileId)->second;
 	const auto chat = chatByRawId(rawIdFromSecretChatId(bound.chatId));
-	auto result = chat
-		? chat->readFileSecret(bound.target, bound.remoteId)
-		: std::nullopt;
-	if (result && FileSecretHash(*result) != bound.secretHash) {
+	if (!chat) {
+		co_return false;
+	}
+	auto result = co_await chat->readFileSecret(bound.target, bound.remoteId);
+	if (!result) {
+		co_return false;
+	}
+	const auto wipe = gsl::finally([&] {
 		WipeAndClear(result->key);
 		WipeAndClear(result->iv);
-		return std::nullopt;
+	});
+	const auto i = _registeredFiles.find(fileId);
+	if (i == end(_registeredFiles)
+		|| i->second.chatId != bound.chatId
+		|| i->second.target != bound.target
+		|| i->second.remoteId != bound.remoteId
+		|| i->second.secretHash != bound.secretHash
+		|| !fileAccessible(fileId)
+		|| FileSecretHash(*result) != bound.secretHash) {
+		co_return false;
 	}
-	if (result) {
+	if (!_fileSecrets.contains(fileId)) {
 		while (_fileSecrets.size() >= kMaxResidentFileSecrets
 			&& !_fileSecretOrder.empty()) {
 			evictFileSecret(_fileSecretOrder.front());
 		}
-		_fileSecrets.emplace(fileId, *result);
+		_fileSecrets.emplace(fileId, std::move(*result));
 		_fileSecretOrder.push_back(fileId);
 	}
-	return result;
+	co_return true;
 }
 
 std::optional<SecretChatId> Instance::fileSecretChat(uint64 fileId) const {

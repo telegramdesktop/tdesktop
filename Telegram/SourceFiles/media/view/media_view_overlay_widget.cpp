@@ -4867,7 +4867,15 @@ void OverlayWidget::show(OpenRequest request) {
 			}
 		}
 	}
-	if (contextItem && !SecretChats::OpenTimedMedia(contextItem)) {
+	const auto controller = base::make_weak(request.controller());
+	if (contextItem
+		&& !SecretChats::OpenTimedMedia(
+			contextItem,
+			crl::guard(_widget, [=] {
+				if (!request.controller() || controller) {
+					show(request);
+				}
+			}))) {
 		return;
 	}
 	const auto continuing = !story
@@ -8528,7 +8536,13 @@ bool OverlayWidget::moveToEntity(const Entity &entity, int preloadDelta) {
 		return false;
 	}
 	if (const auto item = entity.item) {
-		if (!SecretChats::OpenTimedMedia(item)) {
+		if (!SecretChats::OpenTimedMedia(
+			item,
+			crl::guard(_widget, [=] {
+			if (!isHidden()) {
+				moveToEntity(entity, preloadDelta);
+			}
+		}))) {
 			return false;
 		}
 		setContext(ItemContext{

@@ -4,15 +4,63 @@
 #include "secret_chats/secret_chats_encryption.h"
 #include "storage/details/storage_file_utilities.h"
 #include "storage/storage_account.h"
+#include "storage/storage_secret_chat_context.h"
 
 #include <gsl/gsl>
 
 namespace Storage {
-namespace {
-
-using Collection = details::SecretChatDatabase::Collection;
-
-} // namespace
+bool Account::queueSecretDraft(
+		SecretChatId id,
+		DraftPart part,
+		QByteArray data) {
+	const auto peer = peerFromSecretChat(id);
+	const auto cursor = (part == DraftPart::Cursor);
+	auto &map = cursor ? _draftCursorsMap : _draftsMap;
+	const auto clearing = data.isEmpty();
+	if (clearing && (!map.contains(peer) || !map[peer])) {
+		map[peer] = 0;
+		writeMapQueued();
+	}
+	if (!hasStoredSecretChat(id) || _secretChatsIndexUnreadable) {
+		SecretChats::WipeAndClear(data);
+		return false;
+	}
+	const auto size = size_t(data.size());
+	return secretChatQueue().post(
+		[
+		this,
+		id,
+		peer,
+		cursor,
+		data = std::move(data)
+	]() mutable -> SecretTask<> {
+		const auto wipe = gsl::finally([&] {
+			SecretChats::WipeAndClear(data);
+		});
+		if (!hasStoredSecretChat(id)) {
+			co_return;
+		}
+		if (!co_await secretContext().call(
+				&SecretChatStore::writeDraft,
+				id,
+				cursor,
+				data)) {
+			_draftsNotReadMap.emplace(peer, true);
+			LOG(("SecretChats Error: local draft update failed."));
+			co_return;
+		}
+		auto &entry = _secretChatsMap[id];
+		auto &value = cursor ? entry.cursor : entry.draft;
+		SecretChats::WipeAndClear(value);
+		value = std::move(data);
+		auto &map = cursor ? _draftCursorsMap : _draftsMap;
+		if (const auto i = map.find(peer); i != map.end() && !i->second) {
+			map.erase(i);
+			writeMapQueued();
+		}
+	},
+		size);
+}
 
 bool Account::writeDraftFile(
 		PeerId peer,
@@ -23,27 +71,10 @@ bool Account::writeDraftFile(
 			data.finish();
 			SecretChats::WipeAndClear(data.data);
 		});
-		const auto id = peerToSecretChat(peer);
-		if (!hasStoredSecretChat(id) || _secretChatsIndexUnreadable) {
-			LOG(("SecretChats Error: could not save local draft."));
-			return false;
-		}
-		const auto db = secretChatDatabase();
-		auto payload = data.data.mid(sizeof(quint32));
-		const auto wipe = gsl::finally(
-			[&] { SecretChats::WipeAndClear(payload); });
-		if (!db || !db->put(id.bare, Collection::Draft, int(part), payload)) {
-			LOG(("SecretChats Error: could not save local draft."));
-			return false;
-		}
-		auto &map = (part == DraftPart::Text) ? _draftsMap : _draftCursorsMap;
-		if (const auto i = map.find(peer);
-				i != map.end() && i->second == FileKey(0)) {
-			map.erase(i);
-			_mapChanged = true;
-			writeMap();
-		}
-		return true;
+		return queueSecretDraft(
+			peerToSecretChat(peer),
+			part,
+			data.data.mid(sizeof(quint32)));
 	}
 	auto &map = (part == DraftPart::Text) ? _draftsMap : _draftCursorsMap;
 	auto i = map.find(peer);
@@ -58,39 +89,7 @@ bool Account::writeDraftFile(
 
 bool Account::clearDraftFile(PeerId peer, DraftPart part) {
 	if (peerIsSecretChat(peer)) {
-		const auto id = peerToSecretChat(peer);
-		auto &map = (part == DraftPart::Text) ? _draftsMap : _draftCursorsMap;
-		const auto markPendingClear = [&] {
-			auto i = map.find(peer);
-			const auto legacyKey = (i != map.end())
-				? i->second
-				: FileKey(0);
-			if (legacyKey) {
-				details::ClearKey(legacyKey, _basePath);
-				auto name = _basePath + details::ToFilePart(legacyKey);
-				if (details::KeyAlreadyUsed(name)) {
-					return;
-				}
-			}
-			if (i != map.end()) {
-				i->second = FileKey(0);
-			} else {
-				map.emplace(peer, FileKey(0));
-			}
-			_mapChanged = true;
-			writeMap();
-		};
-		if (!hasStoredSecretChat(id) || _secretChatsIndexUnreadable) {
-			LOG(("SecretChats Error: could not clear local draft."));
-			markPendingClear();
-			return false;
-		}
-		const auto db = secretChatDatabase();
-		if (!db || !db->erase(id.bare, Collection::Draft, int(part))) {
-			LOG(("SecretChats Error: could not clear local draft."));
-			markPendingClear();
-			return false;
-		}
+		return queueSecretDraft(peerToSecretChat(peer), part, {});
 	}
 	auto &map = (part == DraftPart::Text) ? _draftsMap : _draftCursorsMap;
 	if (const auto i = map.find(peer); i != map.end()) {
@@ -126,52 +125,22 @@ bool Account::readDraftFile(
 			i != map.end() && i->second == FileKey(0)) {
 		return false;
 	}
-	const auto db = hasStoredSecretChat(id) && !_secretChatsIndexUnreadable
-		? secretChatDatabase()
-		: nullptr;
-	auto bytes = db
-		? db->get(id.bare, Collection::Draft, int(part))
-		: std::nullopt;
-	if (!bytes || bytes->isEmpty()) {
+	const auto i = _secretChatsMap.find(id);
+	if (_secretChatsIndexUnreadable || i == _secretChatsMap.end()) {
+		return false;
+	}
+	const auto &bytes = (part == DraftPart::Text)
+		? i->second.draft
+		: i->second.cursor;
+	if (bytes.isEmpty()) {
 		return false;
 	}
 	data.version = AppVersion;
-	data.data = std::move(*bytes);
+	data.data = bytes;
 	data.buffer.setBuffer(&data.data);
 	data.buffer.open(QIODevice::ReadOnly);
 	data.stream.setDevice(&data.buffer);
 	data.stream.setVersion(QDataStream::Qt_5_1);
-	return true;
-}
-
-bool Account::migrateSecretDrafts() {
-	for (const auto &[id, entry] : _secretChatsMap) {
-		_draftsNotReadMap.emplace(peerFromSecretChat(id), true);
-	}
-	for (const auto part : { DraftPart::Text, DraftPart::Cursor }) {
-		auto &map = (part == DraftPart::Text) ? _draftsMap : _draftCursorsMap;
-		for (auto i = map.begin(); i != map.end();) {
-			if (!peerIsSecretChat(i->first)) {
-				++i;
-				continue;
-			}
-			const auto id = peerToSecretChat(i->first);
-			if (i->second == FileKey(0)) {
-				if (hasStoredSecretChat(id)
-						&& (!_secretChatDatabase
-							|| !_secretChatDatabase->erase(
-								id.bare,
-								Collection::Draft,
-								int(part)))) {
-					return false;
-				}
-				i = map.erase(i);
-				writeMapDelayed();
-				continue;
-			}
-			++i;
-		}
-	}
 	return true;
 }
 

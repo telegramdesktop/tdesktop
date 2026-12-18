@@ -1,0 +1,351 @@
+#include "storage/storage_account_secret_chats.h"
+
+#include "secret_chats/secret_chats_encryption.h"
+#include "storage/details/storage_file_utilities.h"
+#include "storage/storage_account.h"
+#include "storage/storage_secret_chat_context.h"
+
+namespace Storage {
+namespace {
+
+using SecretChats::Task;
+using Store = SecretChatStore;
+
+} // namespace
+
+SecretChatContext &Account::secretContext() {
+	if (!_secretContext) {
+		_secretContext = std::make_unique<SecretChatContext>(_basePath);
+	}
+	return *_secretContext;
+}
+
+SecretChatQueue &Account::secretChatQueue() {
+	return secretContext().queue;
+}
+
+void Account::cancelSecretChatJobs() {
+	resetSecretChatState(false);
+}
+
+void Account::resetSecretChatState(bool logout) {
+	if (_secretContext || logout) {
+		secretContext().reset(logout);
+		_secretContext.reset();
+	}
+	_secretChatInitialized = false;
+	_secretChatProtection = SecretChatsProtection::Locked;
+	_secretChatExisting = false;
+	_secretChatDeletions = {};
+	_secretChatsMap.clear();
+	_secretChatsTombstones.clear();
+	_secretChatsDhVerified.clear();
+	_secretChatsQts = -1;
+	_secretChatDatabaseVersionUnsupported = false;
+	_secretChatsIndexUnreadable = false;
+	_secretChatTransaction = false;
+	_secretChatRollback = false;
+	_secretChatRefreshIndex = false;
+	_secretChatRefreshDeletions = false;
+}
+
+Task<> Account::openSecretChats() {
+	if (_secretChatInitialized || !_localKey) {
+		co_return;
+	}
+	auto profile = SecretChatProfile{
+		.path = _basePath,
+		.key = _localKey,
+		.generation = readPrefGeneric("secret-chats-database"),
+	};
+	applySecretChatOpening(co_await secretContext().call(
+		&Store::open,
+		std::move(profile)));
+}
+
+void Account::updateSecretChatIndex(SecretChatIndex index) {
+	_secretChatsMap = std::move(index.chats);
+	_secretChatsTombstones = std::move(index.tombstones);
+	_secretChatsDhVerified = std::move(index.dhVerified);
+	_secretChatsQts = index.qts;
+}
+
+void Account::applySecretChatOpening(SecretChatOpening result) {
+	_secretChatInitialized = true;
+	_secretChatExisting = result.existing;
+	_secretChatDatabaseVersionUnsupported = result.incompatible;
+	_secretChatsIndexUnreadable = result.unreadable;
+	_secretChatProtection = result.protection;
+	if (result.unreadable) {
+		return;
+	}
+	updateSecretChatIndex(std::move(result.index));
+	_secretChatDeletions = std::move(result.deletions);
+	for (const auto &[id, entry] : _secretChatsMap) {
+		_draftsNotReadMap.emplace(peerFromSecretChat(id), true);
+	}
+	const auto update = [&](auto &map) {
+		for (auto i = map.begin(); i != map.end();) {
+			if (peerIsSecretChat(i->first)) {
+				i = map.erase(i);
+				writeMapDelayed();
+			} else {
+				++i;
+			}
+		}
+	};
+	update(_draftsMap);
+	update(_draftCursorsMap);
+	if (result.generation != readPrefGeneric("secret-chats-database")) {
+		if (result.generation) {
+			writePrefGeneric("secret-chats-database", *result.generation);
+		} else {
+			clearPref("secret-chats-database");
+		}
+		writePrefs();
+	}
+}
+
+Task<bool> Account::ensureSecretChatStorage() {
+	if (!_secretChatInitialized) {
+		co_await openSecretChats();
+	}
+	if (!_secretChatInitialized || _secretChatsIndexUnreadable) {
+		co_return false;
+	}
+	if (_secretChatProtection == SecretChatsProtection::Locked) {
+		applySecretChatOpening(co_await secretContext().call(
+			&Store::unlock,
+			false));
+	}
+	co_return _secretChatProtection != SecretChatsProtection::Locked;
+}
+
+Task<bool> Account::activateSecretChats() {
+	co_return co_await ensureSecretChatStorage();
+}
+
+bool Account::hasSecretChatDatabase() {
+	return _secretChatExisting
+		|| readPrefGeneric("secret-chats-database").has_value();
+}
+
+Account::SecretChatsProtection Account::secretChatsProtection() {
+	return _secretChatsIndexUnreadable
+		? SecretChatsProtection::Locked
+		: _secretChatProtection;
+}
+
+Task<> Account::retrySecretChatMaster() {
+	co_await openSecretChats();
+	applySecretChatOpening(co_await secretContext().call(
+		&Store::unlock,
+		false));
+}
+
+Task<bool> Account::resetIncompatibleSecretChats() {
+	if (!_secretChatDatabaseVersionUnsupported
+		|| !_secretChatsIndexUnreadable) {
+		co_return false;
+	}
+	applySecretChatOpening(
+		co_await secretContext().call(&Store::unlock, true));
+	co_return !_secretChatsIndexUnreadable;
+}
+
+Task<bool> Account::retryableSecretChatReadError() {
+	co_return co_await secretContext().call(
+		&Store::retryableSecretChatReadError);
+}
+
+std::vector<SecretChatId> Account::secretChatsIds() const {
+	auto result = std::vector<SecretChatId>();
+	result.reserve(_secretChatsMap.size());
+	for (const auto &[id, keys] : _secretChatsMap) {
+		result.push_back(id);
+	}
+	return result;
+}
+
+bool Account::hasStoredSecretChat(SecretChatId id) const {
+	return _secretChatsMap.contains(id);
+}
+
+Task<bool> Account::secretChatTransaction(
+		Fn<Task<bool>()> operation,
+		bool *retryable) {
+	if (_secretChatTransaction) {
+		if (!_secretChatRollback && !co_await operation()) {
+			_secretChatRollback = true;
+		}
+		co_return !_secretChatRollback;
+	}
+	if (!co_await ensureSecretChatStorage()) {
+		if (retryable) {
+			*retryable = co_await retryableSecretChatReadError();
+		}
+		co_return false;
+	}
+	const auto started = co_await secretContext().call(&Store::begin);
+	if (!started.success) {
+		if (retryable) {
+			*retryable = started.retryable;
+		}
+		co_return false;
+	}
+	_secretChatTransaction = true;
+	_secretChatRollback = false;
+	_secretChatRefreshIndex = false;
+	_secretChatRefreshDeletions = false;
+	const auto ok = co_await operation();
+	const auto result = co_await secretContext().call(
+		&Store::finish,
+		ok && !_secretChatRollback);
+	_secretChatTransaction = false;
+	if (result.success) {
+		_secretChatsQts = result.qts;
+		if (_secretChatRefreshIndex || !result.created.empty()) {
+			updateSecretChatIndex(
+				co_await secretContext().call(&Store::index));
+		}
+	} else if (retryable) {
+		*retryable = result.retryable;
+	}
+	if (_secretChatRefreshDeletions) {
+		_secretChatDeletions = co_await secretContext().call(
+			&Store::deletions);
+	}
+	co_return result.success;
+}
+
+Task<bool> Account::commitSecretChatInbound(
+		std::optional<int32> qts,
+		Fn<Task<bool>()> write) {
+	co_return co_await secretChatTransaction([&]() -> Task<bool> {
+		co_return co_await write()
+			&& (!qts || co_await writeSecretChatsQts(*qts));
+	});
+}
+
+Task<bool> Account::writeSecretChatSession(
+		SecretChatId id,
+		const QByteArray &state,
+		const QByteArray &keys) {
+	if (!co_await ensureSecretChatStorage()
+		|| !co_await secretContext().call(
+			&Store::writeSecretChatSession,
+			id,
+			state,
+			keys)) {
+		co_return false;
+	}
+	if (!_secretChatTransaction && !hasStoredSecretChat(id)) {
+		_secretChatsMap.emplace(
+			id,
+			co_await secretContext().call(&Store::chatInfo, id));
+	}
+	co_return true;
+}
+
+Task<bool> Account::writeSecretChatsQts(int32 qts) {
+	if (!co_await ensureSecretChatStorage()
+		|| !co_await secretContext().call(&Store::writeSecretChatsQts, qts)) {
+		co_return false;
+	}
+	if (!_secretChatTransaction) {
+		_secretChatsQts = qts;
+	}
+	co_return true;
+}
+
+Task<bool> Account::enqueueDeferredSecretMessages(
+		const std::vector<DeferredSecretMessage> &messages,
+		std::optional<int32> qts) {
+	if (!co_await ensureSecretChatStorage()
+		|| !co_await secretContext().call(
+			&Store::enqueueDeferredSecretMessages,
+			messages,
+			qts)) {
+		co_return false;
+	}
+	if (!_secretChatTransaction && qts) {
+		_secretChatsQts = *qts;
+	}
+	co_return true;
+}
+
+Task<bool> Account::addSecretChatTombstone(int32 rawId, bool history) {
+	if (!co_await ensureSecretChatStorage()
+		|| !co_await secretContext().call(
+			&Store::addSecretChatTombstone,
+			rawId,
+			history)) {
+		co_return false;
+	}
+	if (_secretChatTransaction) {
+		_secretChatRefreshIndex = true;
+	} else {
+		_secretChatsTombstones[rawId] = history;
+	}
+	co_return true;
+}
+
+Task<> Account::removeSecretChatTombstone(int32 rawId) {
+	if (co_await ensureSecretChatStorage()) {
+		co_await secretContext().call(
+			&Store::removeSecretChatTombstone,
+			rawId);
+		if (_secretChatTransaction) {
+			_secretChatRefreshIndex = true;
+		} else {
+			updateSecretChatIndex(
+				co_await secretContext().call(&Store::index));
+		}
+	}
+}
+
+Task<> Account::setSecretChatsDhVerified(const QByteArray &hash) {
+	if (co_await ensureSecretChatStorage()) {
+		co_await secretContext().call(&Store::setSecretChatsDhVerified, hash);
+		if (_secretChatTransaction) {
+			_secretChatRefreshIndex = true;
+		} else {
+			_secretChatsDhVerified = co_await secretContext().call(
+				&Store::secretChatsDhVerified);
+		}
+	}
+}
+
+QString Account::secretChatMediaCachePath(SecretChatId id) {
+	const auto i = _secretChatsMap.find(id);
+	if (i == _secretChatsMap.end() || !i->second.mediaCache) {
+		return {};
+	}
+	return _basePath
+		+ u"scmedia_"_q
+		+ details::ToFilePart(i->second.mediaCache)
+		+ QChar('/');
+}
+
+EncryptionKey Account::secretChatMediaCacheKey(SecretChatId id) {
+	const auto i = _secretChatsMap.find(id);
+	if (i == _secretChatsMap.end()
+		|| _secretChatsIndexUnreadable
+		|| i->second.key.size() != 64) {
+		return {};
+	}
+	return EncryptionKey(bytes::make_vector(bytes::make_span(i->second.key)));
+}
+
+void Account::removeSecretChatMediaCacheDirsExcept(
+		const std::vector<QString> &except) {
+	if (!secretChatQueue().post([=]() -> Task<> {
+		co_await secretContext().call(
+			&Store::removeSecretChatMediaCacheDirsExcept,
+			except);
+	})) {
+		LOG(("SecretChats Error: cache sweep deferred until reopen."));
+	}
+}
+
+} // namespace Storage

@@ -2202,8 +2202,15 @@ void SessionController::init() {
 	if (session().supportMode()) {
 		session().supportHelper().registerWindow(this);
 	}
-	if (_isPrimary && session().secretChats().takeQuarantinePrompt()) {
-		crl::on_main(this, [=] { SecretChats::ShowLockedBox(this); });
+	if (_isPrimary) {
+		session().secretChats().post([weak = base::make_weak(this)]()
+				-> SecretChats::Task<> {
+			if (weak
+				&& weak->session().secretChats().takeQuarantinePrompt()) {
+				SecretChats::ShowLockedBox(weak.get());
+			}
+			co_return;
+		});
 	}
 	session().data().drawToReplyRequests(
 	) | rpl::on_next([=](Data::DrawToReplyRequest request) {

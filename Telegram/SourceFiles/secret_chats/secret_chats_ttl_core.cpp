@@ -102,14 +102,14 @@ void Scheduler::refused(TimeId now) {
 	_retryAt = now + _delaySeconds;
 }
 
-std::optional<crl::time> Scheduler::nextCheck(
+Task<std::optional<crl::time>> Scheduler::nextCheck(
 		TimeId now,
 		const std::vector<HistoryRecord> &history,
-		const Fn<std::optional<TimeId>(TimeId)> &nextDeadline,
-		const Fn<bool()> &expiredPageEmpty) {
-	auto nearest = nextDeadline(0);
-	if (nearest && ExpiredAt(*nearest, now) && expiredPageEmpty()) {
-		nearest = nextDeadline(now);
+		const Fn<Task<std::optional<TimeId>>(TimeId)> &nextDeadline,
+		const Fn<Task<bool>()> &expiredPageEmpty) {
+	auto nearest = co_await nextDeadline(0);
+	if (nearest && ExpiredAt(*nearest, now) && co_await expiredPageEmpty()) {
+		nearest = co_await nextDeadline(now);
 	}
 	if (!nearest) {
 		nearest = TimeId(0);
@@ -122,7 +122,7 @@ std::optional<crl::time> Scheduler::nextCheck(
 	}
 	if (!*nearest) {
 		resetRetry();
-		return std::nullopt;
+		co_return std::nullopt;
 	}
 	const auto left = (crl::time(*nearest) - crl::time(now)) * 1000;
 	auto delay = std::clamp(left, kMinCheckDelay, kMaxCheckDelay);
@@ -131,23 +131,23 @@ std::optional<crl::time> Scheduler::nextCheck(
 	} else {
 		_retryAt = 0;
 	}
-	return delay;
+	co_return delay;
 }
 
-std::vector<int> Scheduler::expiredIndexes(
+Task<std::vector<int>> Scheduler::expiredIndexes(
 		TimeId now,
 		const std::vector<HistoryRecord> &history,
-		const Fn<std::optional<Deadlines>(TimeId, int64)> &fetch,
-		const Fn<int(int64)> &ensureHead) {
+		const Fn<Task<std::optional<Deadlines>>(TimeId, int64)> &fetch,
+		const Fn<Task<int>(int64)> &ensureHead) {
 	auto result = std::vector<int>();
 	auto expired = std::vector<int64>();
-	const auto ids = fetch(_cursorDeadline, _cursorId);
+	const auto ids = co_await fetch(_cursorDeadline, _cursorId);
 	if (ids) {
 		expired.reserve(std::min(ids->size(), kExpiredBatch));
 		for (const auto [msgId, deadline] : *ids) {
 			_cursorDeadline = deadline;
 			_cursorId = msgId;
-			const auto index = ensureHead(msgId);
+			const auto index = co_await ensureHead(msgId);
 			if (index >= 0
 				&& history[index].msgId == msgId
 				&& ExpiredAt(history[index].destroyAt, now)) {
@@ -165,7 +165,7 @@ std::vector<int> Scheduler::expiredIndexes(
 		}
 		result.reserve(expired.size());
 		for (const auto msgId : expired) {
-			const auto index = ensureHead(msgId);
+			const auto index = co_await ensureHead(msgId);
 			if (index >= 0) {
 				result.push_back(index);
 			}
@@ -183,7 +183,7 @@ std::vector<int> Scheduler::expiredIndexes(
 			}
 		}
 	}
-	return result;
+	co_return result;
 }
 
 } // namespace SecretChats::Ttl

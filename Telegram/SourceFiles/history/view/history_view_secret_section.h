@@ -241,6 +241,7 @@ private:
 	object_ptr<Ui::PlainShadow> _topBarShadow;
 	std::unique_ptr<ComposeControls> _composeControls;
 	std::unique_ptr<ComposeSearch> _composeSearch;
+	bool _sendingText = false;
 	std::unique_ptr<Ui::FlatButton> _deleteChat;
 	std::unique_ptr<EmptyPainter> _emptyPainter;
 	std::unique_ptr<Ui::ElasticScroll> _scroll;

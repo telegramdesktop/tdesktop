@@ -28,7 +28,7 @@ namespace SecretChats {
 using ChatHelpers::BuildWrapper;
 using ChatHelpers::RecordEntities;
 
-std::optional<FullMsgId> Chat::sendFile(
+Task<std::optional<FullMsgId>> Chat::sendFile(
 		uint64 fileId,
 		int32 fingerprint,
 		const SecretApi::MTPDecryptedMessageMedia &media,
@@ -40,10 +40,12 @@ std::optional<FullMsgId> Chat::sendFile(
 	Expects(_state.state == State::Ready);
 
 	const auto randomId = allocateRandomId();
-	const auto msgId = ++_state.lastMsgId;
+	auto state = _state;
+	const auto wipeState = gsl::finally([&] { WipeState(state); });
+	const auto msgId = ++state.lastMsgId;
 	const auto date = base::unixtime::now();
 	const auto ttl = (ttlOverride > 0) ? ttlOverride : _state.ttl;
-	const auto replyToRandomId = replyRandomIdFor(replyTo);
+	const auto replyToRandomId = co_await replyRandomIdFor(replyTo);
 	const auto entities = EntitiesToSecret(
 		caption.entities,
 		entityLayer());
@@ -60,11 +62,16 @@ std::optional<FullMsgId> Chat::sendFile(
 		.groupedId = groupedId,
 		.replyToRandomId = replyToRandomId,
 	};
-	if (!logAppend(record)) {
+	const auto saved = co_await session().local().secretChatTransaction(
+		[&]() -> Task<bool> {
+			co_return co_await logAppend(record)
+				&& co_await _owner->saveState(state);
+		});
+	if (!saved) {
 		WipeRecord(record);
-		--_state.lastMsgId;
-		return std::nullopt;
+		co_return std::nullopt;
 	}
+	std::swap(_state, state);
 	rememberItem(randomId, msgId);
 	_history.push_back(std::move(record));
 	addLocalFileItem(_history.back(), caption, preview);
@@ -82,13 +89,13 @@ std::optional<FullMsgId> Chat::sendFile(
 		.groupedId = groupedId,
 		.replyToRandomId = replyToRandomId,
 	};
-	return FullMsgId{ _peer->id, MsgId(msgId) };
+	co_return FullMsgId{ _peer->id, MsgId(msgId) };
 }
 
-void Chat::sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info) {
+Task<> Chat::sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info) {
 	const auto i = _pendingUploads.find(msgId);
 	if (i == end(_pendingUploads) || i->second.parts) {
-		return;
+		co_return;
 	}
 	auto &pending = i->second;
 	info.file.match([&](const MTPDinputFile &data) {
@@ -101,13 +108,13 @@ void Chat::sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info) {
 			).arg(_state.rawId));
 	});
 	if (pending.parts > 0) {
-		enqueueUploadedFile(msgId);
+		co_await enqueueUploadedFile(msgId);
 	} else {
-		failUploadedFile(msgId);
+		co_await failUploadedFile(msgId);
 	}
 }
 
-bool Chat::retryUploadedFiles() {
+Task<bool> Chat::retryUploadedFiles() {
 	auto ready = std::vector<int64>();
 	for (const auto &[id, pending] : _pendingUploads) {
 		if (pending.parts) {
@@ -116,27 +123,27 @@ bool Chat::retryUploadedFiles() {
 	}
 	auto advanced = false;
 	for (const auto id : ready) {
-		advanced |= enqueueUploadedFile(id);
+		advanced |= co_await enqueueUploadedFile(id);
 	}
-	return advanced;
+	co_return advanced;
 }
 
-bool Chat::enqueueUploadedFile(int64 msgId) {
+Task<bool> Chat::enqueueUploadedFile(int64 msgId) {
 	const auto i = _pendingUploads.find(msgId);
 	if (i == end(_pendingUploads)) {
-		return false;
+		co_return false;
 	} else if (_state.state != State::Ready
 		|| !recordAccessible(MsgId(msgId))) {
 		forgetPendingUpload(msgId);
-		return false;
+		co_return false;
 	}
 	const auto &pending = i->second;
 	const auto media = ParseMedia(pending.mediaTl);
 	if (!media) {
 		LOG(("SecretChats Error: lost media for upload in chat %1."
 			).arg(_state.rawId));
-		failUploadedFile(msgId);
-		return false;
+		co_await failUploadedFile(msgId);
+		co_return false;
 	}
 	const auto entities = ParseEntities(pending.entitiesTl);
 	using Flag = SecretApi::MTPDdecryptedMessage::Flag;
@@ -155,10 +162,19 @@ bool Chat::enqueueUploadedFile(int64 msgId) {
 		MTPstring(),
 		MTP_long(pending.replyToRandomId),
 		MTP_long(pending.groupedId));
-	const auto enqueue = [&] {
+	const auto enqueue = [&, randomId = pending.randomId]() -> Task<bool> {
+		const auto current = _pendingUploads.find(msgId);
+		if (current == end(_pendingUploads)
+			|| current->second.randomId != randomId
+			|| !current->second.parts
+			|| _state.state != State::Ready
+			|| !recordAccessible(MsgId(msgId))) {
+			co_return false;
+		}
+		const auto &pending = current->second;
 		const auto seq = _state.outSeqNo;
 		auto wrapper = BuildWrapper(_state, message);
-		return enqueueAndSend({
+		co_return co_await enqueueAndSend({
 			.seq = seq,
 			.randomId = pending.randomId,
 			.msgId = msgId,
@@ -173,27 +189,27 @@ bool Chat::enqueueUploadedFile(int64 msgId) {
 		});
 	};
 	auto retryable = false;
-	if (commitProtocolState(enqueue, &retryable)) {
+	if (co_await commitProtocolState(enqueue, &retryable)) {
 		forgetPendingUpload(msgId);
-		return true;
+		co_return true;
 	} else if (retryable) {
 		_owner->scheduleChatStorageRetry(id());
 	} else {
-		failUploadedFile(msgId);
+		co_await failUploadedFile(msgId);
 	}
-	return false;
+	co_return false;
 }
 
-void Chat::applySentFile(
+Task<> Chat::applySentFile(
 		uint64 randomId,
 		TimeId date,
 		const MTPEncryptedFile &file) {
 	if (file.type() == mtpc_encryptedFileEmpty) {
-		finishSent(randomId, EnvelopeFile());
-		return;
+		co_await finishSent(randomId, EnvelopeFile());
+		co_return;
 	}
 	const auto &data = file.c_encryptedFile();
-	finishSent(
+	co_await finishSent(
 		randomId,
 		EnvelopeFile{
 			.id = data.vid().v,
@@ -204,8 +220,8 @@ void Chat::applySentFile(
 		});
 }
 
-void Chat::dropSendingMedia(int64 msgId, bool storageRemoved) {
-	const auto index = ensureHead(msgId);
+Task<> Chat::dropSendingMedia(int64 msgId, bool storageRemoved) {
+	const auto index = co_await ensureHead(msgId);
 	if (const auto item = session().data().message(
 		_peer->id,
 		MsgId(
@@ -215,15 +231,17 @@ void Chat::dropSendingMedia(int64 msgId, bool storageRemoved) {
 		}
 	}
 	if (index >= 0) {
-		ensurePayloadAt(index);
+		co_await ensurePayloadAt(index);
 	}
-	if (!storageRemoved && !_owner->removeHistoryRecords(id(), { msgId })) {
+	if (!storageRemoved
+		&& !co_await _owner->removeHistoryRecords(id(), { msgId })) {
 		_pendingRecordRemovals.emplace(msgId);
 		_owner->scheduleChatStorageRetry(id());
-		return;
+		co_return;
 	}
 	if (index >= 0) {
 		auto &record = _history[index];
+		_previewDeadlines.remove(record.msgId);
 		_randomIdToMsgId.remove(record.randomId);
 		scrubRecordMedia(record);
 		WipeRecord(record);
@@ -232,25 +250,25 @@ void Chat::dropSendingMedia(int64 msgId, bool storageRemoved) {
 	invalidateSearchCache();
 }
 
-void Chat::rememberVerifiedSticker(
+Task<> Chat::rememberVerifiedSticker(
 		Storage::details::DeletionTarget target,
 		not_null<DocumentData*> document,
 		const QString &shortName) {
-	const auto index = ensureHead(target.msgId);
+	const auto index = co_await ensureHead(target.msgId);
 	if (index < 0 || _history[index].randomId != target.randomId
 		|| !recordAccessible(MsgId(target.msgId))) {
-		return;
+		co_return;
 	}
-	ensurePayloadAt(index);
+	co_await ensurePayloadAt(index);
 	auto &record = _history[index];
 	if (record.externalStickerVerified || record.payloadUnreadable) {
-		return;
+		co_return;
 	}
 	if (const auto media = BuildExternalDocument(document, shortName)) {
 		auto updated = record;
 		updated.mediaTl = SerializeMedia(*media, document->fileReference());
 		updated.externalStickerVerified = true;
-		if (writeRecord(updated, true)) {
+		if (co_await writeRecord(updated, true)) {
 			record = std::move(updated);
 		}
 	}

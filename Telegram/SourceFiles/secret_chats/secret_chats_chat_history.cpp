@@ -64,17 +64,17 @@ void ApplyHistoryPayload(HistoryRecord &record, const QByteArray &payload) {
 
 } // namespace
 
-std::optional<FileSecret> Chat::readFileSecret(
+Task<std::optional<FileSecret>> Chat::readFileSecret(
 		Storage::details::DeletionTarget target,
 		uint64 remoteId) const {
-	auto record = readHead(target.msgId);
+	auto record = co_await readHead(target.msgId);
 	if (!record
 		|| record->randomId != target.randomId
 		|| ExpiredAt(record->destroyAt, base::unixtime::now())
-		|| session().local().secretChatRecordDenied(id(), target.msgId)) {
-		return std::nullopt;
+		|| hidden(target.msgId)) {
+		co_return std::nullopt;
 	}
-	auto payloads = _owner->loadHistoryPayloads(
+	auto payloads = co_await _owner->loadHistoryPayloads(
 		id(),
 		{{
 		target.msgId,
@@ -85,7 +85,7 @@ std::optional<FileSecret> Chat::readFileSecret(
 		},
 	}});
 	if (!payloads || payloads->empty()) {
-		return std::nullopt;
+		co_return std::nullopt;
 	}
 	const auto wipe = gsl::finally([&] {
 		WipeRecord(*record);
@@ -93,44 +93,94 @@ std::optional<FileSecret> Chat::readFileSecret(
 			WipeAndClear(payload);
 		}
 	});
+	if (hidden(target.msgId)
+		|| ExpiredAt(record->destroyAt, base::unixtime::now())) {
+		co_return std::nullopt;
+	}
 	ApplyHistoryPayload(*record, payloads->front());
 	if (record->payloadUnreadable
 		|| !record->file.valid()
 		|| record->file.id != remoteId) {
-		return std::nullopt;
+		co_return std::nullopt;
 	}
 	const auto media = ParseMedia(record->mediaTl);
 	auto fields = media ? ReadFileFields(*media) : std::nullopt;
 	if (!fields) {
-		return std::nullopt;
+		co_return std::nullopt;
 	}
-	return FileSecret{
+	co_return FileSecret{
 		.key = std::move(fields->key),
 		.iv = std::move(fields->iv),
 		.size = fields->size,
 	};
 }
 
-void Chat::ensurePayloadAt(int index) {
-	ensurePayloads(index, index);
+Task<bool> Chat::loadWindowPayloads(std::vector<HistoryRecord> &heads) {
+	using Request = std::pair<int64, Storage::details::SecretChatLogLocation>;
+	auto requests = std::vector<Request>();
+	auto slots = std::vector<int>();
+	for (auto i = 0; i != int(heads.size()); ++i) {
+		auto &record = heads[i];
+		if (hidden(record.msgId)
+			|| ExpiredAt(record.destroyAt, base::unixtime::now())) {
+			continue;
+		}
+		const auto cached = cachedHead(record.msgId);
+		if (cached
+			&& cached->payloadLoaded
+			&& record.randomId == cached->randomId
+			&& record.payloadMac == cached->payloadMac) {
+			record = *cached;
+		} else if (!ExpiredAt(record.destroyAt, base::unixtime::now())) {
+			requests.emplace_back(
+				record.msgId,
+				Request::second_type{
+					.offset = record.payloadOffset,
+					.seq = record.payloadSeq,
+					.mac = record.payloadMac,
+				});
+			slots.push_back(i);
+		}
+	}
+	if (requests.empty()) {
+		co_return true;
+	}
+	auto payloads = co_await _owner->loadHistoryPayloads(id(), requests);
+	if (!payloads) {
+		co_return false;
+	}
+	for (auto i = 0; i != int(slots.size()); ++i) {
+		auto &record = heads[slots[i]];
+		auto &bytes = (*payloads)[i];
+		if (!ExpiredAt(record.destroyAt, base::unixtime::now())
+			&& !hidden(record.msgId)) {
+			ApplyHistoryPayload(record, bytes);
+		}
+		WipeAndClear(bytes);
+	}
+	co_return true;
 }
 
-void Chat::ensurePayloads(int from, int till) {
+Task<> Chat::ensurePayloadAt(int index) {
+	co_await ensurePayloads(index, index);
+}
+
+Task<> Chat::ensurePayloads(int from, int till) {
 	const auto total = int(_history.size());
 	from = std::max(from, 0);
 	till = std::min(till, total - 1);
 	if (from > till) {
-		return;
+		co_return;
 	}
 	auto indexes = std::vector<int>();
 	indexes.reserve(till - from + 1);
 	for (auto i = from; i <= till; ++i) {
 		indexes.push_back(i);
 	}
-	ensurePayloadsAt(indexes);
+	co_await ensurePayloadsAt(indexes);
 }
 
-void Chat::ensureExpiredMediaFiles(const std::vector<int> &indexes) {
+Task<> Chat::ensureExpiredMediaFiles(const std::vector<int> &indexes) {
 	auto requests = std::vector<std::pair<
 		int64,
 		Storage::details::SecretChatLogLocation>>();
@@ -159,13 +209,13 @@ void Chat::ensureExpiredMediaFiles(const std::vector<int> &indexes) {
 		wanted.push_back(index);
 	}
 	if (requests.empty()) {
-		return;
+		co_return;
 	}
-	auto payloads = _owner->loadHistoryPayloads(id(), requests);
+	auto payloads = co_await _owner->loadHistoryPayloads(id(), requests);
 	if (!payloads) {
 		LOG(("SecretChats Error: could not read payloads of chat %1."
 			).arg(_state.rawId));
-		return;
+		co_return;
 	}
 	for (auto j = 0; j != int(wanted.size()); ++j) {
 		auto &record = _history[wanted[j]];
@@ -183,11 +233,11 @@ void Chat::ensureExpiredMediaFiles(const std::vector<int> &indexes) {
 	}
 }
 
-void Chat::ensureExpiredMediaFile(int index) {
-	ensureExpiredMediaFiles({ index });
+Task<> Chat::ensureExpiredMediaFile(int index) {
+	co_await ensureExpiredMediaFiles({ index });
 }
 
-void Chat::ensurePayloadsAt(
+Task<> Chat::ensurePayloadsAt(
 		const std::vector<int> &indexes) {
 	constexpr auto kBatch = 256;
 	auto requests = std::vector<std::pair<
@@ -196,23 +246,23 @@ void Chat::ensurePayloadsAt(
 	auto wanted = std::vector<int>();
 	requests.reserve(std::min(kBatch, int(indexes.size())));
 	wanted.reserve(std::min(kBatch, int(indexes.size())));
-	const auto flush = [&]() -> bool {
+	const auto flush = [&]() -> Task<bool> {
 		if (requests.empty()) {
-			return true;
+			co_return true;
 		}
 		auto batch = std::exchange(requests, {});
 		auto batchIndexes = std::exchange(wanted, {});
-		auto payloads = _owner->loadHistoryPayloads(id(), batch);
+		auto payloads = co_await _owner->loadHistoryPayloads(id(), batch);
 		if (!payloads) {
 			LOG(("SecretChats Error: could not read payloads of chat %1."
 				).arg(_state.rawId));
-			return false;
+			co_return false;
 		}
 		applyPayloads(batchIndexes, *payloads);
 		for (auto &payload : *payloads) {
 			WipeAndClear(payload);
 		}
-		return true;
+		co_return true;
 	};
 	for (const auto index : indexes) {
 		if (index < 0 || index >= int(_history.size())) {
@@ -236,11 +286,11 @@ void Chat::ensurePayloadsAt(
 			},
 		});
 		wanted.push_back(index);
-		if (int(requests.size()) == kBatch && !flush()) {
-			return;
+		if (int(requests.size()) == kBatch && !co_await flush()) {
+			co_return;
 		}
 	}
-	(void)flush();
+	co_await flush();
 }
 
 void Chat::applyPayloads(
@@ -272,7 +322,7 @@ void Chat::applyPayloads(
 	}
 }
 
-bool Chat::collectReadDeadlines(
+Task<bool> Chat::collectReadDeadlines(
 		const std::vector<HistoryRecord> &heads,
 		TimeId readAt,
 		bool outbound,
@@ -313,11 +363,11 @@ bool Chat::collectReadDeadlines(
 		wanted.push_back(i);
 	}
 	if (requests.empty()) {
-		return true;
+		co_return true;
 	}
-	auto payloads = _owner->loadHistoryPayloads(id(), requests);
+	auto payloads = co_await _owner->loadHistoryPayloads(id(), requests);
 	if (!payloads) {
-		return false;
+		co_return false;
 	}
 	const auto wipe = gsl::finally([&] {
 		for (auto &payload : *payloads) {
@@ -338,7 +388,7 @@ bool Chat::collectReadDeadlines(
 		}
 		append(record);
 	}
-	return true;
+	co_return true;
 }
 
 void Chat::unloadPayloadAt(int index) {
@@ -360,16 +410,16 @@ void Chat::unloadPayloads() {
 	}
 }
 
-bool Chat::writeHead(const HistoryRecord &record) {
-	return _owner->writeHead(
+Task<bool> Chat::writeHead(const HistoryRecord &record) {
+	co_return co_await _owner->writeHead(
 		id(),
 		record.msgId,
 		SerializeHead(record));
 }
 
-bool Chat::writeRecord(HistoryRecord &record, bool update) {
+Task<bool> Chat::writeRecord(HistoryRecord &record, bool update) {
 	if (record.payloadUnreadable) {
-		return false;
+		co_return false;
 	}
 	RefreshMediaFlags(record);
 	auto folded = Searchable(record, base::unixtime::now())
@@ -382,28 +432,28 @@ bool Chat::writeRecord(HistoryRecord &record, bool update) {
 	});
 	auto location
 		= std::optional<Storage::details::SecretChatLogLocation>();
-	const auto saved = session().local().secretChatTransaction(
-		[&] {
-		location = _owner->writeHistoryPayload(
+	const auto saved = co_await session().local().secretChatTransaction(
+		[&]() -> Task<bool> {
+		location = co_await _owner->writeHistoryPayload(
 			id(),
 			record.msgId,
 			plain,
 			update);
 		if (!location
 			|| SearchInjectPoint("payload-slot")
-			|| !session().local().indexSecretChatMessage(
+			|| !co_await session().local().indexSecretChatMessage(
 				id(),
 				record.msgId,
 				folded)
 			|| SearchInjectPoint("slot-head")) {
-			return false;
+			co_return false;
 		}
 		auto head = record;
 		head.payloadLoaded = true;
 		head.payloadOffset = location->offset;
 		head.payloadSeq = location->seq;
 		head.payloadMac = location->mac;
-		return writeHead(head);
+		co_return co_await writeHead(head);
 	});
 	if (saved) {
 		record.payloadLoaded = true;
@@ -413,21 +463,23 @@ bool Chat::writeRecord(HistoryRecord &record, bool update) {
 		record.expiredMediaAttempted = false;
 		invalidateSearchCache();
 	}
-	return saved;
+	co_return saved;
 }
 
 auto Chat::queryHeads(HeadQuery query) const
--> std::optional<std::vector<HistoryRecord>> {
-	const auto rows = session().local().querySecretChatHeads(id(), query);
+-> Task<std::optional<std::vector<HistoryRecord>>> {
+	const auto rows = co_await session().local().querySecretChatHeads(
+		id(),
+		query);
 	if (!rows) {
-		return std::nullopt;
+		co_return std::nullopt;
 	}
 	auto result = std::vector<HistoryRecord>();
 	result.reserve(rows->size());
 	for (const auto &row : *rows) {
 		auto record = DeserializeHead(row.value);
 		if (!record || record->msgId != row.id) {
-			return std::nullopt;
+			co_return std::nullopt;
 		}
 		record->unread = !record->out
 			&& !record->ttlChange
@@ -435,12 +487,16 @@ auto Chat::queryHeads(HeadQuery query) const
 			&& record->msgId > _state.inboxReadTillId;
 		result.push_back(std::move(*record));
 	}
-	return result;
+	co_return result;
 }
 
-std::optional<HistoryRecord> Chat::readHead(int64 msgId) const {
-	auto rows = queryHeads({ .first = msgId, .last = msgId, .limit = 1 });
-	return (rows && !rows->empty())
+Task<std::optional<HistoryRecord>> Chat::readHead(int64 msgId) const {
+	auto rows = co_await queryHeads({
+		.first = msgId,
+		.last = msgId,
+		.limit = 1,
+	});
+	co_return (rows && !rows->empty())
 		? std::make_optional(std::move(rows->front()))
 		: std::nullopt;
 }
@@ -482,25 +538,26 @@ int Chat::cacheHead(HistoryRecord record) {
 	return index;
 }
 
-int Chat::ensureHead(int64 msgId) {
+Task<int> Chat::ensureHead(int64 msgId) {
 	if (const auto cached = cachedHead(msgId)) {
-		return int(cached - _history.data());
-	} else if (auto record = readHead(msgId)) {
-		return cacheHead(std::move(*record));
+		co_return int(cached - _history.data());
+	} else if (auto record = co_await readHead(msgId)) {
+		co_return cacheHead(std::move(*record));
 	}
-	return -1;
+	co_return -1;
 }
 
 bool Chat::recordMatches(int64 msgId, uint64 randomId) const {
 	if (const auto cached = cachedHead(msgId)) {
 		return cached->randomId == randomId;
 	}
-	const auto record = readHead(msgId);
-	return record && record->randomId == randomId;
+	return false;
 }
 
-int Chat::totalHistoryCount() const {
-	return session().local().countSecretChatHeads(id(), {}).value_or(0);
+Task<int> Chat::totalHistoryCount() const {
+	co_return (co_await session().local().countSecretChatHeads(
+		id(),
+		{})).value_or(0);
 }
 
 void Chat::updateUnreadFlags() {
@@ -512,12 +569,12 @@ void Chat::updateUnreadFlags() {
 	}
 }
 
-void Chat::loadHistoryRecords() {
+Task<> Chat::loadHistoryRecords() {
 	if (_historyLoading) {
-		return;
+		co_return;
 	}
 	if (!_state.inboxReadKnown) {
-		const auto read = queryHeads({
+		const auto read = co_await queryHeads({
 			.filter = HeadFilter::StoredRead,
 			.limit = 1,
 			.newestFirst = true,
@@ -525,25 +582,25 @@ void Chat::loadHistoryRecords() {
 		if (read && !read->empty()) {
 			_state.inboxReadTillId = read->front().msgId;
 			_state.inboxReadKnown = true;
-			persist();
+			co_await persist();
 		}
 	}
 	_historyLoading = true;
 	_historyLoadFirst = 1;
-	continueHistoryLoad();
+	co_await continueHistoryLoad();
 }
 
-void Chat::continueHistoryLoad() {
+Task<> Chat::continueHistoryLoad() {
 	constexpr auto kPageLimit = 1024;
 	constexpr auto kChunkLimit = 256;
-	auto unfinished = queryHeads({
+	auto unfinished = co_await queryHeads({
 		.filter = HeadFilter::UnfinishedUpload,
 		.first = _historyLoadFirst,
 		.limit = kPageLimit,
 	});
 	if (!unfinished || unfinished->empty()) {
 		_historyLoading = false;
-		return;
+		co_return;
 	}
 	const auto pageSize = int(unfinished->size());
 	auto outboxIds = base::flat_set<int64>();
@@ -596,8 +653,8 @@ void Chat::continueHistoryLoad() {
 				payloadIndexes.push_back(int(cached - _history.data()));
 			}
 		}
-		ensurePayloadsAt(payloadIndexes);
-		if (!_owner->removeHistoryRecords(id(), msgIds)) {
+		co_await ensurePayloadsAt(payloadIndexes);
+		if (!co_await _owner->removeHistoryRecords(id(), msgIds)) {
 			for (const auto msgId : msgIds) {
 				_pendingRecordRemovals.emplace(msgId);
 			}
@@ -614,6 +671,7 @@ void Chat::continueHistoryLoad() {
 			ranges::sort(cachedIndexes);
 			for (auto n = int(cachedIndexes.size()); n > 0; --n) {
 				auto &record = _history[cachedIndexes[n - 1]];
+				_previewDeadlines.remove(record.msgId);
 				_randomIdToMsgId.remove(record.randomId);
 				scrubRecordMedia(record);
 				WipeRecord(record);
@@ -631,29 +689,29 @@ void Chat::continueHistoryLoad() {
 	}
 	if (examinedAll && pageSize < kPageLimit) {
 		_historyLoading = false;
-		return;
+		co_return;
 	}
 	_historyLoadFirst = examinedLast + 1;
 	crl::on_main([weak = base::make_weak(this)] {
 		if (weak) {
-			weak->continueHistoryLoad();
+			weak->post([=] { return weak->continueHistoryLoad(); });
 		}
 	});
 }
 
-void Chat::loadAllHeadsForTest() {
+Task<> Chat::loadAllHeadsForTest() {
 	if (_allHeadsForTest) {
-		return;
+		co_return;
 	}
 	constexpr auto kPageLimit = 1024;
 	auto first = int64(1);
 	while (true) {
-		auto heads = queryHeads({
+		auto heads = co_await queryHeads({
 			.first = first,
 			.limit = kPageLimit,
 		});
 		if (!heads) {
-			return;
+			co_return;
 		} else if (heads->empty()) {
 			break;
 		}
@@ -670,8 +728,8 @@ std::vector<HistoryRecord> Chat::records() const {
 	return _history;
 }
 
-void Chat::loadAllPayloadsForTest() {
-	loadAllHeadsForTest();
+Task<> Chat::loadAllPayloadsForTest() {
+	co_await loadAllHeadsForTest();
 	constexpr auto kChunk = 256;
 	for (auto lo = 0; lo < int(_history.size()); lo += kChunk) {
 		const auto hi = std::min(
@@ -679,7 +737,7 @@ void Chat::loadAllPayloadsForTest() {
 			int(
 			_history.size()))
 			- 1;
-		ensurePayloads(lo, hi);
+		co_await ensurePayloads(lo, hi);
 	}
 }
 
@@ -689,11 +747,12 @@ void Chat::unloadAllPayloadsForTest() {
 }
 
 auto Chat::recordPreviews(const std::vector<MsgId> &msgIds)
--> std::vector<RecordPreview> {
+-> Task<std::vector<RecordPreview>> {
 	struct Pending {
 		int index = 0;
 		HistoryRecord record;
 	};
+	const auto valid = viewGuard();
 	auto result = std::vector<RecordPreview>(msgIds.size());
 	auto deadlines = std::vector<TimeId>(msgIds.size(), 0);
 	auto pending = std::vector<Pending>();
@@ -701,7 +760,7 @@ auto Chat::recordPreviews(const std::vector<MsgId> &msgIds)
 	const auto now = base::unixtime::now();
 	for (auto i = 0; i != int(msgIds.size()); ++i) {
 		const auto msgId = msgIds[i].bare;
-		if (session().local().secretChatRecordDenied(id(), msgId)) {
+		if (hidden(msgId)) {
 			continue;
 		}
 		const auto cached = cachedHead(msgId);
@@ -732,7 +791,7 @@ auto Chat::recordPreviews(const std::vector<MsgId> &msgIds)
 		}
 		auto record = cached
 			? std::make_optional(*cached)
-			: readHead(msgId);
+			: co_await readHead(msgId);
 		if (!record || ExpiredAt(record->destroyAt, now)) {
 			continue;
 		}
@@ -757,7 +816,7 @@ auto Chat::recordPreviews(const std::vector<MsgId> &msgIds)
 				},
 			});
 		}
-		auto payloads = _owner->loadHistoryPayloads(id(), requests);
+		auto payloads = co_await _owner->loadHistoryPayloads(id(), requests);
 		if (!payloads) {
 			LOG(("SecretChats Error: could not read payloads of chat %1."
 				).arg(_state.rawId));
@@ -795,13 +854,29 @@ auto Chat::recordPreviews(const std::vector<MsgId> &msgIds)
 		result[index] = result[source];
 		deadlines[index] = deadlines[source];
 	}
+	for (auto i = _previewDeadlines.begin(); i != _previewDeadlines.end();) {
+		i = i->second.expired() ? _previewDeadlines.erase(i) : std::next(i);
+	}
 	for (auto i = 0; i != int(result.size()); ++i) {
-		if (ExpiredAt(deadlines[i], base::unixtime::now())) {
+		const auto msgId = msgIds[i].bare;
+		if (!valid()
+			|| ExpiredAt(deadlines[i], base::unixtime::now())
+			|| hidden(msgId)) {
 			WipeAndClear(result[i].text);
 			result[i] = {};
+		} else if (result[i].valid) {
+			auto &weak = _previewDeadlines[msgId];
+			auto strong = weak.lock();
+			if (!strong) {
+				strong = std::make_shared<TimeId>(deadlines[i]);
+				weak = strong;
+			} else {
+				updatePreviewDeadline(msgId, deadlines[i]);
+			}
+			result[i].deadline = std::move(strong);
 		}
 	}
-	return result;
+	co_return result;
 }
 
 } // namespace SecretChats

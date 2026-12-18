@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_deletion.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_inbound_core.h"
+#include "secret_chats/secret_chats_task.h"
 #include "storage/details/storage_secret_chat_records.h"
 
 #include <deque>
@@ -51,7 +52,9 @@ class Chat;
 class StickerSets;
 struct ChatState;
 
-bool OpenTimedMedia(not_null<HistoryItem*> item);
+bool OpenTimedMedia(
+	not_null<HistoryItem*> item,
+	Fn<void()> ready = nullptr);
 [[nodiscard]] int32 TimedMediaTtl(not_null<HistoryItem*> item);
 
 [[nodiscard]] QString LogoutWarningText(Main::Session *session);
@@ -72,25 +75,31 @@ public:
 	}
 
 	void restore();
-	[[nodiscard]] bool retryLocked();
+	void shutdown();
+	void post(FnMut<Task<>()> action, size_t bytes = 0);
+	[[nodiscard]] bool enqueue(FnMut<Task<>()> action, size_t bytes = 0);
+	[[nodiscard]] bool loading() const {
+		return _loading;
+	}
+	[[nodiscard]] Task<bool> retryLocked();
 	[[nodiscard]] bool takeQuarantinePrompt();
 
-	void startChat(
+	Task<> startChat(
 		not_null<UserData*> user,
 		Fn<void(not_null<SecretChatData*>)> done,
 		Fn<void(const QString &)> fail);
-	void discard(not_null<SecretChatData*> peer, bool deleteHistory);
-	void deleteChat(not_null<SecretChatData*> peer, bool revokeHistory);
+	Task<> discard(not_null<SecretChatData*> peer, bool deleteHistory);
+	Task<> deleteChat(not_null<SecretChatData*> peer, bool revokeHistory);
 
 	[[nodiscard]] StickerSets &stickerSets() const {
 		return *_stickerSets;
 	}
 
-	[[nodiscard]] bool sendText(
+	[[nodiscard]] Task<bool> sendText(
 		not_null<SecretChatData*> peer,
 		TextWithEntities text,
 		MsgId replyTo);
-	void sendFile(
+	Task<> sendFile(
 		not_null<SecretChatData*> peer,
 		std::shared_ptr<FilePrepareResult> file);
 	void sendSticker(
@@ -106,62 +115,73 @@ public:
 		not_null<DocumentData*> document,
 		TextWithTags caption,
 		MsgId replyTo);
-	void sendUploadedFile(
+	Task<> sendUploadedFile(
 		FullMsgId localId,
 		const Api::RemoteFileInfo &info);
-	void failUploadedFile(FullMsgId localId);
-	Storage::DeletionResult deleteMessages(
+	Task<> failUploadedFile(FullMsgId localId);
+	void requestDeletion(
+		not_null<SecretChatData*> peer,
+		const std::vector<int64> &ids,
+		Fn<void(bool)> done);
+	Task<Storage::DeletionResult> deleteMessages(
 		not_null<SecretChatData*> peer,
 		const std::vector<int64> &msgIds);
-	void finishDeletion(
+	Task<> finishDeletion(
 		Storage::DeletionResult result,
 		bool userDeletion = false);
 	void scheduleDeletionRetry();
 	[[nodiscard]] bool recordAccessible(
 		SecretChatId id,
 		MsgId msgId) const;
-	bool clearHistory(not_null<SecretChatData*> peer, bool revoke);
-	void setTTL(not_null<SecretChatData*> peer, int32 ttl);
+	Task<bool> clearHistory(not_null<SecretChatData*> peer, bool revoke);
+	Task<> setTTL(not_null<SecretChatData*> peer, int32 ttl);
 
-	void readHistory(not_null<SecretChatData*> peer);
+	Task<> readHistory(
+		not_null<SecretChatData*> peer,
+		TimeId observed = 0);
 	void readHistoryTill(
 		not_null<SecretChatData*> peer,
 		not_null<HistoryItem*> till);
-	Data::MessagesSlice materializeAround(
+	Task<Data::MessagesSlice> materializeAround(
 		not_null<SecretChatData*> peer,
 		MsgId around,
 		int before,
-		int after);
+		int after,
+		Fn<bool()> valid = nullptr);
 	[[nodiscard]] bool replacingHistoryWindow(
 		not_null<SecretChatData*> peer) const;
-	[[nodiscard]] MsgId firstUnreadMsgId(
+	[[nodiscard]] Task<MsgId> firstUnreadMsgId(
 		not_null<SecretChatData*> peer) const;
-	bool openTimedMedia(not_null<SecretChatData*> peer, MsgId msgId);
+	Task<bool> openTimedMedia(not_null<SecretChatData*> peer, MsgId msgId);
 
 	void sendTyping(not_null<SecretChatData*> peer, bool typing);
 
-	void handleUpdate(const MTPDupdateEncryption &data);
-	void handleUpdate(const MTPDupdateNewEncryptedMessage &data);
-	void handleUpdate(const MTPDupdateEncryptedChatTyping &data);
-	void handleUpdate(const MTPDupdateEncryptedMessagesRead &data);
+	Task<> handleUpdate(const MTPDupdateEncryption &data);
+	Task<> handleUpdate(const MTPDupdateNewEncryptedMessage &data);
+	Task<> handleUpdate(const MTPDupdateEncryptedChatTyping &data);
+	Task<> handleUpdate(
+		const MTPDupdateEncryptedMessagesRead &data,
+		TimeId observed = 0);
 
 	[[nodiscard]] bool updatesAllowed();
 	[[nodiscard]] bool inboundStorageRefused() const {
 		return _inboundStorageRefused;
 	}
 	[[nodiscard]] int32 qts() const {
-		return (_qts < 0 && (_locked || _inboundStorageRefused)) ? 0 : _qts;
+		return (_qts < 0 && (_loading || _locked || _inboundStorageRefused))
+			? 0
+			: _qts;
 	}
-	void seedQts(int32 qts);
-	void finishInitialDifference(int32 qts);
-	void applyClosedRpcError(not_null<Chat*> chat);
-	void applyDifference(
+	Task<> seedQts(int32 qts);
+	Task<> finishInitialDifference(int32 qts);
+	Task<> applyClosedRpcError(not_null<Chat*> chat);
+	Task<> applyDifference(
 		const QVector<MTPEncryptedMessage> &messages,
 		int32 stateQts,
 		const base::flat_map<int32, bool> &discards = {});
 
-	[[nodiscard]] bool saveState(ChatState &state);
-	[[nodiscard]] bool writeHead(
+	[[nodiscard]] Task<bool> saveState(ChatState &state);
+	[[nodiscard]] Task<bool> writeHead(
 		SecretChatId id,
 		int64 msgId,
 		const QByteArray &head);
@@ -170,23 +190,23 @@ public:
 		int64 msgId,
 		const QByteArray &payload,
 		bool update)
-		-> std::optional<Storage::details::SecretChatLogLocation>;
+		-> Task<std::optional<Storage::details::SecretChatLogLocation>>;
 	[[nodiscard]] auto loadHistoryPayloads(
 		SecretChatId id,
 		const std::vector<std::pair<
 			int64,
 		Storage::details::SecretChatLogLocation>> &requests)
-		-> std::optional<std::vector<QByteArray>>;
-	[[nodiscard]] bool removeHistoryRecords(
+		-> Task<std::optional<std::vector<QByteArray>>>;
+	[[nodiscard]] Task<bool> removeHistoryRecords(
 		SecretChatId id,
 		const std::vector<int64> &msgIds);
-	[[nodiscard]] bool clearHistory(SecretChatId id);
+	[[nodiscard]] Task<bool> clearHistory(SecretChatId id);
 
-	[[nodiscard]] bool logOutbox(
+	[[nodiscard]] Task<bool> logOutbox(
 		SecretChatId id,
 		const Storage::details::SecretChatLogOp &op);
 
-	using DhConfigUser = Fn<void(
+	using DhConfigUser = Fn<Task<>(
 		const DhConfig &config,
 		bytes::const_span random)>;
 	void withDhConfig(DhConfigUser done, Fn<void(const QString &)> fail);
@@ -207,7 +227,12 @@ public:
 		Storage::details::DeletionTarget target,
 		TimeId destroyAt = 0);
 	void setFileExpiration(uint64 fileId, TimeId destroyAt);
+	void applyFileDeadlines(
+		SecretChatId chatId,
+		const base::flat_map<int64, TimeId> &deadlines);
+	[[nodiscard]] bool hasFileSecret(uint64 fileId) const;
 	[[nodiscard]] bool fileAccessible(uint64 fileId) const;
+	[[nodiscard]] Task<bool> restoreFileSecret(uint64 fileId);
 	[[nodiscard]] std::optional<FileSecret> fileSecret(
 		uint64 fileId) const;
 	[[nodiscard]] std::optional<SecretChatId> fileSecretChat(
@@ -225,52 +250,56 @@ private:
 	void unregisterFileSecret(uint64 fileId);
 	void evictFileSecret(uint64 fileId) const;
 
-	void start();
+	Task<> start();
 	friend struct Core::SecretChatsSelftests::Access;
 	friend class Chat;
 
 	struct ExistingDocumentSend;
 
 	[[nodiscard]] bool chatIdAvailable(int32 rawId) const;
-	not_null<Chat*> emplaceChat(ChatState &&state);
+	Task<not_null<Chat*>> emplaceChat(ChatState &&state);
 
 	void requestDhConfig();
-	void acceptRequested(const MTPDencryptedChatRequested &data);
-	void discardWithTombstone(int32 rawId, bool deleteHistory);
+	Task<> acceptRequested(const MTPDencryptedChatRequested &data);
+	Task<> discardWithTombstone(int32 rawId, bool deleteHistory);
 	void sendTombstonedDiscard(int32 rawId, bool deleteHistory);
 
 	void checkExistingDocumentSends();
 	[[nodiscard]] bool tryFinishExistingDocumentSend(
 		ExistingDocumentSend &send);
 
-	[[nodiscard]] Chat *loadStoredChat(SecretChatId id);
-	[[nodiscard]] InboundAdmission processMessage(
+	[[nodiscard]] Task<Chat*> loadStoredChat(SecretChatId id);
+	[[nodiscard]] Task<InboundAdmission> processMessage(
 		const MTPEncryptedMessage &message,
 		std::optional<int32> liveQts = {});
-	[[nodiscard]] bool admitLiveMessage(
+	[[nodiscard]] Task<bool> admitLiveMessage(
 		const MTPEncryptedMessage &message,
 		int32 qts);
-	[[nodiscard]] bool advanceQts(
+	[[nodiscard]] Task<bool> advanceQts(
 		int32 qts,
 		const QVector<MTPEncryptedMessage> &deferred = {},
 		const base::flat_set<SecretChatId> &deferredChats = {},
 		bool persistQts = true);
-	[[nodiscard]] bool flushSecretChatsQts();
+	[[nodiscard]] Task<bool> flushSecretChatsQts();
 	void beginReplayPass();
 	void endReplayPass();
-	[[nodiscard]] bool applyDifferenceDiscard(SecretChatId id, bool revoke);
-	void replayDeferredInbound(SecretChatId id);
-	void replayDeferredInbound(SecretChatId id, int &budget, bool &advanced);
+	[[nodiscard]] Task<bool> applyDifferenceDiscard(
+		SecretChatId id,
+		bool revoke);
+	Task<> replayDeferredInbound(SecretChatId id);
+	Task<> replayDeferredInbound(
+		SecretChatId id, int &budget, bool &advanced);
+	Task<> replayDeferredPage(SecretChatId id, int &budget, bool &advanced);
 	void scheduleDeferredInboundReplay(SecretChatId id);
 	void scheduleUnknownKeyReplay(SecretChatId id);
-	[[nodiscard]] bool retryDeferredInbound();
-	[[nodiscard]] bool saveDeferredInbound(
+	[[nodiscard]] Task<bool> retryDeferredInbound();
+	[[nodiscard]] Task<bool> saveDeferredInbound(
 		const QVector<MTPEncryptedMessage> &messages,
 		std::optional<int32> qts,
 		const base::flat_set<SecretChatId> &deferredChats = {});
-	void drainPendingMessages();
+	Task<> drainPendingMessages();
 	void checkQtsGap();
-	void sendReceivedQueue();
+	Task<> sendReceivedQueue();
 
 	const not_null<Main::Session*> _session;
 	const std::unique_ptr<StickerSets> _stickerSets;
@@ -302,6 +331,8 @@ private:
 	int32 _qts = -1;
 	int32 _ackedQts = -1;
 	bool _started = false;
+	bool _loading = true;
+	bool _closing = false;
 	bool _locked = false;
 	bool _lockedUpdatesLogged = false;
 	bool _quarantinePrompted = false;
@@ -323,9 +354,9 @@ private:
 	bool _retryingDeletions = false;
 	base::flat_set<SecretChatId> _chatStorageRetries;
 	void scheduleChatStorageRetry(SecretChatId id);
-	void retryDeletions();
-	bool deliverDeletionActions();
-	bool retryRefusedInbound();
+	Task<> retryDeletions();
+	Task<bool> deliverDeletionActions();
+	Task<bool> retryRefusedInbound();
 	void retainRefusedDifference(
 		const QVector<MTPEncryptedMessage> &messages,
 		int32 stateQts);

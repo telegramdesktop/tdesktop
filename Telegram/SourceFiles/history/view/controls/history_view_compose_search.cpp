@@ -100,7 +100,9 @@ void Row::elementsStopLastRipple() {
 	_fakeRow->stopLastRipple();
 }
 
-class ListController final : public PeerListController {
+class ListController final
+	: public PeerListController
+	, public base::has_weak_ptr {
 public:
 	explicit ListController(not_null<History*> history);
 
@@ -145,6 +147,8 @@ private:
 
 	QString _query;
 	base::Timer _expiryTimer;
+	uint64 _revision = 0;
+	size_t _submitted = 0;
 
 };
 
@@ -262,6 +266,8 @@ rpl::producer<> ListController::resetScrollRequests() const {
 
 void ListController::addItems(gsl::span<const FullMsgId> ids, bool clear) {
 	if (clear) {
+		++_revision;
+		_submitted = 0;
 		_resetScrollRequests.fire({});
 		_content->clearRows();
 	}
@@ -271,33 +277,58 @@ void ListController::addItems(gsl::span<const FullMsgId> ids, bool clear) {
 	const auto chat = _secret
 		? session().secretChats().chatByRawId(_secret->rawId())
 		: nullptr;
-	auto previews = std::vector<SecretChats::Chat::RecordPreview>();
-	if (chat) {
+	if (chat && !ids.empty()) {
 		auto msgIds = std::vector<MsgId>();
-		msgIds.reserve(ids.size());
-		for (const auto &id : ids) {
-			msgIds.push_back(id.msg);
+		const auto start = std::min(_submitted, size_t(ids.size()));
+		msgIds.reserve(ids.size() - start);
+		for (auto i = start; i < size_t(ids.size()); ++i) {
+			msgIds.push_back(ids[i].msg);
 		}
-		previews = chat->recordPreviews(msgIds);
-	}
-	auto position = 0;
-	for (const auto &id : ids) {
-		if (_secret) {
-			if (!chat) {
-				break;
+		_submitted = ids.size();
+		if (msgIds.empty()) {
+			return;
+		}
+		chat->post([
+			weak = base::make_weak(this),
+			revision = _revision,
+			valid = chat->viewGuard(),
+			chat,
+			msgIds = std::move(msgIds)
+		]() -> SecretChats::Task<> {
+			if (!weak || weak->_revision != revision || !valid()) {
+				co_return;
 			}
-			const auto &preview = previews[position];
-			if (preview.valid) {
-				auto row = std::make_unique<SecretSearchRecordRow>(
-					_history->peer,
-					MsgId(id.msg.bare),
+			const auto previews = co_await chat->recordPreviews(msgIds);
+			if (!weak || weak->_revision != revision || !valid()) {
+				co_return;
+			}
+			const auto list = weak->delegate();
+			for (auto i = 0; i != int(msgIds.size()); ++i) {
+				const auto &preview = previews[i];
+				if (!preview.valid || !chat->recordAccessible(msgIds[i])) {
+					continue;
+				}
+				list->peerListAppendRow(
+					std::make_unique<SecretSearchRecordRow>(
+					weak->_history->peer,
+					msgIds[i],
 					preview.text.isEmpty() ? u"[media]"_q : preview.text,
 					preview.date,
-					preview.out);
-				delegate()->peerListAppendRow(std::move(row));
+					preview.out,
+					preview.deadline));
 			}
-			++position;
-			continue;
+			list->peerListRefreshRows();
+			if (weak && list->peerListFullRowsCount()) {
+				weak->_expiryTimer.callOnce(1000);
+			} else if (weak) {
+				weak->_showItemRequests.fire({});
+			}
+		});
+		return;
+	}
+	for (const auto &id : ids) {
+		if (_secret) {
+			break;
 		}
 		if (const auto item = owner.message(id)) {
 			const auto shared = std::make_shared<Row*>(nullptr);
@@ -1049,7 +1080,7 @@ public:
 		not_null<History*> history,
 		PeerData *from,
 		const QString &query,
-		Fn<void(MsgId)> materializeForJump);
+		Fn<void(MsgId, Fn<void()>)> materializeForJump);
 	~Inner();
 
 	void hideAnimated();
@@ -1089,7 +1120,7 @@ private:
 	rpl::variable<bool> _filterAllowsFrom = true;
 	Dialogs::Key _calendarChat;
 	Fn<void(FullMsgId, Fn<void()>)> _calendarJump;
-	Fn<void(MsgId)> _materializeForJump;
+	Fn<void(MsgId, Fn<void()>)> _materializeForJump;
 
 	rpl::event_stream<Activation> _activations;
 	rpl::event_stream<> _destroyRequests;
@@ -1102,7 +1133,7 @@ ComposeSearch::Inner::Inner(
 	not_null<History*> history,
 	PeerData *from,
 	const QString &query,
-	Fn<void(MsgId)> materializeForJump)
+	Fn<void(MsgId, Fn<void()>)> materializeForJump)
 : _window(window)
 , _history(history)
 , _materializeForJump(std::move(materializeForJump))
@@ -1219,16 +1250,20 @@ ComposeSearch::Inner::Inner(
 			return;
 		}
 		_pendingJump.data = {};
-		if (_materializeForJump) {
-			_materializeForJump(messages[index].msg);
-		}
-		const auto item = _history->owner().message(messages[index]);
-		if (item) {
-			const auto weak = base::make_weak(_topBar.get());
-			_activations.fire_copy({ item, _apiSearch.request().query });
-			if (weak) {
-				hideList();
+		const auto id = messages[index];
+		const auto activate = crl::guard(_topBar.get(), [=] {
+			if (const auto item = _history->owner().message(id)) {
+				const auto weak = base::make_weak(_topBar.get());
+				_activations.fire_copy({ item, _apiSearch.request().query });
+				if (weak) {
+					hideList();
+				}
 			}
+		});
+		if (_materializeForJump) {
+			_materializeForJump(id.msg, activate);
+		} else {
+			activate();
 		}
 	}, _bottomBar->lifetime());
 
@@ -1392,7 +1427,7 @@ ComposeSearch::ComposeSearch(
 	not_null<History*> history,
 	PeerData *from,
 	const QString &query,
-	Fn<void(MsgId)> materializeForJump)
+	Fn<void(MsgId, Fn<void()>)> materializeForJump)
 : _inner(std::make_unique<Inner>(
 	parent,
 	window,

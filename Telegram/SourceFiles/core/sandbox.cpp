@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/local_url_handlers.h"
 #include "core/update_checker.h"
 #include "platform/platform_specific.h"
+#include "storage/storage_secret_chat_context.h"
 #include "tgw/tgw_runtime.h"
 #include "ui/style/style_core_palette.h"
 #include "ui/window_palette.h"
@@ -57,6 +58,7 @@ constexpr auto kCleanupQuitTimeout = 30 * crl::time(1000);
 [[nodiscard]] bool IsHelperExitPrevent() {
 	const auto retry = Sandbox::QuitWhenStarted;
 	return Tgw::Runtime::IsExitPrevent(retry)
+		|| Storage::SecretChatContext::PreventExit(retry)
 		|| IsSyntaxHighlightingExitPrevent(retry)
 		|| (IsAppLaunched()
 			&& App().emojiImages().preventExit(retry));

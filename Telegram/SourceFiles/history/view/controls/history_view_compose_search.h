@@ -41,7 +41,7 @@ public:
 		not_null<History*> history,
 		PeerData *from = nullptr,
 		const QString &query = QString(),
-		Fn<void(MsgId)> materializeForJump = {});
+		Fn<void(MsgId, Fn<void()>)> materializeForJump = {});
 	~ComposeSearch();
 
 	void hideAnimated();

@@ -1,0 +1,113 @@
+#include "secret_chats/secret_chats_chat_visibility.h"
+
+#include "base/unixtime.h"
+#include "core/application.h"
+#include "data/data_secret_chat.h"
+#include "data/data_session.h"
+#include "history/history_item.h"
+#include "main/main_session.h"
+#include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_instance.h"
+#include "secret_chats/secret_chats_lifetime.h"
+#include "storage/storage_account.h"
+
+namespace SecretChats {
+
+void Instance::requestDeletion(
+		not_null<SecretChatData*> peer,
+		const std::vector<int64> &ids,
+		Fn<void(bool)> done) {
+	const auto chat = chatByRawId(peer->rawId());
+	if (!chat || !chat->requestDeletion(ids, done)) {
+		done(false);
+	}
+}
+
+bool Chat::requestDeletion(
+		const std::vector<int64> &ids,
+		Fn<void(bool)> done) {
+	const auto submit = [
+		weak = base::make_weak(this),
+		ids,
+		done = std::move(done)
+	]() -> Task<> {
+		if (!weak) {
+			done(false);
+			co_return;
+		}
+		const auto result = co_await weak->deleteMessages(ids);
+		weak->hide(ids, false);
+		done(result.accepted());
+	};
+	if (!_owner->enqueue(submit, ids.size() * sizeof(int64))) {
+		return false;
+	}
+	hide(ids, true);
+	return true;
+}
+
+void TrackDeletion(
+		base::flat_map<int64, int> &deleting,
+		int64 msgId,
+		bool add) {
+	if (add) {
+		++deleting[msgId];
+	} else if (const auto i = deleting.find(msgId)
+			; i != deleting.end() && !--i->second) {
+		deleting.erase(i);
+	}
+}
+
+void Chat::hide(const std::vector<int64> &ids, bool add) {
+	invalidateViews();
+	for (const auto msgId : ids) {
+		TrackDeletion(_deleting, msgId, add);
+		if (const auto item = session().data().message(
+			_peer->id,
+			MsgId(msgId))) {
+			session().data().requestItemRepaint(item);
+		}
+	}
+}
+
+bool Chat::hidden(int64 msgId) const {
+	return _deleting.contains(msgId)
+		|| _scrubbingIds.contains(msgId)
+		|| session().local().secretChatRecordDenied(id(), msgId);
+}
+
+bool Chat::revoked(Storage::details::DeletionTarget target) const {
+	if (hidden(target.msgId)) {
+		return true;
+	}
+	const auto cached = cachedHead(target.msgId);
+	return cached
+		&& (cached->randomId != target.randomId
+			|| ExpiredAt(cached->destroyAt, base::unixtime::now()));
+}
+
+Fn<bool()> Chat::viewGuard() const {
+	return [weak = base::make_weak(this), revision = _viewRevision] {
+		return weak
+			&& weak->_viewRevision == revision
+			&& !Core::App().passcodeLocked();
+	};
+}
+
+void Chat::invalidateViews() {
+	++_viewRevision;
+	invalidateSearchCache();
+}
+
+void Chat::updatePreviewDeadline(int64 msgId, TimeId deadline) {
+	const auto i = _previewDeadlines.find(msgId);
+	if (i != _previewDeadlines.end() && deadline > 0) {
+		if (const auto live = i->second.lock()) {
+			if (!*live || *live > deadline) {
+				*live = deadline;
+			}
+		}
+	}
+}
+
+} // namespace SecretChats

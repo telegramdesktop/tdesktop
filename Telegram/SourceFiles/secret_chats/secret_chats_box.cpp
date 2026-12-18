@@ -34,15 +34,21 @@ void ConfirmReset(not_null<Window::SessionController*> controller) {
 				close();
 				if (const auto strong = weak.get()) {
 					auto &session = strong->session();
-					if (session.local().resetIncompatibleSecretChats()
-						&& session.secretChats().retryLocked()) {
-						strong->showToast(
-							tr::lng_secret_chats_reset_done(tr::now));
-					} else {
-						strong->show(
-						Ui::MakeInformBox(
-								tr::lng_secret_chats_reset_failed()));
-					}
+					session.secretChats().post([weak, &session]() -> Task<> {
+						const auto ok = co_await session.local()
+							.resetIncompatibleSecretChats()
+							&& co_await session.secretChats().retryLocked();
+						if (!weak) {
+							co_return;
+						} else if (ok) {
+							weak->showToast(
+								tr::lng_secret_chats_reset_done(tr::now));
+						} else {
+							weak->show(
+								Ui::MakeInformBox(
+									tr::lng_secret_chats_reset_failed()));
+						}
+					});
 				}
 			},
 			.confirmText = tr::lng_secret_chats_reset(),
@@ -55,23 +61,29 @@ void FinishRetry(
 		not_null<Window::SessionController*> controller,
 		bool retry) {
 	auto &session = controller->session();
-	auto &local = session.local();
-	if (retry && !session.secretChats().updatesAllowed()) {
-		local.retrySecretChatMaster();
-	}
-	const auto unlocked = retry && session.secretChats().retryLocked();
-	if (unlocked) {
-		controller->showToast(tr::lng_secret_chats_locked_unlocked(tr::now));
-	} else if (local.secretChatDatabaseVersionUnsupported()) {
-		ShowLockedBox(controller);
-	} else {
-		controller->show(
-			Ui::MakeInformBox({
-				.text = tr::lng_secret_chats_locked_still(),
-				.confirmText = tr::lng_close(),
-				.title = tr::lng_secret_chats_locked_title(),
-			}));
-	}
+	const auto weak = base::make_weak(controller);
+	session.secretChats().post([weak, retry, &session]() -> Task<> {
+		auto &local = session.local();
+		if (retry && !session.secretChats().updatesAllowed()) {
+			co_await local.retrySecretChatMaster();
+		}
+		const auto unlocked = retry
+			&& co_await session.secretChats().retryLocked();
+		if (!weak) {
+			co_return;
+		} else if (unlocked) {
+			weak->showToast(tr::lng_secret_chats_locked_unlocked(tr::now));
+		} else if (local.secretChatDatabaseVersionUnsupported()) {
+			ShowLockedBox(weak.get());
+		} else {
+			weak->show(
+				Ui::MakeInformBox({
+					.text = tr::lng_secret_chats_locked_still(),
+					.confirmText = tr::lng_close(),
+					.title = tr::lng_secret_chats_locked_title(),
+				}));
+		}
+	});
 }
 
 void Retry(not_null<Window::SessionController*> controller) {

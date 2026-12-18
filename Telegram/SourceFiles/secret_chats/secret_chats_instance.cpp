@@ -101,9 +101,14 @@ Instance::Instance(not_null<Main::Session*> session)
 : _session(session)
 , _stickerSets(std::make_unique<StickerSets>(session))
 , _qts(session->local().secretChatsQts())
-, _qtsGapTimer([=] { checkQtsGap(); })
-, _receivedQueueTimer([=] { sendReceivedQueue(); })
-, _deletionTimer([=] { retryDeletions(); }) {
+, _qtsGapTimer([=] {
+	post([=]() -> Task<> {
+		checkQtsGap();
+		co_return;
+	});
+})
+, _receivedQueueTimer([=] { post([=] { return sendReceivedQueue(); }); })
+, _deletionTimer([=] { post([=] { return retryDeletions(); }); }) {
 	Core::App().passcodeLockChanges(
 	) | rpl::on_next([=](bool locked) {
 		if (locked) {
@@ -126,49 +131,80 @@ Instance::~Instance() {
 }
 
 void Instance::restore() {
-	RemoveStaleSendFiles();
+	crl::async([] { RemoveStaleSendFiles(); });
 	_session->api().authorizations().reload();
-	if (_session->local().hasSecretChatDatabase()) {
-		start();
+	post([=]() -> Task<> {
+		auto &local = _session->local();
+		co_await local.openSecretChats();
+		_qts = local.secretChatsQts();
+		if (local.hasSecretChatDatabase()) {
+			co_await start();
+		}
+		_loading = false;
+	});
+}
+
+void Instance::shutdown() {
+	if (!std::exchange(_closing, true)) {
+		_lifetime.destroy();
+		_receivedQueueTimer.cancel();
+		_qtsGapTimer.cancel();
+		_deletionTimer.cancel();
+		_session->local().cancelSecretChatJobs();
 	}
 }
 
-void Instance::start() {
+bool Instance::enqueue(FnMut<Task<>()> action, size_t bytes) {
+	return !_closing
+		&& _session->local().secretChatQueue().post(
+		std::move(action),
+		bytes);
+}
+
+void Instance::post(FnMut<Task<>()> action, size_t bytes) {
+	if (!_closing && !enqueue(std::move(action), bytes)) {
+		LOG(("SecretChats Error: account storage queue is full."));
+		_inboundStorageRefused = true;
+		_refusedDifferenceDropped = true;
+		scheduleDeletionRetry();
+	}
+}
+
+Task<> Instance::start() {
 	if (_started) {
-		return;
+		co_return;
 	}
 	_started = true;
 	beginReplayPass();
 	const auto replayPassGuard = gsl::finally([&] { endReplayPass(); });
 	auto &local = _session->local();
-	if (local.secretChatsProtection()
-		== Storage::Account::SecretChatsProtection::Locked) {
+	if (!co_await local.activateSecretChats()) {
 		_locked = true;
 		LOG(("SecretChats Error: local storage unavailable, secret chats are "
 			"not "
 			"loaded this session."));
-		return;
+		co_return;
 	}
-	if (!local.loadSecretChatDeletions()) {
+	if (!co_await local.loadSecretChatDeletions()) {
 		_locked = true;
 		LOG(
 			("SecretChats Error: deletion intent storage "
 				"unavailable."));
-		return;
+		co_return;
 	}
 	_locked = false;
 	if (local.secretChatsQts() >= 0) {
 		_qts = local.secretChatsQts();
-	} else if (!local.writeSecretChatsQts(_qts)) {
+	} else if (!co_await local.writeSecretChatsQts(_qts)) {
 		_locked = true;
-		return;
+		co_return;
 	}
 	scheduleDeletionRetry();
 	for (const auto id : local.secretChatsIds()) {
-		(void)loadStoredChat(id);
-		replayDeferredInbound(id);
+		co_await loadStoredChat(id);
+		co_await replayDeferredInbound(id);
 	}
-	deliverDeletionActions();
+	co_await deliverDeletionActions();
 	scheduleDeletionRetry();
 
 	auto &data = _session->data();
@@ -203,18 +239,18 @@ void Instance::start() {
 	}
 }
 
-bool Instance::retryLocked() {
+Task<bool> Instance::retryLocked() {
 	if (!_locked && updatesAllowed()) {
-		return true;
+		co_return true;
 	}
 	_started = false;
 	_lockedUpdatesLogged = false;
-	start();
+	co_await start();
 	if (_locked) {
-		return false;
+		co_return false;
 	}
 	_session->updates().getDifference();
-	return true;
+	co_return true;
 }
 
 bool Instance::takeQuarantinePrompt() {
@@ -227,17 +263,17 @@ bool Instance::takeQuarantinePrompt() {
 	return true;
 }
 
-void Instance::startChat(
+Task<> Instance::startChat(
 		not_null<UserData*> user,
 		Fn<void(not_null<SecretChatData*>)> done,
 		Fn<void(const QString &)> fail) {
-	start();
+	co_await start();
 	if (!updatesAllowed()) {
 		fail(u"secret chats are locked on this machine"_q);
-		return;
+		co_return;
 	}
 	withDhConfig(
-		[=](const DhConfig &config, bytes::const_span random) {
+		[=](const DhConfig &config, bytes::const_span random) -> Task<> {
 		auto modexp = MTP::CreateModExp(
 			config.g,
 			config.p,
@@ -267,27 +303,27 @@ void Instance::startChat(
 			modexp.modexp.size());
 		bytes::set_with_const(modexp.randomPower, gsl::byte());
 
-		if (!saveState(state)) {
+		if (!co_await saveState(state)) {
 			WipeState(state);
 			fail(u"could not save the secret chat"_q);
-			return;
+			co_return;
 		}
-		const auto chat = emplaceChat(std::move(state));
+		const auto chat = co_await emplaceChat(std::move(state));
 		chat->sendRequest();
 		done(chat->peer());
 	},
 		fail);
 }
 
-void Instance::discard(
+Task<> Instance::discard(
 		not_null<SecretChatData*> peer,
 		bool deleteHistory) {
 	if (const auto chat = chatByRawId(peer->rawId())) {
-		chat->discard(deleteHistory);
+		co_await chat->discard(deleteHistory);
 	}
 }
 
-void Instance::deleteChat(
+Task<> Instance::deleteChat(
 		not_null<SecretChatData*> peer,
 		bool revokeHistory) {
 	const auto id = peer->secretChatId();
@@ -298,10 +334,10 @@ void Instance::deleteChat(
 		&& i->second->state().state != State::Closed)
 		? std::make_optional(revokeHistory)
 		: std::nullopt;
-	if (!_session->local().removeSecretChat(id, revoke)) {
+	if (!co_await _session->local().removeSecretChat(id, revoke)) {
 		LOG(("SecretChats Error: failed to delete chat %1.").arg(
 			peer->rawId()));
-		return;
+		co_return;
 	}
 	if (revoke) {
 		sendTombstonedDiscard(peer->rawId(), *revoke);
@@ -319,8 +355,10 @@ void Instance::deleteChat(
 	_session->data().deleteConversationLocally(peer);
 }
 
-void Instance::discardWithTombstone(int32 rawId, bool deleteHistory) {
-	if (_session->local().addSecretChatTombstone(rawId, deleteHistory)) {
+Task<> Instance::discardWithTombstone(int32 rawId, bool deleteHistory) {
+	if (co_await _session->local().addSecretChatTombstone(
+		rawId,
+		deleteHistory)) {
 		sendTombstonedDiscard(rawId, deleteHistory);
 	}
 }
@@ -333,55 +371,84 @@ void Instance::sendTombstonedDiscard(int32 rawId, bool deleteHistory) {
 		MTPmessages_DiscardEncryption(
 			flags,
 			MTP_int(rawId))).done([=] {
-		_session->local().removeSecretChatTombstone(rawId);
+		post([=] {
+			return _session->local().removeSecretChatTombstone(rawId);
+		});
 	}).fail([=](const MTP::Error &error) {
 		LOG(("SecretChats Error: discardEncryption for %1 failed: %2."
 			).arg(
 				rawId
 			).arg(error.type()));
 		if (!error.type().startsWith(u"FLOOD_WAIT"_q)) {
-			_session->local().removeSecretChatTombstone(rawId);
+			post([=] {
+			return _session->local().removeSecretChatTombstone(rawId);
+		});
 		}
 	}).send();
 }
 
-Storage::DeletionResult Instance::deleteMessages(
+Task<Storage::DeletionResult> Instance::deleteMessages(
 		not_null<SecretChatData*> peer,
 		const std::vector<int64> &msgIds) {
 	if (const auto chat = chatByRawId(peer->rawId())) {
-		return chat->deleteMessages(msgIds);
+		co_return co_await chat->deleteMessages(msgIds);
 	}
-	return {};
+	co_return {};
 }
 
-bool Instance::clearHistory(not_null<SecretChatData*> peer, bool revoke) {
+Task<bool> Instance::clearHistory(
+		not_null<SecretChatData*> peer,
+		bool revoke) {
 	if (const auto chat = chatByRawId(peer->rawId())) {
-		return chat->flushHistory(revoke);
+		co_return co_await chat->flushHistory(revoke);
 	}
-	return true;
+	co_return true;
 }
 
-void Instance::setTTL(not_null<SecretChatData*> peer, int32 ttl) {
+Task<> Instance::setTTL(not_null<SecretChatData*> peer, int32 ttl) {
 	if (const auto chat = chatByRawId(peer->rawId())) {
-		chat->setTTL(ttl);
+		co_await chat->setTTL(ttl);
 	}
 }
 
-bool Instance::openTimedMedia(not_null<SecretChatData*> peer, MsgId msgId) {
+Task<bool> Instance::openTimedMedia(
+		not_null<SecretChatData*> peer,
+		MsgId msgId) {
 	if (const auto chat = chatByRawId(peer->rawId())) {
-		return chat->openTimedMedia(msgId);
+		co_return co_await chat->openTimedMedia(msgId);
 	}
-	return false;
+	co_return false;
 }
 
-bool OpenTimedMedia(not_null<HistoryItem*> item) {
+bool OpenTimedMedia(not_null<HistoryItem*> item, Fn<void()> ready) {
 	const auto history = item->history();
-	if (const auto secret = history->peer->asSecretChat()) {
-		return history->session().secretChats().openTimedMedia(
-			secret,
-			item->id);
+	const auto secret = history->peer->asSecretChat();
+	if (!secret) {
+		return true;
 	}
-	return true;
+	const auto chat = history->session().secretChats().chatByRawId(
+		secret->rawId());
+	if (!chat || !chat->recordAccessible(item->id)) {
+		return false;
+	}
+	if (chat->mediaOpenAllowed(item->id)) {
+		return true;
+	}
+	const auto id = item->fullId();
+	const auto valid = chat->viewGuard();
+	chat->post([=]() -> Task<> {
+		auto &data = chat->peer()->session().data();
+		if (valid()
+			&& data.message(id) == item
+			&& co_await chat->openTimedMedia(id.msg)
+			&& valid()
+			&& data.message(id) == item
+			&& chat->mediaOpenAllowed(id.msg)
+			&& ready) {
+			ready();
+		}
+	});
+	return false;
 }
 
 int32 TimedMediaTtl(not_null<HistoryItem*> item) {
@@ -401,7 +468,7 @@ QString LogoutWarningText(Main::Session *session) {
 		: QString();
 }
 
-bool Instance::sendText(
+Task<bool> Instance::sendText(
 		not_null<SecretChatData*> peer,
 		TextWithEntities text,
 		MsgId replyTo) {
@@ -409,23 +476,23 @@ bool Instance::sendText(
 	if (!chat || chat->state().state != State::Ready) {
 		LOG(("SecretChats Error: sendText into a not-ready chat %1."
 			).arg(peer->rawId()));
-		return false;
+		co_return false;
 	}
-	return chat->sendText(std::move(text), replyTo);
+	co_return co_await chat->sendText(std::move(text), replyTo);
 }
 
-void Instance::sendFile(
+Task<> Instance::sendFile(
 		not_null<SecretChatData*> peer,
 		std::shared_ptr<FilePrepareResult> file) {
 	const auto chat = chatByRawId(peer->rawId());
 	if (!chat || !chat->id() || chat->state().state != State::Ready) {
 		LOG(("SecretChats Error: sendFile into a not-ready chat %1."
 			).arg(peer->rawId()));
-		return;
+		co_return;
 	}
 	if (Storage::NeedsUploadPreparation(*file)) {
 		LOG(("SecretChats Error: unfinished file preparation."));
-		return;
+		co_return;
 	}
 	auto plain = QByteArray();
 	if (file->type == SendMediaType::Photo) {
@@ -446,7 +513,7 @@ void Instance::sendFile(
 				if (disk.error() != QFileDevice::NoError
 					|| plain.size() != disk.size()) {
 					WipeAndClear(plain);
-					return;
+					co_return;
 				}
 			}
 		}
@@ -454,7 +521,7 @@ void Instance::sendFile(
 	if (plain.isEmpty()) {
 		LOG(("SecretChats Error: empty file for chat "
 			"%1.").arg(peer->rawId()));
-		return;
+		co_return;
 	}
 	auto secret = GenerateFileSecret(plain.size());
 	const auto wipeSecret = gsl::finally([&] {
@@ -474,7 +541,7 @@ void Instance::sendFile(
 	if (!media) {
 		LOG(("SecretChats Error: could not build media for chat %1."
 			).arg(peer->rawId()));
-		return;
+		co_return;
 	}
 	auto preview = MaterializedMedia();
 	if (file->type == SendMediaType::Photo) {
@@ -511,8 +578,8 @@ void Instance::sendFile(
 		? file->to.replyTo.messageId.msg
 		: MsgId();
 	const auto fingerprint = FileFingerprint(secret);
-	const auto start = [=](not_null<Chat*> target) {
-		const auto itemId = target->sendFile(
+	const auto start = [=](not_null<Chat*> target) -> Task<bool> {
+		const auto itemId = co_await target->sendFile(
 			file->id,
 			fingerprint,
 			*media,
@@ -522,12 +589,12 @@ void Instance::sendFile(
 			replyTo,
 			int32(file->to.options.ttlSeconds));
 		if (!itemId) {
-			return false;
+			co_return false;
 		}
 		target->peer()->session().uploader().upload(*itemId, file);
-		return true;
+		co_return true;
 	};
-	if (!start(chat)) {
+	if (!co_await start(chat)) {
 		OfferFileSendRetry(chat, start);
 	}
 }
@@ -658,29 +725,29 @@ bool Instance::tryFinishExistingDocumentSend(ExistingDocumentSend &send) {
 		prepared->to.replyTo.messageId = FullMsgId(
 			send.peer->id,
 			send.replyTo);
-		sendFile(send.peer, prepared);
+		post([=, peer = send.peer] { return sendFile(peer, prepared); });
 	}
 	RemoveSendTempFile(send.tempPath, send.tempLock);
 	return true;
 }
 
-void Instance::sendUploadedFile(
+Task<> Instance::sendUploadedFile(
 		FullMsgId localId,
 		const Api::RemoteFileInfo &info) {
 	const auto rawId = rawIdFromSecretChatId(
 		peerToSecretChat(
 		localId.peer));
 	if (const auto chat = chatByRawId(rawId)) {
-		chat->sendUploadedFile(localId.msg.bare, info);
+		co_await chat->sendUploadedFile(localId.msg.bare, info);
 	}
 }
 
-void Instance::failUploadedFile(FullMsgId localId) {
+Task<> Instance::failUploadedFile(FullMsgId localId) {
 	const auto rawId = rawIdFromSecretChatId(
 		peerToSecretChat(
 		localId.peer));
 	if (const auto chat = chatByRawId(rawId)) {
-		chat->failUploadedFile(localId.msg.bare);
+		co_await chat->failUploadedFile(localId.msg.bare);
 	}
 }
 
@@ -704,24 +771,24 @@ bool Instance::updatesAllowed() {
 	return false;
 }
 
-void Instance::handleUpdate(const MTPDupdateEncryption &data) {
+Task<> Instance::handleUpdate(const MTPDupdateEncryption &data) {
 	if (!updatesAllowed()) {
-		return;
+		co_return;
 	}
 	const auto &chat = data.vchat();
-	chat.match(
-		[&](const MTPDencryptedChatRequested &data) {
-		acceptRequested(data);
+	co_await chat.match(
+		[&](const MTPDencryptedChatRequested &data) -> Task<> {
+		co_await acceptRequested(data);
 	},
-		[&](const MTPDencryptedChatEmpty &data) {
-	},
-		[&](const MTPDencryptedChatDiscarded &data) {
+		[&](const MTPDencryptedChatEmpty &data) -> Task<> {
+	co_return; },
+		[&](const MTPDencryptedChatDiscarded &data) -> Task<> {
 		const auto rawId = data.vid().v;
 		if (rawId
 			&& (_started
 				|| _session->local().hasStoredSecretChat(
 					secretChatIdFromRawId(rawId)))) {
-			applyDifference(
+			co_await applyDifference(
 				{},
 				std::max(qts(), 0),
 				{
@@ -729,11 +796,12 @@ void Instance::handleUpdate(const MTPDupdateEncryption &data) {
 				});
 		}
 	},
-		[&](const auto &data) {
-		if (const auto existing = loadStoredChat(
+		[&](const auto &data) -> Task<> {
+		if (const auto existing = co_await loadStoredChat(
 			secretChatIdFromRawId(data.vid().v))) {
-			existing->apply(chat);
-			replayDeferredInbound(secretChatIdFromRawId(data.vid().v));
+			co_await existing->apply(chat);
+			co_await replayDeferredInbound(
+				secretChatIdFromRawId(data.vid().v));
 		} else {
 			LOG(("SecretChats Info: update for unknown chat %1."
 				).arg(data.vid().v));
@@ -741,29 +809,33 @@ void Instance::handleUpdate(const MTPDupdateEncryption &data) {
 	});
 }
 
-void Instance::handleUpdate(const MTPDupdateEncryptedChatTyping &data) {
+Task<> Instance::handleUpdate(const MTPDupdateEncryptedChatTyping &data) {
 	if (!updatesAllowed()) {
-		return;
+		co_return;
 	}
 	if (const auto chat = chatByRawId(data.vchat_id().v)) {
 		chat->applyTyping();
 	}
 }
 
-void Instance::handleUpdate(const MTPDupdateEncryptedMessagesRead &data) {
+Task<> Instance::handleUpdate(
+		const MTPDupdateEncryptedMessagesRead &data,
+		TimeId observed) {
 	if (!updatesAllowed()) {
-		return;
+		co_return;
 	}
 	if (const auto chat = chatByRawId(data.vchat_id().v)) {
-		chat->applyMessagesRead(
+		co_await chat->applyMessagesRead(
 			data.vmax_date().v,
-			base::unixtime::now());
+			observed ? observed : base::unixtime::now());
 	}
 }
 
-void Instance::readHistory(not_null<SecretChatData*> peer) {
+Task<> Instance::readHistory(
+		not_null<SecretChatData*> peer,
+		TimeId observed) {
 	if (const auto chat = chatByRawId(peer->rawId())) {
-		chat->readHistory();
+		co_await chat->readHistory(observed);
 	}
 }
 
@@ -771,19 +843,27 @@ void Instance::readHistoryTill(
 		not_null<SecretChatData*> peer,
 		not_null<HistoryItem*> till) {
 	if (const auto chat = chatByRawId(peer->rawId())) {
-		chat->readHistoryTill(till);
+		const auto observed = base::unixtime::now();
+		chat->post([chat, date = till->date(), id = till->id, observed] {
+			return chat->readHistoryTill(date, id, observed);
+		});
 	}
 }
 
-Data::MessagesSlice Instance::materializeAround(
+Task<Data::MessagesSlice> Instance::materializeAround(
 		not_null<SecretChatData*> peer,
 		MsgId around,
 		int before,
-		int after) {
+		int after,
+		Fn<bool()> valid) {
 	if (const auto chat = chatByRawId(peer->rawId())) {
-		return chat->materializeAround(around, before, after);
+		co_return co_await chat->materializeAround(
+			around,
+			before,
+			after,
+			std::move(valid));
 	}
-	return {};
+	co_return {};
 }
 
 bool Instance::replacingHistoryWindow(
@@ -792,11 +872,11 @@ bool Instance::replacingHistoryWindow(
 	return chat && chat->replacingHistoryWindow();
 }
 
-MsgId Instance::firstUnreadMsgId(not_null<SecretChatData*> peer) const {
+Task<MsgId> Instance::firstUnreadMsgId(not_null<SecretChatData*> peer) const {
 	if (const auto chat = chatByRawId(peer->rawId())) {
-		return chat->firstUnreadMsgId();
+		co_return co_await chat->firstUnreadMsgId();
 	}
-	return MsgId(0);
+	co_return MsgId(0);
 }
 
 void Instance::sendTyping(not_null<SecretChatData*> peer, bool typing) {
@@ -805,40 +885,41 @@ void Instance::sendTyping(not_null<SecretChatData*> peer, bool typing) {
 	}
 }
 
-void Instance::seedQts(int32 qts) {
+Task<> Instance::seedQts(int32 qts) {
 	if (!updatesAllowed() || _inboundStorageRefused) {
-		return;
+		co_return;
 	} else if (_qts < 0
 		&& qts > 0
-		&& (!_started || _session->local().writeSecretChatsQts(qts))) {
+		&& (!_started
+			|| co_await _session->local().writeSecretChatsQts(qts))) {
 		_qts = qts;
 	}
 }
 
 void Instance::wipeSearchCaches() {
 	for (const auto &[id, chat] : _chats) {
-		chat->wipeSearchCache();
+		chat->invalidateViews();
 	}
 }
 
-bool Instance::saveState(ChatState &state) {
+Task<bool> Instance::saveState(ChatState &state) {
 	auto snapshot = SerializeState(state);
 	auto keys = SerializeStateKeys(state);
 	const auto wipe = gsl::finally([&] {
 		WipeAndClear(snapshot);
 		WipeAndClear(keys);
 	});
-	return _session->local().writeSecretChatSession(
+	co_return co_await _session->local().writeSecretChatSession(
 		SecretChatIdOf(state),
 		snapshot,
 		keys);
 }
 
-bool Instance::writeHead(
+Task<bool> Instance::writeHead(
 		SecretChatId id,
 		int64 msgId,
 		const QByteArray &head) {
-	return _session->local().writeSecretChatHead(id, msgId, head);
+	co_return co_await _session->local().writeSecretChatHead(id, msgId, head);
 }
 
 auto Instance::writeHistoryPayload(
@@ -846,8 +927,8 @@ auto Instance::writeHistoryPayload(
 	int64 msgId,
 	const QByteArray &payload,
 	bool update)
--> std::optional<Storage::details::SecretChatLogLocation> {
-	return _session->local().writeSecretChatHistoryPayload(
+-> Task<std::optional<Storage::details::SecretChatLogLocation>> {
+	co_return co_await _session->local().writeSecretChatHistoryPayload(
 		id,
 		msgId,
 		payload,
@@ -859,24 +940,28 @@ auto Instance::loadHistoryPayloads(
 		const std::vector<std::pair<
 			int64,
 		Storage::details::SecretChatLogLocation>> &requests)
-			-> std::optional<std::vector<QByteArray>> {
-	return _session->local().readSecretChatHistoryPayloads(id, requests);
+			-> Task<std::optional<std::vector<QByteArray>>> {
+	co_return co_await _session->local().readSecretChatHistoryPayloads(
+		id,
+		requests);
 }
 
-bool Instance::removeHistoryRecords(
+Task<bool> Instance::removeHistoryRecords(
 		SecretChatId id,
 		const std::vector<int64> &msgIds) {
-	return _session->local().removeSecretChatHistoryRecords(id, msgIds);
+	co_return co_await _session->local().removeSecretChatHistoryRecords(
+		id,
+		msgIds);
 }
 
-bool Instance::clearHistory(SecretChatId id) {
-	return _session->local().clearSecretChatHistory(id);
+Task<bool> Instance::clearHistory(SecretChatId id) {
+	co_return co_await _session->local().clearSecretChatHistory(id);
 }
 
-bool Instance::logOutbox(
+Task<bool> Instance::logOutbox(
 		SecretChatId id,
 		const Storage::details::SecretChatLogOp &op) {
-	return _session->local().writeSecretChatOutbox(id, op);
+	co_return co_await _session->local().writeSecretChatOutbox(id, op);
 }
 
 Chat *Instance::chatByRawId(int32 rawId) const {
@@ -909,12 +994,14 @@ bool Instance::chatIdAvailable(int32 rawId) const {
 		&& !_session->data().peerLoaded(peerFromSecretChat(id));
 }
 
-not_null<Chat*> Instance::emplaceChat(ChatState &&state) {
+Task<not_null<Chat*>> Instance::emplaceChat(ChatState &&state) {
 	const auto id = SecretChatIdOf(state);
 	const auto i = _chats.emplace(
 		id,
 		std::make_unique<Chat>(this, std::move(state))).first;
-	return i->second.get();
+	const auto chat = i->second.get();
+	co_await chat->initialize();
+	co_return chat;
 }
 
 void Instance::withDhConfig(
@@ -956,7 +1043,9 @@ void Instance::requestDhConfig() {
 				LOG(("SecretChats Info: "
 					"verified DH config in %1ms."
 					).arg(crl::now() - started));
-				local.setSecretChatsDhVerified(hash);
+				post([=] {
+					return _session->local().setSecretChatsDhVerified(hash);
+				});
 			}
 			_dhConfig.g = g;
 			_dhConfig.p = std::move(prime);
@@ -985,7 +1074,16 @@ void Instance::requestDhConfig() {
 		Assert(!_dhWaiters.empty());
 		const auto [done, fail] = std::move(_dhWaiters.front());
 		_dhWaiters.erase(_dhWaiters.begin());
-		done(_dhConfig, random);
+		post([
+			done = std::move(done),
+			config = _dhConfig,
+			bytes = bytes::make_vector(random)
+		]() mutable -> Task<> {
+			const auto wipe = gsl::finally([&] {
+				bytes::set_with_const(bytes, gsl::byte());
+			});
+			co_await done(config, bytes);
+		});
 		_dhRequestId = 0;
 		if (!_dhWaiters.empty()) {
 			requestDhConfig();
@@ -999,51 +1097,51 @@ void Instance::requestDhConfig() {
 	}).send();
 }
 
-void Instance::acceptRequested(const MTPDencryptedChatRequested &data) {
+Task<> Instance::acceptRequested(const MTPDencryptedChatRequested &data) {
 	if (!updatesAllowed()) {
-		return;
+		co_return;
 	}
 	const auto rawId = data.vid().v;
 	const auto adminId = UserId(data.vadmin_id());
 	if (!adminId
 		|| adminId.bare > PeerId::kChatTypeMask
 		|| !chatIdAvailable(rawId)) {
-		return;
+		co_return;
 	} else if (UserId(data.vparticipant_id()) != _session->userId()) {
 		LOG(
 			("SecretChats Error: "
 			"encryptedChatRequested %1 for another "
 			"participant.").arg(
 			rawId));
-		return;
+		co_return;
 	} else if (adminId == _session->userId()) {
 		LOG(("SecretChats Error: "
 			"encryptedChatRequested %1 from self.").arg(rawId));
-		return;
+		co_return;
 	}
-	start();
+	co_await start();
 	if (!updatesAllowed()) {
-		return;
+		co_return;
 	}
 	if (_session->api().authorizations().secretChatsDisabledHere()) {
 		LOG(("SecretChats Info: declined request %1, accepting is "
 			"disabled."
 			).arg(rawId));
-		discardWithTombstone(rawId, false);
-		return;
+		co_await discardWithTombstone(rawId, false);
+		co_return;
 	}
 	const auto accessHash = data.vaccess_hash().v;
 	const auto date = data.vdate().v;
 	const auto folderId = data.vfolder_id().value_or_empty();
 	const auto ga = data.vg_a().v;
 	withDhConfig(
-		[=](const DhConfig &config, bytes::const_span random) {
+		[=](const DhConfig &config, bytes::const_span random) -> Task<> {
 		if (!chatIdAvailable(rawId)) {
-			return;
+			co_return;
 		}
 		if (_session->api().authorizations().secretChatsDisabledHere()) {
-			discardWithTombstone(rawId, false);
-			return;
+			co_await discardWithTombstone(rawId, false);
+			co_return;
 		}
 		auto modexp = MTP::CreateModExp(config.g, config.p, random);
 		const auto wipe = gsl::finally([&] {
@@ -1059,7 +1157,7 @@ void Instance::acceptRequested(const MTPDencryptedChatRequested &data) {
 				("SecretChats Error: "
 					"bad g_a in request %1.").arg(
 				rawId));
-			return;
+			co_return;
 		}
 
 		auto state = ChatState();
@@ -1084,8 +1182,8 @@ void Instance::acceptRequested(const MTPDencryptedChatRequested &data) {
 			reinterpret_cast<const char*>(modexp.modexp.data()),
 			modexp.modexp.size());
 
-		const auto chat = emplaceChat(std::move(state));
-		chat->sendAccept();
+		const auto chat = co_await emplaceChat(std::move(state));
+		co_await chat->sendAccept();
 	},
 		[=](const QString &error) {
 		LOG(("SecretChats Error: dhConfig for request %1 failed: %2"

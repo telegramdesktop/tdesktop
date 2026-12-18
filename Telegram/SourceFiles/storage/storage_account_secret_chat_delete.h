@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/flat_map.h"
 #include "storage/details/storage_secret_chat_deletion_snapshot.h"
 #include "storage/details/storage_secret_chat_records.h"
 
@@ -22,6 +23,7 @@ struct SecretChatDeletionState {
 		Unavailable,
 	};
 	std::vector<Operation> operations;
+	base::flat_map<quint64, std::vector<qint64>> hidden;
 	size_t nextOperation = 0;
 	Load load = Load::Unloaded;
 	bool uncertain = false;

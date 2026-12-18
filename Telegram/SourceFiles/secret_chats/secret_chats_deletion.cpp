@@ -7,16 +7,16 @@
 
 namespace SecretChats {
 
-void Instance::finishDeletion(
+Task<> Instance::finishDeletion(
 	Storage::DeletionResult result,
 	bool userDeletion) {
 	const auto completion = Deletion::Finish(result, userDeletion);
 	if (completion.deliver) {
-		deliverDeletionActions();
+		co_await deliverDeletionActions();
 	}
 	if (completion.retry) {
 		const auto retried
-			= _session->local().retrySecretChatDeletion();
+			= co_await _session->local().retrySecretChatDeletion();
 		if (retried.advanced) {
 			_deletionRetryDelay = Deletion::kInitialRetryDelay;
 		}
@@ -24,10 +24,10 @@ void Instance::finishDeletion(
 	scheduleDeletionRetry();
 }
 
-bool Instance::deliverDeletionActions() {
+Task<bool> Instance::deliverDeletionActions() {
 	if (_deliveringDeletionActions || _locked) {
 		_peerDeletionRetry = true;
-		return false;
+		co_return false;
 	}
 	_deliveringDeletionActions = true;
 	const auto guard
@@ -35,23 +35,25 @@ bool Instance::deliverDeletionActions() {
 	_peerDeletionRetry = false;
 	auto delivery = Deletion::Delivery();
 	for (const auto &[id, chat] : _chats) {
-		delivery.deliver(
+		co_await delivery.deliver(
 			chat->state(),
-			[&] {
-				return _session->local().pendingPeerDeletions(chat->id());
+			[&]() -> Task<std::optional<Deletion::Requests>> {
+				co_return co_await _session->local().pendingPeerDeletions(
+					chat->id());
 			},
-			[&](const auto &request) {
-				return chat->sendDeletionAction(request);
+			[&](const auto &request) -> Task<bool> {
+				co_return co_await chat->sendDeletionAction(request);
 			},
-			[&](const auto &request) {
-				return _session->local().consumePeerDeletion(request);
+			[&](const auto &request) -> Task<bool> {
+				co_return co_await _session->local().consumePeerDeletion(
+					request);
 			});
 		_peerDeletionRetry |= delivery.retry();
 		if (delivery.full()) {
 			break;
 		}
 	}
-	return delivery.advanced();
+	co_return delivery.advanced();
 }
 
 void Instance::scheduleChatStorageRetry(SecretChatId id) {
@@ -80,27 +82,28 @@ void Instance::scheduleDeletionRetry() {
 	}
 }
 
-void Instance::retryDeletions() {
+Task<> Instance::retryDeletions() {
 	if (!updatesAllowed()) {
-		return;
+		co_return;
 	}
 	_retryingDeletions = true;
 	const auto guard = gsl::finally([&] { _retryingDeletions = false; });
 	beginReplayPass();
 	const auto replayPassGuard = gsl::finally([&] { endReplayPass(); });
-	auto advanced = _session->local().retrySecretChatDeletion().advanced;
+	auto advanced
+		= (co_await _session->local().retrySecretChatDeletion()).advanced;
 	for (const auto id : base::take(_chatStorageRetries)) {
 		if (const auto chat = chatByRawId(rawIdFromSecretChatId(id))) {
-			advanced |= chat->retryStorageOperations();
+			advanced |= co_await chat->retryStorageOperations();
 		}
 	}
-	advanced |= deliverDeletionActions();
+	advanced |= co_await deliverDeletionActions();
 	if (!_differenceDiscards.empty()) {
-		advanced |= retryRefusedInbound();
-		advanced |= retryDeferredInbound();
+		advanced |= co_await retryRefusedInbound();
+		advanced |= co_await retryDeferredInbound();
 	} else {
-		advanced |= retryDeferredInbound();
-		advanced |= retryRefusedInbound();
+		advanced |= co_await retryDeferredInbound();
+		advanced |= co_await retryRefusedInbound();
 	}
 	_retryingDeletions = false;
 	_deletionRetryDelay = Deletion::RetryDelay(_deletionRetryDelay, advanced);
@@ -147,9 +150,9 @@ void Instance::retainRefusedDifference(
 	_refusedDifferenceQts = std::max(_refusedDifferenceQts, stateQts);
 }
 
-bool Instance::retryRefusedInbound() {
+Task<bool> Instance::retryRefusedInbound() {
 	if (!_inboundStorageRefused || !updatesAllowed()) {
-		return false;
+		co_return false;
 	}
 	_inboundStorageRefused = false;
 	beginReplayPass();
@@ -165,7 +168,7 @@ bool Instance::retryRefusedInbound() {
 	} else if (_refusedDifferenceQts >= 0) {
 		auto messages = base::take(_refusedDifference);
 		const auto qts = std::exchange(_refusedDifferenceQts, -1);
-		applyDifference(messages, qts);
+		co_await applyDifference(messages, qts);
 		advanced = !_inboundStorageRefused
 			|| (!_differenceDiscards.empty() && !_replayPassBudget);
 	}
@@ -177,7 +180,7 @@ bool Instance::retryRefusedInbound() {
 		&& updatesAllowed()
 		&& admitted < kPendingRetryBatch) {
 		const auto i = _pendingMessages.begin();
-		if (!admitLiveMessage(i->second, i->first)) {
+		if (!co_await admitLiveMessage(i->second, i->first)) {
 			_inboundStorageRefused = true;
 			break;
 		}
@@ -185,7 +188,7 @@ bool Instance::retryRefusedInbound() {
 		advanced = true;
 		++admitted;
 	}
-	if (advanced && !flushSecretChatsQts()) {
+	if (advanced && !co_await flushSecretChatsQts()) {
 		_inboundStorageRefused = true;
 	}
 	if (!_pendingMessages.empty()
@@ -198,13 +201,13 @@ bool Instance::retryRefusedInbound() {
 	if (!dropped
 		&& !_inboundStorageRefused
 		&& _pendingInitialDifferenceQts >= 0) {
-		finishInitialDifference(_pendingInitialDifferenceQts);
+		co_await finishInitialDifference(_pendingInitialDifferenceQts);
 		advanced = advanced || _pendingInitialDifferenceQts < 0;
 	}
 	if (_inboundStorageRefused || !_pendingMessages.empty()) {
 		_session->updates().getDifference();
 	}
-	return advanced;
+	co_return advanced;
 }
 
 } // namespace SecretChats

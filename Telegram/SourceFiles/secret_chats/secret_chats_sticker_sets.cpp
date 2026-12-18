@@ -191,7 +191,11 @@ void StickerSets::send(
 			? BuildExternalDocument(original, name)
 			: BuildExternalDocument(document, name);
 		if (media) {
-			live->sendSticker(document, *media, replyTo);
+			live->post([=]() -> Task<> {
+				if (live->state().state == State::Ready) {
+					co_await live->sendSticker(document, *media, replyTo);
+				}
+			});
 		}
 	};
 	const auto sticker = document->sticker();
@@ -225,7 +229,12 @@ DocumentData *StickerSets::resolve(
 		if (const auto doc = FindSticker(set, id, dcId)) {
 			const auto raw = rawIdFromSecretChatId(chatId);
 			if (const auto chat = _session->secretChats().chatByRawId(raw)) {
-				chat->rememberVerifiedSticker(target, doc, shortName);
+				chat->post([=] {
+					return chat->rememberVerifiedSticker(
+						target,
+						doc,
+						shortName);
+				});
 			}
 			clearResolveFailure(shortName);
 			return doc;
@@ -280,7 +289,9 @@ void StickerSets::resolveRequest(
 		if (!document) {
 			return;
 		}
-		chat->rememberVerifiedSticker(target, document, shortName);
+		chat->post([=] {
+			return chat->rememberVerifiedSticker(target, document, shortName);
+		});
 		auto &data = _session->data();
 		const auto item = data.message(chat->peer()->id, msgId);
 		if (item && !item->media()) {

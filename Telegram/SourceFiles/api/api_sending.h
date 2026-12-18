@@ -34,7 +34,9 @@ struct MusicSelectionItem {
 };
 
 [[nodiscard]] bool IsEphemeralCommandMedia(const MessageToSend &message);
-[[nodiscard]] bool SendSecretText(const MessageToSend &message);
+void SendSecretText(
+	const MessageToSend &message,
+	Fn<void(bool)> finished);
 
 void SendExistingDocument(
 	MessageToSend &&message,

@@ -4,25 +4,25 @@
 #include "secret_chats/secret_chats_encryption.h"
 #include "storage/details/storage_secret_chat_keystore.h"
 #include "storage/details/storage_secret_chat_master.h"
-#include "storage/storage_account.h"
+#include "storage/storage_secret_chat_store.h"
 
 #include <QtCore/QDataStream>
 #include <QtCore/QDir>
 #include <QtCore/QTemporaryDir>
 
 namespace Storage {
+
+using Store = SecretChatStore;
 namespace {
 
 using Collection = details::SecretChatDatabase::Collection;
 
 } // namespace
 
-details::SecretChatDatabase *Account::secretChatDatabase() {
+details::SecretChatDatabase *Store::secretChatDatabase() {
 	if (!_secretChatDatabase && ensureSecretChatMaster()) {
 		const auto path = _basePath + u"secret-chats.db"_q;
-		const auto generation = readPrefGeneric(
-			"secret-chats-database");
-		const auto established = generation.has_value();
+		const auto established = _generation.has_value();
 		if (established && !QFile::exists(path)) {
 			_secretChatDatabaseVersionUnsupported = true;
 			return nullptr;
@@ -35,17 +35,15 @@ details::SecretChatDatabase *Account::secretChatDatabase() {
 			!established,
 			&_secretChatDatabaseVersionUnsupported);
 		SecretChats::WipeAndClear(key);
-		if (_secretChatDatabase && generation != QByteArray("5")) {
-			writePrefGeneric(
-				"secret-chats-database",
-				QByteArray("5"));
-			writePrefs();
+		if (_secretChatDatabase) {
+			_generation = QByteArray("5");
+			_existing = true;
 		}
 	}
 	return _secretChatDatabase.get();
 }
 
-bool Account::resetIncompatibleSecretChats() {
+bool Store::resetIncompatibleSecretChats() {
 	if (!_secretChatDatabaseVersionUnsupported
 		|| !_secretChatsIndexUnreadable) {
 		return false;
@@ -95,9 +93,11 @@ bool Account::resetIncompatibleSecretChats() {
 			|| !details::RemoveSecretChatMasterFiles(_basePath)) {
 			return false;
 		}
-		details::RemoveSecretChatKeystoreElements(_basePath, elements);
-		clearPref("secret-chats-database");
-		writePrefs();
+		if (!details::RemoveSecretChatKeystoreElements(_basePath, elements)) {
+			return false;
+		}
+		_generation.reset();
+		_existing = false;
 		_secretChatDeletions = {};
 		retrySecretChatMaster();
 		return !_secretChatsIndexUnreadable;
@@ -128,45 +128,87 @@ bool Account::resetIncompatibleSecretChats() {
 	return !_secretChatsIndexUnreadable;
 }
 
-bool Account::retryableSecretChatReadError() const {
+bool Store::retryableSecretChatReadError() const {
 	return !_secretChatDatabaseVersionUnsupported
 		&& (_secretChatDatabase
 			? _secretChatDatabase->retryableError()
 			: true);
 }
 
-bool Account::secretChatTransaction(
-		const std::function<bool()> &operation,
-		bool *retryable) {
+SecretChatCommit Store::begin() {
 	const auto db = secretChatDatabase();
-	if (!db || _secretChatsIndexUnreadable) {
-		if (retryable) {
-			*retryable = retryableSecretChatReadError();
-		}
-		return false;
+	if (!db || _secretChatsIndexUnreadable || _secretChatChanges) {
+		return { .retryable = retryableSecretChatReadError() };
 	}
-	if (_secretChatChanges) {
-		return db->transaction(operation, retryable);
+	auto result = SecretChatCommit();
+	result.success = db->beginTransaction(&result.retryable);
+	if (result.success) {
+		_secretChatChanges.emplace();
 	}
-	auto changes = SecretChatChanges();
-	_secretChatChanges = &changes;
-	const auto reset = gsl::finally([&] { _secretChatChanges = nullptr; });
-	if (!db->transaction(operation, retryable)) {
-		return false;
-	}
-	for (const auto id : changes.created) {
-		_secretChatsMap.try_emplace(id);
-	}
-	if (changes.qts) {
-		_secretChatsQts = *changes.qts;
-	}
-	return true;
+	return result;
 }
 
-bool Account::writeSecretChatSession(
+void Store::backupIndex() {
+	if (_secretChatChanges && !_previousIndex) {
+		_previousIndex = index();
+	}
+}
+
+void Store::backupDeletions() {
+	if (_secretChatChanges && !_previousDeletions) {
+		_previousDeletions = _secretChatDeletions;
+	}
+}
+
+SecretChatCommit Store::finish(bool success) {
+	Expects(_secretChatChanges.has_value());
+
+	auto result = SecretChatCommit();
+	result.success = _secretChatDatabase->finishTransaction(
+		success,
+		&result.retryable);
+	if (result.success) {
+		result.created = std::move(_secretChatChanges->created);
+		if (_secretChatChanges->qts) {
+			_secretChatsQts = *_secretChatChanges->qts;
+		}
+	} else {
+		if (_previousIndex) {
+			_secretChatsMap = std::move(_previousIndex->chats);
+			_secretChatsTombstones = std::move(_previousIndex->tombstones);
+			_secretChatsDhVerified = std::move(_previousIndex->dhVerified);
+			_secretChatsQts = _previousIndex->qts;
+		}
+		for (const auto id : _secretChatChanges->created) {
+			_secretChatsMap.remove(id);
+		}
+		if (_previousDeletions) {
+			_secretChatDeletions = std::move(*_previousDeletions);
+			_secretChatDeletions.uncertain = true;
+		}
+	}
+	_previousIndex.reset();
+	_previousDeletions.reset();
+	_secretChatChanges.reset();
+	result.qts = _secretChatsQts;
+	return result;
+}
+
+bool Store::secretChatTransaction(const std::function<bool()> &operation) {
+	if (_secretChatChanges) {
+		return _secretChatDatabase->transaction(operation);
+	}
+	return begin().success && finish(operation()).success;
+}
+
+bool Store::writeSecretChatSession(
 		SecretChatId id,
-	const QByteArray &state,
-	const QByteArray &keys) {
+		QByteArray state,
+		QByteArray keys) {
+	const auto wipe = gsl::finally([&] {
+		SecretChats::WipeAndClear(state);
+		SecretChats::WipeAndClear(keys);
+	});
 	const auto db = secretChatDatabase();
 	if (!db
 		|| !id
@@ -175,27 +217,33 @@ bool Account::writeSecretChatSession(
 		|| _secretChatsIndexUnreadable) {
 		return false;
 	}
+	const auto created = !_secretChatsMap.contains(id);
+	if (created) {
+		_secretChatsMap.try_emplace(id);
+	}
 	if (!db->transaction([&] {
 		return db->put(id.bare, Collection::Session, 0, state)
-			&& db->put(id.bare, Collection::Keys, 0, keys);
+			&& db->put(id.bare, Collection::Keys, 0, keys)
+			&& (!created || prepareMediaCache(id));
 	})) {
+		if (created) {
+			_secretChatsMap.remove(id);
+		}
 		return false;
 	}
-	if (!_secretChatChanges) {
-		_secretChatsMap.try_emplace(id);
-	} else if (!currentSecretChatExists(id)) {
+	if (_secretChatChanges && created) {
 		_secretChatChanges->created.push_back(id);
 	}
 	return true;
 }
 
-auto Account::readSecretChatSession(SecretChatId id)
+auto Store::readSecretChatSession(SecretChatId id)
 -> std::optional<std::pair<QByteArray, QByteArray>> {
 	const auto db = secretChatDatabase();
 	return db ? db->readSession(id.bare) : std::nullopt;
 }
 
-bool Account::writeSecretChatsIndex(int32 qts) {
+bool Store::writeSecretChatsIndex(int32 qts) {
 	const auto db = secretChatDatabase();
 	if (!db || _secretChatsIndexUnreadable) {
 		return false;
@@ -220,38 +268,25 @@ bool Account::writeSecretChatsIndex(int32 qts) {
 	return true;
 }
 
-bool Account::commitSecretChatInbound(
-		std::optional<int32> qts,
-		const std::function<bool()> &write) {
-	if (!qts) {
-		return secretChatTransaction(write);
-	}
-	return secretChatTransaction([&] {
-		return write() && writeSecretChatsIndex(*qts);
-	});
-}
-
-int32 Account::currentSecretChatsQts() const {
+int32 Store::currentSecretChatsQts() const {
 	return (_secretChatChanges && _secretChatChanges->qts)
 		? *_secretChatChanges->qts
 		: _secretChatsQts;
 }
 
-bool Account::writeSecretChatsQts(int32 qts) {
+bool Store::writeSecretChatsQts(int32 qts) {
 	return (qts == currentSecretChatsQts()) || writeSecretChatsIndex(qts);
 }
 
-bool Account::currentSecretChatExists(SecretChatId id) const {
-	return hasStoredSecretChat(id)
-		|| (_secretChatChanges
-			&& ranges::contains(_secretChatChanges->created, id));
+bool Store::currentSecretChatExists(SecretChatId id) const {
+	return hasStoredSecretChat(id);
 }
 
-bool Account::hasStoredSecretChat(SecretChatId id) const {
+bool Store::hasStoredSecretChat(SecretChatId id) const {
 	return _secretChatsMap.contains(id);
 }
 
-bool Account::enqueueDeferredSecretMessages(
+bool Store::enqueueDeferredSecretMessages(
 		const std::vector<DeferredSecretMessage> &messages,
 		std::optional<int32> qts) {
 	const auto db = secretChatDatabase();
@@ -271,7 +306,7 @@ bool Account::enqueueDeferredSecretMessages(
 	});
 }
 
-auto Account::deferredSecretMessages(
+auto Store::deferredSecretMessages(
 		SecretChatId id,
 		int limit,
 		qint64 afterId)
@@ -280,7 +315,7 @@ auto Account::deferredSecretMessages(
 	return db ? db->deferredInbound(id.bare, limit, afterId) : std::nullopt;
 }
 
-bool Account::removeDeferredSecretMessages(
+bool Store::removeDeferredSecretMessages(
 		SecretChatId id,
 		const std::vector<std::pair<int64, uint64>> &rows) {
 	const auto db = secretChatDatabase();
@@ -295,12 +330,12 @@ bool Account::removeDeferredSecretMessages(
 	});
 }
 
-bool Account::clearDeferredSecretMessages(SecretChatId id) {
+bool Store::clearDeferredSecretMessages(SecretChatId id) {
 	const auto db = secretChatDatabase();
 	return db && db->clearDeferredInbound(id.bare);
 }
 
-bool Account::readSecretChats() {
+bool Store::readSecretChats() {
 	const auto db = secretChatDatabase();
 	if (!db) {
 		LOG(("SecretChats Error: could not open database while loading "
@@ -356,7 +391,24 @@ bool Account::readSecretChats() {
 	_secretChatsDhVerified = std::move(dh);
 	_secretChatsTombstones = std::move(tombstones);
 	_secretChatsQts = qts;
-	return migrateSecretDrafts();
+	for (auto &[id, entry] : _secretChatsMap) {
+		auto draft = db->get(id.bare, Collection::Draft, 0);
+		auto cursor = db->get(id.bare, Collection::Draft, 1);
+		if (!draft || !cursor) {
+			return false;
+		}
+		entry.draft = std::move(*draft);
+		entry.cursor = std::move(*cursor);
+	}
+	return _secretChatsMap.empty()
+		|| db->transaction([&] {
+		for (const auto &[id, entry] : _secretChatsMap) {
+			if (!prepareMediaCache(id)) {
+				return false;
+			}
+		}
+		return true;
+	});
 }
 
 } // namespace Storage

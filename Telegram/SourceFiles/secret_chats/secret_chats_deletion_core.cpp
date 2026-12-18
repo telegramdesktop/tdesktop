@@ -42,11 +42,12 @@ std::vector<uint64> UniqueRandomIds(const QVector<MTPlong> &ids) {
 	return result;
 }
 
-std::optional<PendingDeletion> PeerRequest(
+Task<std::optional<PendingDeletion>> PeerRequest(
 		uint64 chatId,
 		const QVector<MTPlong> &ids,
 		InboundDeletionWitness witness,
-		const Fn<std::optional<Heads>(std::span<const uint64>, int64)> &query,
+		const Fn<Task<std::optional<Heads>>(
+			std::span<const uint64>, int64)> &query,
 		const Fn<void(HistoryRecord&&)> &cache,
 		const Fn<Targets(const std::vector<uint64>&)> &pending) {
 	auto targets = Targets();
@@ -60,9 +61,9 @@ std::optional<PendingDeletion> PeerRequest(
 		left = left.subspan(batch.size());
 		auto first = int64(1);
 		while (true) {
-			auto records = query(batch, first);
+			auto records = co_await query(batch, first);
 			if (!records) {
-				return std::nullopt;
+				co_return std::nullopt;
 			} else if (records->empty()) {
 				break;
 			}
@@ -79,7 +80,7 @@ std::optional<PendingDeletion> PeerRequest(
 			first = last + 1;
 		}
 	}
-	return Request(
+	co_return Request(
 		chatId,
 		DeletionOrigin::Peer,
 		std::move(targets),
@@ -87,23 +88,24 @@ std::optional<PendingDeletion> PeerRequest(
 		witness);
 }
 
-bool ApplyPeer(
+Task<bool> ApplyPeer(
 		uint64 randomId,
 		int32 seq,
-		const Fn<std::optional<bool>()> &seen,
-		const Fn<Storage::DeletionResult(InboundDeletionWitness)> &apply,
+		const Fn<Task<std::optional<bool>>()> &seen,
+		const Fn<Task<Storage::DeletionResult>(
+			InboundDeletionWitness)> &apply,
 		const Fn<void()> &remember) {
-	const auto duplicate = seen();
+	const auto duplicate = co_await seen();
 	if (!duplicate) {
-		return false;
+		co_return false;
 	} else if (*duplicate) {
-		return true;
+		co_return true;
 	}
-	if (!apply({ randomId, std::max(seq, 0) }).accepted()) {
-		return false;
+	if (!(co_await apply({ randomId, std::max(seq, 0) })).accepted()) {
+		co_return false;
 	}
 	remember();
-	return true;
+	co_return true;
 }
 
 bool NotifyPeer(const PendingDeletion &request, State state) {
@@ -145,18 +147,18 @@ int RetryDelay(int delay, bool advanced) {
 		: std::min(delay * 2, kMaxRetryDelay);
 }
 
-void Delivery::deliver(
+Task<> Delivery::deliver(
 		const ChatState &state,
-		const Fn<std::optional<Requests>()> &fetch,
-		const Fn<bool(const PendingDeletion&)> &send,
-		const Fn<bool(const PendingDeletion&)> &consume) {
+		const Fn<Task<std::optional<Requests>>()> &fetch,
+		const Fn<Task<bool>(const PendingDeletion&)> &send,
+		const Fn<Task<bool>(const PendingDeletion&)> &consume) {
 	while (!full()) {
-		auto pending = fetch();
+		auto pending = co_await fetch();
 		if (!pending) {
 			_retry = true;
-			return;
+			co_return;
 		} else if (pending->empty()) {
-			return;
+			co_return;
 		}
 		for (auto &request : *pending) {
 			const auto remaining = kDeliveryBatch - _delivered;
@@ -164,17 +166,17 @@ void Delivery::deliver(
 				request.targets.resize(remaining);
 			}
 			const auto done = (state.state == State::Closed)
-				? consume(request)
-				: send(request);
+				? co_await consume(request)
+				: co_await send(request);
 			if (!done) {
 				_retry = true;
-				return;
+				co_return;
 			}
 			_advanced = true;
 			_delivered += int(request.targets.size());
 			if (full()) {
 				_retry = true;
-				return;
+				co_return;
 			}
 		}
 	}

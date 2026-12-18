@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/sender.h"
 #include "secret_chats/secret_chats_chat_history.h"
 #include "secret_chats/secret_chats_chat_media.h"
+#include "secret_chats/secret_chats_chat_metadata.h"
 #include "secret_chats/secret_chats_chat_window.h"
 #include "secret_chats/secret_chats_delete.h"
 #include "secret_chats/secret_chats_deletion.h"
@@ -24,8 +25,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_rekey.h"
 #include "secret_chats/secret_chats_resend.h"
 #include "secret_chats/secret_chats_store.h"
+#include "secret_chats/secret_chats_task.h"
 #include "secret_chats/secret_chats_ttl_core.h"
 #include "secret_scheme.h"
+
+#include <deque>
+#include <unordered_set>
 #include "storage/details/storage_secret_chat_database.h"
 #include "storage/details/storage_secret_chat_records.h"
 
@@ -72,15 +77,17 @@ public:
 		return _state.rawId;
 	}
 	[[nodiscard]] const ChatState &state() const {
-		return _state;
+		return _protocol.published(_state);
 	}
 	[[nodiscard]] not_null<SecretChatData*> peer() const {
 		return _peer;
 	}
 	[[nodiscard]] not_null<UserData*> user() const;
 
-	void resume();
-	bool retryStorageOperations();
+	Task<> initialize();
+	void post(FnMut<Task<>()> action);
+	Task<> resume();
+	Task<bool> retryStorageOperations();
 	void showInChatList();
 	void notifyNameChanged();
 	void refreshServiceMessages();
@@ -93,14 +100,14 @@ public:
 	void restoreFilterPins();
 
 	void sendRequest();
-	void sendAccept();
-	void apply(const MTPEncryptedChat &chat);
-	bool applyDiscarded(bool deleteHistory, bool notifyServer = false);
+	Task<> sendAccept();
+	Task<> apply(const MTPEncryptedChat &chat);
+	Task<bool> applyDiscarded(bool deleteHistory, bool notifyServer = false);
 	bool mergePendingDiscard(bool deleteHistory, bool notifyServer);
-	void discard(bool deleteHistory);
+	Task<> discard(bool deleteHistory);
 
-	[[nodiscard]] bool sendText(TextWithEntities text, MsgId replyTo);
-	[[nodiscard]] std::optional<FullMsgId> sendFile(
+	[[nodiscard]] Task<bool> sendText(TextWithEntities text, MsgId replyTo);
+	[[nodiscard]] Task<std::optional<FullMsgId>> sendFile(
 		uint64 fileId,
 		int32 fingerprint,
 		const SecretApi::MTPDecryptedMessageMedia &media,
@@ -109,39 +116,40 @@ public:
 		uint64 groupedId,
 		MsgId replyTo,
 		int32 ttlOverride);
-	void rememberVerifiedSticker(
+	Task<> rememberVerifiedSticker(
 		Storage::details::DeletionTarget target,
 		not_null<DocumentData*> document,
 		const QString &shortName);
-	void sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info);
-	void failUploadedFile(int64 msgId);
-	void sendSticker(
+	Task<> sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info);
+	Task<> failUploadedFile(int64 msgId);
+	Task<> sendSticker(
 		not_null<DocumentData*> document,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		MsgId replyTo);
-	Storage::DeletionResult deleteMessages(
+	Task<Storage::DeletionResult> deleteMessages(
 		const std::vector<int64> &msgIds);
-	[[nodiscard]] bool sendDeletionAction(
+	[[nodiscard]] Task<bool> sendDeletionAction(
 		const Storage::details::PendingDeletion &request);
-	bool flushHistory(bool revoke);
-	void setTTL(int32 ttl);
-	void initiateRekey();
+	Task<bool> flushHistory(bool revoke);
+	Task<> setTTL(int32 ttl);
+	Task<> initiateRekey();
 	void wipeSecrets();
 
-	InboundAdmission handleEncrypted(
+	Task<InboundAdmission> handleEncrypted(
 		const QByteArray &data,
 		TimeId date,
 		const EnvelopeFile &file,
 		std::optional<int32> liveQts = {});
 
-	void readHistory();
-	void readHistoryTill(not_null<HistoryItem*> till);
-	Data::MessagesSlice materializeAround(
-		MsgId around, int before, int after);
-	[[nodiscard]] WindowBounds materializedWindow() const;
+	Task<> readHistory(TimeId observed = 0);
+	Task<> readHistoryTill(TimeId date, MsgId till, TimeId observed);
+	Task<Data::MessagesSlice> materializeAround(
+		MsgId around, int before, int after, Fn<bool()> valid = nullptr);
+	[[nodiscard]] Task<WindowBounds> materializedWindow() const;
 	[[nodiscard]] int recordIndexByMsgId(MsgId around) const;
-	[[nodiscard]] MsgId firstUnreadMsgId() const;
-	bool openTimedMedia(MsgId msgId);
+	[[nodiscard]] Task<MsgId> firstUnreadMsgId() const;
+	[[nodiscard]] bool mediaOpenAllowed(MsgId msgId) const;
+	Task<bool> openTimedMedia(MsgId msgId);
 	[[nodiscard]] bool mediaCovered(MsgId msgId) const;
 	[[nodiscard]] int32 mediaTtl(MsgId msgId) const;
 	[[nodiscard]] std::vector<HistoryRecord> records() const;
@@ -151,39 +159,48 @@ public:
 	[[nodiscard]] bool replacingHistoryWindow() const {
 		return _replacingHistoryWindow;
 	}
-	[[nodiscard]] int totalHistoryCount() const;
+	[[nodiscard]] Task<int> totalHistoryCount() const;
 	[[nodiscard]] bool recordMatches(int64 msgId, uint64 randomId) const;
 	using RecordPreview = SecretChats::RecordPreview;
-	[[nodiscard]] std::vector<RecordPreview> recordPreviews(
+	[[nodiscard]] Task<std::vector<RecordPreview>> recordPreviews(
 		const std::vector<MsgId> &msgIds);
 	[[nodiscard]] bool recordAccessible(MsgId msgId) const;
-	[[nodiscard]] std::optional<FileSecret> readFileSecret(
+	[[nodiscard]] bool hidden(int64 msgId) const;
+	[[nodiscard]] bool revoked(Storage::details::DeletionTarget target) const;
+	[[nodiscard]] Fn<bool()> viewGuard() const;
+	[[nodiscard]] bool requestDeletion(
+		const std::vector<int64> &ids,
+		Fn<void(bool)> done);
+	void invalidateViews();
+	[[nodiscard]] Task<std::optional<FileSecret>> readFileSecret(
 		Storage::details::DeletionTarget target,
 		uint64 remoteId) const;
-	void loadAllPayloadsForTest();
+	Task<> loadAllPayloadsForTest();
 	void unloadAllPayloadsForTest();
-	[[nodiscard]] QByteArray outboxWrapper(const OutboxOp &op) const;
+	[[nodiscard]] Task<QByteArray> outboxWrapper(const OutboxOp &op) const;
 	[[nodiscard]] const std::vector<OutboxOp> &outboxOps() const {
-		return _state.outbox;
+		return state().outbox;
 	}
 
-	void applyMessagesRead(TimeId maxDate, TimeId readAt);
+	Task<> applyMessagesRead(TimeId maxDate, TimeId readAt);
 
 	using SearchResult = Storage::details::SecretChatDatabase::SearchPage;
-	[[nodiscard]] SearchResult searchLocal(
+	[[nodiscard]] Task<SearchResult> searchLocal(
 		const QString &query,
 		MsgId below,
 		int limit,
-			const void *searchOwner = nullptr);
-	void wipeSearchCache() {
-		invalidateSearchCache();
+			quint64 searchOwner = 0);
+	void wipeSearchCache(quint64 owner = 0) {
+		if (!owner || _searchOwner == owner) {
+			invalidateSearchCache();
+		}
 	}
 
 	void sendTyping(bool typing);
 
 	void applyTyping();
 
-	void injectViaBotForTest(
+	Task<> injectViaBotForTest(
 		const QString &botName,
 		const QString &text,
 		int32 ttl = 0);
@@ -200,107 +217,118 @@ private:
 	[[nodiscard]] MTPInputEncryptedChat inputChat() const;
 	[[nodiscard]] uint64 allocateRandomId() const;
 
-	void applyWaiting(const MTPDencryptedChatWaiting &data);
-	void applyReady(const MTPDencryptedChat &data);
-	void becomeReady();
-	bool closeChat(
+	Task<> applyWaiting(const MTPDencryptedChatWaiting &data);
+	Task<> applyReady(const MTPDencryptedChat &data);
+	Task<> becomeReady();
+	Task<bool> closeChat(
 		bool notifyServer,
 		bool deleteHistory,
 		bool *retryable = nullptr);
-	InboundAdmission failAndDiscard(const QString &reason);
+	Task<InboundAdmission> failAndDiscard(const QString &reason);
 	void sendDiscard();
 	void checkStillExists();
 	void clearHandshake();
 	void wipeKeys();
 	void clearRekey();
-	bool persist();
+	Task<bool> persist();
 	void syncPeer();
 	void registerChatListEntry();
 	void setupLocalEntry(not_null<History*> history);
 	void restoreNotifySettings();
 
-	bool announceLayerIfNeeded();
-	bool sendNotifyLayer();
-	bool sendServiceAction(
+	Task<bool> announceLayerIfNeeded();
+	Task<bool> sendNotifyLayer();
+	Task<bool> sendServiceAction(
 		const SecretApi::MTPDecryptedMessageAction &action,
 		HistoryRecord *record = nullptr,
-		Fn<bool()> storeChanges = nullptr);
+		Fn<Task<bool>()> storeChanges = nullptr);
 
-	void maybeRekey();
-	void continueRekeyInitiation(
+	Task<> maybeRekey();
+	Task<> continueRekeyInitiation(
 		const DhConfig &config,
 		bytes::const_span random,
 		uint64 generation);
 	void resetRekeyConfig();
-	void prepareRekey(const DhConfig &config, bytes::const_span random);
-	bool commitPreparedRekey();
-	bool queuePreparedRekey(const PreparedRekey &prepared);
-	void applyRekeyAccept(
+	Task<> prepareRekey(const DhConfig &config, bytes::const_span random);
+	Task<bool> commitPreparedRekey();
+	Task<bool> queuePreparedRekey(const PreparedRekey &prepared);
+	Task<> applyRekeyAccept(
 		int64 exchangeId,
 		const QByteArray &gb,
 		uint64 fingerprint);
-	void applyRekeyRequest(int64 exchangeId, const QByteArray &ga);
-	void acceptRekeyReusingExponent(
+	Task<> applyRekeyRequest(int64 exchangeId, const QByteArray &ga);
+	Task<> acceptRekeyReusingExponent(
 		int64 exchangeId,
 		const QByteArray &ga);
-	void applyRekeyAbort(int64 exchangeId);
+	Task<> applyRekeyAbort(int64 exchangeId);
 	void continueRekeyAccept();
 	void retryRekeyConfig();
-	void acceptRekeyWith(
+	Task<> acceptRekeyWith(
 		const DhConfig &config,
 		bytes::const_span random,
 		uint64 generation);
-	void applyRekeyCommit(int64 exchangeId, uint64 fingerprint);
-	void maybeSendNoop();
-	void abortRekey(const QString &reason);
+	Task<> applyRekeyCommit(int64 exchangeId, uint64 fingerprint);
+	Task<> maybeSendNoop();
+	Task<> abortRekey(const QString &reason);
 	void adoptRekeyKey();
 	void finishRekeyCommit();
 
-	[[nodiscard]] bool sendTextPart(
+	[[nodiscard]] Task<bool> sendTextPart(
 		const TextWithEntities &text,
 		MsgId replyTo);
-	bool enqueueAndSend(
+	Task<bool> enqueueSticker(
+		not_null<DocumentData*> document,
+		const SecretApi::MTPDecryptedMessageMedia &media,
+		MsgId replyTo);
+	Task<bool> enqueueServiceAction(
+		const SecretApi::MTPDecryptedMessageAction &action,
+		HistoryRecord *record,
+		Fn<Task<bool>()> storeChanges);
+	Task<bool> enqueueAndSend(
 		OutboxOp &&op,
 		HistoryRecord *record = nullptr,
 		Fn<void(HistoryRecord&)> show = nullptr,
-		Fn<bool()> storeChanges = nullptr);
-	using OutboxCommit = Fn<bool(Fn<bool()>)>;
-	base::expected<void, OutboxError> revokeOutgoing(
+		Fn<Task<bool>()> storeChanges = nullptr);
+	using OutboxCommit = Fn<Task<bool>(Fn<Task<bool>()>)>;
+	Task<base::expected<void, OutboxError>> revokeOutgoing(
 		Fn<bool(const OutboxOp&)> matches,
 		OutboxCommit commit);
-	Storage::DeletionResult beginDeletion(
+	Task<Storage::DeletionResult> beginDeletion(
 		Storage::details::PendingDeletion request);
-	bool clearHistory(OutboxCommit commit);
-	base::expected<QByteArray, OutboxError> readOutboxWrapper(
+	Task<bool> clearHistory(OutboxCommit commit);
+	Task<base::expected<QByteArray, OutboxError>> readOutboxWrapper(
 		const OutboxOp &op) const;
 	void cancelSendRequests(uint64 randomId);
-	void failOutgoing(uint64 randomId);
+	Task<> failOutgoing(uint64 randomId);
 	void sendOp(const OutboxOp &op);
 	void sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper);
-	void resendUnsent();
-	bool serveResendRange(int32 first, int32 last, int retryDelay);
+	Task<> resendUnsent();
+	Task<> sendStoredOp(uint64 randomId);
+	[[nodiscard]] bool finishRequest(uint64 randomId, mtpRequestId id);
+	Task<bool> serveResendRange(int32 first, int32 last, int retryDelay);
 	void deferResend(int32 first, int32 last, int delay);
-	void applySent(uint64 randomId, TimeId date);
-	void finishSent(uint64 randomId, std::optional<EnvelopeFile> file);
-	void applySentFile(
+	Task<> applySent(uint64 randomId, TimeId date);
+	Task<> finishSent(uint64 randomId, std::optional<EnvelopeFile> file);
+	Task<> applySentFile(
 		uint64 randomId,
 		TimeId date,
 		const MTPEncryptedFile &file);
-	void failSent(uint64 randomId, const MTP::Error &error);
+	Task<> failSent(uint64 randomId, const MTP::Error &error);
 	[[nodiscard]] OutboxOp *opByRandomId(uint64 randomId);
-	bool wipeOutbox();
+	Task<bool> wipeOutbox();
+	void forgetOutbox();
 	void cancelPendingUpload(int64 msgId);
 	void cancelPendingUploads();
 	void wipePendingUploads();
 
-	bool enqueueUploadedFile(int64 msgId);
-	[[nodiscard]] bool retryUploadedFiles();
+	Task<bool> enqueueUploadedFile(int64 msgId);
+	[[nodiscard]] Task<bool> retryUploadedFiles();
 	void forgetPendingUpload(int64 msgId);
-	void dropSendingMedia(int64 msgId, bool storageRemoved = false);
+	Task<> dropSendingMedia(int64 msgId, bool storageRemoved = false);
 
 	[[nodiscard]] Inbound inbound();
-	[[nodiscard]] bool applyInbound(const PendingInbound &message);
-	[[nodiscard]] bool applyInboundMessage(
+	[[nodiscard]] Task<bool> applyInbound(const PendingInbound &message);
+	[[nodiscard]] Task<bool> applyInboundMessage(
 		const PendingInbound &message,
 		uint64 randomId,
 		int32 ttl,
@@ -310,36 +338,37 @@ private:
 		const SecretApi::MTPDecryptedMessageMedia *media,
 		uint64 groupedId,
 		uint64 replyToRandomId);
-	[[nodiscard]] bool commitInbound(
+	[[nodiscard]] Task<bool> commitInbound(
 		const PendingInbound &message,
 		HistoryRecord *record,
-		Fn<bool()> storeChanges = nullptr);
-	[[nodiscard]] bool commitInboundAction(
+		Fn<Task<bool>()> storeChanges = nullptr);
+	[[nodiscard]] Task<bool> commitInboundAction(
 		const PendingInbound &message,
 		uint64 randomId,
 		const SecretApi::MTPDecryptedMessageAction &action);
-	bool applyInboundAction(
+	Task<bool> applyInboundAction(
 		const PendingInbound &message,
 		uint64 randomId,
 		const SecretApi::MTPDecryptedMessageAction &action);
-	[[nodiscard]] std::optional<bool> hasSeenRandomId(uint64 randomId) const;
+	[[nodiscard]] Task<std::optional<bool>> hasSeenRandomId(
+		uint64 randomId) const;
 	bool rememberRandomId(uint64 randomId);
-	Storage::DeletionResult applyDeleteMessages(
+	Task<Storage::DeletionResult> applyDeleteMessages(
 		const QVector<MTPlong> &randomIds,
 		Storage::details::InboundDeletionWitness witness);
-	Storage::DeletionResult deleteRecords(
+	Task<Storage::DeletionResult> deleteRecords(
 		Storage::details::PendingDeletion request);
-	void scrubDeletedRecords(
+	Task<> scrubDeletedRecords(
 		const std::vector<Storage::details::DeletionTarget> &targets);
-	void continueScrubDeletedRecords();
-	[[nodiscard]] bool commitContentRead(
+	Task<> continueScrubDeletedRecords();
+	[[nodiscard]] Task<bool> commitContentRead(
 		const PendingInbound &message,
 		uint64 randomId,
 		const QVector<MTPlong> &randomIds);
 	void historyCleared();
 	[[nodiscard]] HistoryItem *itemByRandomId(uint64 randomId) const;
 	void rememberItem(uint64 randomId, int64 msgId);
-	[[nodiscard]] uint64 replyRandomIdFor(MsgId replyTo) const;
+	[[nodiscard]] Task<uint64> replyRandomIdFor(MsgId replyTo) const;
 	[[nodiscard]] FullReplyTo recordReplyTo(
 		const HistoryRecord &record) const;
 
@@ -366,29 +395,31 @@ private:
 	void scrubRecordMedia(const HistoryRecord &record);
 	void eraseRecordAt(int index);
 	void dropRecordOfRemovedItem(int64 msgId);
-	void loadHistoryRecords();
-	void continueHistoryLoad();
+	Task<> loadHistoryRecords();
+	Task<> continueHistoryLoad();
 	using HeadQuery = Storage::details::SecretChatDatabase::HeadQuery;
 	using HeadFilter = Storage::details::SecretChatDatabase::HeadFilter;
-	[[nodiscard]] std::optional<std::vector<HistoryRecord>> queryHeads(
+	[[nodiscard]] Task<std::optional<std::vector<HistoryRecord>>> queryHeads(
 		HeadQuery query) const;
-	[[nodiscard]] std::optional<HistoryRecord> readHead(int64 msgId) const;
+	[[nodiscard]] Task<std::optional<HistoryRecord>> readHead(
+		int64 msgId) const;
 	[[nodiscard]] HistoryRecord *cachedHead(int64 msgId);
 	[[nodiscard]] const HistoryRecord *cachedHead(int64 msgId) const;
 	[[nodiscard]] int cacheHead(HistoryRecord record);
-	[[nodiscard]] int ensureHead(int64 msgId);
-	void loadAllHeadsForTest();
+	[[nodiscard]] Task<int> ensureHead(int64 msgId);
+	Task<> loadAllHeadsForTest();
 	void syncMaterializedHeads(const std::vector<HistoryRecord> &heads);
+	Task<bool> loadWindowPayloads(std::vector<HistoryRecord> &heads);
 	void updateUnreadFlags();
-	void ensurePayloadAt(int index);
-	void ensurePayloads(int from, int till);
-	void ensurePayloadsAt(const std::vector<int> &indexes);
-	void ensureExpiredMediaFile(int index);
-	void ensureExpiredMediaFiles(const std::vector<int> &indexes);
+	Task<> ensurePayloadAt(int index);
+	Task<> ensurePayloads(int from, int till);
+	Task<> ensurePayloadsAt(const std::vector<int> &indexes);
+	Task<> ensureExpiredMediaFile(int index);
+	Task<> ensureExpiredMediaFiles(const std::vector<int> &indexes);
 	void applyPayloads(
 		const std::vector<int> &indexes,
 		const std::vector<QByteArray> &payloads);
-	[[nodiscard]] bool collectReadDeadlines(
+	[[nodiscard]] Task<bool> collectReadDeadlines(
 		const std::vector<HistoryRecord> &heads,
 		TimeId readAt,
 		bool outbound,
@@ -397,16 +428,16 @@ private:
 	void invalidateSearchCache();
 	void unloadPayloadAt(int index);
 	void unloadPayloads();
-	[[nodiscard]] bool writeHead(const HistoryRecord &record);
-	[[nodiscard]] bool writeRecord(HistoryRecord &record, bool update);
+	[[nodiscard]] Task<bool> writeHead(const HistoryRecord &record);
+	[[nodiscard]] Task<bool> writeRecord(HistoryRecord &record, bool update);
 	[[nodiscard]] HistoryItem *createMaterializedItem(
 		const HistoryRecord &record);
 	void materializeRecord(const HistoryRecord &record);
 	void materializeNewRecord(const HistoryRecord &record);
 	void refreshWindowReplies();
-	void materializeStartupItems();
+	Task<> materializeStartupItems();
 	[[nodiscard]] bool arrivalWindowed() const;
-	void ensurePreviewMaterialized();
+	Task<> ensurePreviewMaterialized();
 	[[nodiscard]] bool itemExistsAt(int index) const;
 	void materializeArrived(int index);
 	void registerArrivedIndex(int index);
@@ -414,22 +445,22 @@ private:
 		HistoryRecord &record,
 		const TextWithEntities &caption,
 		const MaterializedMedia &preview);
-	void scheduleTtlCheck();
-	void destroyExpiredRecords();
-	void applyHistoryCounts();
-	[[nodiscard]] bool logAppend(HistoryRecord &record);
-	void logUpdate(const HistoryRecord &record);
-	[[nodiscard]] bool outboxLogAppend(const OutboxOp &op);
-	[[nodiscard]] bool outboxLogUpdate(const OutboxOp &op);
-	bool outboxLogRemove(uint64 randomId);
-	bool outboxLogClear();
-	[[nodiscard]] bool writeDeadlines(
+	Task<> scheduleTtlCheck();
+	Task<> destroyExpiredRecords();
+	Task<> applyHistoryCounts();
+	[[nodiscard]] Task<bool> logAppend(HistoryRecord &record);
+	Task<> logUpdate(const HistoryRecord &record);
+	[[nodiscard]] Task<bool> outboxLogAppend(const OutboxOp &op);
+	[[nodiscard]] Task<bool> outboxLogUpdate(const OutboxOp &op);
+	Task<bool> outboxLogRemove(uint64 randomId);
+	Task<bool> outboxLogClear();
+	[[nodiscard]] Task<bool> writeDeadlines(
 		const base::flat_map<int64,
 		TimeId> &deadlines);
-	void publishDeadlines(const base::flat_map<int64, TimeId> &deadlines);
-	void readUpToDate(TimeId maxDate, MsgId tillId);
-	bool requestResend(Resend::Range range);
-	bool serveResend(int32 startWire, int32 endWire);
+	Task<> publishDeadlines(const base::flat_map<int64, TimeId> &deadlines);
+	Task<> readUpToDate(TimeId maxDate, MsgId tillId, TimeId observed = 0);
+	Task<bool> requestResend(Resend::Range range);
+	Task<bool> serveResend(int32 startWire, int32 endWire);
 
 	const not_null<Instance*> _owner;
 	MTP::Sender _api;
@@ -449,11 +480,15 @@ private:
 		PendingDiscard> _pendingDiscard;
 	base::flat_set<uint64> _pendingSendFailures;
 	base::flat_set<int64> _pendingRecordRemovals;
-	[[nodiscard]] bool commitProtocolState(
-		Fn<bool()> operation,
+	[[nodiscard]] Task<bool> commitProtocolState(
+		Fn<Task<bool>()> operation,
 		bool *retryable = nullptr);
 	void afterProtocolCommit(Fn<void()> effect);
 	ProtocolTransaction _protocol;
+
+	void capture(Metadata field);
+	Task<> saveMetadata();
+	base::flat_set<Metadata> _metadataChanges;
 
 	base::flat_map<TimeId, TimeId> _pendingReadReceipts;
 	base::flat_map<uint64, int> _sendRetries;
@@ -483,13 +518,19 @@ private:
 	base::Timer _ttlTimer;
 	Ttl::Scheduler _ttlScheduler;
 	bool _scrubScheduled = false;
-	std::vector<PendingScrub> _pendingScrub;
+	std::deque<PendingScrub> _pendingScrub;
+	std::unordered_set<int64> _scrubbingIds;
+	base::flat_map<int64, int> _deleting;
+	uint64 _viewRevision = 0;
+	void hide(const std::vector<int64> &ids, bool add);
+	void updatePreviewDeadline(int64 msgId, TimeId deadline);
 	bool _scrubbing = false;
 	int64 _historyLoadFirst = 1;
 	bool _historyLoading = false;
 
+	base::flat_map<int64, std::weak_ptr<TimeId>> _previewDeadlines;
 	std::shared_ptr<QString> _searchQuery;
-	const void *_searchOwner = nullptr;
+	quint64 _searchOwner = 0;
 	std::vector<int64> _searchHidden;
 	base::flat_set<int64> _retainedUnreadableHidden;
 

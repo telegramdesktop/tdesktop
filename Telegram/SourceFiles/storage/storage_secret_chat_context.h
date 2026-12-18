@@ -1,0 +1,34 @@
+#pragma once
+
+#include "storage/storage_secret_chat_queue.h"
+#include "storage/storage_secret_chat_store.h"
+
+namespace Storage {
+
+class SecretChatContext final {
+public:
+	using Worker = crl::object_on_queue<SecretChatStore>;
+
+	explicit SecretChatContext(const QString &path);
+	~SecretChatContext();
+
+	void reset(bool logout);
+	[[nodiscard]] static bool PreventExit(Fn<void()> retry);
+	[[nodiscard]] static FnMut<void()> HoldExit();
+
+	template <typename Method, typename ...Args>
+	[[nodiscard]] auto call(Method method, Args ...args) {
+		return queue.call(*_worker, method, std::move(args)...);
+	}
+
+	SecretChatQueue queue;
+
+private:
+	friend struct Core::SecretChatsSelftests::Access;
+
+	QString _path;
+	std::shared_ptr<Worker> _worker;
+
+};
+
+} // namespace Storage

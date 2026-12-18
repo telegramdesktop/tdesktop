@@ -1231,10 +1231,16 @@ void Filler::addStartSecretChat() {
 					controller->showToast(error);
 				}
 			};
-			user->session().secretChats().startChat(
+			user->session().secretChats().post([
 				user,
-				crl::guard(controller, opened),
-				crl::guard(controller, failed));
+				done = crl::guard(controller, opened),
+				fail = crl::guard(controller, failed)
+			] {
+				return user->session().secretChats().startChat(
+					user,
+					done,
+					fail);
+			});
 		};
 		controller->show(
 			Ui::MakeConfirmBox({

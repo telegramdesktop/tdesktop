@@ -371,6 +371,7 @@ void Session::finishLogout() {
 }
 
 Session::~Session() {
+	_secretChats->shutdown();
 	Wallet::CloseWallet(this);
 	unlockTerms();
 	data().clear();

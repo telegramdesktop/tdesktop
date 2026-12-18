@@ -929,7 +929,12 @@ void Instance::play(
 		return;
 	}
 	if (const auto item = document->owner().message(audioId.contextId());
-		item && !SecretChats::OpenTimedMedia(item)) {
+		item
+			&& !SecretChats::OpenTimedMedia(item, [=] {
+			if (maybeInstance() == this) {
+				play(audioId, context);
+			}
+		})) {
 		return;
 	}
 	_pendingContext = context;

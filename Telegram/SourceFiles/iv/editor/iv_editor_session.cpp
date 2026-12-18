@@ -1274,20 +1274,37 @@ private:
 				})) {
 					showToast(*error);
 					return false;
-				} else if (!Api::SendSecretText(message)) {
-					showToast(tr::lng_secret_message_not_saved(tr::now));
-					return false;
+				} else if (!_secretSending) {
+					_secretSending = true;
+					Api::SendSecretText(
+						message,
+						crl::guard(this, [=](bool sent) {
+						_secretSending = false;
+						if (!sent) {
+							showToast(
+								tr::lng_secret_message_not_saved(tr::now));
+							return;
+						}
+						cancelRichDraftAutosave();
+						dropDetachedReturnText();
+						if (const auto done = base::take(
+							_composeOptions.submitted)) {
+							done();
+						}
+						if (_windowHost) {
+							_windowHost->close();
+						}
+					}));
 				}
+				return false;
 			}
 			cancelRichDraftAutosave();
 			dropDetachedReturnText();
-			if (!_peer->isSecretChat()) {
-					const auto send = [&](const Api::SendAction &resolved) {
-					message.action = resolved;
-					_session->api().sendMessage(std::move(message));
-				};
-				SendFromEditor(action, std::nullopt, true, send);
-			}
+			const auto send = [&](const Api::SendAction &resolved) {
+				message.action = resolved;
+				_session->api().sendMessage(std::move(message));
+			};
+			SendFromEditor(action, std::nullopt, true, send);
 			if (const auto submitted = base::take(
 					_composeOptions.submitted)) {
 				submitted();
@@ -4535,6 +4552,7 @@ private:
 	bool _preparing = false;
 	bool _submitDeferred = false;
 	bool _submittedCommand = false;
+	bool _secretSending = false;
 	bool _submitApiRequested = false;
 	bool _closeDraftSaveActive = false;
 	bool _closeDraftSaveWaiting = false;

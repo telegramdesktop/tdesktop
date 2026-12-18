@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/qt/qt_compare.h"
+#include "base/binary_guard.h"
 #include "base/weak_ptr.h"
 #include "data/data_message_reaction_id.h"
 
@@ -76,6 +77,8 @@ private:
 	Request _request;
 	MsgId _offsetId;
 	bool _localSearchFinished = false;
+	quint64 _localSearchOwner = 0;
+	base::binary_guard _localSearch;
 
 	int _searchInHistoryRequest = 0; // Not real mtpRequestId.
 	mtpRequestId _requestId = 0;

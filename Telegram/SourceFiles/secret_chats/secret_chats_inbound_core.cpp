@@ -62,19 +62,19 @@ std::vector<uint64> Inbound::Advance(
 	return acknowledged;
 }
 
-InboundAdmission Inbound::receive(
+Task<InboundAdmission> Inbound::receive(
 		const QByteArray &data,
 		TimeId date,
 		const EnvelopeFile &file,
 		std::optional<int32> liveQts) {
 	if (_state.state == State::Closed) {
-		return InboundAdmission::Accepted;
+		co_return InboundAdmission::Accepted;
 	} else if (_state.state != State::Ready) {
-		return InboundAdmission::RetryStorage;
+		co_return InboundAdmission::RetryStorage;
 	} else if (data.size() < kEnvelopeSize + 16) {
 		LOG(("SecretChats Error: too short envelope in chat %1."
 			).arg(_state.rawId));
-		return InboundAdmission::Accepted;
+		co_return InboundAdmission::Accepted;
 	}
 	auto fingerprint = uint64();
 	memcpy(&fingerprint, data.constData(), 8);
@@ -85,11 +85,11 @@ InboundAdmission Inbound::receive(
 			("SecretChats Info: unknown key fingerprint in chat "
 				"%1, deferred."
 			).arg(_state.rawId));
-		return InboundAdmission::UnknownKey;
+		co_return InboundAdmission::UnknownKey;
 	}
 	auto decrypted = tryDecrypt(*key, sealed);
 	if (!decrypted) {
-		return InboundAdmission::Accepted;
+		co_return InboundAdmission::Accepted;
 	}
 	if (key == &_state.rekeyKey) {
 		LOG(("SecretChats Info: "
@@ -98,17 +98,17 @@ InboundAdmission Inbound::receive(
 			).arg(
 				_state.rekeyExchangeId)
 			.arg(_state.rawId));
-		if (!_effects.adoptKey()) {
-			return InboundAdmission::RetryStorage;
+		if (!co_await _effects.adoptKey()) {
+			co_return InboundAdmission::RetryStorage;
 		} else if (_state.state != State::Ready) {
 			LOG(("SecretChats Info: rekey adoption left chat %1 in state %2."
 				).arg(
 					_state.rawId)
 				.arg(int(_state.state)));
-			return InboundAdmission::Accepted;
+			co_return InboundAdmission::Accepted;
 		}
 	}
-	return handleDecrypted(
+	co_return co_await handleDecrypted(
 		std::move(decrypted->object),
 		date,
 		decrypted->version,
@@ -142,7 +142,7 @@ std::optional<Inbound::Decrypted> Inbound::tryDecrypt(
 	return std::nullopt;
 }
 
-InboundAdmission Inbound::handleDecrypted(
+Task<InboundAdmission> Inbound::handleDecrypted(
 		QByteArray object,
 		TimeId date,
 		int version,
@@ -168,9 +168,9 @@ InboundAdmission Inbound::handleDecrypted(
 				LOG(("SecretChats Error: unexpected bare service "
 					"action in chat %1.")
 					.arg(_state.rawId));
-				return InboundAdmission::Accepted;
+				co_return InboundAdmission::Accepted;
 			}
-			return process({
+			co_return co_await process({
 				.object = std::move(object),
 				.keyFingerprint = keyFingerprint,
 				.date = date,
@@ -187,8 +187,8 @@ InboundAdmission Inbound::handleDecrypted(
 			("SecretChats Error: could not parse a message in "
 				"chat %1."
 			).arg(_state.rawId));
-		_effects.notifyLayer();
-		return InboundAdmission::Accepted;
+		co_await _effects.notifyLayer();
+		co_return InboundAdmission::Accepted;
 	}
 	const auto &fields = wrapper.c_decryptedMessageLayer();
 	const auto randomBytes = fields.vrandom_bytes().v.size();
@@ -198,13 +198,13 @@ InboundAdmission Inbound::handleDecrypted(
 			).arg(
 				randomBytes)
 			.arg(_state.rawId));
-		return InboundAdmission::Accepted;
+		co_return InboundAdmission::Accepted;
 	} else if (layer < 17) {
 		LOG(("SecretChats Error: bad layer %1 in chat %2."
 			).arg(
 				layer)
 			.arg(_state.rawId));
-		return InboundAdmission::Accepted;
+		co_return InboundAdmission::Accepted;
 	}
 
 	const auto [status, outRaw, inRaw] = CheckInboundSeqNo(
@@ -214,25 +214,26 @@ InboundAdmission Inbound::handleDecrypted(
 		Resend::IsPlaceholder(fields.vmessage()));
 	switch (status) {
 	case SeqNoStatus::BadParity:
-		return _effects.discard(u"Bad seq_no parity."_q);
+		co_return co_await _effects.discard(u"Bad seq_no parity."_q);
 	case SeqNoStatus::Negative:
-		return _effects.discard(u"Negative seq_no."_q);
+		co_return co_await _effects.discard(u"Negative seq_no."_q);
 	case SeqNoStatus::Old:
 		DEBUG_LOG(("SecretChats Info: dropping old seq %1 in chat %2."
 			).arg(
 				outRaw)
 			.arg(_state.rawId));
-		return InboundAdmission::Accepted;
+		co_return InboundAdmission::Accepted;
 	case SeqNoStatus::AckDecreased:
-		return _effects.discard(u"in_seq_no is not monotonic."_q);
+		co_return co_await _effects.discard(u"in_seq_no is not monotonic."_q);
 	case SeqNoStatus::AckTooHigh:
-		return _effects.discard(u"in_seq_no is bigger than my out count."_q);
+		co_return co_await _effects.discard(
+			u"in_seq_no is bigger than my out count."_q);
 	case SeqNoStatus::BelowVersion:
 		LOG(
 			("SecretChats Error: 1.0 above the 2.0 watermark in "
 				"chat %1."
 			).arg(_state.rawId));
-		return InboundAdmission::Accepted;
+		co_return InboundAdmission::Accepted;
 	case SeqNoStatus::Ready:
 	case SeqNoStatus::Gap:
 		break;
@@ -259,17 +260,17 @@ InboundAdmission Inbound::handleDecrypted(
 		WipeAndClear(message.object);
 	});
 	if (status == SeqNoStatus::Gap) {
-		return queue(std::move(message));
+		co_return co_await queue(std::move(message));
 	}
 	message.liveQts = liveQts;
-	const auto admission = process(std::move(message));
+	const auto admission = co_await process(std::move(message));
 	if (admission == InboundAdmission::Accepted) {
-		drain();
+		co_await drain();
 	}
-	return admission;
+	co_return admission;
 }
 
-InboundAdmission Inbound::queue(PendingInbound &&message) {
+Task<InboundAdmission> Inbound::queue(PendingInbound &&message) {
 	const auto outRaw = message.seq;
 	if (_state.pendingInbound.size() >= kMaxPendingInbound
 		&& !_state.pendingInbound.contains(outRaw)) {
@@ -278,7 +279,7 @@ InboundAdmission Inbound::queue(PendingInbound &&message) {
 			).arg(
 				_state.rawId)
 			.arg(outRaw));
-		return InboundAdmission::Defer;
+		co_return InboundAdmission::Defer;
 	}
 	LOG(("SecretChats Info: gap %1..%2 in chat %3, queued."
 		).arg(
@@ -287,30 +288,30 @@ InboundAdmission Inbound::queue(PendingInbound &&message) {
 		.arg(_state.rawId));
 	if (const auto early = Resend::EarlyRequest(message)
 		; early
-		&& !_effects.earlyResend(
+		&& !co_await _effects.earlyResend(
 			message,
 			early->c_decryptedMessageService())) {
-		return InboundAdmission::RetryStorage;
+		co_return InboundAdmission::RetryStorage;
 	} else if (_state.state == State::Closed) {
-		return InboundAdmission::Accepted;
+		co_return InboundAdmission::Accepted;
 	}
 	if (const auto range = Resend::Missing(_state, outRaw)) {
-		if (!_effects.requestResend(*range)) {
-			return InboundAdmission::RetryStorage;
+		if (!co_await _effects.requestResend(*range)) {
+			co_return InboundAdmission::RetryStorage;
 		}
 		_state.resendRequestedTill = range->last;
 	}
 	WipeAndClear(message.object);
 	_state.pendingInbound[outRaw] = std::move(message);
-	if (!_effects.persist()) {
+	if (!co_await _effects.persist()) {
 		LOG(("SecretChats Error: gap envelope persistence "
 			"refused."));
-		return InboundAdmission::RetryStorage;
+		co_return InboundAdmission::RetryStorage;
 	}
-	return InboundAdmission::Accepted;
+	co_return InboundAdmission::Accepted;
 }
 
-void Inbound::drain() {
+Task<> Inbound::drain() {
 	while (!_state.pendingInbound.empty()
 		&& _state.pendingInbound.begin()->first < _state.inSeqNo) {
 		WipeAndClear(_state.pendingInbound.begin()->second.object);
@@ -325,16 +326,16 @@ void Inbound::drain() {
 				"message %1 in chat %2.")
 				.arg(i->first)
 				.arg(_state.rawId));
-			return;
+			co_return;
 		}
 		const auto seq = i->first;
 		next.ack = std::max(next.ack, _state.hisInSeqNo);
-		if (process(std::move(next))
+		if (co_await process(std::move(next))
 			== InboundAdmission::RetryStorage) {
-			return;
+			co_return;
 		}
 		_state.pendingInbound.erase(seq);
-		_effects.persist();
+		co_await _effects.persist();
 	}
 }
 
@@ -365,7 +366,7 @@ bool Inbound::decryptPending(PendingInbound &message) const {
 	return !message.object.isEmpty();
 }
 
-InboundAdmission Inbound::process(PendingInbound &&message) {
+Task<InboundAdmission> Inbound::process(PendingInbound &&message) {
 	const auto wipeInbound = gsl::finally([&] {
 		WipeAndClear(message.object);
 	});
@@ -375,25 +376,25 @@ InboundAdmission Inbound::process(PendingInbound &&message) {
 				"message in "
 			"chat %1.")
 				.arg(_state.rawId));
-		return InboundAdmission::Accepted;
+		co_return InboundAdmission::Accepted;
 	}
 	if (message.seq >= 0) {
 		Assert(message.seq == _state.inSeqNo);
 		if (message.ack < _state.hisInSeqNo) {
-			return _effects.discard(
+			co_return co_await _effects.discard(
 				u"in_seq_no decreased along the stream."_q);
 		}
 	}
-	if (!_effects.apply(message)) {
+	if (!co_await _effects.apply(message)) {
 		LOG(
 			("SecretChats Error: not accepting a message in chat "
 				"%1: its "
 			"record did not reach the disk.")
 				.arg(_state.rawId));
-		return InboundAdmission::RetryStorage;
+		co_return InboundAdmission::RetryStorage;
 	}
-	_effects.maybeRekey();
-	return InboundAdmission::Accepted;
+	co_await _effects.maybeRekey();
+	co_return InboundAdmission::Accepted;
 }
 
 } // namespace SecretChats

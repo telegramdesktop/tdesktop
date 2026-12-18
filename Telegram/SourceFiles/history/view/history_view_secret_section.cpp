@@ -60,30 +60,32 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace HistoryView {
 namespace {
 
-[[nodiscard]] Data::MessagesSlice BuildLocalSlice(
+[[nodiscard]] SecretChats::Task<Data::MessagesSlice> BuildLocalSlice(
 		not_null<SecretChatData*> secret,
 		not_null<History*> history,
 		Data::MessagePosition aroundId,
 		int limitBefore,
-		int limitAfter) {
+		int limitAfter,
+		Fn<bool()> valid) {
 	auto &secretChats = history->owner().session().secretChats();
 	const auto endMsg = MsgId(0x7FFFFFFFFFFFFFFF);
 	auto aroundMsg = MsgId(1);
 	if (aroundId == Data::MaxMessagePosition) {
 		aroundMsg = endMsg;
 	} else if (aroundId == Data::UnreadMessagePosition) {
-		aroundMsg = secretChats.firstUnreadMsgId(secret);
+		aroundMsg = co_await secretChats.firstUnreadMsgId(secret);
 		if (!aroundMsg) {
 			aroundMsg = endMsg;
 		}
 	} else if (aroundId != Data::MinMessagePosition) {
 		aroundMsg = aroundId.fullId.msg;
 	}
-	return secretChats.materializeAround(
+	co_return co_await secretChats.materializeAround(
 		secret,
 		aroundMsg,
 		limitBefore,
-		limitAfter);
+		limitAfter,
+		std::move(valid));
 }
 
 } // namespace
@@ -428,16 +430,28 @@ void SecretWidget::send(Api::SendOptions options) {
 		return;
 	}
 
-	if (!Api::SendSecretText(message)) {
-		controller()->showToast(tr::lng_secret_message_not_saved(tr::now));
+	if (std::exchange(_sendingText, true)) {
 		return;
 	}
-	_composeControls->clear();
-	session().sendProgressManager().update(
-		_history,
-		Api::SendProgressType::Typing,
-		-1);
-	finishSending();
+	const auto done = [=, sentText = message.textWithTags,
+			reply = message.action.replyTo.messageId](bool sent) {
+		_sendingText = false;
+		if (!sent) {
+			controller()->showToast(
+				tr::lng_secret_message_not_saved(tr::now));
+			return;
+		}
+		if (_composeControls->getTextWithAppliedMarkdown() == sentText
+			&& _composeControls->replyingToMessage().messageId == reply) {
+			_composeControls->clear();
+			session().sendProgressManager().update(
+				_history,
+				Api::SendProgressType::Typing,
+				-1);
+			finishSending();
+		}
+	};
+	Api::SendSecretText(message, crl::guard(this, done));
 }
 
 void SecretWidget::sendVoice(const Controls::VoiceToSend &data) {
@@ -757,12 +771,21 @@ void SecretWidget::createComposeSearch(const QString &query) {
 		updateControlsGeometry();
 	};
 	const auto secret = _peer->asSecretChat();
-	auto materialize = [=](MsgId msgId) {
-		session().secretChats().materializeAround(
-			secret,
-			msgId,
-			30,
-			30);
+	auto materialize = [=](MsgId msgId, Fn<void()> done) {
+		const auto weak = base::make_weak(this);
+		session().secretChats().post([=]() -> SecretChats::Task<> {
+			if (weak) {
+				co_await secret->session().secretChats().materializeAround(
+					secret,
+					msgId,
+					30,
+					30,
+					[=] { return bool(weak); });
+				if (weak) {
+					done();
+				}
+			}
+		});
 	};
 	_composeSearch = std::make_unique<ComposeSearch>(
 		this,
@@ -948,14 +971,27 @@ rpl::producer<Data::MessagesSlice> SecretWidget::listSource(
 	const auto secret = _peer->asSecretChat();
 	return rpl::make_producer<Data::MessagesSlice>([=](const auto &consumer) {
 		auto lifetime = rpl::lifetime();
+		const auto generation = std::make_shared<uint64>(0);
+		lifetime.add([=] { ++*generation; });
 		const auto publish = [=] {
-			consumer.put_next(
-				BuildLocalSlice(
+			const auto revision = ++*generation;
+			const auto valid = [=] { return *generation == revision; };
+			secret->session().secretChats().post(
+				[=]() -> SecretChats::Task<> {
+				if (!valid()) {
+					co_return;
+				}
+				auto slice = co_await BuildLocalSlice(
 					secret,
 					history,
 					aroundId,
 					limitBefore,
-					limitAfter));
+					limitAfter,
+					valid);
+				if (valid()) {
+					consumer.put_next(std::move(slice));
+				}
+			});
 		};
 		const auto queued = lifetime.make_state<SingleQueuedInvokation>(
 			publish);

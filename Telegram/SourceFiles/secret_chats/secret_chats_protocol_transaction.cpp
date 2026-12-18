@@ -16,16 +16,18 @@ void SetClosedState(
 	state.discardWithHistory = deleteHistory;
 }
 
-bool Chat::commitProtocolState(Fn<bool()> operation, bool *retryable) {
+Task<bool> Chat::commitProtocolState(
+		Fn<Task<bool>()> operation,
+		bool *retryable) {
 	auto &local = session().local();
-	return _protocol.commit(
+	co_return co_await _protocol.commit(
 		this,
 		_state,
 		_sendRetries,
 		operation,
-		[this] { return persist(); },
-		[&](const Fn<bool()> &apply) {
-			return local.secretChatTransaction(apply, retryable);
+		[this]() -> Task<bool> { co_return co_await persist(); },
+		[&](Fn<Task<bool>()> apply) -> Task<bool> {
+			co_return co_await local.secretChatTransaction(apply, retryable);
 		});
 }
 
@@ -33,25 +35,27 @@ void Chat::afterProtocolCommit(Fn<void()> effect) {
 	_protocol.afterCommit(std::move(effect));
 }
 
-bool Chat::retryStorageOperations() {
+Task<bool> Chat::retryStorageOperations() {
 	const auto discard = std::exchange(_pendingDiscard, std::nullopt);
 	if (discard
-		&& !applyDiscarded(discard->deleteHistory, discard->notifyServer)
+		&& !co_await applyDiscarded(
+			discard->deleteHistory,
+			discard->notifyServer)
 		&& _pendingDiscard) {
-		return false;
+		co_return false;
 	}
 	const auto removals = base::take(_pendingRecordRemovals);
 	for (const auto msgId : removals) {
-		dropSendingMedia(msgId);
+		co_await dropSendingMedia(msgId);
 	}
 	const auto failures = base::take(_pendingSendFailures);
 	for (const auto randomId : failures) {
-		failOutgoing(randomId);
+		co_await failOutgoing(randomId);
 	}
-	const auto rekeyCommitted = commitPreparedRekey();
-	const auto announced = announceLayerIfNeeded();
-	const auto uploaded = retryUploadedFiles();
-	return uploaded
+	const auto rekeyCommitted = co_await commitPreparedRekey();
+	const auto announced = co_await announceLayerIfNeeded();
+	const auto uploaded = co_await retryUploadedFiles();
+	co_return uploaded
 		|| announced
 		|| rekeyCommitted
 		|| discard.has_value()
@@ -68,13 +72,13 @@ bool Chat::mergePendingDiscard(bool deleteHistory, bool notifyServer) {
 	return true;
 }
 
-void Chat::discard(bool deleteHistory) {
+Task<> Chat::discard(bool deleteHistory) {
 	if (mergePendingDiscard(deleteHistory, true)) {
-		return;
+		co_return;
 	}
 	auto retryable = false;
-	if (closeChat(true, deleteHistory, &retryable)) {
-		return;
+	if (co_await closeChat(true, deleteHistory, &retryable)) {
+		co_return;
 	} else if (retryable) {
 		_pendingDiscard = PendingDiscard{ deleteHistory, true };
 		_owner->scheduleChatStorageRetry(id());
@@ -84,17 +88,20 @@ void Chat::discard(bool deleteHistory) {
 	}
 }
 
-bool Chat::closeChat(
+Task<bool> Chat::closeChat(
 		bool notifyServer,
 		bool deleteHistory,
 		bool *retryable) {
 	if (_state.state == State::Closed) {
-		return commitProtocolState(
-			[&] {
+		co_return co_await commitProtocolState(
+			[&]() -> Task<bool> {
 			const auto cleared = !deleteHistory
-				|| clearHistory([&](Fn<bool()> clear) { return clear(); });
+				|| co_await clearHistory([&](Fn<Task<bool>()> clear)
+					-> Task<bool> {
+					co_return co_await clear();
+				});
 			if (!cleared) {
-				return false;
+				co_return false;
 			}
 			_state.discardPending |= notifyServer;
 			_state.discardWithHistory |= deleteHistory;
@@ -105,19 +112,19 @@ bool Chat::closeChat(
 					sendDiscard();
 				}
 			});
-			return true;
+			co_return true;
 		},
 			retryable);
 	}
-	return commitProtocolState(
-		[&] {
+	co_return co_await commitProtocolState(
+		[&]() -> Task<bool> {
 		SetClosedState(_state, notifyServer, deleteHistory);
 		wipeKeys();
 		clearHandshake();
-		if (!wipeOutbox()
-			|| !session().local().clearDeferredSecretMessages(id())
-			|| (deleteHistory && !_owner->clearHistory(id()))) {
-			return false;
+		if (!co_await wipeOutbox()
+			|| !co_await session().local().clearDeferredSecretMessages(id())
+			|| (deleteHistory && !co_await _owner->clearHistory(id()))) {
+			co_return false;
 		}
 		afterProtocolCommit([=] {
 			if (deleteHistory) {
@@ -128,16 +135,16 @@ bool Chat::closeChat(
 				sendDiscard();
 			}
 		});
-		return true;
+		co_return true;
 	},
 		retryable);
 }
 
-InboundAdmission Chat::failAndDiscard(const QString &reason) {
+Task<InboundAdmission> Chat::failAndDiscard(const QString &reason) {
 	LOG(("SecretChats Error: chat %1 failed: %2"
 		).arg(_state.rawId)
 		.arg(reason));
-	return closeChat(
+	co_return co_await closeChat(
 		true,
 		false)
 		? InboundAdmission::Accepted

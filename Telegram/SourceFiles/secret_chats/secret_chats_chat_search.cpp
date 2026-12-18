@@ -23,27 +23,39 @@ namespace SecretChats {
 		&& !ExpiredAt(record.destroyAt, now);
 }
 
-Chat::SearchResult Chat::searchLocal(
+Task<Chat::SearchResult> Chat::searchLocal(
 		const QString &query,
 		MsgId below,
 		int limit,
-		const void *searchOwner) {
+		quint64 searchOwner) {
 	const auto trimmed = query.trimmed();
 	if (trimmed.isEmpty() || limit <= 0) {
-		return {};
+		co_return {};
 	}
 	auto folded = Search::Fold(trimmed);
 	const auto wipe = gsl::finally([&] { WipeAndClear(folded); });
-	const auto now = base::unixtime::now();
+	const auto valid = viewGuard();
+	if (!valid()) {
+		co_return {};
+	}
+	auto now = base::unixtime::now();
 	if (!_searchQuery
 		|| *_searchQuery != folded
 		|| _searchOwner != searchOwner) {
 		invalidateSearchCache();
 		_searchOwner = searchOwner;
-		_searchQuery = std::make_shared<QString>(std::move(folded));
+		_searchQuery = std::shared_ptr<QString>(
+			std::make_unique<QString>(std::move(folded)).release(),
+			[](QString *text) {
+				WipeAndClear(*text);
+				delete text;
+			});
 		_searchHidden.assign(
 			_retainedUnreadableHidden.begin(),
 			_retainedUnreadableHidden.end());
+		for (const auto &[id, count] : _deleting) {
+			_searchHidden.push_back(id);
+		}
 		for (const auto &record : _history) {
 			if (!Searchable(record, now)
 				&& !_retainedUnreadableHidden.contains(record.msgId)) {
@@ -51,24 +63,37 @@ Chat::SearchResult Chat::searchLocal(
 			}
 		}
 	}
-	return session().local().searchSecretChatMessages(
-		searchOwner,
-		id(),
-		_searchQuery,
-		below.bare,
-		limit,
-		now,
-		std::span<const int64>(_searchHidden)
-	).value_or(SearchResult());
+	const auto current = _searchQuery;
+	const auto hidden = _searchHidden;
+	for (auto attempt = 0; attempt != 3; ++attempt) {
+		const auto deadline = co_await session().local()
+			.nextSecretChatDeadline(id(), now);
+		if (!deadline || !valid() || current != _searchQuery) {
+			co_return {};
+		}
+		auto result = co_await session().local().searchSecretChatMessages(
+			searchOwner,
+			id(),
+			current,
+			below.bare,
+			limit,
+			now,
+			hidden);
+		if (!valid() || current != _searchQuery || !result) {
+			co_return {};
+		}
+		now = base::unixtime::now();
+		if (!ExpiredAt(*deadline, now)) {
+			co_return std::move(*result);
+		}
+	}
+	co_return {};
 }
 
 void Chat::invalidateSearchCache() {
-	_searchOwner = nullptr;
+	_searchOwner = 0;
 	_searchHidden = std::vector<int64>();
-	if (_searchQuery) {
-		WipeAndClear(*_searchQuery);
-		_searchQuery.reset();
-	}
+	_searchQuery.reset();
 }
 
 } // namespace SecretChats

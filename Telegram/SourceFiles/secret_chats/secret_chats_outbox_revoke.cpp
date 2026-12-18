@@ -27,7 +27,7 @@ void Chat::cancelSendRequests(uint64 randomId) {
 
 auto Chat::revokeOutgoing(
 		Fn<bool(const OutboxOp&)> matches,
-		OutboxCommit commit) -> base::expected<void, OutboxError> {
+		OutboxCommit commit) -> Task<base::expected<void, OutboxError>> {
 	auto replacements = std::vector<OutboxOp>();
 	for (const auto &op : _state.outbox) {
 		if (op.service || !matches(op)) {
@@ -35,22 +35,24 @@ auto Chat::revokeOutgoing(
 		}
 		auto next = Outbox::Replacement(_state, op);
 		if (!next) {
-			return base::make_unexpected(next.error());
+			co_return base::make_unexpected(next.error());
 		}
 		replacements.push_back(std::move(*next));
 	}
-	const auto write = [&] {
+	const auto write = [&]() -> Task<bool> {
 		for (const auto &op : replacements) {
 			if (!(op.wrapper.isEmpty()
-					? outboxLogRemove(op.randomId)
-					: outboxLogUpdate(op))) {
-				return false;
+					? co_await outboxLogRemove(op.randomId)
+					: co_await outboxLogUpdate(op))) {
+				co_return false;
 			}
 		}
-		return true;
+		co_return true;
 	};
-	if (!commit(replacements.empty() ? Fn<bool()>() : Fn<bool()>(write))) {
-		return base::make_unexpected(OutboxError::StorageUnavailable);
+	if (!co_await commit(replacements.empty()
+		? Fn<Task<bool>()>()
+		: Fn<Task<bool>()>(write))) {
+		co_return base::make_unexpected(OutboxError::StorageUnavailable);
 	}
 	auto pending = Outbox::ApplyReplacements(
 		_state,
@@ -75,7 +77,7 @@ auto Chat::revokeOutgoing(
 			}
 		});
 	}
-	return {};
+	co_return {};
 }
 
 MessageFlag OutboxSendStatus(
@@ -95,16 +97,16 @@ MessageFlag OutboxSendStatus(
 		: MessageFlag();
 }
 
-void Chat::failOutgoing(uint64 randomId) {
+Task<> Chat::failOutgoing(uint64 randomId) {
 	if (_pendingSendFailures.contains(randomId)) {
-		return;
+		co_return;
 	}
 	const auto op = opByRandomId(randomId);
 	if (!op || op->service || op->sent) {
-		return;
+		co_return;
 	} else if (op->seq < _state.hisInSeqNo) {
-		finishSent(randomId, std::nullopt);
-		return;
+		co_await finishSent(randomId, std::nullopt);
+		co_return;
 	}
 	const auto msgId = op->msgId;
 	const auto retry = [&] {
@@ -122,20 +124,22 @@ void Chat::failOutgoing(uint64 randomId) {
 			item->sendFailed();
 		}
 	};
-	const auto rows = session().local().querySecretChatHeads(id(), {
-		.first = msgId,
-		.last = msgId,
-		.limit = 1,
-	});
+	const auto rows = co_await session().local().querySecretChatHeads(
+		id(),
+		{
+			.first = msgId,
+			.last = msgId,
+			.limit = 1,
+		});
 	if (!rows) {
-		if (session().local().retryableSecretChatReadError()) {
+		if (co_await session().local().retryableSecretChatReadError()) {
 			retry();
 		} else {
 			LOG(("SecretChats Error: unrecoverable send failure in chat %1."
 				).arg(rawId()));
 			markSendFailed();
 		}
-		return;
+		co_return;
 	}
 	auto head = rows->empty()
 		? std::nullopt
@@ -147,15 +151,19 @@ void Chat::failOutgoing(uint64 randomId) {
 		return entry.randomId == randomId;
 	};
 	auto retryable = true;
-	const auto commit = [&](Fn<bool()> rewrite) {
+	const auto commit = [&](Fn<Task<bool>()> rewrite) -> Task<bool> {
 		if (mark) {
 			head->sendFailed = true;
 		}
-		return session().local().secretChatTransaction([&] {
-			return rewrite() && (!mark || writeHead(*head));
-		}, &retryable);
+		co_return co_await session().local().secretChatTransaction(
+			[&]()
+			-> Task<bool> {
+			co_return co_await rewrite()
+				&& (!mark || co_await writeHead(*head));
+		},
+			&retryable);
 	};
-	const auto result = revokeOutgoing(matches, commit);
+	const auto result = co_await revokeOutgoing(matches, commit);
 	if (!result) {
 		if (result.error() == OutboxError::StorageUnavailable && retryable) {
 			retry();
@@ -164,27 +172,27 @@ void Chat::failOutgoing(uint64 randomId) {
 				).arg(rawId()));
 			markSendFailed();
 		}
-		return;
+		co_return;
 	} else if (!mark) {
-		return;
+		co_return;
 	}
 	markSendFailed();
 }
 
-Storage::DeletionResult Chat::beginDeletion(
+Task<Storage::DeletionResult> Chat::beginDeletion(
 		Storage::details::PendingDeletion request) {
 	const auto notifyPeer = Deletion::NotifyPeer(request, _state.state);
 	auto result = Storage::DeletionResult();
 	auto committed = false;
-	const auto revoked = revokeOutgoing(
+	const auto revoked = co_await revokeOutgoing(
 		[&](const OutboxOp &op) { return Deletion::Matches(request, op); },
-		[&](Fn<bool()> rewrite) {
+		[&](Fn<Task<bool>()> rewrite) -> Task<bool> {
 			committed = true;
-			result = session().local().beginSecretChatDeletion(
+			result = co_await session().local().beginSecretChatDeletion(
 				std::move(request),
 				notifyPeer,
 				std::move(rewrite));
-			return result.accepted();
+			co_return result.accepted();
 		});
 	if (!revoked
 		&& !committed
@@ -193,21 +201,23 @@ Storage::DeletionResult Chat::beginDeletion(
 			).arg(rawId()));
 		result.progress = Storage::DeletionProgress::Invalid;
 	}
-	return result;
+	co_return result;
 }
 
-bool Chat::clearHistory(OutboxCommit commit) {
-	const auto cleared = revokeOutgoing([](const OutboxOp &) {
-		return true;
-	}, [&](Fn<bool()> rewrite) {
-		return commit([&] {
-			return (!rewrite || rewrite()) && _owner->clearHistory(id());
+Task<bool> Chat::clearHistory(OutboxCommit commit) {
+	const auto cleared = co_await revokeOutgoing(
+		[](const OutboxOp &) { return true; },
+		[&](Fn<Task<bool>()> rewrite) -> Task<bool> {
+		co_return co_await commit([&]() -> Task<bool> {
+			co_return (!rewrite
+				|| co_await rewrite())
+				&& co_await _owner->clearHistory(id());
 		});
 	});
 	if (cleared) {
-		historyCleared();
+		afterProtocolCommit([=] { historyCleared(); });
 	}
-	return cleared.has_value();
+	co_return cleared.has_value();
 }
 
 } // namespace SecretChats

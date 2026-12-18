@@ -2,6 +2,7 @@
 
 #include "secret_chats/secret_chats_lifetime.h"
 #include "secret_chats/secret_chats_store.h"
+#include "secret_chats/secret_chats_task.h"
 
 #include <crl/crl.h>
 
@@ -43,16 +44,16 @@ public:
 	[[nodiscard]] bool canRetry(TimeId now) const;
 	void resetRetry();
 	void refused(TimeId now);
-	[[nodiscard]] std::optional<crl::time> nextCheck(
+	[[nodiscard]] Task<std::optional<crl::time>> nextCheck(
 		TimeId now,
 		const std::vector<HistoryRecord> &history,
-		const Fn<std::optional<TimeId>(TimeId)> &nextDeadline,
-		const Fn<bool()> &expiredPageEmpty);
-	[[nodiscard]] std::vector<int> expiredIndexes(
+		const Fn<Task<std::optional<TimeId>>(TimeId)> &nextDeadline,
+		const Fn<Task<bool>()> &expiredPageEmpty);
+	[[nodiscard]] Task<std::vector<int>> expiredIndexes(
 		TimeId now,
 		const std::vector<HistoryRecord> &history,
-		const Fn<std::optional<Deadlines>(TimeId, int64)> &fetch,
-		const Fn<int(int64)> &ensureHead);
+		const Fn<Task<std::optional<Deadlines>>(TimeId, int64)> &fetch,
+		const Fn<Task<int>(int64)> &ensureHead);
 
 private:
 	TimeId _retryAt = 0;

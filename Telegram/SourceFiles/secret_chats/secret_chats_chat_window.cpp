@@ -27,29 +27,33 @@ constexpr auto kAlbumEdgeLimit = 10;
 
 } // namespace
 
-void Chat::materializeStartupItems() {
-	ensurePreviewMaterialized();
-	applyHistoryCounts();
+Task<> Chat::materializeStartupItems() {
+	co_await ensurePreviewMaterialized();
+	co_await applyHistoryCounts();
 }
 
 bool Chat::arrivalWindowed() const {
 	return true;
 }
 
-void Chat::ensurePreviewMaterialized() {
+Task<> Chat::ensurePreviewMaterialized() {
 	if (_materializing) {
-		return;
+		co_return;
 	}
-	const auto tail = queryHeads({ .limit = 1, .newestFirst = true });
+	const auto tail = co_await queryHeads({
+		.limit = 1,
+		.newestFirst = true,
+	});
 	if (!tail || tail->empty()) {
-		return;
+		co_return;
 	}
 	const auto index = cacheHead(tail->front());
 	if (_windowLo < 0) {
 		_windowLo = _windowHi = index;
 	}
-	const auto &record = _history[index];
 	if (!itemExistsAt(index)) {
+		co_await ensurePayloadAt(index);
+		const auto &record = _history[index];
 		_materializing = true;
 		materializeRecord(record);
 		_materializing = false;
@@ -73,31 +77,33 @@ int Chat::recordIndexByMsgId(MsgId around) const {
 		: int(i - begin(_history));
 }
 
-Chat::WindowBounds Chat::materializedWindow() const {
+Task<Chat::WindowBounds> Chat::materializedWindow() const {
 	if (_windowLo < 0 || _windowHi >= int(_history.size())) {
-		return { -1, -1 };
+		co_return { -1, -1 };
 	}
 	auto &local = session().local();
-	const auto from = local.countSecretChatHeads(
+	const auto from = co_await local.countSecretChatHeads(
 		id(),
 		{ .last = _history[_windowLo].msgId - 1 });
-	const auto till = local.countSecretChatHeads(
+	const auto till = co_await local.countSecretChatHeads(
 		id(),
 		{ .last = _history[_windowHi].msgId - 1 });
-	return (from && till) ? WindowBounds{ *from, *till }
+	co_return (from && till) ? WindowBounds{ *from, *till }
 		: WindowBounds{ -1, -1 };
 }
 
-MsgId Chat::firstUnreadMsgId() const {
+Task<MsgId> Chat::firstUnreadMsgId() const {
 	if (_state.inboxReadTillId == std::numeric_limits<int64>::max()) {
-		return MsgId();
+		co_return MsgId();
 	}
-	const auto first = queryHeads({
+	const auto first = co_await queryHeads({
 		.filter = HeadFilter::Inbox,
 		.first = _state.inboxReadTillId + 1,
 		.limit = 1,
 	});
-	return (first && !first->empty()) ? MsgId(first->front().msgId) : MsgId();
+	co_return (first && !first->empty())
+		? MsgId(first->front().msgId)
+		: MsgId();
 }
 
 void Chat::materializeArrived(int index) {
@@ -294,9 +300,12 @@ void Chat::syncMaterializedHeads(const std::vector<HistoryRecord> &heads) {
 	_windowLo = _windowHi = -1;
 	auto indexes = std::vector<int>();
 	for (const auto &head : heads) {
-		indexes.push_back(cacheHead(head));
+		const auto at = cacheHead(head);
+		if (!_history[at].payloadLoaded && head.payloadLoaded) {
+			_history[at] = head;
+		}
+		indexes.push_back(at);
 	}
-	ensurePayloadsAt(indexes);
 	auto missing = std::vector<not_null<HistoryItem*>>();
 	for (const auto index : indexes) {
 		const auto &record = _history[index];
@@ -318,30 +327,38 @@ void Chat::syncMaterializedHeads(const std::vector<HistoryRecord> &heads) {
 	refreshWindowReplies();
 }
 
-Data::MessagesSlice Chat::materializeAround(
+Task<Data::MessagesSlice> Chat::materializeAround(
 		MsgId around,
 		int before,
-		int after) {
+		int after,
+		Fn<bool()> valid) {
+	const auto visible = viewGuard();
+	if (!visible() || (valid && !valid())) {
+		co_return {};
+	}
 	if (_materializing || session().data().itemNotificationDispatching()) {
-		return _lastSlice;
+		co_return _lastSlice;
 	}
 	_materializing = true;
 	const auto defer = gsl::finally([&] { _materializing = false; });
 	auto result = Data::MessagesSlice();
-	const auto tail = queryHeads({ .limit = 1, .newestFirst = true });
+	const auto tail = co_await queryHeads({
+		.limit = 1,
+		.newestFirst = true,
+	});
 	if (!tail) {
-		return result;
+		co_return result;
 	}
 	if (tail->empty()) {
 		result.fullCount = result.skippedBefore = result.skippedAfter = 0;
-		return _lastSlice = result;
+		co_return _lastSlice = result;
 	}
-	const auto nearest = queryHeads({
+	const auto nearest = co_await queryHeads({
 		.first = std::max<int64>(around.bare, 1),
 		.limit = 1,
 	});
 	if (!nearest) {
-		return result;
+		co_return result;
 	}
 	const auto anchor = nearest->empty() ? tail->front().msgId
 		: nearest->front().msgId;
@@ -352,31 +369,31 @@ Data::MessagesSlice Chat::materializeAround(
 		0,
 		available - std::min(after, available / 2));
 	after = std::min(after, available - before);
-	auto older = queryHeads({
+	auto older = co_await queryHeads({
 		.last = anchor - 1,
 		.limit = before,
 		.newestFirst = true,
 	});
-	auto newer = queryHeads({ .first = anchor, .limit = after + 1 });
+	auto newer = co_await queryHeads({ .first = anchor, .limit = after + 1 });
 	if (!older || !newer || newer->empty()) {
-		return result;
+		co_return result;
 	}
 	std::reverse(begin(*older), end(*older));
 	const auto anchorIndex = int(older->size());
 	older->insert(end(*older), begin(*newer), end(*newer));
-	const auto beforePage = queryHeads({
+	const auto beforePage = co_await queryHeads({
 		.last = older->front().msgId - 1,
 		.limit = 1,
 	});
 	if (!beforePage) {
-		return result;
+		co_return result;
 	}
 	const auto pageSize = int(older->size());
 	auto desired = *older;
 	const auto firstGroup = older->front().groupedId;
 	const auto lastGroup = older->back().groupedId;
 	if (firstGroup) {
-		const auto edge = queryHeads({
+		const auto edge = co_await queryHeads({
 			.last = older->front().msgId - 1,
 			.limit = kAlbumEdgeLimit,
 			.newestFirst = true,
@@ -391,7 +408,7 @@ Data::MessagesSlice Chat::materializeAround(
 		}
 	}
 	if (lastGroup && older->back().msgId < tail->front().msgId) {
-		const auto edge = queryHeads({
+		const auto edge = co_await queryHeads({
 			.first = older->back().msgId + 1,
 			.limit = kAlbumEdgeLimit,
 		});
@@ -408,6 +425,26 @@ Data::MessagesSlice Chat::materializeAround(
 	if (tail->front().msgId > desired.back().msgId) {
 		desired.push_back(tail->front());
 	}
+	const auto wipe = gsl::finally([&] {
+		for (auto &head : desired) {
+			WipeRecord(head);
+		}
+	});
+	if (!visible()
+		|| (valid && !valid())
+		|| !co_await loadWindowPayloads(desired)
+		|| !visible()
+		|| (valid && !valid())) {
+		co_return {};
+	}
+	const auto now = base::unixtime::now();
+	std::erase_if(desired, [&](HistoryRecord &record) {
+		if (!hidden(record.msgId) && !ExpiredAt(record.destroyAt, now)) {
+			return false;
+		}
+		WipeRecord(record);
+		return true;
+	});
 	const auto unreadCount = history()->unreadCountKnown()
 		? std::optional(history()->unreadCount())
 		: std::nullopt;
@@ -419,13 +456,17 @@ Data::MessagesSlice Chat::materializeAround(
 		}
 	});
 	syncMaterializedHeads(desired);
-	_windowLo = recordIndexByMsgId(MsgId(desired.front().msgId));
-	_windowHi = recordIndexByMsgId(MsgId(lastEdgeMsgId));
+	if (desired.empty()) {
+		_windowLo = _windowHi = -1;
+	} else {
+		_windowLo = recordIndexByMsgId(MsgId(desired.front().msgId));
+		_windowHi = recordIndexByMsgId(MsgId(lastEdgeMsgId));
+	}
 	const auto live = [&](int index) {
-		return bool(
-			session().data().message(
-				_peer->id,
-				MsgId((*older)[index].msgId)));
+		const auto &head = (*older)[index];
+		return recordAccessible(MsgId(head.msgId))
+			&& recordMatches(head.msgId, head.randomId)
+			&& session().data().message(_peer->id, MsgId(head.msgId));
 	};
 	auto nearestIndex = anchorIndex;
 	while (nearestIndex < pageSize && !live(nearestIndex)) {
@@ -465,7 +506,7 @@ Data::MessagesSlice Chat::materializeAround(
 			+ (stop - start)
 			+ *result.skippedAfter;
 	}
-	return _lastSlice = std::move(result);
+	co_return _lastSlice = std::move(result);
 }
 
 } // namespace SecretChats

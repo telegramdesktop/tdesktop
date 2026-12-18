@@ -3,11 +3,13 @@
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_store.h"
 #include "storage/details/storage_secret_chat_database.h"
-#include "storage/storage_account.h"
+#include "storage/storage_secret_chat_store.h"
 
 #include <QtCore/QCryptographicHash>
 
 namespace Storage {
+
+using Store = SecretChatStore;
 namespace {
 
 using Database = details::SecretChatDatabase;
@@ -41,23 +43,23 @@ details::SecretChatLogLocation SecretChatPayloadLocation(
 	};
 }
 
-quint64 Account::secretChatPayloadRowsRead() const {
+quint64 Store::secretChatPayloadRowsRead() const {
 	return _secretChatDatabase
 		? _secretChatDatabase->payloadRowsRead()
 		: 0;
 }
 
-quint64 Account::secretChatHeadRowsRead() const {
+quint64 Store::secretChatHeadRowsRead() const {
 	return _secretChatDatabase ? _secretChatDatabase->headRowsRead() : 0;
 }
 
-auto Account::nextSecretChatDeadline(SecretChatId id, TimeId after)
+auto Store::nextSecretChatDeadline(SecretChatId id, TimeId after)
 -> std::optional<TimeId> {
 	const auto db = secretChatDatabase();
 	return db ? db->nextDeadline(id.bare, after) : std::nullopt;
 }
 
-auto Account::expiredSecretChatMessageIds(
+auto Store::expiredSecretChatMessageIds(
 		SecretChatId id,
 		TimeId now,
 		int limit,
@@ -73,7 +75,7 @@ auto Account::expiredSecretChatMessageIds(
 		afterId) : std::nullopt;
 }
 
-std::vector<int64> Account::deniedSecretChatHeadIds(
+std::vector<int64> Store::deniedSecretChatHeadIds(
 		SecretChatId id,
 		int64 first,
 		int64 last) {
@@ -105,7 +107,7 @@ std::vector<int64> Account::deniedSecretChatHeadIds(
 		}
 		ranges::sort(pending.ids);
 		pending.ids.erase(
-			std::unique(begin(pending.ids), end(pending.ids)),
+			std::unique(pending.ids.begin(), end(pending.ids)),
 			end(pending.ids));
 	}
 	const auto from = ranges::lower_bound(pending.ids, first);
@@ -113,7 +115,7 @@ std::vector<int64> Account::deniedSecretChatHeadIds(
 	return std::vector<int64>(from, till);
 }
 
-auto Account::querySecretChatHeads(
+auto Store::querySecretChatHeads(
 		SecretChatId id,
 		Database::HeadQuery query) -> std::optional<
 			std::vector<Database::Record>> {
@@ -212,7 +214,7 @@ auto Account::querySecretChatHeads(
 				++position;
 			}
 			best.insert(
-				begin(best) + position,
+				best.begin() + position,
 				Candidate{ std::move(record), head->date });
 			if (best.size() > target) {
 				best.pop_back();
@@ -231,7 +233,7 @@ auto Account::querySecretChatHeads(
 	return result;
 }
 
-std::optional<int> Account::countSecretChatHeads(
+std::optional<int> Store::countSecretChatHeads(
 		SecretChatId id,
 		Database::HeadQuery query) {
 	const auto db = secretChatDatabase();
@@ -256,7 +258,7 @@ std::optional<int> Account::countSecretChatHeads(
 	return count;
 }
 
-bool Account::writeSecretChatHead(
+bool Store::writeSecretChatHead(
 		SecretChatId id,
 		int64 msgId,
 		const QByteArray &head) {
@@ -267,7 +269,7 @@ bool Account::writeSecretChatHead(
 		&& db->put(id.bare, Collection::Head, msgId, head);
 }
 
-auto Account::writeSecretChatHistoryPayload(
+auto Store::writeSecretChatHistoryPayload(
 		SecretChatId id,
 		int64 msgId,
 		const QByteArray &payload,
@@ -284,6 +286,12 @@ auto Account::writeSecretChatHistoryPayload(
 	auto sealed = QByteArray();
 	const auto saved = db->transaction(
 		[&] {
+		if (_secretChatsMap[id].key.isEmpty()) {
+			backupIndex();
+			if (!prepareMediaCache(id)) {
+				return false;
+			}
+		}
 		auto key = db->get(id.bare, Collection::RecordKey, msgId);
 		if (!key) {
 			return false;
@@ -328,7 +336,7 @@ auto Account::writeSecretChatHistoryPayload(
 		SecretChatPayloadLocation(id.bare, msgId, sealed)) : std::nullopt;
 }
 
-auto Account::readSecretChatHistoryPayloads(
+auto Store::readSecretChatHistoryPayloads(
 		SecretChatId id,
 		const std::vector<std::pair<int64,
 		details::SecretChatLogLocation>> &requests)
@@ -384,9 +392,10 @@ auto Account::readSecretChatHistoryPayloads(
 	return result;
 }
 
-bool Account::clearSecretChatHistory(SecretChatId id) {
+bool Store::clearSecretChatHistory(SecretChatId id) {
+	backupIndex();
 	const auto db = secretChatDatabase();
-	return db
+	const auto result = db
 		&& db->transaction([&] {
 		return db->erase(id.bare, Collection::Account, 3)
 			&& db->erase(id.bare, Collection::Account, 1)
@@ -395,9 +404,16 @@ bool Account::clearSecretChatHistory(SecretChatId id) {
 			&& db->clear(id.bare, Collection::Payload)
 			&& db->eraseIndexedMessages(id.bare);
 	});
+	if (result) {
+		const auto i = _secretChatsMap.find(id);
+		if (i != _secretChatsMap.end()) {
+			SecretChats::WipeAndClear(i->second.key);
+		}
+	}
+	return result;
 }
 
-bool Account::indexSecretChatMessage(
+bool Store::indexSecretChatMessage(
 		SecretChatId id,
 		int64 msgId,
 		const QString &folded) {
@@ -407,8 +423,8 @@ bool Account::indexSecretChatMessage(
 		&& db->indexMessage(id.bare, msgId, folded);
 }
 
-auto Account::searchSecretChatMessages(
-		const void *searchOwner,
+auto Store::searchSecretChatMessages(
+		quint64 searchOwner,
 		SecretChatId id,
 		const std::shared_ptr<const QString> &query,
 		int64 below,
@@ -444,6 +460,7 @@ auto Account::searchSecretChatMessages(
 			}
 		}
 	}
+	_searchOwner = searchOwner;
 	auto result = db->searchMessages(
 		id.bare,
 		query,
@@ -452,20 +469,21 @@ auto Account::searchSecretChatMessages(
 		now,
 		hidden,
 		pending.ids,
-		searchOwner);
+		this);
 	if (pending.tokens.empty()) {
 		_secretChatPendingHidden.remove(id);
 	}
 	return result;
 }
 
-void Account::releaseSecretChatSearch(const void *searchOwner) {
-	if (_secretChatDatabase) {
-		_secretChatDatabase->releaseSearch(searchOwner);
+void Store::releaseSecretChatSearch(quint64 searchOwner) {
+	if (_secretChatDatabase && _searchOwner == searchOwner) {
+		_secretChatDatabase->releaseSearch(this);
+		_searchOwner = 0;
 	}
 }
 
-bool Account::writeSecretChatOutbox(
+bool Store::writeSecretChatOutbox(
 	SecretChatId id,
 	const details::SecretChatLogOp &op) {
 	const auto db = secretChatDatabase();
@@ -491,7 +509,7 @@ bool Account::writeSecretChatOutbox(
 	}
 }
 
-bool Account::restoreSecretChatOutbox(
+bool Store::restoreSecretChatOutbox(
 		SecretChatId id,
 		std::vector<SecretChats::OutboxOp> &result) {
 	const auto db = secretChatDatabase();
@@ -533,7 +551,7 @@ bool Account::restoreSecretChatOutbox(
 	return true;
 }
 
-auto Account::readSecretChatOutboxEntry(SecretChatId id, uint64 randomId)
+auto Store::readSecretChatOutboxEntry(SecretChatId id, uint64 randomId)
 -> std::optional<QByteArray> {
 	const auto db = secretChatDatabase();
 	return db
@@ -541,7 +559,7 @@ auto Account::readSecretChatOutboxEntry(SecretChatId id, uint64 randomId)
 		: std::nullopt;
 }
 
-std::vector<QByteArray> Account::readSecretChatOutbox(
+std::vector<QByteArray> Store::readSecretChatOutbox(
 	SecretChatId id,
 	bool *loaded) {
 	if (loaded) {
@@ -577,7 +595,7 @@ std::vector<QByteArray> Account::readSecretChatOutbox(
 	return result;
 }
 
-bool Account::removeSecretChatHistoryRecords(
+bool Store::removeSecretChatHistoryRecords(
 		SecretChatId id,
 		const std::vector<int64> &msgIds) {
 	const auto db = secretChatDatabase();

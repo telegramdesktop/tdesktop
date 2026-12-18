@@ -273,7 +273,9 @@ void Uploader::processDocumentProgress(FullMsgId itemId) {
 
 void Uploader::processPhotoFailed(FullMsgId itemId) {
 	if (peerIsSecretChat(itemId.peer)) {
-		session().secretChats().failUploadedFile(itemId);
+		session().secretChats().post([session = &session(), itemId] {
+			return session->secretChats().failUploadedFile(itemId);
+		});
 		return;
 	}
 	if (const auto item = session().data().message(itemId)) {
@@ -283,7 +285,9 @@ void Uploader::processPhotoFailed(FullMsgId itemId) {
 
 void Uploader::processDocumentFailed(FullMsgId itemId) {
 	if (peerIsSecretChat(itemId.peer)) {
-		session().secretChats().failUploadedFile(itemId);
+		session().secretChats().post([session = &session(), itemId] {
+			return session->secretChats().failUploadedFile(itemId);
+		});
 		return;
 	}
 	if (const auto item = session().data().message(itemId)) {

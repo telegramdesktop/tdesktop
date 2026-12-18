@@ -2,6 +2,7 @@
 
 #include "base/bytes.h"
 #include "secret_chats/secret_chats_resend.h"
+#include "secret_chats/secret_chats_task.h"
 
 namespace SecretChats {
 
@@ -15,27 +16,27 @@ enum class InboundAdmission {
 class Inbound final {
 public:
 	struct Effects {
-		Fn<bool()> adoptKey;
-		Fn<void()> notifyLayer;
+		Fn<Task<bool>()> adoptKey;
+		Fn<Task<>()> notifyLayer;
 		Fn<void()> syncPeer;
-		Fn<InboundAdmission(const QString&)> discard;
-		Fn<bool(
+		Fn<Task<InboundAdmission>(const QString&)> discard;
+		Fn<Task<bool>(
 			const PendingInbound&,
 			const SecretApi::MTPDdecryptedMessageService&)> earlyResend;
-		Fn<bool(Resend::Range)> requestResend;
-		Fn<bool()> persist;
-		Fn<bool(const PendingInbound&)> apply;
-		Fn<void()> maybeRekey;
+		Fn<Task<bool>(Resend::Range)> requestResend;
+		Fn<Task<bool>()> persist;
+		Fn<Task<bool>(const PendingInbound&)> apply;
+		Fn<Task<>()> maybeRekey;
 	};
 
 	Inbound(ChatState &state, Effects effects);
 
-	[[nodiscard]] InboundAdmission receive(
+	[[nodiscard]] Task<InboundAdmission> receive(
 		const QByteArray &data,
 		TimeId date,
 		const EnvelopeFile &file,
 		std::optional<int32> liveQts = {});
-	void drain();
+	Task<> drain();
 
 	[[nodiscard]] static std::optional<SecretApi::MTPDecryptedMessage> Parse(
 		const PendingInbound &message);
@@ -52,7 +53,7 @@ private:
 	[[nodiscard]] std::optional<Decrypted> tryDecrypt(
 		const QByteArray &key,
 		bytes::const_span sealed) const;
-	[[nodiscard]] InboundAdmission handleDecrypted(
+	[[nodiscard]] Task<InboundAdmission> handleDecrypted(
 		QByteArray object,
 		TimeId date,
 		int version,
@@ -61,8 +62,8 @@ private:
 		bytes::const_span sealed,
 		std::optional<int32> liveQts);
 	[[nodiscard]] bool decryptPending(PendingInbound &message) const;
-	[[nodiscard]] InboundAdmission process(PendingInbound &&message);
-	[[nodiscard]] InboundAdmission queue(PendingInbound &&message);
+	[[nodiscard]] Task<InboundAdmission> process(PendingInbound &&message);
+	[[nodiscard]] Task<InboundAdmission> queue(PendingInbound &&message);
 
 	ChatState &_state;
 	Effects _effects;

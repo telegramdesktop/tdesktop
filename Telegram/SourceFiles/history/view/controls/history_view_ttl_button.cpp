@@ -64,9 +64,11 @@ void TTLButton::showSecretChatTtlBox() {
 		return;
 	}
 	const auto set = [=](TimeId period) {
-		secretChat->session().secretChats().setTTL(
-			secretChat,
-			period);
+		secretChat->session().secretChats().post([=] {
+			return secretChat->session().secretChats().setTTL(
+				secretChat,
+				period);
+		});
 	};
 	_show->showBox(Box(SecretChatTtlBox, secretChat->messagesTTL(), set));
 }

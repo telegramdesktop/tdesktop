@@ -18,7 +18,8 @@ public:
 		MsgId msgId,
 		const QString &text,
 		TimeId date,
-		bool out);
+		bool out,
+		std::shared_ptr<TimeId> deadline);
 
 	[[nodiscard]] MsgId msgId() const {
 		return _msgId;
@@ -30,6 +31,7 @@ public:
 
 private:
 	MsgId _msgId = 0;
+	std::shared_ptr<TimeId> _deadline;
 	Ui::Text::String _name;
 	Ui::Text::String _date;
 	Ui::Text::String _text;

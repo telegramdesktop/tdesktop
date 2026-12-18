@@ -11,7 +11,7 @@ namespace SecretChats {
 
 void OfferFileSendRetry(
 		not_null<Chat*> chat,
-		Fn<bool(not_null<Chat*>)> retry) {
+		Fn<Task<bool>(not_null<Chat*>)> retry) {
 	const auto peer = chat->peer();
 	const auto controller = peer->session().tryResolveWindow(peer);
 	if (!controller) {
@@ -19,15 +19,29 @@ void OfferFileSendRetry(
 		return;
 	}
 	const auto weak = base::make_weak(chat);
+	const auto window = base::make_weak(controller);
+	const auto pending = std::make_shared<bool>(false);
 	const auto confirm = [=](Fn<void()> close) {
 		const auto target = weak.get();
-		if (!target
-			|| target->state().state != State::Ready
-			|| retry(target)) {
+		if (!target || target->state().state != State::Ready) {
 			close();
-		} else {
-			controller->showToast(tr::lng_secret_message_not_saved(tr::now));
+			return;
+		} else if (std::exchange(*pending, true)) {
+			return;
 		}
+		target->post([=]() -> Task<> {
+			const auto done = target->state().state == State::Ready
+				&& co_await retry(target);
+			*pending = false;
+			if (window) {
+				if (done) {
+					close();
+				} else {
+					window->showToast(
+						tr::lng_secret_message_not_saved(tr::now));
+				}
+			}
+		});
 	};
 	controller->show(
 		Ui::MakeConfirmBox({

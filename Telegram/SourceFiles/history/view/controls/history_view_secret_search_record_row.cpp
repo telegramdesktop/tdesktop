@@ -26,9 +26,11 @@ SecretSearchRecordRow::SecretSearchRecordRow(
 	MsgId msgId,
 	const QString &text,
 	TimeId date,
-	bool out)
+	bool out,
+	std::shared_ptr<TimeId> deadline)
 : PeerListRow(peer, msgId.bare)
 , _msgId(msgId)
+, _deadline(std::move(deadline))
 , _name(
 		st::dialogsTextStyle,
 		out ? tr::lng_from_you(tr::now) : peer->name())
@@ -43,7 +45,10 @@ bool SecretSearchRecordRow::available() const {
 	const auto chat = secret
 		? peer()->session().secretChats().chatByRawId(secret->rawId())
 		: nullptr;
-	return chat && chat->recordAccessible(_msgId);
+	return chat
+		&& _deadline
+		&& (!*_deadline || *_deadline > base::unixtime::now())
+		&& chat->recordAccessible(_msgId);
 }
 
 void SecretSearchRecordRow::paint(

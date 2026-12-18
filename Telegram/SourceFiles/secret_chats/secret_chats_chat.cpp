@@ -91,19 +91,6 @@ constexpr auto kMaxInboundTextLength = 64 * 1024;
 	return MTP_inputEncryptedFileEmpty();
 }
 
-[[nodiscard]] std::optional<StoredNotifySound> StoredSound(
-		const std::optional<Data::NotifySound> &sound) {
-	if (!sound) {
-		return std::nullopt;
-	}
-	return StoredNotifySound{
-		.title = sound->title,
-		.data = sound->data,
-		.id = sound->id,
-		.none = sound->none,
-	};
-}
-
 [[nodiscard]] std::optional<Data::NotifySound> AppSound(
 		const std::optional<StoredNotifySound> &sound) {
 	if (!sound) {
@@ -137,7 +124,9 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 : _owner(owner)
 , _api(&owner->session().api().instance())
 , _state(std::move(state)) {
-	_ttlTimer.setCallback([=] { destroyExpiredRecords(); });
+	_ttlTimer.setCallback([=] {
+		post([=] { return destroyExpiredRecords(); });
+	});
 	const auto data = &session().data();
 	const auto user = data->user(UserId(_state.userId));
 	if (!user->isMinimalLoaded()) {
@@ -164,9 +153,6 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 	syncPeer();
 	restoreNotifySettings();
 	registerChatListEntry();
-	loadHistoryRecords();
-	materializeStartupItems();
-	scheduleTtlCheck();
 	captureUserSnapshot();
 	if (data->chatsListLoaded()) {
 		ensureUserLoaded();
@@ -211,6 +197,23 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 	) | rpl::on_next([=] { restoreFilterPins(); }, _lifetime);
 }
 
+Task<> Chat::initialize() {
+	co_await loadHistoryRecords();
+	co_await materializeStartupItems();
+	co_await scheduleTtlCheck();
+}
+
+void Chat::post(FnMut<Task<>()> action) {
+	_owner->post([
+		weak = base::make_weak(this),
+		action = std::move(action)
+	]() mutable -> Task<> {
+		if (weak) {
+			co_await action();
+		}
+	});
+}
+
 void Chat::notifyNameChanged() {
 	session().changes().peerUpdated(_peer, Data::PeerUpdate::Flag::Name);
 }
@@ -220,85 +223,6 @@ void Chat::ensureUserLoaded() {
 	if (!user->isFullLoaded() && user->accessHash()) {
 		user->updateFull();
 	}
-}
-
-void Chat::captureUserSnapshot() {
-	const auto user = this->user();
-	if (!user->isMinimalLoaded()) {
-		return;
-	}
-	const auto accessHash = user->accessHash();
-	const auto hashChanged = accessHash
-		&& (_state.userAccessHash != accessHash);
-	if (!hashChanged
-		&& _state.userFirstName == user->firstName
-		&& _state.userLastName == user->lastName) {
-		return;
-	}
-	if (hashChanged) {
-		_state.userAccessHash = accessHash;
-	}
-	_state.userFirstName = user->firstName;
-	_state.userLastName = user->lastName;
-	persist();
-}
-
-void Chat::captureNotifySettings() {
-	const auto &notify = _peer->notify();
-	if (notify.settingsUnknown()) {
-		return;
-	}
-	const auto muteUntil = notify.muteUntil();
-	const auto sound = notify.sound();
-	if (_state.notifyKnown
-		&& _state.notifyMuteUntil == muteUntil
-		&& _state.notifySound == StoredSound(sound)) {
-		return;
-	}
-	_state.notifyKnown = true;
-	_state.notifyMuteUntil = muteUntil;
-	_state.notifySound = StoredSound(sound);
-	persist();
-}
-
-void Chat::captureFolder() {
-	const auto history = session().data().history(_peer->id);
-	const auto folderId = history->folder()
-		? qint32(Data::Folder::kId)
-		: qint32(0);
-	if (_state.folderId == folderId) {
-		return;
-	}
-	_state.folderId = folderId;
-	persist();
-}
-
-void Chat::capturePinned() {
-	const auto history = session().data().history(_peer->id);
-	const auto pinned = history->isPinnedDialog(FilterId());
-	if (_state.pinned == pinned) {
-		return;
-	}
-	_state.pinned = pinned;
-	persist();
-}
-
-void Chat::captureFilterPins() {
-	if (!_filterPinsRestored) {
-		return;
-	}
-	const auto history = session().data().history(_peer->id);
-	auto filterPins = std::vector<FilterId>();
-	for (const auto &filter : session().data().chatsFilters().list()) {
-		if (filter.id() && history->isPinnedDialog(filter.id())) {
-			filterPins.push_back(filter.id());
-		}
-	}
-	if (_state.filterPins == filterPins) {
-		return;
-	}
-	_state.filterPins = std::move(filterPins);
-	persist();
 }
 
 void Chat::restoreFilterPins() {
@@ -426,7 +350,7 @@ uint64 Chat::allocateRandomId() const {
 	}
 }
 
-void Chat::resume() {
+Task<> Chat::resume() {
 	const auto retry = [&] {
 		const auto delay = _resumeRetryDelay;
 		_resumeRetryDelay = std::min(_resumeRetryDelay * 2, 30000);
@@ -438,32 +362,32 @@ void Chat::resume() {
 				}
 				const auto state = weak->_state.state;
 				if (state == State::Ready) {
-					weak->resume();
+					weak->post([=] { return weak->resume(); });
 				}
 			});
 	};
 	switch (_state.state) {
 	case State::Requesting: sendRequest(); break;
 	case State::Waiting: break;
-	case State::Accepting: sendAccept(); break;
+	case State::Accepting: co_await sendAccept(); break;
 	case State::Ready:
 		if (_state.rekeyState == RekeyState::Committing) {
-			if (!commitProtocolState([&] {
+			if (!co_await commitProtocolState([&]() -> Task<bool> {
 				finishRekeyCommit();
-				return true;
+				co_return true;
 			})) {
 				retry();
-				return;
+				co_return;
 			}
 		} else if (_state.rekeyState == RekeyState::Accepting) {
 			continueRekeyAccept();
 		}
 		_resumeRetryDelay = 1000;
 		checkStillExists();
-		resendUnsent();
-		inbound().drain();
-		announceLayerIfNeeded();
-		maybeRekey();
+		co_await resendUnsent();
+		co_await inbound().drain();
+		co_await announceLayerIfNeeded();
+		co_await maybeRekey();
 		break;
 	case State::Closed:
 		if (_state.discardPending) {
@@ -486,7 +410,7 @@ void Chat::sendRequest() {
 				if (!weak) {
 					return;
 				}
-				weak->apply(result);
+				weak->post([=] { return weak->apply(result); });
 			}).fail([weak = base::make_weak(this)](const MTP::Error &error) {
 		if (!weak) {
 			return;
@@ -496,29 +420,32 @@ void Chat::sendRequest() {
 				weak->_state.rawId)
 			.arg(error.type()));
 
-		if (weak->_state.state == State::Requesting
-			|| weak->_state.state == State::Waiting) {
-			weak->_state.state = State::Closed;
-			weak->clearHandshake();
-			weak->persist();
-			weak->syncPeer();
-		}
+		weak->post([=]() -> Task<> {
+			if (weak->_state.state == State::Requesting
+				|| weak->_state.state == State::Waiting) {
+				co_await weak->applyDiscarded(false);
+			}
+		});
 	}).send();
 }
 
-void Chat::sendAccept() {
+Task<> Chat::sendAccept() {
 	Expects(_state.state == State::Accepting);
 	Expects(_state.key.size() == kKeySize);
 
-	if (!persist()) {
+	if (!co_await persist()) {
 		base::call_delayed(
 			1000,
 			[weak = base::make_weak(this)] {
 			if (weak && weak->_state.state == State::Accepting) {
-				weak->sendAccept();
+				weak->post([=]() -> Task<> {
+					if (weak->_state.state == State::Accepting) {
+						co_await weak->sendAccept();
+					}
+				});
 			}
 		});
-		return;
+		co_return;
 	}
 
 	_api.request(
@@ -533,71 +460,65 @@ void Chat::sendAccept() {
 				if (!weak) {
 					return;
 				}
-				weak->apply(result);
+				weak->post([=] { return weak->apply(result); });
 			}).fail([weak = base::make_weak(this)](const MTP::Error &error) {
 		if (!weak) {
 			return;
 		}
-		if (error.type() == u"ENCRYPTION_ALREADY_ACCEPTED"_q) {
-			if (weak->_state.state == State::Accepting) {
-				weak->becomeReady();
+		const auto accepted
+			= error.type() == u"ENCRYPTION_ALREADY_ACCEPTED"_q;
+		weak->post([=]() -> Task<> {
+			if (weak->_state.state != State::Accepting) {
+				co_return;
 			}
-		} else {
-			LOG(("SecretChats Error: acceptEncryption "
-				"for %1 failed: %2."
-				).arg(
-					weak->_state.rawId)
-				.arg(error.type()));
-			if (weak->_state.state == State::Accepting) {
-				weak->_state.state = State::Closed;
-				weak->clearHandshake();
-				weak->persist();
-				weak->syncPeer();
+			if (accepted) {
+				co_await weak->becomeReady();
+			} else {
+				co_await weak->applyDiscarded(false);
 			}
-		}
+		});
 	}).send();
 }
 
-void Chat::apply(const MTPEncryptedChat &chat) {
-	chat.match([&](const MTPDencryptedChatWaiting &data) {
-		applyWaiting(data);
-	}, [&](const MTPDencryptedChat &data) {
-		applyReady(data);
-	}, [&](const MTPDencryptedChatDiscarded &data) {
+Task<> Chat::apply(const MTPEncryptedChat &chat) {
+	co_await chat.match([&](const MTPDencryptedChatWaiting &data) -> Task<> {
+		co_await applyWaiting(data);
+	}, [&](const MTPDencryptedChat &data) -> Task<> {
+		co_await applyReady(data);
+	}, [&](const MTPDencryptedChatDiscarded &data) -> Task<> {
 		if (data.vid().v == rawId()) {
-			applyDiscarded(data.is_history_deleted());
+			co_await applyDiscarded(data.is_history_deleted());
 		}
-	}, [&](const MTPDencryptedChatRequested &data) {
+	}, [&](const MTPDencryptedChatRequested &data) -> Task<> {
 		LOG(("SecretChats Error: "
 			"got encryptedChatRequested for existing chat %1."
 			).arg(_state.rawId));
-	}, [&](const MTPDencryptedChatEmpty &data) {
-	});
+	co_return; }, [&](const MTPDencryptedChatEmpty &data) -> Task<> {
+	co_return; });
 }
 
-void Chat::applyWaiting(const MTPDencryptedChatWaiting &data) {
+Task<> Chat::applyWaiting(const MTPDencryptedChatWaiting &data) {
 	if (_state.state != State::Requesting
 		&& _state.state != State::Waiting) {
-		return;
+		co_return;
 	}
 	_state.accessHash = data.vaccess_hash().v;
 	_state.date = data.vdate().v;
 	_state.state = State::Waiting;
-	persist();
+	co_await persist();
 	syncPeer();
 }
 
-void Chat::applyReady(const MTPDencryptedChat &data) {
+Task<> Chat::applyReady(const MTPDencryptedChat &data) {
 	if (_state.state == State::Closed) {
-		return;
+		co_return;
 	} else if (_state.state == State::Ready) {
 		if (!_state.inSeqNo
 			&& _state.keyFingerprint != uint64(
 				data.vkey_fingerprint().v)) {
-			failAndDiscard(
-				u"Committed key fingerprint mismatch."_q);
+			co_await failAndDiscard(u"Committed key fingerprint mismatch."_q);
 		}
-		return;
+		co_return;
 	}
 	_state.accessHash = data.vaccess_hash().v;
 	if (_state.out) {
@@ -607,21 +528,21 @@ void Chat::applyReady(const MTPDencryptedChat &data) {
 			bytes::make_span(_state.exponent),
 			bytes::make_span(_state.dhPrime));
 		if (computed.empty()) {
-			failAndDiscard(u"Bad g_b in encryptedChat."_q);
-			return;
+			co_await failAndDiscard(u"Bad g_b in encryptedChat."_q);
+			co_return;
 		}
 		_state.key = LeftPaddedKey(std::move(computed));
 		_state.keyFingerprint = KeyFingerprint(
 			bytes::make_span(_state.key));
 	}
 	if (_state.keyFingerprint != uint64(data.vkey_fingerprint().v)) {
-		failAndDiscard(u"Key fingerprint mismatch."_q);
-		return;
+		co_await failAndDiscard(u"Key fingerprint mismatch."_q);
+		co_return;
 	}
-	becomeReady();
+	co_await becomeReady();
 }
 
-void Chat::becomeReady() {
+Task<> Chat::becomeReady() {
 	Expects(_state.key.size() == kKeySize);
 
 	_state.state = State::Ready;
@@ -629,7 +550,7 @@ void Chat::becomeReady() {
 	_state.keyHash = KeyVisualizationHash(bytes::make_span(_state.key));
 	Rekey::ResetUsage(_state, base::unixtime::now());
 	clearHandshake();
-	const auto saved = persist();
+	const auto saved = co_await persist();
 	syncPeer();
 
 	LOG(("SecretChats Info: chat %1 is ready, key fingerprint %2."
@@ -642,65 +563,63 @@ void Chat::becomeReady() {
 			"state did "
 			"not reach the disk.").arg(_state.rawId));
 	} else {
-		announceLayerIfNeeded();
+		co_await announceLayerIfNeeded();
 	}
 	_owner->scheduleDeferredInboundReplay(id());
 }
 
-bool Chat::announceLayerIfNeeded() {
+Task<bool> Chat::announceLayerIfNeeded() {
 	if (_state.state != State::Ready
 		|| _state.myLayer >= SecretApi::details::kCurrentLayer) {
-		return false;
+		co_return false;
 	}
-	const auto announce = [&] {
+	const auto announce = [&]() -> Task<bool> {
 		_state.myLayer = SecretApi::details::kCurrentLayer;
-		return sendNotifyLayer();
+		co_return co_await sendNotifyLayer();
 	};
 	auto retryable = false;
-	if (commitProtocolState(announce, &retryable)) {
-		return true;
+	if (co_await commitProtocolState(announce, &retryable)) {
+		co_return true;
 	}
 	if (retryable) {
 		_owner->scheduleChatStorageRetry(id());
 	} else {
 		LOG(("SecretChats Error: layer write failed for %1.").arg(rawId()));
 	}
-	return false;
+	co_return false;
 }
 
-bool Chat::sendNotifyLayer() {
-	return sendServiceAction(
+Task<bool> Chat::sendNotifyLayer() {
+	co_return co_await sendServiceAction(
 		SecretApi::MTP_decryptedMessageActionNotifyLayer(
 			MTP_int(SecretApi::details::kCurrentLayer)));
 }
 
-bool Chat::sendText(TextWithEntities text, MsgId replyTo) {
+Task<bool> Chat::sendText(TextWithEntities text, MsgId replyTo) {
 	Expects(_state.state == State::Ready);
 
 	constexpr auto kPartLimit = 4096;
-	const auto send = [&] {
+	const auto send = [&]() -> Task<bool> {
 		auto sent = false;
 		auto part = tr::marked();
 		while (TextUtilities::CutPart(part, text, kPartLimit)) {
 			TextUtilities::Trim(part);
 			if (part.empty()) {
 				continue;
-			} else if (!sendTextPart(part, base::take(replyTo))) {
-				return false;
+			} else if (!co_await sendTextPart(part, base::take(replyTo))) {
+				co_return false;
 			}
 			sent = true;
 		}
-		return sent;
+		co_return sent;
 	};
-	return (text.text.size() > kPartLimit)
-		? commitProtocolState(send)
-		: send();
+	co_return co_await commitProtocolState(send);
 }
 
-bool Chat::sendTextPart(const TextWithEntities &text, MsgId replyTo) {
+Task<bool> Chat::sendTextPart(const TextWithEntities &text, MsgId replyTo) {
 	const auto randomId = allocateRandomId();
 	const auto msgId = ++_state.lastMsgId;
-	const auto replyToRandomId = replyRandomIdFor(replyTo);
+	const auto replyToRandomId = co_await replyRandomIdFor(replyTo);
 	const auto entities = EntitiesToSecret(text.entities, entityLayer());
 	auto record = HistoryRecord{
 		.msgId = msgId,
@@ -731,7 +650,7 @@ bool Chat::sendTextPart(const TextWithEntities &text, MsgId replyTo) {
 		MTPlong());
 	const auto seq = _state.outSeqNo;
 	auto wrapper = BuildWrapper(_state, message);
-	if (!enqueueAndSend(
+	if (!co_await enqueueAndSend(
 		{
 			.seq = seq,
 			.randomId = randomId,
@@ -741,12 +660,23 @@ bool Chat::sendTextPart(const TextWithEntities &text, MsgId replyTo) {
 		&record,
 		[=](HistoryRecord &stored) { showTextMessage(stored); })) {
 		--_state.lastMsgId;
-		return false;
+		co_return false;
 	}
-	return true;
+	co_return true;
 }
 
-void Chat::sendSticker(
+Task<> Chat::sendSticker(
+		not_null<DocumentData*> document,
+		const SecretApi::MTPDecryptedMessageMedia &media,
+		MsgId replyTo) {
+	if (_state.state == State::Ready) {
+		co_await commitProtocolState([&] {
+			return enqueueSticker(document, media, replyTo);
+		});
+	}
+}
+
+Task<bool> Chat::enqueueSticker(
 		not_null<DocumentData*> document,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		MsgId replyTo) {
@@ -755,7 +685,7 @@ void Chat::sendSticker(
 	const auto randomId = allocateRandomId();
 	const auto msgId = ++_state.lastMsgId;
 	const auto date = base::unixtime::now();
-	const auto replyToRandomId = replyRandomIdFor(replyTo);
+	const auto replyToRandomId = co_await replyRandomIdFor(replyTo);
 	auto record = HistoryRecord{
 		.msgId = msgId,
 		.randomId = randomId,
@@ -784,7 +714,7 @@ void Chat::sendSticker(
 		MTPlong());
 	const auto seq = _state.outSeqNo;
 	auto wrapper = BuildWrapper(_state, message);
-	enqueueAndSend(
+	co_return co_await enqueueAndSend(
 		{
 			.seq = seq,
 			.randomId = randomId,
@@ -803,10 +733,22 @@ void Chat::sendSticker(
 	});
 }
 
-bool Chat::sendServiceAction(
+Task<bool> Chat::sendServiceAction(
 		const SecretApi::MTPDecryptedMessageAction &action,
 		HistoryRecord *record,
-		Fn<bool()> storeChanges) {
+		Fn<Task<bool>()> storeChanges) {
+	const auto send = [&] {
+		return enqueueServiceAction(action, record, std::move(storeChanges));
+	};
+	co_return _protocol.active()
+		? co_await send()
+		: co_await commitProtocolState(send);
+}
+
+Task<bool> Chat::enqueueServiceAction(
+		const SecretApi::MTPDecryptedMessageAction &action,
+		HistoryRecord *record,
+		Fn<Task<bool>()> storeChanges) {
 	if (_state.state != State::Ready) {
 		LOG(("SecretChats Error: "
 			"service action %1 refused in chat %2, state %3."
@@ -817,7 +759,7 @@ bool Chat::sendServiceAction(
 		if (record) {
 			WipeRecord(*record);
 		}
-		return false;
+		co_return false;
 	}
 	const auto randomId = allocateRandomId();
 	if (record) {
@@ -828,7 +770,7 @@ bool Chat::sendServiceAction(
 		action);
 	const auto seq = _state.outSeqNo;
 	auto wrapper = BuildWrapper(_state, message);
-	return enqueueAndSend(
+	co_return co_await enqueueAndSend(
 		{
 			.seq = seq,
 			.randomId = randomId,
@@ -840,27 +782,25 @@ bool Chat::sendServiceAction(
 		std::move(storeChanges));
 }
 
-void Chat::setTTL(int32 ttl) {
+Task<> Chat::setTTL(int32 ttl) {
 	const auto change = Ttl::Change(ttl);
 	if (_state.state != State::Ready || !change || _state.ttl == *change) {
-		return;
+		co_return;
 	}
-	ttl = *change;
-	const auto previous = std::exchange(_state.ttl, ttl);
-	auto record = HistoryRecord{
-		.msgId = ++_state.lastMsgId,
-		.out = true,
-		.ttlChange = true,
-		.ttl = ttl,
-		.date = base::unixtime::now(),
-	};
-	if (!sendServiceAction(
-		SecretApi::MTP_decryptedMessageActionSetMessageTTL(
-			MTP_int(ttl)),
-		&record)) {
-		_state.ttl = previous;
-		--_state.lastMsgId;
-	}
+	co_await commitProtocolState([&]() -> Task<bool> {
+		_state.ttl = *change;
+		auto record = HistoryRecord{
+			.msgId = ++_state.lastMsgId,
+			.out = true,
+			.ttlChange = true,
+			.ttl = *change,
+			.date = base::unixtime::now(),
+		};
+		co_return co_await sendServiceAction(
+			SecretApi::MTP_decryptedMessageActionSetMessageTTL(
+				MTP_int(*change)),
+			&record);
+	});
 }
 
 void Chat::showServiceRecord(const HistoryRecord &record) {
@@ -968,14 +908,15 @@ void Chat::refreshServiceMessages() {
 	}
 }
 
-bool Chat::flushHistory(bool revoke) {
-	return clearHistory([&](Fn<bool()> clear) {
-		return revoke && _state.state == State::Ready
-			? sendServiceAction(
+Task<bool> Chat::flushHistory(bool revoke) {
+	co_return co_await clearHistory([&](Fn<Task<bool>()> clear)
+		-> Task<bool> {
+		co_return revoke && _state.state == State::Ready
+			? co_await sendServiceAction(
 				SecretApi::MTP_decryptedMessageActionFlushHistory(),
 				nullptr,
 				std::move(clear))
-			: session().local().secretChatTransaction(clear);
+			: co_await session().local().secretChatTransaction(clear);
 	});
 }
 
@@ -983,6 +924,9 @@ void Chat::historyCleared() {
 	cancelPendingUploads();
 	_scrubScheduled = false;
 	_pendingScrub.clear();
+	_scrubbingIds.clear();
+	invalidateViews();
+	_previewDeadlines.clear();
 	invalidateSearchCache();
 	_randomIdToMsgId.clear();
 	for (auto &record : base::take(_history)) {
@@ -1004,24 +948,26 @@ void Chat::historyCleared() {
 	}
 }
 
-bool Chat::enqueueAndSend(
+Task<bool> Chat::enqueueAndSend(
 		OutboxOp &&op,
 		HistoryRecord *record,
 		Fn<void(HistoryRecord&)> show,
-		Fn<bool()> storeChanges) {
+		Fn<Task<bool>()> storeChanges) {
+	Expects(_protocol.active());
 	Outbox::Enqueue(_state, std::move(op));
-	const auto committed = session().local().secretChatTransaction([&] {
-		return (!storeChanges || storeChanges())
-			&& (!record || logAppend(*record))
-			&& outboxLogAppend(_state.outbox.back())
-			&& persist();
+	const auto committed = co_await session().local().secretChatTransaction(
+		[&]()
+		-> Task<bool> {
+		co_return (!storeChanges || co_await storeChanges())
+			&& (!record || co_await logAppend(*record))
+			&& co_await outboxLogAppend(_state.outbox.back());
 	});
 	if (!committed) {
 		if (record) {
 			WipeRecord(*record);
 		}
 		Outbox::Rollback(_state);
-		return false;
+		co_return false;
 	}
 	const auto randomId = _state.outbox.back().randomId;
 	if (record) {
@@ -1037,22 +983,18 @@ bool Chat::enqueueAndSend(
 		if (const auto pending = opByRandomId(randomId); pending
 			&& _state.state == State::Ready) {
 			sendOp(*pending);
-			maybeRekey();
 		}
 	});
-	return true;
+	_protocol.defer([this] { return maybeRekey(); });
+	co_return true;
 }
 
 void Chat::sendOp(const OutboxOp &op) {
 	if (!op.service && _pendingSendFailures.contains(op.randomId)) {
 		return;
 	}
-	const auto wrapper = outboxWrapper(op);
-	if (op.storedCiphertext && wrapper.isEmpty()) {
-		deferResend(op.seq, op.seq, 1);
-		return;
-	}
-	sendOpWithWrapper(op, wrapper);
+	Expects(!op.storedCiphertext);
+	sendOpWithWrapper(op, op.wrapper);
 }
 
 void Chat::sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper) {
@@ -1060,45 +1002,31 @@ void Chat::sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper) {
 	Expects(_state.key.size() == kKeySize);
 
 	const auto randomId = op.randomId;
-	const auto finished = [=](mtpRequestId requestId) {
-		const auto i = _sendRequests.find(randomId);
-		if (i != end(_sendRequests)) {
-			i->second.remove(requestId);
-			if (i->second.empty()) {
-				_sendRequests.erase(i);
-			}
-		}
-	};
 	const auto done = [=](
-		const MTPmessages_SentEncryptedMessage &result, mtpRequestId id) {
-		finished(id);
-		result.match([&](const auto &data) {
-			applySent(randomId, data.vdate().v);
+			const MTPmessages_SentEncryptedMessage &result,
+			mtpRequestId requestId) {
+		post([=]() -> Task<> {
+			if (!finishRequest(randomId, requestId)) {
+				co_return;
+			}
+			co_await result.match([&](
+					const MTPDmessages_sentEncryptedFile &data) {
+				return applySentFile(randomId, data.vdate().v, data.vfile());
+			}, [&](const MTPDmessages_sentEncryptedMessage &data) {
+				return applySent(randomId, data.vdate().v);
+			});
 		});
 	};
-	const auto fail = [=](const MTP::Error &error, mtpRequestId id) {
-		finished(id);
-		failSent(randomId, error);
+	const auto fail = [=](const MTP::Error &error, mtpRequestId requestId) {
+		post([=]() -> Task<> {
+			if (finishRequest(randomId, requestId)) {
+				co_await failSent(randomId, error);
+			}
+		});
 	};
 
 	const auto history = this->history();
 	if (op.file.kind != OutboxFileKind::None) {
-		const auto fileDone = [=](
-			const MTPmessages_SentEncryptedMessage &result, mtpRequestId id) {
-			finished(id);
-			result.match(
-				[&](const MTPDmessages_sentEncryptedFile
-						&data) {
-					applySentFile(
-						randomId,
-						data.vdate().v,
-						data.vfile());
-				},
-				[&](const MTPDmessages_sentEncryptedMessage
-						&data) {
-					applySent(randomId, data.vdate().v);
-				});
-		};
 		history->sendRequestId = _api.request(
 			MTPmessages_SendEncryptedFile(
 				MTP_flags(0),
@@ -1106,7 +1034,7 @@ void Chat::sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper) {
 				MTP_long(randomId),
 				MTP_bytes(wrapper),
 				InputEncryptedFile(op.file))
-		).done(fileDone).fail(fail).afterRequest(
+		).done(done).fail(fail).afterRequest(
 			history->sendRequestId
 		).send();
 	} else {
@@ -1131,22 +1059,14 @@ void Chat::sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper) {
 	_sendRequests[randomId].emplace(history->sendRequestId);
 }
 
-void Chat::resendUnsent() {
-	for (const auto &op : _state.outbox) {
-		if (!op.sent && !_sendRequests.contains(op.randomId)) {
-			sendOp(op);
-		}
-	}
+Task<> Chat::applySent(uint64 randomId, TimeId date) {
+	co_await finishSent(randomId, std::nullopt);
 }
 
-void Chat::applySent(uint64 randomId, TimeId date) {
-	finishSent(randomId, std::nullopt);
-}
-
-void Chat::failUploadedFile(int64 msgId) {
+Task<> Chat::failUploadedFile(int64 msgId) {
 	if (_pendingUploads.contains(msgId)) {
 		forgetPendingUpload(msgId);
-		dropSendingMedia(msgId);
+		co_await dropSendingMedia(msgId);
 	}
 }
 
@@ -1159,7 +1079,7 @@ void Chat::forgetPendingUpload(int64 msgId) {
 	}
 }
 
-void Chat::failSent(uint64 randomId, const MTP::Error &error) {
+Task<> Chat::failSent(uint64 randomId, const MTP::Error &error) {
 	LOG(("SecretChats Error: send %1 in chat %2 failed: %3."
 		).arg(
 			randomId
@@ -1168,18 +1088,18 @@ void Chat::failSent(uint64 randomId, const MTP::Error &error) {
 		).arg(error.type()));
 	const auto op = opByRandomId(randomId);
 	if (!op) {
-		return;
+		co_return;
 	}
 	switch (Outbox::OnFailure(_sendRetries, randomId, error.type())) {
 	case Outbox::Failure::Close:
-		_owner->applyClosedRpcError(this);
-		return;
+		co_await _owner->applyClosedRpcError(this);
+		co_return;
 	case Outbox::Failure::Retry:
-		sendOp(*op);
-		return;
+		co_await sendStoredOp(randomId);
+		co_return;
 	case Outbox::Failure::Fail:
-		failOutgoing(randomId);
-		return;
+		co_await failOutgoing(randomId);
+		co_return;
 	}
 }
 
@@ -1187,8 +1107,15 @@ OutboxOp *Chat::opByRandomId(uint64 randomId) {
 	return Outbox::Find(_state, randomId);
 }
 
-bool Chat::wipeOutbox() {
-	const auto stored = _state.outbox.empty() || outboxLogClear();
+Task<bool> Chat::wipeOutbox() {
+	if (!_state.outbox.empty() && !co_await outboxLogClear()) {
+		co_return false;
+	}
+	forgetOutbox();
+	co_return true;
+}
+
+void Chat::forgetOutbox() {
 	auto removed = std::vector<int64>();
 	for (auto &op : _state.outbox) {
 		if (op.msgId) {
@@ -1219,7 +1146,6 @@ bool Chat::wipeOutbox() {
 		}
 		cancelPendingUploads();
 	});
-	return stored;
 }
 
 void Chat::cancelPendingUpload(int64 msgId) {
@@ -1249,7 +1175,7 @@ void Chat::wipeSecrets() {
 	wipeKeys();
 	clearHandshake();
 	_peer->setKeyHash({});
-	wipeOutbox();
+	forgetOutbox();
 	for (auto &record : _history) {
 		scrubRecordMedia(record);
 		WipeRecord(record);
@@ -1258,52 +1184,56 @@ void Chat::wipeSecrets() {
 	invalidateSearchCache();
 }
 
-InboundAdmission Chat::handleEncrypted(
+Task<InboundAdmission> Chat::handleEncrypted(
 		const QByteArray &data,
 		TimeId date,
 		const EnvelopeFile &file,
 		std::optional<int32> liveQts) {
-	return inbound().receive(data, date, file, liveQts);
+	co_return co_await inbound().receive(data, date, file, liveQts);
 }
 
 Inbound Chat::inbound() {
 	return Inbound(
 		_state,
 		{
-			.adoptKey = [this] {
-				return commitProtocolState([&] {
+			.adoptKey = [this]() -> Task<bool> {
+				co_return co_await commitProtocolState([&]() -> Task<bool> {
 					adoptRekeyKey();
-					maybeSendNoop();
-					return true;
+					co_await maybeSendNoop();
+					co_return true;
 				});
 			},
-			.notifyLayer = [this] {
+			.notifyLayer = [this]() -> Task<> {
 				if (!_unparsableLayerNotified) {
-					_unparsableLayerNotified = sendNotifyLayer();
+					_unparsableLayerNotified = co_await sendNotifyLayer();
 				}
 			},
 			.syncPeer = [this] { syncPeer(); },
-			.discard = [this](const QString &reason) {
-				return failAndDiscard(reason);
+			.discard = [this](const QString &reason)
+				-> Task<InboundAdmission> {
+				co_return co_await failAndDiscard(reason);
 			},
-			.earlyResend = [this](const auto &message, const auto &data) {
-				return applyInboundAction(
+			.earlyResend = [this](const auto &message, const auto &data)
+				-> Task<bool> {
+				co_return co_await applyInboundAction(
 					message,
 					data.vrandom_id().v,
 					data.vaction());
 			},
-			.requestResend = [this](Resend::Range range) {
-				return requestResend(range);
+			.requestResend = [this](Resend::Range range) -> Task<bool> {
+				co_return co_await requestResend(range);
 			},
-			.persist = [this] { return persist(); },
-			.apply = [this](const auto &message) {
-				return applyInbound(message);
+			.persist = [this]() -> Task<bool> {
+				co_return co_await persist();
 			},
-			.maybeRekey = [this] { maybeRekey(); },
+			.apply = [this](const auto &message) -> Task<bool> {
+				co_return co_await applyInbound(message);
+			},
+			.maybeRekey = [this]() -> Task<> { co_await maybeRekey(); },
 		});
 }
 
-void Chat::injectViaBotForTest(
+Task<> Chat::injectViaBotForTest(
 		const QString &botName,
 		const QString &text,
 		int32 ttl) {
@@ -1323,7 +1253,7 @@ void Chat::injectViaBotForTest(
 			MTPlong()));
 	auto serialized = mtpBuffer();
 	message.write(serialized);
-	(void)applyInbound({
+	co_await applyInbound({
 		.object = QByteArray(
 			reinterpret_cast<const char*>(serialized.constData()),
 			serialized.size() * sizeof(mtpPrime)),
@@ -1332,17 +1262,18 @@ void Chat::injectViaBotForTest(
 	});
 }
 
-bool Chat::applyInbound(const PendingInbound &message) {
+Task<bool> Chat::applyInbound(const PendingInbound &message) {
 	const auto parsed = Inbound::Parse(message);
 	if (!parsed) {
 		LOG(("SecretChats Error: could not parse content in chat %1."
 			).arg(_state.rawId));
-		return commitInbound(message, nullptr);
+		co_return co_await commitInbound(message, nullptr);
 	}
 	_unparsableLayerNotified = false;
 	auto applied = true;
-	parsed->match([&](const SecretApi::MTPDdecryptedMessage &data) {
-		applied = applyInboundMessage(
+	co_await parsed->match([&](const SecretApi::MTPDdecryptedMessage &data)
+		-> Task<> {
+		applied = co_await applyInboundMessage(
 			message,
 			data.vrandom_id().v,
 			data.vttl().v,
@@ -1352,8 +1283,8 @@ bool Chat::applyInbound(const PendingInbound &message) {
 			data.vmedia(),
 			data.vgrouped_id().value_or_empty(),
 			data.vreply_to_random_id().value_or_empty());
-	}, [&](const SecretApi::MTPDdecryptedMessage46 &data) {
-		applied = applyInboundMessage(
+	}, [&](const SecretApi::MTPDdecryptedMessage46 &data) -> Task<> {
+		applied = co_await applyInboundMessage(
 			message,
 			data.vrandom_id().v,
 			data.vttl().v,
@@ -1363,8 +1294,8 @@ bool Chat::applyInbound(const PendingInbound &message) {
 			data.vmedia(),
 			0,
 			data.vreply_to_random_id().value_or_empty());
-	}, [&](const SecretApi::MTPDdecryptedMessage23 &data) {
-		applied = applyInboundMessage(
+	}, [&](const SecretApi::MTPDdecryptedMessage23 &data) -> Task<> {
+		applied = co_await applyInboundMessage(
 			message,
 			data.vrandom_id().v,
 			data.vttl().v,
@@ -1374,8 +1305,8 @@ bool Chat::applyInbound(const PendingInbound &message) {
 			&data.vmedia(),
 			0,
 			0);
-	}, [&](const SecretApi::MTPDdecryptedMessage8 &data) {
-		applied = applyInboundMessage(
+	}, [&](const SecretApi::MTPDdecryptedMessage8 &data) -> Task<> {
+		applied = co_await applyInboundMessage(
 			message,
 			data.vrandom_id().v,
 			0,
@@ -1385,21 +1316,21 @@ bool Chat::applyInbound(const PendingInbound &message) {
 			&data.vmedia(),
 			0,
 			0);
-	}, [&](const SecretApi::MTPDdecryptedMessageService &data) {
-		applied = commitInboundAction(
+	}, [&](const SecretApi::MTPDdecryptedMessageService &data) -> Task<> {
+		applied = co_await commitInboundAction(
 			message,
 			data.vrandom_id().v,
 			data.vaction());
-	}, [&](const SecretApi::MTPDdecryptedMessageService8 &data) {
-		applied = commitInboundAction(
+	}, [&](const SecretApi::MTPDdecryptedMessageService8 &data) -> Task<> {
+		applied = co_await commitInboundAction(
 			message,
 			data.vrandom_id().v,
 			data.vaction());
 	});
-	return applied;
+	co_return applied;
 }
 
-bool Chat::applyInboundMessage(
+Task<bool> Chat::applyInboundMessage(
 		const PendingInbound &message,
 		uint64 randomId,
 		int32 ttl,
@@ -1414,13 +1345,13 @@ bool Chat::applyInboundMessage(
 		|| media->type()
 			== SecretApi::mtpc_decryptedMessageMediaWebPage;
 	if (text.size() > kMaxInboundTextLength || (textOnly && text.isEmpty())) {
-		return commitInbound(message, nullptr);
+		co_return co_await commitInbound(message, nullptr);
 	}
-	const auto duplicate = hasSeenRandomId(randomId);
+	const auto duplicate = co_await hasSeenRandomId(randomId);
 	if (!duplicate) {
-		return false;
+		co_return false;
 	} else if (*duplicate) {
-		return commitInbound(message, nullptr);
+		co_return co_await commitInbound(message, nullptr);
 	}
 	auto record = HistoryRecord{
 		.msgId = _state.lastMsgId + 1,
@@ -1436,18 +1367,18 @@ bool Chat::applyInboundMessage(
 		.replyToRandomId = replyToRandomId,
 		.viaBotName = viaBotName,
 	};
-	return commitInbound(message, &record);
+	co_return co_await commitInbound(message, &record);
 }
 
-bool Chat::commitInboundAction(
+Task<bool> Chat::commitInboundAction(
 		const PendingInbound &message,
 		uint64 randomId,
 		const SecretApi::MTPDecryptedMessageAction &action) {
-	const auto duplicate = hasSeenRandomId(randomId);
+	const auto duplicate = co_await hasSeenRandomId(randomId);
 	if (!duplicate) {
-		return false;
+		co_return false;
 	} else if (*duplicate) {
-		return commitInbound(message, nullptr);
+		co_return co_await commitInbound(message, nullptr);
 	}
 	const auto ttlChange = action.type()
 		== SecretApi::mtpc_decryptedMessageActionSetMessageTTL;
@@ -1462,7 +1393,7 @@ bool Chat::commitInboundAction(
 		}
 		const auto change = Ttl::Change(ttl);
 		if (!change) {
-			return commitInbound(message, nullptr);
+			co_return co_await commitInbound(message, nullptr);
 		}
 		auto record = HistoryRecord{
 			.msgId = _state.lastMsgId + 1,
@@ -1472,11 +1403,11 @@ bool Chat::commitInboundAction(
 			.ttl = *change,
 			.date = message.date,
 		};
-		return commitInbound(message, &record);
+		co_return co_await commitInbound(message, &record);
 	}
 	if (action.type()
 		== SecretApi::mtpc_decryptedMessageActionReadMessages) {
-		return commitContentRead(
+		co_return co_await commitContentRead(
 			message,
 			randomId,
 			action.c_decryptedMessageActionReadMessages()
@@ -1487,64 +1418,67 @@ bool Chat::commitInboundAction(
 	case SecretApi::mtpc_decryptedMessageActionAcceptKey:
 	case SecretApi::mtpc_decryptedMessageActionCommitKey:
 	case SecretApi::mtpc_decryptedMessageActionAbortKey: {
-		const auto applyAction = [&] {
-			action.match(
-				[&](const RequestKeyAction &data) {
-					applyRekeyRequest(
+		const auto applyAction = [&]() -> Task<bool> {
+			co_await action.match(
+				[&](const RequestKeyAction &data) -> Task<> {
+					co_await applyRekeyRequest(
 						data.vexchange_id().v,
 						qba(data.vg_a()));
 				},
-				[&](const AcceptKeyAction &data) {
+				[&](const AcceptKeyAction &data) -> Task<> {
 					const auto key
 						= data.vkey_fingerprint().v;
-					applyRekeyAccept(
+					co_await applyRekeyAccept(
 						data.vexchange_id().v,
 						qba(data.vg_b()),
 						uint64(key));
 				},
-				[&](const CommitKeyAction &data) {
+				[&](const CommitKeyAction &data) -> Task<> {
 					const auto key
 						= data.vkey_fingerprint().v;
-					applyRekeyCommit(
+					co_await applyRekeyCommit(
 						data.vexchange_id().v,
 						uint64(key));
 				},
-				[&](const AbortKeyAction &data) {
+				[&](const AbortKeyAction &data) -> Task<> {
 					const auto id = data.vexchange_id().v;
-					applyRekeyAbort(id);
+					co_await applyRekeyAbort(id);
 				},
-				[&](const auto &) {
+				[&](const auto &) -> Task<> {
 					Unexpected("Rekey action type.");
-				});
-			return commitInbound(message, nullptr);
+				co_return; });
+			co_return co_await commitInbound(message, nullptr);
 		};
-		if (!commitProtocolState(applyAction)) {
-			return false;
+		if (!co_await commitProtocolState(applyAction)) {
+			co_return false;
 		}
 		rememberRandomId(randomId);
-		return true;
+		co_return true;
 	}
 	}
 	if (action.type()
 		== SecretApi::mtpc_decryptedMessageActionFlushHistory) {
-		if (!clearHistory([&](Fn<bool()> clear) {
-			return commitInbound(message, nullptr, std::move(clear));
+		if (!co_await clearHistory([&](Fn<Task<bool>()> clear) -> Task<bool> {
+			co_return co_await commitInbound(
+				message,
+				nullptr,
+				std::move(clear));
 		})) {
-			return false;
+			co_return false;
 		}
 		rememberRandomId(randomId);
-		return true;
+		co_return true;
 	}
-	return applyInboundAction(message, randomId, action)
-		&& commitInbound(
+	co_return co_await applyInboundAction(message, randomId, action)
+		&& co_await commitInbound(
 		message,
 		nullptr);
 }
 
-bool Chat::commitInbound(
+Task<bool> Chat::commitInbound(
 		const PendingInbound &message,
 		HistoryRecord *record,
-		Fn<bool()> storeChanges) {
+		Fn<Task<bool>()> storeChanges) {
 	auto state = _state;
 	const auto wipe = gsl::finally([&] { WipeState(state); });
 	if (record) {
@@ -1554,25 +1488,25 @@ bool Chat::commitInbound(
 		}
 	}
 	const auto acknowledged = Inbound::Advance(state, message);
-	const auto committed = session().local().commitSecretChatInbound(
+	const auto committed = co_await session().local().commitSecretChatInbound(
 		message.liveQts,
-		[&] {
-		if (storeChanges && !storeChanges()) {
-			return false;
+		[&]() -> Task<bool> {
+		if (storeChanges && !co_await storeChanges()) {
+			co_return false;
 		}
 		for (const auto randomId : acknowledged) {
-			if (!outboxLogRemove(randomId)) {
-				return false;
+			if (!co_await outboxLogRemove(randomId)) {
+				co_return false;
 			}
 		}
-		return (!record || logAppend(*record))
-			&& _owner->saveState(state);
+		co_return (!record || co_await logAppend(*record))
+			&& co_await _owner->saveState(state);
 	});
 	if (!committed) {
 		if (record) {
 			WipeRecord(*record);
 		}
-		return false;
+		co_return false;
 	}
 	std::swap(_state, state);
 	for (const auto randomId : acknowledged) {
@@ -1595,7 +1529,7 @@ bool Chat::commitInbound(
 			materializeNewRecord(_history.back());
 		}
 	}
-	return true;
+	co_return true;
 }
 
 void Chat::showTextMessage(const HistoryRecord &record) {
@@ -1629,15 +1563,15 @@ void Chat::showTextMessage(const HistoryRecord &record) {
 		MTP_messageMediaEmpty());
 }
 
-uint64 Chat::replyRandomIdFor(MsgId replyTo) const {
+Task<uint64> Chat::replyRandomIdFor(MsgId replyTo) const {
 	if (!replyTo) {
-		return 0;
+		co_return 0;
 	}
 	if (const auto cached = cachedHead(replyTo.bare)) {
-		return cached->randomId;
+		co_return cached->randomId;
 	}
-	const auto record = readHead(replyTo.bare);
-	return record ? record->randomId : 0;
+	const auto record = co_await readHead(replyTo.bare);
+	co_return record ? record->randomId : 0;
 }
 
 FullReplyTo Chat::recordReplyTo(const HistoryRecord &record) const {
@@ -1654,8 +1588,9 @@ HistoryItem *Chat::createMaterializedItem(const HistoryRecord &record) {
 	if (ExpiredAt(record.destroyAt, base::unixtime::now())) {
 		return nullptr;
 	}
-	if (!record.payloadLoaded) {
-		ensurePayloadAt(recordIndexByMsgId(MsgId(record.msgId)));
+	if (!record.payloadLoaded
+		|| hidden(record.msgId)) {
+		return nullptr;
 	}
 	if (ExpiredAt(record.destroyAt, base::unixtime::now())) {
 		return nullptr;
@@ -1784,37 +1719,39 @@ void Chat::refreshWindowReplies() {
 	}
 }
 
-void Chat::scheduleTtlCheck() {
+Task<> Chat::scheduleTtlCheck() {
+	const auto started = crl::now();
 	const auto now = base::unixtime::now();
 	auto &local = session().local();
-	const auto delay = _ttlScheduler.nextCheck(
+	const auto delay = co_await _ttlScheduler.nextCheck(
 		now,
 		_history,
-		[&](TimeId after) {
-			return local.nextSecretChatDeadline(id(), after);
+		[&](TimeId after) -> Task<std::optional<TimeId>> {
+			co_return co_await local.nextSecretChatDeadline(id(), after);
 		},
-		[&] {
-			const auto expired = local.expiredSecretChatMessageIds(
+		[&]() -> Task<bool> {
+			const auto expired = co_await local.expiredSecretChatMessageIds(
 				id(),
 				now,
 				1,
 				TimeId(0),
 				int64(0));
-			return expired && expired->empty();
+			co_return expired && expired->empty();
 		});
 	if (delay) {
-		_ttlTimer.callOnce(*delay);
+		const auto elapsed = crl::now() - started;
+		_ttlTimer.callOnce(std::max(*delay - elapsed, crl::time(0)));
 	} else {
 		_ttlTimer.cancel();
 	}
 }
 
-void Chat::applyHistoryCounts() {
+Task<> Chat::applyHistoryCounts() {
 	const auto history = this->history();
 	if (_state.inboxReadTillId == INT64_MAX) {
 		history->setUnreadCount(0);
 	} else {
-		const auto unread = session().local().countSecretChatHeads(
+		const auto unread = co_await session().local().countSecretChatHeads(
 			id(),
 			{
 				.filter = HeadFilter::Inbox,
@@ -1829,16 +1766,16 @@ void Chat::applyHistoryCounts() {
 	}
 }
 
-bool Chat::logAppend(HistoryRecord &record) {
-	return writeRecord(record, false);
+Task<bool> Chat::logAppend(HistoryRecord &record) {
+	co_return co_await writeRecord(record, false);
 }
 
-void Chat::logUpdate(const HistoryRecord &record) {
-	(void)writeHead(record);
+Task<> Chat::logUpdate(const HistoryRecord &record) {
+	co_await writeHead(record);
 }
 
-bool Chat::outboxLogAppend(const OutboxOp &op) {
-	return _owner->logOutbox(
+Task<bool> Chat::outboxLogAppend(const OutboxOp &op) {
+	co_return co_await _owner->logOutbox(
 		id(),
 		{
 			.type = Storage::details::SecretChatLogOp::Type::
@@ -1848,8 +1785,8 @@ bool Chat::outboxLogAppend(const OutboxOp &op) {
 		});
 }
 
-bool Chat::outboxLogUpdate(const OutboxOp &op) {
-	return _owner->logOutbox(
+Task<bool> Chat::outboxLogUpdate(const OutboxOp &op) {
+	co_return co_await _owner->logOutbox(
 		id(),
 		{
 			.type = Storage::details::SecretChatLogOp::Type::
@@ -1859,8 +1796,8 @@ bool Chat::outboxLogUpdate(const OutboxOp &op) {
 		});
 }
 
-bool Chat::outboxLogRemove(uint64 randomId) {
-	return _owner->logOutbox(
+Task<bool> Chat::outboxLogRemove(uint64 randomId) {
+	co_return co_await _owner->logOutbox(
 		id(),
 		{
 			.type = Storage::details::SecretChatLogOp::Type::
@@ -1869,8 +1806,8 @@ bool Chat::outboxLogRemove(uint64 randomId) {
 		});
 }
 
-bool Chat::outboxLogClear() {
-	return _owner->logOutbox(
+Task<bool> Chat::outboxLogClear() {
+	co_return co_await _owner->logOutbox(
 		id(),
 		{
 			.type = Storage::details::SecretChatLogOp::Type::
@@ -1884,6 +1821,7 @@ void Chat::rememberItem(uint64 randomId, int64 msgId) {
 
 void Chat::startDestroyCountdown(HistoryRecord &record, TimeId destroyAt) {
 	record.destroyAt = destroyAt;
+	updatePreviewDeadline(record.msgId, destroyAt);
 	if (record.file.valid()) {
 		const auto localId = Instance::localFileId(
 			id(), { record.msgId, record.randomId });
@@ -1910,15 +1848,15 @@ HistoryItem *Chat::itemByRandomId(uint64 randomId) const {
 		: nullptr;
 }
 
-std::optional<bool> Chat::hasSeenRandomId(uint64 randomId) const {
+Task<std::optional<bool>> Chat::hasSeenRandomId(uint64 randomId) const {
 	if (_seenRandomIds.contains(randomId)
 		|| _olderSeenRandomIds.contains(randomId)) {
-		return true;
+		co_return true;
 	}
-	const auto count = session().local().countSecretChatHeads(
+	const auto count = co_await session().local().countSecretChatHeads(
 		id(),
 		{ .filter = HeadFilter::RandomId, .randomId = randomId });
-	return count ? std::make_optional(*count > 0) : std::nullopt;
+	co_return count ? std::make_optional(*count > 0) : std::nullopt;
 }
 
 bool Chat::rememberRandomId(uint64 randomId) {
@@ -1934,7 +1872,7 @@ bool Chat::rememberRandomId(uint64 randomId) {
 	return true;
 }
 
-bool Chat::applyInboundAction(
+Task<bool> Chat::applyInboundAction(
 		const PendingInbound &message,
 		uint64 randomId,
 		const SecretApi::MTPDecryptedMessageAction &action) {
@@ -1943,31 +1881,38 @@ bool Chat::applyInboundAction(
 		if (!randomId) {
 			LOG(("SecretChats Info: malformed delete random_id in chat %1."
 				).arg(_state.rawId));
-			return true;
+			co_return true;
 		}
-		return Deletion::ApplyPeer(
+		co_return co_await Deletion::ApplyPeer(
 			randomId,
 			message.seq,
-			[&] { return hasSeenRandomId(randomId); },
-			[&](Storage::details::InboundDeletionWitness witness) {
+			[&]() -> Task<std::optional<bool>> {
+				co_return co_await hasSeenRandomId(randomId);
+			},
+			[&](Storage::details::InboundDeletionWitness witness)
+				-> Task<Storage::DeletionResult> {
 				const auto &data = action
 					.c_decryptedMessageActionDeleteMessages();
-				return applyDeleteMessages(data.vrandom_ids().v, witness);
+				co_return co_await applyDeleteMessages(
+					data.vrandom_ids().v,
+					witness);
 			},
 			[&] { rememberRandomId(randomId); });
 	}
 	if (!rememberRandomId(randomId)) {
 		LOG(("SecretChats Info: duplicate random_id in chat %1."
 			).arg(_state.rawId));
-		return true;
+		co_return true;
 	}
 	if (action.type() == SecretApi::mtpc_decryptedMessageActionResend) {
 		const auto &data = action.c_decryptedMessageActionResend();
-		if (!serveResend(data.vstart_seq_no().v, data.vend_seq_no().v)) {
+		if (!co_await serveResend(
+			data.vstart_seq_no().v,
+			data.vend_seq_no().v)) {
 			_seenRandomIds.remove(randomId);
-			return false;
+			co_return false;
 		}
-		return true;
+		co_return true;
 	}
 	action.match([&](
 			const NotifyLayerAction
@@ -1985,23 +1930,26 @@ bool Chat::applyInboundAction(
 				int(action.type())
 			).arg(_state.rawId));
 	});
-	return true;
+	co_return true;
 }
 
-void Chat::readHistory() {
-	const auto heads = queryHeads({
+Task<> Chat::readHistory(TimeId observed) {
+	if (!observed) {
+		observed = base::unixtime::now();
+	}
+	const auto heads = co_await queryHeads({
 		.filter = HeadFilter::Inbound,
 		.limit = 1,
 		.newestFirst = true,
 	});
 	if (heads && !heads->empty()) {
 		const auto &record = heads->front();
-		readUpToDate(record.date, MsgId(record.msgId));
+		co_await readUpToDate(record.date, MsgId(record.msgId), observed);
 	}
 }
 
-void Chat::readHistoryTill(not_null<HistoryItem*> till) {
-	readUpToDate(till->date(), till->id);
+Task<> Chat::readHistoryTill(TimeId date, MsgId till, TimeId observed) {
+	co_await readUpToDate(date, till, observed);
 }
 
 void Chat::scrubRecordMedia(const HistoryRecord &record) {
@@ -2107,78 +2055,89 @@ void Chat::scrubRecordMedia(const HistoryRecord &record) {
 }
 
 bool Chat::mediaCovered(MsgId msgId) const {
-	const auto index = const_cast<Chat*>(this)->ensureHead(msgId.bare);
-	if (index < 0) {
-		return false;
-	}
-	const auto &record = _history[index];
-	if (ExpiredAt(record.destroyAt, base::unixtime::now())) {
-		return true;
-	}
-	const_cast<Chat*>(this)->ensurePayloadAt(index);
-	return Ttl::Covered(record);
+	const auto record = cachedHead(msgId.bare);
+	return !record
+		|| !recordAccessible(msgId)
+		|| !record->payloadLoaded
+		|| Ttl::Covered(*record);
 }
 
 int32 Chat::mediaTtl(MsgId msgId) const {
-	if (const auto cached = cachedHead(msgId.bare)) {
-		return cached->ttl;
-	}
-	const auto head = readHead(msgId.bare);
-	return head ? head->ttl : 0;
+	const auto cached = cachedHead(msgId.bare);
+	return cached ? cached->ttl : 0;
 }
 
-bool Chat::openTimedMedia(MsgId msgId) {
-	const auto index = ensureHead(msgId.bare);
+bool Chat::mediaOpenAllowed(MsgId msgId) const {
+	const auto record = cachedHead(msgId.bare);
+	return record
+		&& recordAccessible(msgId)
+		&& Ttl::OnOpen(*record, [] {}) == Ttl::Open::Allow;
+}
+
+Task<bool> Chat::openTimedMedia(MsgId msgId) {
+	const auto index = co_await ensureHead(msgId.bare);
 	if (index < 0 || !recordAccessible(msgId)) {
-		return false;
+		co_return false;
 	}
 	const auto i = &_history[index];
-	switch (Ttl::OnOpen(*i, [&] { ensurePayloadAt(index); })) {
-	case Ttl::Open::Allow: return true;
-	case Ttl::Open::Deny: return false;
+	if (!i->payloadLoaded) {
+		co_await ensurePayloadAt(index);
+		if (!recordAccessible(msgId)) {
+			co_return false;
+		}
+	}
+	switch (Ttl::OnOpen(*i, [] {})) {
+	case Ttl::Open::Allow: co_return true;
+	case Ttl::Open::Deny: co_return false;
 	case Ttl::Open::Start: break;
 	}
 	const auto deadline = Ttl::Deadline(*i, base::unixtime::now());
-	const auto write = [&] {
+	const auto write = [&]() -> Task<bool> {
 		auto head = *i;
 		head.destroyAt = deadline;
-		return writeHead(head);
+		co_return co_await writeHead(head);
 	};
 	const auto saved = (_state.state == State::Ready)
-		? sendServiceAction(
+		? co_await sendServiceAction(
 			SecretApi::MTP_decryptedMessageActionReadMessages(
 			MTP_vector<MTPlong>(
 				QVector<MTPlong>{ MTP_long(
 				i->randomId) })),
 				nullptr,
 			write)
-		: session().local().secretChatTransaction(write);
+		: co_await session().local().secretChatTransaction(write);
 	if (!saved) {
-		return false;
+		co_return false;
 	}
 	startDestroyCountdown(*i, deadline);
-	scheduleTtlCheck();
-	return !ExpiredAt(deadline, base::unixtime::now());
+	co_await scheduleTtlCheck();
+	co_return !ExpiredAt(deadline, base::unixtime::now());
 }
 
-bool Chat::writeDeadlines(const base::flat_map<int64, TimeId> &deadlines) {
+Task<bool> Chat::writeDeadlines(
+		const base::flat_map<int64, TimeId> &deadlines) {
 	for (const auto &[id, deadline] : deadlines) {
 		const auto cached = cachedHead(id);
-		auto head = cached ? std::make_optional(*cached) : readHead(id);
+		auto head = cached
+			? std::make_optional(*cached)
+			: co_await readHead(id);
 		if (!head) {
-			return false;
+			co_return false;
 		}
 		const auto wipe = gsl::finally([&] { WipeRecord(*head); });
 		head->destroyAt = deadline;
-		if (!writeHead(*head)) {
-			return false;
+		if (!co_await writeHead(*head)) {
+			co_return false;
 		}
 	}
-	return true;
+	co_return true;
 }
 
-void Chat::publishDeadlines(const base::flat_map<int64, TimeId> &deadlines) {
+Task<> Chat::publishDeadlines(
+	const base::flat_map<int64, TimeId> &deadlines) {
+	_owner->applyFileDeadlines(id(), deadlines);
 	for (const auto &[id, deadline] : deadlines) {
+		updatePreviewDeadline(id, deadline);
 		const auto index = recordIndexByMsgId(MsgId(id));
 		if (index < int(
 			_history.size())
@@ -2187,11 +2146,11 @@ void Chat::publishDeadlines(const base::flat_map<int64, TimeId> &deadlines) {
 		}
 	}
 	if (!deadlines.empty()) {
-		scheduleTtlCheck();
+		co_await scheduleTtlCheck();
 	}
 }
 
-bool Chat::commitContentRead(
+Task<bool> Chat::commitContentRead(
 		const PendingInbound &message,
 		uint64 randomId,
 		const QVector<MTPlong> &randomIds) {
@@ -2208,7 +2167,7 @@ bool Chat::commitContentRead(
 		auto matched = base::flat_set<uint64>();
 		auto last = std::numeric_limits<int64>::max();
 		while (matched.size() < batch.size()) {
-			const auto records = queryHeads({
+			const auto records = co_await queryHeads({
 				.filter = HeadFilter::RandomId,
 				.last = last,
 				.randomIds = batch,
@@ -2216,7 +2175,7 @@ bool Chat::commitContentRead(
 				.newestFirst = true,
 			});
 			if (!records) {
-				return false;
+				co_return false;
 			}
 			for (const auto &record : *records) {
 				const auto id = record.randomId;
@@ -2238,28 +2197,31 @@ bool Chat::commitContentRead(
 			last = records->back().msgId - 1;
 		}
 	}
-	if (!commitInbound(
+	if (!co_await commitInbound(
 		message,
 		nullptr,
-		[&] { return writeDeadlines(deadlines); })) {
-		return false;
+		[&]() -> Task<bool> {
+			co_return co_await writeDeadlines(deadlines);
+		})) {
+		co_return false;
 	}
 	rememberRandomId(randomId);
-	publishDeadlines(deadlines);
-	return true;
+	co_await publishDeadlines(deadlines);
+	co_return true;
 }
 
-void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
+Task<> Chat::readUpToDate(TimeId maxDate, MsgId tillId, TimeId observed) {
+	const auto now = observed ? observed : base::unixtime::now();
 	auto till = tillId ? tillId.bare : int64(0);
 	if (!till) {
-		const auto heads = queryHeads({
+		const auto heads = co_await queryHeads({
 			.filter = HeadFilter::Inbox,
 			.maxDate = maxDate,
 			.limit = 1,
 			.newestFirst = true,
 		});
 		if (!heads) {
-			return;
+			co_return;
 		}
 		if (!heads->empty()) {
 			till = heads->front().msgId;
@@ -2267,24 +2229,27 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 	}
 	const auto newTill = std::max(_state.inboxReadTillId, till);
 	if (newTill > _state.inboxReadTillId) {
-		const auto now = base::unixtime::now();
 		auto deadlines = base::flat_map<int64, TimeId>();
 		auto complete = true;
 		auto first = int64(1);
 		while (true) {
-			auto heads = queryHeads({
+			auto heads = co_await queryHeads({
 				.filter = HeadFilter::InboxTtl,
 				.first = first,
 				.last = newTill,
 				.limit = Ttl::kReadPage,
 			});
 			if (!heads) {
-				return;
+				co_return;
 			} else if (heads->empty()) {
 				break;
 			}
 			const auto pageLast = heads->back().msgId;
-			complete = collectReadDeadlines(*heads, now, false, deadlines);
+			complete = co_await collectReadDeadlines(
+				*heads,
+				now,
+				false,
+				deadlines);
 			if (!complete) {
 				break;
 			}
@@ -2295,18 +2260,16 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 		state.inboxReadTillId = newTill;
 		state.inboxReadKnown = true;
 		if (!complete
-			|| !session().local().secretChatTransaction(
-				[&] {
-			return writeDeadlines(
-				deadlines)
-				&& _owner->saveState(
-				state);
+			|| !co_await session().local().secretChatTransaction(
+				[&]() -> Task<bool> {
+			co_return co_await writeDeadlines(deadlines)
+				&& co_await _owner->saveState(state);
 		})) {
-			return;
+			co_return;
 		}
 		std::swap(_state, state);
 		updateUnreadFlags();
-		publishDeadlines(deadlines);
+		co_await publishDeadlines(deadlines);
 	}
 	if (const auto history = session().data().historyLoaded(_peer)) {
 		for (const auto &block : history->blocks) {
@@ -2319,7 +2282,7 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 				}
 			}
 		}
-		applyHistoryCounts();
+		co_await applyHistoryCounts();
 		if (tillId) {
 			history->setInboxReadTill(tillId);
 		}
@@ -2335,8 +2298,8 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 	}
 }
 
-void Chat::applyMessagesRead(TimeId maxDate, TimeId readAt) {
-	const auto latest = queryHeads({
+Task<> Chat::applyMessagesRead(TimeId maxDate, TimeId readAt) {
+	const auto latest = co_await queryHeads({
 		.filter = HeadFilter::Outbound,
 		.maxDate = maxDate,
 		.limit = 1,
@@ -2348,7 +2311,7 @@ void Chat::applyMessagesRead(TimeId maxDate, TimeId readAt) {
 	auto complete = latest.has_value();
 	auto first = int64(1);
 	while (complete) {
-		auto candidates = queryHeads({
+		auto candidates = co_await queryHeads({
 			.filter = HeadFilter::OutboxTtl,
 			.first = first,
 			.maxDate = maxDate,
@@ -2361,7 +2324,11 @@ void Chat::applyMessagesRead(TimeId maxDate, TimeId readAt) {
 			break;
 		}
 		const auto pageLast = candidates->back().msgId;
-		complete = collectReadDeadlines(*candidates, readAt, true, deadlines);
+		complete = co_await collectReadDeadlines(
+			*candidates,
+			readAt,
+			true,
+			deadlines);
 		if (!complete) {
 			break;
 		}
@@ -2369,14 +2336,16 @@ void Chat::applyMessagesRead(TimeId maxDate, TimeId readAt) {
 	}
 	const auto advanced = (readTillId > _state.outboxReadTillId);
 	if (complete && !advanced && deadlines.empty()) {
-		return;
+		co_return;
 	}
 	auto state = _state;
 	const auto wipe = gsl::finally([&] { WipeState(state); });
 	state.outboxReadTillId = std::max(state.outboxReadTillId, readTillId);
 	if (!complete
-		|| !session().local().secretChatTransaction([&] {
-		return writeDeadlines(deadlines) && _owner->saveState(state);
+		|| !co_await session().local().secretChatTransaction([&]()
+			-> Task<bool> {
+		co_return co_await writeDeadlines(deadlines)
+			&& co_await _owner->saveState(state);
 	})) {
 		if (Ttl::DeferReceipt(_pendingReadReceipts, maxDate, readAt)) {
 			base::call_delayed(
@@ -2387,17 +2356,17 @@ void Chat::applyMessagesRead(TimeId maxDate, TimeId readAt) {
 						weak->_pendingReadReceipts);
 					for (const auto &[date, observed] :
 						receipts) {
-						weak->applyMessagesRead(
-							date,
-							observed);
+						weak->post([=] {
+							return weak->applyMessagesRead(date, observed);
+						});
 					}
 				}
 			});
 		}
-		return;
+		co_return;
 	}
 	std::swap(_state, state);
-	publishDeadlines(deadlines);
+	co_await publishDeadlines(deadlines);
 	if (advanced) {
 		if (const auto history = session().data().historyLoaded(
 			_peer)) {
@@ -2406,35 +2375,35 @@ void Chat::applyMessagesRead(TimeId maxDate, TimeId readAt) {
 	}
 }
 
-bool Chat::requestResend(Resend::Range range) {
+Task<bool> Chat::requestResend(Resend::Range range) {
 	const auto wire = Resend::ToWire(_state, range);
 	LOG(("SecretChats Info: requesting resend %1..%2 in chat %3."
 		).arg(
 			range.first)
 		.arg(range.last)
 		.arg(_state.rawId));
-	return sendServiceAction(
+	co_return co_await sendServiceAction(
 		SecretApi::MTP_decryptedMessageActionResend(
 			MTP_int(wire.first),
 			MTP_int(wire.last)));
 }
 
-bool Chat::serveResend(int32 startWire, int32 endWire) {
+Task<bool> Chat::serveResend(int32 startWire, int32 endWire) {
 	const auto [status, range] = _resends.check(
 		_state,
 		{ startWire, endWire },
 		crl::now());
 	switch (status) {
 	case Resend::Status::BadBounds:
-		return failAndDiscard(u"Bad resend request bounds."_q)
+		co_return co_await failAndDiscard(u"Bad resend request bounds."_q)
 			== InboundAdmission::Accepted;
 	case Resend::Status::TooLarge:
-		return failAndDiscard(u"Too large resend request."_q)
+		co_return co_await failAndDiscard(u"Too large resend request."_q)
 			== InboundAdmission::Accepted;
 	case Resend::Status::Throttled:
 		LOG(("SecretChats Error: throttling resend flood in chat %1."
 			).arg(_state.rawId));
-		return true;
+		co_return true;
 	case Resend::Status::Serve:
 		break;
 	}
@@ -2443,16 +2412,16 @@ bool Chat::serveResend(int32 startWire, int32 endWire) {
 			range.first)
 		.arg(range.last)
 		.arg(_state.rawId));
-	return serveResendRange(range.first, range.last, 1);
+	co_return co_await serveResendRange(range.first, range.last, 1);
 }
 
-bool Chat::applyDiscarded(bool deleteHistory, bool notifyServer) {
+Task<bool> Chat::applyDiscarded(bool deleteHistory, bool notifyServer) {
 	if (mergePendingDiscard(deleteHistory, notifyServer)) {
-		return false;
+		co_return false;
 	}
 	auto retryable = false;
-	if (closeChat(notifyServer, deleteHistory, &retryable)) {
-		return true;
+	if (co_await closeChat(notifyServer, deleteHistory, &retryable)) {
+		co_return true;
 	} else if (retryable) {
 		_pendingDiscard = PendingDiscard{ deleteHistory, notifyServer };
 		_owner->scheduleChatStorageRetry(id());
@@ -2460,7 +2429,7 @@ bool Chat::applyDiscarded(bool deleteHistory, bool notifyServer) {
 		LOG(("SecretChats Error: could not persist discard for chat %1."
 			).arg(rawId()));
 	}
-	return false;
+	co_return false;
 }
 
 void Chat::sendDiscard() {
@@ -2475,8 +2444,12 @@ void Chat::sendDiscard() {
 		if (!weak) {
 			return;
 		}
-		weak->_state.discardPending = false;
-		weak->persist();
+		weak->post([=]() -> Task<> {
+			weak->_state.discardPending = false;
+			if (!co_await weak->persist()) {
+				weak->_state.discardPending = true;
+			}
+		});
 	}).fail([weak = base::make_weak(this)](const MTP::Error &error) {
 		if (!weak) {
 			return;
@@ -2485,8 +2458,12 @@ void Chat::sendDiscard() {
 			).arg(
 				weak->_state.rawId)
 			.arg(error.type()));
-		weak->_state.discardPending = false;
-		weak->persist();
+		weak->post([=]() -> Task<> {
+			weak->_state.discardPending = false;
+			if (!co_await weak->persist()) {
+				weak->_state.discardPending = true;
+			}
+		});
 	}).send();
 }
 
@@ -2508,7 +2485,9 @@ void Chat::checkStillExists() {
 		if (error.type() == u"CHAT_ID_INVALID"_q
 			|| error.type() == u"ENCRYPTION_ID_INVALID"_q
 			|| error.type() == u"ENCRYPTION_DECLINED"_q) {
-			weak->_owner->applyClosedRpcError(weak.get());
+			weak->post([=] {
+				return weak->_owner->applyClosedRpcError(weak.get());
+			});
 		}
 	}).send();
 }
@@ -2528,8 +2507,8 @@ void Chat::wipeKeys() {
 	clearRekey();
 }
 
-bool Chat::persist() {
-	return _owner->saveState(_state);
+Task<bool> Chat::persist() {
+	co_return co_await _owner->saveState(_state);
 }
 
 void Chat::syncPeer() {
