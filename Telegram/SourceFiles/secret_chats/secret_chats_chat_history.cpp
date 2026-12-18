@@ -569,22 +569,37 @@ void Chat::updateUnreadFlags() {
 	}
 }
 
+Task<> Chat::restoreInboxRead() {
+	_retryInboxRead = false;
+	if (_state.inboxReadKnown) {
+		co_return;
+	}
+	const auto read = co_await queryHeads({
+		.filter = HeadFilter::StoredRead,
+		.limit = 1,
+		.newestFirst = true,
+	});
+	if (read && read->empty()) {
+		co_return;
+	}
+	if (read
+		&& co_await commitProtocolState([&]() -> Task<bool> {
+		_state.inboxReadTillId = read->front().msgId;
+		_state.inboxReadKnown = true;
+		co_return true;
+	})) {
+		updateUnreadFlags();
+	} else {
+		_retryInboxRead = true;
+		_owner->scheduleChatStorageRetry(id());
+	}
+}
+
 Task<> Chat::loadHistoryRecords() {
 	if (_historyLoading) {
 		co_return;
 	}
-	if (!_state.inboxReadKnown) {
-		const auto read = co_await queryHeads({
-			.filter = HeadFilter::StoredRead,
-			.limit = 1,
-			.newestFirst = true,
-		});
-		if (read && !read->empty()) {
-			_state.inboxReadTillId = read->front().msgId;
-			_state.inboxReadKnown = true;
-			co_await persist();
-		}
-	}
+	co_await restoreInboxRead();
 	_historyLoading = true;
 	_historyLoadFirst = 1;
 	co_await continueHistoryLoad();

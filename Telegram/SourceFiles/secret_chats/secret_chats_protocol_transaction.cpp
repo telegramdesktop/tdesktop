@@ -54,6 +54,20 @@ Task<bool> Chat::retryStorageOperations() {
 		&& _pendingDiscard) {
 		co_return false;
 	}
+	if (const auto handshake = base::take(_pendingHandshake)) {
+		if (_state.state != State::Closed) {
+			co_await apply(*handshake);
+			if (_pendingHandshake) {
+				co_return false;
+			}
+		}
+	}
+	if (_retryInboxRead) {
+		co_await restoreInboxRead();
+		if (!_retryInboxRead) {
+			co_await applyHistoryCounts();
+		}
+	}
 	const auto removals = base::take(_pendingRecordRemovals);
 	for (const auto msgId : removals) {
 		co_await dropSendingMedia(msgId);

@@ -129,16 +129,19 @@ Task<bool> Chat::serveResendRange(int32 first, int32 last, int retryDelay) {
 }
 
 void Chat::deferResend(int32 first, int32 last, int delay) {
-	if (!_resends.defer({ first, last })) {
-		return;
+	if (_resends.defer({ first, last })) {
+		scheduleResend(first, delay);
 	}
+}
+
+void Chat::scheduleResend(int32 first, int delay) {
 	base::call_delayed(
 		delay * 1000,
 		[weak = base::make_weak(this), first, delay] {
 		if (!weak) {
 			return;
 		}
-		weak->post([=]() -> Task<> {
+		const auto queued = weak->post([=]() -> Task<> {
 			if (const auto retry = weak->_resends.take(
 					weak->_state,
 					first,
@@ -149,6 +152,9 @@ void Chat::deferResend(int32 first, int32 last, int delay) {
 					retry->delay);
 			}
 		});
+		if (!queued) {
+			weak->scheduleResend(first, std::min(delay * 2, 30));
+		}
 	});
 }
 
@@ -159,12 +165,41 @@ Task<> Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 	}
 	const auto msgId = op->msgId;
 	const auto rejectedFile = file && !file->id;
+	const auto retry = [&] {
+		const auto delay = std::min(++_sendRetries[randomId], 30) * 1000;
+		base::call_delayed(
+			delay,
+			[weak = base::make_weak(this), randomId,
+			seq = op->seq, service = op->service, file] {
+			if (weak) {
+				weak->post([=]() -> Task<> {
+					const auto current = weak->opByRandomId(randomId);
+					if (current
+						&& current->seq == seq
+						&& current->service == service) {
+						co_await weak->finishSent(randomId, file);
+					}
+				});
+			}
+		});
+	};
+	auto record = std::optional<HistoryRecord>();
 	auto state = _state;
+	const auto wipe = gsl::finally([&] {
+		WipeState(state);
+		if (record) {
+			WipeRecord(*record);
+		}
+	});
 	auto wrapper = base::expected<QByteArray, OutboxError>(QByteArray());
 	if (op->storedCiphertext
 		&& !rejectedFile
 		&& op->seq >= state.hisInSeqNo) {
 		wrapper = co_await readOutboxWrapper(*op);
+		if (!wrapper && wrapper.error() == OutboxError::StorageUnavailable) {
+			retry();
+			co_return;
+		}
 	}
 	const auto staged = Outbox::Finish(
 		state,
@@ -172,12 +207,10 @@ Task<> Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 		file,
 		[&](const auto &) { return std::move(wrapper); });
 	if (!staged) {
-		WipeState(state);
 		co_await failAndDiscard(u"Cannot load a sent outbox op."_q);
 		co_return;
 	}
 	const auto retire = !*staged;
-	auto record = std::optional<HistoryRecord>();
 	const auto found = file ? co_await ensureHead(msgId) : -1;
 	const auto index = (found >= 0 && _history[found].randomId == randomId)
 		? found : -1;
@@ -193,12 +226,6 @@ Task<> Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 			record->file = *file;
 		}
 	}
-	const auto wipe = gsl::finally([&] {
-		WipeState(state);
-		if (record) {
-			WipeRecord(*record);
-		}
-	});
 	const auto committed = (!rewrite || record)
 		&& co_await session().local().secretChatTransaction([&]()
 			-> Task<bool> {
@@ -215,24 +242,7 @@ Task<> Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 				&& co_await _owner->saveState(state);
 		});
 	if (!committed) {
-		const auto delay = std::min(
-			++_sendRetries[randomId],
-			30) * 1000;
-		base::call_delayed(
-			delay,
-			[weak = base::make_weak(this), randomId,
-			seq = op->seq, service = op->service, file] {
-			if (weak) {
-				weak->post([=]() -> Task<> {
-					const auto current = weak->opByRandomId(randomId);
-					if (current
-						&& current->seq == seq
-						&& current->service == service) {
-						co_await weak->finishSent(randomId, file);
-					}
-				});
-			}
-		});
+		retry();
 		co_return;
 	}
 	std::swap(_state, state);

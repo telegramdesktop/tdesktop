@@ -57,8 +57,13 @@ std::optional<SecretApi::MTPDecryptedMessage> Inbound::Parse(
 std::vector<uint64> Inbound::Advance(
 		ChatState &state,
 		const PendingInbound &message) {
+	state.hisLayer = std::max(state.hisLayer, message.layer);
 	auto acknowledged = ApplyInboundSeqNo(state, message);
 	Rekey::CountInbound(state, message.keyFingerprint);
+	if (auto pending = state.pendingInbound.take(message.seq)) {
+		WipeAndClear(pending->object);
+		WipeAndClear(pending->sealed);
+	}
 	return acknowledged;
 }
 
@@ -239,11 +244,6 @@ Task<InboundAdmission> Inbound::handleDecrypted(
 		break;
 	}
 
-	if (layer > _state.hisLayer) {
-		_state.hisLayer = layer;
-		_effects.syncPeer();
-	}
-
 	auto message = PendingInbound{
 		.object = SerializeObject(fields.vmessage()),
 		.sealed = QByteArray(
@@ -255,6 +255,7 @@ Task<InboundAdmission> Inbound::handleDecrypted(
 		.ack = inRaw,
 		.version = version,
 		.file = file,
+		.layer = layer,
 	};
 	const auto wipeMessage = gsl::finally([&] {
 		WipeAndClear(message.object);
@@ -295,18 +296,29 @@ Task<InboundAdmission> Inbound::queue(PendingInbound &&message) {
 	} else if (_state.state == State::Closed) {
 		co_return InboundAdmission::Accepted;
 	}
-	if (const auto range = Resend::Missing(_state, outRaw)) {
-		if (!co_await _effects.requestResend(*range)) {
-			co_return InboundAdmission::RetryStorage;
-		}
-		_state.resendRequestedTill = range->last;
+	const auto range = Resend::Missing(_state, outRaw);
+	if (range && !co_await _effects.requestResend(*range)) {
+		co_return InboundAdmission::RetryStorage;
 	}
+	auto state = _state;
+	const auto wipe = gsl::finally([&] { WipeState(state); });
+	if (range) {
+		state.resendRequestedTill = range->last;
+	}
+	state.hisLayer = std::max(state.hisLayer, message.layer);
 	WipeAndClear(message.object);
-	_state.pendingInbound[outRaw] = std::move(message);
-	if (!co_await _effects.persist()) {
+	auto &slot = state.pendingInbound[outRaw];
+	WipeAndClear(slot.object);
+	WipeAndClear(slot.sealed);
+	slot = std::move(message);
+	if (!co_await _effects.persist(state)) {
 		LOG(("SecretChats Error: gap envelope persistence "
 			"refused."));
 		co_return InboundAdmission::RetryStorage;
+	}
+	std::swap(_state, state);
+	if (_state.hisLayer > state.hisLayer) {
+		_effects.syncPeer();
 	}
 	co_return InboundAdmission::Accepted;
 }
@@ -314,8 +326,10 @@ Task<InboundAdmission> Inbound::queue(PendingInbound &&message) {
 Task<> Inbound::drain() {
 	while (!_state.pendingInbound.empty()
 		&& _state.pendingInbound.begin()->first < _state.inSeqNo) {
-		WipeAndClear(_state.pendingInbound.begin()->second.object);
-		_state.pendingInbound.erase(_state.pendingInbound.begin());
+		const auto i = _state.pendingInbound.begin();
+		WipeAndClear(i->second.object);
+		WipeAndClear(i->second.sealed);
+		_state.pendingInbound.erase(i);
 	}
 	while (!_state.pendingInbound.empty()
 		&& _state.pendingInbound.begin()->first == _state.inSeqNo) {
@@ -330,12 +344,10 @@ Task<> Inbound::drain() {
 		}
 		const auto seq = i->first;
 		next.ack = std::max(next.ack, _state.hisInSeqNo);
-		if (co_await process(std::move(next))
-			== InboundAdmission::RetryStorage) {
+		if (co_await process(std::move(next)) != InboundAdmission::Accepted
+			|| _state.inSeqNo <= seq) {
 			co_return;
 		}
-		_state.pendingInbound.erase(seq);
-		co_await _effects.persist();
 	}
 }
 
@@ -385,6 +397,7 @@ Task<InboundAdmission> Inbound::process(PendingInbound &&message) {
 				u"in_seq_no decreased along the stream."_q);
 		}
 	}
+	const auto layer = _state.hisLayer;
 	if (!co_await _effects.apply(message)) {
 		LOG(
 			("SecretChats Error: not accepting a message in chat "
@@ -392,6 +405,9 @@ Task<InboundAdmission> Inbound::process(PendingInbound &&message) {
 			"record did not reach the disk.")
 				.arg(_state.rawId));
 		co_return InboundAdmission::RetryStorage;
+	}
+	if (_state.hisLayer > layer) {
+		_effects.syncPeer();
 	}
 	co_await _effects.maybeRekey();
 	co_return InboundAdmission::Accepted;

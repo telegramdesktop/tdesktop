@@ -219,9 +219,10 @@ private:
 	[[nodiscard]] MTPInputEncryptedChat inputChat() const;
 	[[nodiscard]] uint64 allocateRandomId() const;
 
-	Task<> applyWaiting(const MTPDencryptedChatWaiting &data);
-	Task<> applyReady(const MTPDencryptedChat &data);
-	Task<> becomeReady();
+	[[nodiscard]] Task<bool> applyWaiting(
+		const MTPDencryptedChatWaiting &data);
+	[[nodiscard]] Task<bool> applyReady(const MTPDencryptedChat &data);
+	[[nodiscard]] Task<bool> becomeReady(ChatState state);
 	Task<bool> closeChat(
 		bool notifyServer,
 		bool deleteHistory,
@@ -309,6 +310,7 @@ private:
 	[[nodiscard]] bool finishRequest(uint64 randomId, mtpRequestId id);
 	Task<bool> serveResendRange(int32 first, int32 last, int retryDelay);
 	void deferResend(int32 first, int32 last, int delay);
+	void scheduleResend(int32 first, int delay);
 	Task<> applySent(uint64 randomId, TimeId date);
 	Task<> finishSent(uint64 randomId, std::optional<EnvelopeFile> file);
 	Task<> applySentFile(
@@ -399,6 +401,7 @@ private:
 	void eraseRecordAt(int index);
 	void dropRecordOfRemovedItem(int64 msgId);
 	Task<> loadHistoryRecords();
+	Task<> restoreInboxRead();
 	Task<> continueHistoryLoad();
 	using HeadQuery = Storage::details::SecretChatDatabase::HeadQuery;
 	using HeadFilter = Storage::details::SecretChatDatabase::HeadFilter;
@@ -474,6 +477,7 @@ private:
 	bool _unparsableLayerNotified = false;
 	uint64 _rekeyConfigGeneration = 0;
 	int _rekeyConfigRetrySeconds = 0;
+	std::optional<MTPEncryptedChat> _pendingHandshake;
 	bool _retryResume = false;
 	int _resumeRetryDelay = 1000;
 	struct PendingDiscard {
@@ -530,6 +534,7 @@ private:
 	bool _scrubbing = false;
 	int64 _historyLoadFirst = 1;
 	bool _historyLoading = false;
+	bool _retryInboxRead = false;
 
 	base::flat_map<int64, std::weak_ptr<TimeId>> _previewDeadlines;
 	std::shared_ptr<QString> _searchQuery;

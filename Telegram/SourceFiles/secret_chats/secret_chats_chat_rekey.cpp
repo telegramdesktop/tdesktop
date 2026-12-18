@@ -530,10 +530,12 @@ void Chat::clearRekey() {
 }
 
 void Chat::resetRekeyConfig() {
-	afterProtocolCommit([this] { _preparedRekey.reset(); });
-	_rekeyConfigPending = false;
-	_rekeyConfigRetrySeconds = 0;
-	++_rekeyConfigGeneration;
+	afterProtocolCommit([this] {
+		_preparedRekey.reset();
+		_rekeyConfigPending = false;
+		_rekeyConfigRetrySeconds = 0;
+		++_rekeyConfigGeneration;
+	});
 }
 
 } // namespace SecretChats

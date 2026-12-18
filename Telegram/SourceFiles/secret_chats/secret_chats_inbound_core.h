@@ -24,7 +24,7 @@ public:
 			const PendingInbound&,
 			const SecretApi::MTPDdecryptedMessageService&)> earlyResend;
 		Fn<Task<bool>(Resend::Range)> requestResend;
-		Fn<Task<bool>()> persist;
+		Fn<Task<bool>(ChatState&)> persist;
 		Fn<Task<bool>(const PendingInbound&)> apply;
 		Fn<Task<>()> maybeRekey;
 	};

@@ -55,7 +55,6 @@ namespace SecretChats {
 using AbortKeyAction = SecretApi::MTPDdecryptedMessageActionAbortKey;
 using AcceptKeyAction = SecretApi::MTPDdecryptedMessageActionAcceptKey;
 using CommitKeyAction = SecretApi::MTPDdecryptedMessageActionCommitKey;
-using NotifyLayerAction = SecretApi::MTPDdecryptedMessageActionNotifyLayer;
 using RequestKeyAction = SecretApi::MTPDdecryptedMessageActionRequestKey;
 
 namespace {
@@ -479,7 +478,10 @@ Task<> Chat::sendAccept() {
 				co_return;
 			}
 			if (accepted) {
-				co_await weak->becomeReady();
+				if (!co_await weak->becomeReady(weak->_state)) {
+					weak->_retryResume = true;
+					weak->_owner->scheduleChatStorageRetry(weak->id());
+				}
 			} else {
 				co_await weak->applyDiscarded(false);
 			}
@@ -488,10 +490,14 @@ Task<> Chat::sendAccept() {
 }
 
 Task<> Chat::apply(const MTPEncryptedChat &chat) {
+	auto saved = true;
 	co_await chat.match([&](const MTPDencryptedChatWaiting &data) -> Task<> {
-		co_await applyWaiting(data);
+		if (!_pendingHandshake
+			|| _pendingHandshake->type() != mtpc_encryptedChat) {
+			saved = co_await applyWaiting(data);
+		}
 	}, [&](const MTPDencryptedChat &data) -> Task<> {
-		co_await applyReady(data);
+		saved = co_await applyReady(data);
 	}, [&](const MTPDencryptedChatDiscarded &data) -> Task<> {
 		if (data.vid().v == rawId()) {
 			co_await applyDiscarded(data.is_history_deleted());
@@ -500,64 +506,86 @@ Task<> Chat::apply(const MTPEncryptedChat &chat) {
 		LOG(("SecretChats Error: "
 			"got encryptedChatRequested for existing chat %1."
 			).arg(_state.rawId));
-	co_return; }, [&](const MTPDencryptedChatEmpty &data) -> Task<> {
-	co_return; });
+		co_return;
+	}, [&](const MTPDencryptedChatEmpty &data) -> Task<> {
+		co_return;
+	});
+	if (!saved) {
+		_pendingHandshake = chat;
+		_owner->scheduleChatStorageRetry(id());
+	}
 }
 
-Task<> Chat::applyWaiting(const MTPDencryptedChatWaiting &data) {
+Task<bool> Chat::applyWaiting(const MTPDencryptedChatWaiting &data) {
 	if (_state.state != State::Requesting
 		&& _state.state != State::Waiting) {
-		co_return;
+		co_return true;
 	}
-	_state.accessHash = data.vaccess_hash().v;
-	_state.date = data.vdate().v;
-	_state.state = State::Waiting;
-	co_await persist();
+	auto state = _state;
+	const auto wipe = gsl::finally([&] { WipeState(state); });
+	state.accessHash = data.vaccess_hash().v;
+	state.date = data.vdate().v;
+	state.state = State::Waiting;
+	if (!co_await _owner->saveState(state)) {
+		co_return false;
+	}
+	std::swap(_state, state);
+	_pendingHandshake.reset();
 	syncPeer();
+	co_return true;
 }
 
-Task<> Chat::applyReady(const MTPDencryptedChat &data) {
+Task<bool> Chat::applyReady(const MTPDencryptedChat &data) {
 	if (_state.state == State::Closed) {
-		co_return;
+		co_return true;
 	} else if (_state.state == State::Ready) {
 		if (!_state.inSeqNo
 			&& _state.keyFingerprint != uint64(
 				data.vkey_fingerprint().v)) {
-			co_await failAndDiscard(u"Committed key fingerprint mismatch."_q);
+			co_return co_await failAndDiscard(
+				u"Committed key fingerprint mismatch."_q)
+				== InboundAdmission::Accepted;
 		}
-		co_return;
+		co_return true;
 	}
-	_state.accessHash = data.vaccess_hash().v;
-	if (_state.out) {
+	auto state = _state;
+	const auto wipe = gsl::finally([&] { WipeState(state); });
+	state.accessHash = data.vaccess_hash().v;
+	if (state.out) {
 		const auto gb = bytes::make_span(data.vg_a_or_b().v);
 		auto computed = MTP::CreateAuthKey(
 			gb,
-			bytes::make_span(_state.exponent),
-			bytes::make_span(_state.dhPrime));
+			bytes::make_span(state.exponent),
+			bytes::make_span(state.dhPrime));
 		if (computed.empty()) {
-			co_await failAndDiscard(u"Bad g_b in encryptedChat."_q);
-			co_return;
+			co_return co_await failAndDiscard(u"Bad g_b in encryptedChat."_q)
+				== InboundAdmission::Accepted;
 		}
-		_state.key = LeftPaddedKey(std::move(computed));
-		_state.keyFingerprint = KeyFingerprint(
-			bytes::make_span(_state.key));
+		state.key = LeftPaddedKey(std::move(computed));
+		state.keyFingerprint = KeyFingerprint(bytes::make_span(state.key));
 	}
-	if (_state.keyFingerprint != uint64(data.vkey_fingerprint().v)) {
-		co_await failAndDiscard(u"Key fingerprint mismatch."_q);
-		co_return;
+	if (state.keyFingerprint != uint64(data.vkey_fingerprint().v)) {
+		co_return co_await failAndDiscard(u"Key fingerprint mismatch."_q)
+			== InboundAdmission::Accepted;
 	}
-	co_await becomeReady();
+	co_return co_await becomeReady(std::move(state));
 }
 
-Task<> Chat::becomeReady() {
-	Expects(_state.key.size() == kKeySize);
+Task<bool> Chat::becomeReady(ChatState state) {
+	Expects(state.key.size() == kKeySize);
 
-	_state.state = State::Ready;
-	_state.myLayer = 0;
-	_state.keyHash = KeyVisualizationHash(bytes::make_span(_state.key));
-	Rekey::ResetUsage(_state, base::unixtime::now());
-	clearHandshake();
-	const auto saved = co_await persist();
+	const auto wipe = gsl::finally([&] { WipeState(state); });
+	state.state = State::Ready;
+	state.myLayer = 0;
+	state.keyHash = KeyVisualizationHash(bytes::make_span(state.key));
+	Rekey::ResetUsage(state, base::unixtime::now());
+	WipeAndClear(state.exponent);
+	WipeAndClear(state.gaOrB);
+	if (!co_await _owner->saveState(state)) {
+		co_return false;
+	}
+	std::swap(_state, state);
+	_pendingHandshake.reset();
 	syncPeer();
 
 	LOG(("SecretChats Info: chat %1 is ready, key fingerprint %2."
@@ -565,14 +593,9 @@ Task<> Chat::becomeReady() {
 			_state.rawId
 		).arg(_state.keyFingerprint));
 
-	if (!saved) {
-		LOG(("SecretChats Error: chat %1 stays silent: its ready "
-			"state did "
-			"not reach the disk.").arg(_state.rawId));
-	} else {
-		co_await announceLayerIfNeeded();
-	}
+	co_await announceLayerIfNeeded();
 	_owner->scheduleDeferredInboundReplay(id());
+	co_return true;
 }
 
 Task<bool> Chat::announceLayerIfNeeded() {
@@ -992,7 +1015,11 @@ Task<bool> Chat::enqueueAndSend(
 			sendOp(*pending);
 		}
 	});
-	_protocol.defer([this] { return maybeRekey(); });
+	_protocol.defer([this, next = _state.outSeqNo]() -> Task<> {
+		if (_state.outSeqNo == next) {
+			co_await maybeRekey();
+		}
+	});
 	co_return true;
 }
 
@@ -1226,16 +1253,21 @@ Inbound Chat::inbound() {
 			},
 			.earlyResend = [this](const auto &message, const auto &data)
 				-> Task<bool> {
-				co_return co_await applyInboundAction(
-					message,
-					data.vrandom_id().v,
-					data.vaction());
+				const auto randomId = uint64(data.vrandom_id().v);
+				if (!co_await applyInboundAction(
+						message,
+					randomId,
+					data.vaction())) {
+					co_return false;
+				}
+				rememberRandomId(randomId);
+				co_return true;
 			},
 			.requestResend = [this](Resend::Range range) -> Task<bool> {
 				co_return co_await requestResend(range);
 			},
-			.persist = [this]() -> Task<bool> {
-				co_return co_await persist();
+			.persist = [this](ChatState &state) {
+				return _owner->saveState(state);
 			},
 			.apply = [this](const auto &message) -> Task<bool> {
 				co_return co_await applyInbound(message);
@@ -1480,10 +1512,20 @@ Task<bool> Chat::commitInboundAction(
 		rememberRandomId(randomId);
 		co_return true;
 	}
-	co_return co_await applyInboundAction(message, randomId, action)
-		&& co_await commitInbound(
-		message,
-		nullptr);
+	if (action.type() == SecretApi::mtpc_decryptedMessageActionNotifyLayer) {
+		auto updated = message;
+		updated.layer = std::max(
+			message.layer,
+			action.c_decryptedMessageActionNotifyLayer().vlayer().v);
+		if (!co_await commitInbound(updated, nullptr)) {
+			co_return false;
+		}
+	} else if (!co_await applyInboundAction(message, randomId, action)
+		|| !co_await commitInbound(message, nullptr)) {
+		co_return false;
+	}
+	rememberRandomId(randomId);
+	co_return true;
 }
 
 Task<bool> Chat::commitInbound(
@@ -1909,37 +1951,24 @@ Task<bool> Chat::applyInboundAction(
 			},
 			[&] { rememberRandomId(randomId); });
 	}
-	if (!rememberRandomId(randomId)) {
+	if (_seenRandomIds.contains(randomId)
+		|| _olderSeenRandomIds.contains(randomId)) {
 		LOG(("SecretChats Info: duplicate random_id in chat %1."
 			).arg(_state.rawId));
 		co_return true;
 	}
 	if (action.type() == SecretApi::mtpc_decryptedMessageActionResend) {
 		const auto &data = action.c_decryptedMessageActionResend();
-		if (!co_await serveResend(
+		co_return co_await serveResend(
 			data.vstart_seq_no().v,
-			data.vend_seq_no().v)) {
-			_seenRandomIds.remove(randomId);
-			co_return false;
-		}
-		co_return true;
+			data.vend_seq_no().v);
 	}
-	action.match([&](
-			const NotifyLayerAction
-				&data) {
-		if (data.vlayer().v > _state.hisLayer) {
-			_state.hisLayer = data.vlayer().v;
-			syncPeer();
-		}
-	},
-		[&](const SecretApi::MTPDdecryptedMessageActionNoop &) {
-	},
-		[&](const auto &data) {
+	if (action.type() != SecretApi::mtpc_decryptedMessageActionNoop) {
 		LOG(("SecretChats Info: unhandled action %1 in chat %2."
 			).arg(
 				int(action.type())
 			).arg(_state.rawId));
-	});
+	}
 	co_return true;
 }
 
@@ -2391,10 +2420,13 @@ Task<bool> Chat::requestResend(Resend::Range range) {
 			range.first)
 		.arg(range.last)
 		.arg(_state.rawId));
-	co_return co_await sendServiceAction(
-		SecretApi::MTP_decryptedMessageActionResend(
-			MTP_int(wire.first),
-			MTP_int(wire.last)));
+	co_return co_await commitProtocolState([&]() -> Task<bool> {
+		_state.resendRequestedTill = range.last;
+		co_return co_await sendServiceAction(
+			SecretApi::MTP_decryptedMessageActionResend(
+				MTP_int(wire.first),
+				MTP_int(wire.last)));
+	});
 }
 
 Task<bool> Chat::serveResend(int32 startWire, int32 endWire) {
