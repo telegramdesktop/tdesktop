@@ -563,7 +563,6 @@ Task<> Chat::loadHistoryRecords() {
 	co_await restoreInboxRead();
 	_historyLoading = true;
 	_historyLoadFirst = 1;
-	_historyLoadLast = _state.lastMsgId;
 	co_await continueHistoryLoad();
 }
 
@@ -573,7 +572,7 @@ Task<> Chat::continueHistoryLoad() {
 	auto unfinished = co_await queryHeads({
 		.filter = HeadFilter::UnfinishedUpload,
 		.first = _historyLoadFirst,
-		.last = _historyLoadLast,
+		.last = _lastMsgIdAtOpen,
 		.limit = kPageLimit,
 	});
 	if (!unfinished) {

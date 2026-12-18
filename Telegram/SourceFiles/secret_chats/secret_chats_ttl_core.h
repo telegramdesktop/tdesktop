@@ -34,10 +34,18 @@ enum class Open {
 		const HistoryRecord &record,
 		TimeId readAt,
 		bool outbound);
+
+struct Receipt {
+	TimeId maxDate = 0;
+	TimeId readAt = 0;
+	int64 through = 0;
+
+	friend bool operator==(const Receipt &, const Receipt &) = default;
+};
+
 [[nodiscard]] bool DeferReceipt(
-		base::flat_map<TimeId, TimeId> &receipts,
-		TimeId maxDate,
-		TimeId readAt);
+		std::vector<Receipt> &receipts,
+		Receipt receipt);
 
 class Scheduler final {
 public:

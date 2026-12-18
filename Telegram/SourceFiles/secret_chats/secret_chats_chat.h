@@ -83,6 +83,9 @@ public:
 	[[nodiscard]] const ChatState &state() const {
 		return _protocol.published(_state);
 	}
+	[[nodiscard]] int64 lastMsgIdAtOpen() const {
+		return _lastMsgIdAtOpen;
+	}
 	[[nodiscard]] not_null<SecretChatData*> peer() const {
 		return _peer;
 	}
@@ -195,8 +198,8 @@ public:
 		return state().outbox;
 	}
 
-	Task<> applyMessagesRead(TimeId maxDate, TimeId readAt);
-	[[nodiscard]] bool deferReceipt(TimeId maxDate, TimeId readAt);
+	Task<> applyMessagesRead(Ttl::Receipt receipt);
+	[[nodiscard]] bool deferReceipt(Ttl::Receipt receipt);
 
 	using SearchResult = Storage::details::SecretChatDatabase::SearchPage;
 	[[nodiscard]] Task<SearchResult> searchLocal(
@@ -512,7 +515,7 @@ private:
 	Task<> publishDeadlines(const base::flat_map<int64, TimeId> &deadlines);
 	Task<> drainReadMarks();
 	Task<> retryReceipts();
-	[[nodiscard]] Task<bool> writeReceipt(TimeId maxDate, TimeId readAt);
+	[[nodiscard]] Task<bool> writeReceipt(Ttl::Receipt receipt);
 	Task<> readUpToDate(TimeId maxDate, MsgId tillId, TimeId observed = 0);
 	Task<bool> requestResend(Resend::Range range);
 	Task<bool> serveResend(int32 startWire, int32 endWire);
@@ -520,6 +523,7 @@ private:
 	const not_null<Instance*> _owner;
 	MTP::Sender _api;
 	ChatState _state;
+	const int64 _lastMsgIdAtOpen;
 	SecretChatData *_peer = nullptr;
 	std::unique_ptr<PreparedRekey> _preparedRekey;
 	bool _rekeyConfigPending = false;
@@ -546,7 +550,7 @@ private:
 
 	base::flat_map<int64, ReadMark> _pendingReadMarks;
 	bool _readingMarks = false;
-	base::flat_map<TimeId, TimeId> _pendingReadReceipts;
+	std::vector<Ttl::Receipt> _pendingReadReceipts;
 	base::flat_map<uint64, Confirmation> _pendingConfirmations;
 	uint64 _confirmationCursor = 0;
 	base::flat_map<uint64, int> _sendRetries;
@@ -587,7 +591,6 @@ private:
 	void hide(const std::vector<int64> &ids, bool add);
 	bool _scrubbing = false;
 	int64 _historyLoadFirst = 1;
-	int64 _historyLoadLast = 0;
 	bool _retryHistoryLoad = false;
 	bool _historyLoading = false;
 	bool _retryInboxRead = false;

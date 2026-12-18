@@ -90,7 +90,16 @@ void Instance::postUpdate(const MTPUpdate &update) {
 		return;
 	}
 	const auto observed = base::unixtime::now();
-	const auto submit = [=] { return processUpdate(update, observed); };
+	const auto reading = update.type() == mtpc_updateEncryptedMessagesRead;
+	const auto reader = reading
+		? chatByRawId(update.c_updateEncryptedMessagesRead().vchat_id().v)
+		: nullptr;
+	const auto through = reader
+		? std::optional(reader->state().lastMsgId)
+		: std::nullopt;
+	const auto submit = [=] {
+		return processUpdate(update, observed, through);
+	};
 	switch (update.type()) {
 	case mtpc_updateEncryptedChatTyping:
 		if (!enqueue(submit)) {
@@ -125,9 +134,13 @@ void Instance::postUpdate(const MTPUpdate &update) {
 	case mtpc_updateEncryptedMessagesRead:
 		if (!postControl(submit, 128)) {
 			const auto &data = update.c_updateEncryptedMessagesRead();
-			const auto chat = chatByRawId(data.vchat_id().v);
-			if ((!chat || !chat->deferReceipt(data.vmax_date().v, observed))
-				&& !enqueue(submit, 128)) {
+			const auto retained = reader
+				&& reader->deferReceipt({
+					.maxDate = data.vmax_date().v,
+					.readAt = observed,
+					.through = *through,
+				});
+			if (!retained && !enqueue(submit, 128)) {
 				requestResync();
 			}
 		}
@@ -155,7 +168,33 @@ void Instance::observeReceipts(const MTPUpdates &updates) {
 	}, [](const auto &) {});
 }
 
-Task<> Instance::processUpdate(const MTPUpdate &update, TimeId observed) {
+base::flat_map<int32, int64> Instance::receiptLimits(
+		const MTPupdates_Difference &result) const {
+	auto limits = base::flat_map<int32, int64>();
+	const auto inspect = [&](const auto &data) {
+		for (const auto &entry : data.vother_updates().v) {
+			if (entry.type() != mtpc_updateEncryptedMessagesRead) {
+				continue;
+			}
+			const auto &read = entry.c_updateEncryptedMessagesRead();
+			const auto raw = read.vchat_id().v;
+			if (const auto chat = chatByRawId(raw)) {
+				limits.emplace(raw, chat->state().lastMsgId);
+			}
+		}
+	};
+	if (result.type() == mtpc_updates_differenceSlice) {
+		inspect(result.c_updates_differenceSlice());
+	} else if (result.type() == mtpc_updates_difference) {
+		inspect(result.c_updates_difference());
+	}
+	return limits;
+}
+
+Task<> Instance::processUpdate(
+		const MTPUpdate &update,
+		TimeId observed,
+		std::optional<int64> through) {
 	switch (update.type()) {
 	case mtpc_updateNewEncryptedMessage:
 		return handleUpdate(update.c_updateNewEncryptedMessage());
@@ -163,8 +202,14 @@ Task<> Instance::processUpdate(const MTPUpdate &update, TimeId observed) {
 		return handleUpdate(update.c_updateEncryptedChatTyping());
 	case mtpc_updateEncryption:
 		return handleUpdate(update.c_updateEncryption());
-	case mtpc_updateEncryptedMessagesRead:
-		return handleUpdate(update.c_updateEncryptedMessagesRead(), observed);
+	case mtpc_updateEncryptedMessagesRead: {
+		const auto &data = update.c_updateEncryptedMessagesRead();
+		if (!through) {
+			const auto chat = chatByRawId(data.vchat_id().v);
+			through = chat ? chat->lastMsgIdAtOpen() : 0;
+		}
+		return handleUpdate(data, observed, through);
+	}
 	}
 	Unexpected("Secret chat update type.");
 }

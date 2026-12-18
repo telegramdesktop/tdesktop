@@ -644,6 +644,18 @@ SecretChats::Task<> Updates::processDifference(
 		const MTPupdates_Difference &result,
 		TimeId observed,
 		uint64 recovery) {
+	return applySnapshot(
+		result,
+		observed,
+		recovery,
+		session().secretChats().receiptLimits(result));
+}
+
+SecretChats::Task<> Updates::applySnapshot(
+		MTPupdates_Difference result,
+		TimeId observed,
+		uint64 recovery,
+		base::flat_map<int32, int64> receiptLimits) {
 	if (result.type() == mtpc_updates_differenceTooLong) {
 		_applyingSnapshot = false;
 		failDifferenceStartTimerFor(nullptr);
@@ -670,7 +682,18 @@ SecretChats::Task<> Updates::processDifference(
 			d.vtopics(),
 			encrypted);
 		for (const auto &update : encrypted) {
-			co_await session().secretChats().processUpdate(update, observed);
+			auto through = std::optional<int64>();
+			if (update.type() == mtpc_updateEncryptedMessagesRead) {
+				const auto &read = update.c_updateEncryptedMessagesRead();
+				const auto i = receiptLimits.find(read.vchat_id().v);
+				if (i != end(receiptLimits)) {
+					through = i->second;
+				}
+			}
+			co_await session().secretChats().processUpdate(
+				update,
+				observed,
+				through);
 		}
 		co_await finishDifference(
 			d.vnew_encrypted_messages().v,
@@ -924,8 +947,11 @@ void Updates::getDifference() {
 			measure(result.c_updates_difference());
 		}
 		const auto observed = base::unixtime::now();
+		auto task = processDifference(result, observed, recovery);
 		if (!session().secretChats().postDifference(
-				[=] { return processDifference(result, observed, recovery); },
+				[task = std::move(task)]() mutable {
+					return std::move(task);
+				},
 				bytes)) {
 			failDifferenceStartTimerFor(nullptr);
 		} else {

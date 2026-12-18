@@ -122,7 +122,8 @@ EntitiesInText RecordEntities(
 Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 : _owner(owner)
 , _api(&owner->session().api().instance())
-, _state(std::move(state)) {
+, _state(std::move(state))
+, _lastMsgIdAtOpen(_state.lastMsgId) {
 	_ttlTimer.setCallback([=] { postExpiry(); });
 	const auto data = &session().data();
 	const auto user = data->user(UserId(_state.userId));

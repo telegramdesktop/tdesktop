@@ -91,7 +91,12 @@ public:
 	void observeReceipts(const MTPUpdates &updates);
 	[[nodiscard]] uint64 recoveryRevision() const;
 	Task<> finishRecovery(uint64 revision);
-	Task<> processUpdate(const MTPUpdate &update, TimeId observed);
+	[[nodiscard]] base::flat_map<int32, int64> receiptLimits(
+		const MTPupdates_Difference &result) const;
+	Task<> processUpdate(
+		const MTPUpdate &update,
+		TimeId observed,
+		std::optional<int64> through);
 	void uploadFinished(
 		FullMsgId id,
 		const Api::RemoteFileInfo *info = nullptr);
@@ -184,7 +189,8 @@ public:
 	Task<> handleUpdate(const MTPDupdateEncryptedChatTyping &data);
 	Task<> handleUpdate(
 		const MTPDupdateEncryptedMessagesRead &data,
-		TimeId observed = 0);
+		TimeId observed = 0,
+		std::optional<int64> through = {});
 
 	[[nodiscard]] bool updatesAllowed();
 	[[nodiscard]] bool inboundStorageRefused() const {

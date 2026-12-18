@@ -74,25 +74,27 @@ std::optional<TimeId> ReadDeadline(
 	return Deadline(record, readAt);
 }
 
-bool DeferReceipt(
-		base::flat_map<TimeId, TimeId> &receipts,
-		TimeId maxDate,
-		TimeId readAt) {
+bool DeferReceipt(std::vector<Receipt> &receipts, Receipt receipt) {
+	const auto covers = [](const Receipt &a, const Receipt &b) {
+		return a.maxDate >= b.maxDate
+			&& a.through >= b.through
+			&& a.readAt <= b.readAt;
+	};
 	const auto schedule = receipts.empty();
-	auto next = receipts.lower_bound(maxDate);
-	if (next != end(receipts) && next->second <= readAt) {
+	if (ranges::any_of(receipts, [&](const Receipt &item) {
+			return covers(item, receipt);
+		})) {
 		return false;
 	}
-	if (next == end(receipts) || next->first != maxDate) {
-		next = receipts.emplace(maxDate, readAt).first;
-	} else {
-		next->second = readAt;
-	}
-	auto first = next;
-	while (first != begin(receipts) && std::prev(first)->second >= readAt) {
-		--first;
-	}
-	receipts.erase(first, next);
+	std::erase_if(receipts, [&](const Receipt &item) {
+		return covers(receipt, item);
+	});
+	const auto i = ranges::upper_bound(
+		receipts,
+		receipt.readAt,
+		ranges::less(),
+		&Receipt::readAt);
+	receipts.insert(i, receipt);
 	return schedule;
 }
 

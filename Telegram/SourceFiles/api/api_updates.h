@@ -123,6 +123,11 @@ private:
 		const MTPupdates_Difference &result,
 		TimeId observed,
 		uint64 recovery);
+	SecretChats::Task<> applySnapshot(
+		MTPupdates_Difference result,
+		TimeId observed,
+		uint64 recovery,
+		base::flat_map<int32, int64> receiptLimits);
 	SecretChats::Task<> finishDifference(
 		QVector<MTPEncryptedMessage> messages,
 		base::flat_map<int32, bool> discards,

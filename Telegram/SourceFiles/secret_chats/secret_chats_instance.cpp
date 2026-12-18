@@ -650,14 +650,17 @@ Task<> Instance::handleUpdate(const MTPDupdateEncryptedChatTyping &data) {
 
 Task<> Instance::handleUpdate(
 		const MTPDupdateEncryptedMessagesRead &data,
-		TimeId observed) {
+		TimeId observed,
+		std::optional<int64> through) {
 	if (!updatesAllowed()) {
 		co_return;
 	}
 	if (const auto chat = chatByRawId(data.vchat_id().v)) {
-		co_await chat->applyMessagesRead(
-			data.vmax_date().v,
-			observed ? observed : base::unixtime::now());
+		co_await chat->applyMessagesRead({
+			.maxDate = data.vmax_date().v,
+			.readAt = observed ? observed : base::unixtime::now(),
+			.through = through.value_or(chat->state().lastMsgId),
+		});
 	}
 }
 
