@@ -85,8 +85,13 @@ Storage::StartResult Domain::startWith(
 		Storage::PasscodeDerivation derived) {
 	Expects(!started());
 
+	if (_resetting) {
+		return Storage::StartResult::Resetting;
+	}
 	const auto result = _local->start(std::move(derived));
-	if (result == Storage::StartResult::Success) {
+	if (result == Storage::StartResult::Resetting) {
+		resumeReset();
+	} else if (result == Storage::StartResult::Success) {
 		activateAfterStarting();
 		Wallet::DropUnusedPasscode();
 		crl::on_main(&Core::App(), [=] { suggestExportIfNeeded(); });
@@ -99,7 +104,7 @@ Storage::StartResult Domain::startWith(
 bool Domain::tryPasscode(
 		const QByteArray &passcode,
 		Fn<void(bool correct)> done) {
-	if (_passcodeDeriving) {
+	if (_passcodeDeriving || _resetting) {
 		return false;
 	}
 	_passcodeDeriving = true;
@@ -163,13 +168,26 @@ int Domain::activeForStorage() const {
 	return _accountToActivate;
 }
 
+void Domain::resumeReset() {
+	_resetting = true;
+	_local->resumeReset([=](bool written) {
+		_resetting = false;
+		if (written) {
+			activateAfterStarting();
+		}
+	});
+}
+
 void Domain::resetWithForgottenPasscode() {
+	if (_resetting || _passcodeDeriving) {
+		return;
+	}
 	if (_walletKeyring) {
 		_walletKeyring->clear();
 	}
 	if (_accounts.empty()) {
-		if (_local->startFromScratch()) {
-			activateAfterStarting();
+		if (_local->prepareReset()) {
+			resumeReset();
 		}
 	} else {
 		for (const auto &[index, account] : _accounts) {

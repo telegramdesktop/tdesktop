@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/details/storage_secret_chat_keystore.h"
 #include "storage/storage_account.h"
 #include "storage/storage_domain.h"
+#include "storage/storage_secret_chat_context.h"
 
 #include <QtCore/QDir>
 #include <functional>
@@ -117,18 +118,34 @@ bool RemoveSecretChatStoreFiles(const QString &path) {
 	return true;
 }
 
-bool Domain::eraseSecretChatStores() {
-	auto erased = true;
+void Domain::eraseSecretChatStores(Fn<void(bool)> done) {
+	auto paths = std::vector<QString>();
 	for (auto index = 0;
 			index != Main::Domain::kPremiumMaxAccounts;
 			++index) {
 		const auto account = Main::Account(_owner, _dataName, index);
-		const auto path = account.local().basePath();
-		if (!EraseStore(path)) {
-			erased = false;
-		}
+		paths.push_back(account.local().basePath());
 	}
-	return erased;
+	crl::async([
+		paths = std::move(paths),
+		done = std::move(done),
+		release = SecretChatContext::HoldExit()
+	]() mutable {
+		auto erased = true;
+		for (const auto &path : paths) {
+			if (!EraseStore(path)) {
+				erased = false;
+			}
+		}
+		crl::on_main([
+			done = std::move(done),
+			release = std::move(release),
+			erased
+		]() mutable {
+			done(erased);
+			release();
+		});
+	});
 }
 
 } // namespace Storage

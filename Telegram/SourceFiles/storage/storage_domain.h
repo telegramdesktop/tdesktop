@@ -86,6 +86,7 @@ enum class StartResult : uchar {
 	Success,
 	IncorrectPasscode,
 	IncorrectPasscodeLegacy,
+	Resetting,
 	Failed,
 };
 
@@ -133,7 +134,8 @@ public:
 		not_null<Main::Account*> account,
 		std::unique_ptr<MTP::Config> config);
 	void writeAccounts();
-	[[nodiscard]] bool startFromScratch();
+	[[nodiscard]] bool prepareReset();
+	void resumeReset(Fn<void(bool)> done);
 
 	[[nodiscard]] WalletEngineValue readWalletKeyring() const;
 	[[nodiscard]] bool writeWalletKeyring(const QByteArray &bytes) const;
@@ -185,6 +187,7 @@ private:
 	enum class StartModernResult {
 		Success,
 		IncorrectPasscode,
+		Resetting,
 		Failed,
 		Empty,
 		Damaged,
@@ -206,7 +209,7 @@ private:
 	[[nodiscard]] PasscodeDerivation prepareMigrationWrap(
 		const QByteArray &passcode) const;
 	[[nodiscard]] bool finishResetFromScratch();
-	[[nodiscard]] bool eraseSecretChatStores();
+	void eraseSecretChatStores(Fn<void(bool)> done);
 	[[nodiscard]] QByteArray prepareAccountsInfo() const;
 	[[nodiscard]] QByteArray prepareAccountsInfo(
 		const std::vector<qint32> &indices) const;

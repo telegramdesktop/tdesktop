@@ -63,6 +63,9 @@ public:
 		Fn<void(bool correct)> done);
 
 	void resetWithForgottenPasscode();
+	[[nodiscard]] bool resetting() const {
+		return _resetting;
+	}
 	void finish();
 
 	[[nodiscard]] int maxAccounts() const;
@@ -159,6 +162,8 @@ private:
 	int _unreadBadge = 0;
 	bool _unreadBadgeMuted = true;
 	bool _unreadBadgeUpdateScheduled = false;
+	void resumeReset();
+	bool _resetting = false;
 	bool _passcodeDeriving = false;
 
 	rpl::variable<int> _lastMaxAccounts;

@@ -400,6 +400,8 @@ StartResult Domain::start(PasscodeDerivation derived) {
 			writeAccounts();
 		}
 		return StartResult::Success;
+	} else if (modern == StartModernResult::Resetting) {
+		return StartResult::Resetting;
 	} else if (modern == StartModernResult::IncorrectPasscode) {
 		return StartResult::IncorrectPasscode;
 	} else if (modern != StartModernResult::Empty) {
@@ -715,11 +717,7 @@ Domain::StartModernResult Domain::startModern(
 	auto count = qint32();
 	info.stream >> count;
 	if (count == kPendingAccountReset && info.stream.atEnd()) {
-		if (!finishResetFromScratch()) {
-			withdraw();
-			return StartModernResult::Failed;
-		}
-		return StartModernResult::Success;
+		return StartModernResult::Resetting;
 	}
 	if (count <= 0 || count > Main::Domain::kPremiumMaxAccounts) {
 		LOG(("App Error: bad accounts count: %1").arg(count));
@@ -943,7 +941,7 @@ bool Domain::removeWalletKeyring() {
 	return result;
 }
 
-bool Domain::startFromScratch() {
+bool Domain::prepareReset() {
 	auto previousKeyData = std::exchange(*_keyData, KeyData());
 	auto previousLocalKey = std::exchange(_localKey, nullptr);
 	generateLocalKey();
@@ -958,14 +956,22 @@ bool Domain::startFromScratch() {
 		_localKey = std::move(previousLocalKey);
 		return false;
 	}
-	return finishResetFromScratch();
+	return true;
+}
+
+void Domain::resumeReset(Fn<void(bool)> done) {
+	Expects(!_owner->started());
+
+	eraseSecretChatStores(crl::guard(_owner, [=](bool erased) {
+		if (!erased) {
+			LOG(("SecretChats Error: could not clear the discarded "
+				"account stores."));
+		}
+		done(finishResetFromScratch());
+	}));
 }
 
 bool Domain::finishResetFromScratch() {
-	if (!eraseSecretChatStores()) {
-		LOG(("SecretChats Error: could not clear the discarded "
-			"account stores."));
-	}
 	if (!removeWalletKeyring()) {
 		LOG(("Wallet Error: could not remove the discarded device keyring."));
 	}
