@@ -851,80 +851,155 @@ bool SecretChatDatabase::indexMessage(
 	});
 }
 
+namespace {
+
+[[nodiscard]] Statement PrepareMessagePage(
+		tdesktop_sqlite3 *handle,
+		quint64 chat,
+		std::span<const qint64> ids,
+		const QByteArray &sql) {
+	auto statement = Prepare(handle, sql.constData());
+	if (!statement
+		|| tdesktop_sqlite3_bind_int64(
+			statement.get(),
+		1,
+		chat) != SQLITE_OK) {
+		return Statement(nullptr, &tdesktop_sqlite3_finalize);
+	}
+	for (auto i = 0; i != int(ids.size()); ++i) {
+		if (tdesktop_sqlite3_bind_int64(
+				statement.get(),
+			i + 2,
+			ids[i]) != SQLITE_OK) {
+			return Statement(nullptr, &tdesktop_sqlite3_finalize);
+		}
+	}
+	return statement;
+}
+
+[[nodiscard]] QByteArray MessagePlaceholders(int count) {
+	auto result = QByteArray("(?2");
+	for (auto i = 1; i < count; ++i) {
+		result += ",?" + QByteArray::number(i + 2);
+	}
+	return result + ')';
+}
+
+} // namespace
+
+bool SecretChatDatabase::eraseHistoryPage(
+		quint64 chat,
+		std::span<const qint64> ids,
+		const std::function<bool(int, const QByteArray &)> &validate) {
+	if (ids.empty() || ids.size() > kDeletionSliceLimit || !validate) {
+		return false;
+	}
+	return transaction([&] {
+		auto sql = QByteArray("WITH page(slot,id) AS (VALUES ");
+		for (auto i = 0; i != int(ids.size()); ++i) {
+			if (i) {
+				sql += ',';
+			}
+			sql += '('
+				+ QByteArray::number(i)
+				+ ",?"
+				+ QByteArray::number(i
+				+ 2)
+				+ ')';
+		}
+		sql += ") SELECT page.slot,h.value,length(p.value) FROM page"
+			" LEFT JOIN records h ON h.chat=?1 AND h.kind=3 AND h.id=page.id"
+			" LEFT JOIN records p ON p.chat=?1 AND p.kind=4 AND p.id=page.id"
+			" AND coalesce(length(h.value),0)=0";
+		auto heads = PrepareMessagePage(_handle, chat, ids, sql);
+		if (!heads) {
+			return false;
+		}
+		for (auto left = ids.size(); left; --left) {
+			if (tdesktop_sqlite3_step(heads.get()) != SQLITE_ROW) {
+				return false;
+			}
+			const auto slot = tdesktop_sqlite3_column_int(heads.get(), 0);
+			const auto value = Blob(heads, 1);
+			if (value.isEmpty()
+				? tdesktop_sqlite3_column_int64(heads.get(), 2) != 0
+				: !validate(slot, value)) {
+				return false;
+			}
+		}
+		if (tdesktop_sqlite3_step(heads.get()) != SQLITE_DONE
+			|| !eraseSearchRows(chat, ids)) {
+			return false;
+		}
+		auto records = PrepareMessagePage(
+			_handle,
+			chat,
+			ids,
+			"DELETE FROM records WHERE chat=?1 AND kind IN (3,4,5) AND id IN "
+				+ MessagePlaceholders(ids.size()));
+		return records && write(records.get());
+	});
+}
+
 bool SecretChatDatabase::eraseIndexedMessages(
 		quint64 chat,
 		std::optional<qint64> id) {
-	return transaction(
-		[&] {
-		auto entries = Prepare(
-			_handle,
+	return transaction([&] {
+		return eraseSearchRows(
+			chat,
 			id
-			? "SELECT r.id,f.text FROM search_rows r "
-				"JOIN search_fts f ON f.rowid=r.id "
-				"WHERE r.chat=?1 AND r.msg=?2"
-			: "SELECT r.id,f.text FROM search_rows r "
-				"JOIN search_fts f ON f.rowid=r.id "
-				"WHERE r.chat=?1");
-		if (!entries
-			|| tdesktop_sqlite3_bind_int64(
-				entries.get(),
-				1,
-				chat) != SQLITE_OK
-			|| (id
-				&& tdesktop_sqlite3_bind_int64(
-					entries.get(),
-					2,
-					*id) != SQLITE_OK)) {
+			? std::span<const qint64>(&*id, 1)
+			: std::span<const qint64>());
+	});
+}
+
+bool SecretChatDatabase::eraseSearchRows(
+		quint64 chat,
+		std::span<const qint64> ids) {
+	const auto filter = ids.empty()
+		? QByteArray()
+		: " AND msg IN " + MessagePlaceholders(ids.size());
+	auto entries = PrepareMessagePage(
+		_handle,
+		chat,
+		ids,
+		"SELECT r.id,f.text FROM search_rows r "
+		"JOIN search_fts f ON f.rowid=r.id WHERE r.chat=?1"
+			+ filter);
+	if (!entries) {
+		return false;
+	}
+	while (true) {
+		const auto step = tdesktop_sqlite3_step(entries.get());
+		if (step == SQLITE_DONE) {
+			break;
+		} else if (step != SQLITE_ROW) {
 			return false;
 		}
-		while (true) {
-			const auto step = tdesktop_sqlite3_step(entries.get());
-			if (step == SQLITE_DONE) {
-				break;
-			} else if (step != SQLITE_ROW) {
-				return false;
-			}
-			auto text = Blob(entries, 1);
-			const auto folded = FoldSearchText(
-				_handle,
-				tdesktop_sqlite3_column_int64(entries.get(), 0),
-				text);
-			SecretChats::WipeAndClear(text);
-			if (!folded) {
-				return false;
-			}
+		auto text = Blob(entries, 1);
+		const auto folded = FoldSearchText(
+			_handle,
+			tdesktop_sqlite3_column_int64(entries.get(), 0),
+			text);
+		SecretChats::WipeAndClear(text);
+		if (!folded) {
+			return false;
 		}
-		auto index = Prepare(
-			_handle,
-			id
-			? "DELETE FROM search_fts WHERE rowid IN"
-				" (SELECT id FROM search_rows "
-				"WHERE chat=?1 AND msg=?2)"
-			: "DELETE FROM search_fts WHERE rowid IN"
-				" (SELECT id FROM search_rows "
-				"WHERE chat=?1)");
-		auto map = Prepare(
-			_handle,
-			id
-			? "DELETE FROM search_rows WHERE chat=?1 AND msg=?2"
-			: "DELETE FROM search_rows WHERE chat=?1");
-		const auto bind = [&](const Statement &statement) {
-			return statement
-				&& tdesktop_sqlite3_bind_int64(
-					statement.get(),
-					1,
-					chat) == SQLITE_OK
-				&& (!id
-					|| tdesktop_sqlite3_bind_int64(
-					statement.get(),
-					2,
-					*id) == SQLITE_OK);
-		};
-		return bind(index)
-			&& bind(map)
-			&& write(index.get())
-			&& write(map.get());
-	});
+	}
+	auto index = PrepareMessagePage(
+		_handle,
+		chat,
+		ids,
+		"DELETE FROM search_fts WHERE rowid IN"
+		" (SELECT id FROM search_rows WHERE chat=?1"
+			+ filter
+			+ ')');
+	auto map = PrepareMessagePage(
+		_handle,
+		chat,
+		ids,
+		"DELETE FROM search_rows WHERE chat=?1" + filter);
+	return index && map && write(index.get()) && write(map.get());
 }
 
 bool SecretChatDatabase::collectSearchMatches(

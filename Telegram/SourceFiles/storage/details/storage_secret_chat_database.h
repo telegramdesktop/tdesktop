@@ -95,6 +95,11 @@ public:
 		quint64 chat,
 		qint64 id,
 		const QString &folded);
+	static constexpr auto kDeletionSliceLimit = size_t(256);
+	[[nodiscard]] bool eraseHistoryPage(
+		quint64 chat,
+		std::span<const qint64> ids,
+		const std::function<bool(int, const QByteArray &)> &validate);
 	[[nodiscard]] bool eraseIndexedMessages(
 		quint64 chat,
 		std::optional<qint64> id = std::nullopt);
@@ -156,6 +161,9 @@ public:
 private:
 	explicit SecretChatDatabase(tdesktop_sqlite3 *handle);
 	[[nodiscard]] bool write(tdesktop_sqlite3_stmt *statement);
+	[[nodiscard]] bool eraseSearchRows(
+		quint64 chat,
+		std::span<const qint64> ids);
 	[[nodiscard]] bool collectSearchMatches(
 		quint64 chat, const QString &folded);
 	const void *_searchOwner = nullptr;

@@ -620,37 +620,18 @@ bool Account::removeSecretChatDeletionSlice(
 			return false;
 		}
 		auto ids = std::vector<int64>();
+		ids.reserve(till - from);
 		for (auto index = from; index != till; ++index) {
-			const auto &target = request.targets[index];
-			const auto stored = db->get(
-				id.bare,
-				Kind::Head,
-				target.msgId);
-			if (!stored) {
-				return false;
-			}
-			if (!stored->isEmpty()) {
-				const auto head
-					= SecretChats::DeserializeHead(
-					*stored);
-				if (!head
-					|| head->msgId != target.msgId
-					|| head->randomId
-						!= target.randomId) {
-					return false;
-				}
-			} else {
-				const auto payload = db->get(
-					id.bare,
-					Kind::Payload,
-					target.msgId);
-				if (!payload || !payload->isEmpty()) {
-					return false;
-				}
-			}
-			ids.push_back(target.msgId);
+			ids.push_back(request.targets[index].msgId);
 		}
-		return removeSecretChatHistoryRecords(id, ids);
+		const auto validate = [&](int slot, const QByteArray &value) {
+			const auto &target = request.targets[from + slot];
+			const auto head = SecretChats::DeserializeHead(value);
+			return head
+				&& head->msgId == target.msgId
+				&& head->randomId == target.randomId;
+		};
+		return db->eraseHistoryPage(id.bare, ids, validate);
 	});
 }
 
@@ -698,7 +679,7 @@ DeletionResult Account::retrySecretChatDeletion() {
 	auto &op = state.operations[state.nextOperation++];
 	const auto token = op.request.token;
 	const auto till = std::min(
-		op.nextTarget + 4096,
+		op.nextTarget + details::SecretChatDatabase::kDeletionSliceLimit,
 		op.request.targets.size());
 	const auto removed = (op.nextTarget == till)
 		|| removeSecretChatDeletionSlice(
