@@ -32,6 +32,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "windows_quiethours_h.h"
 #include "styles/style_chat_helpers.h"
 
+#include <crl/crl_async.h>
+
 #include <QtCore/QOperatingSystemVersion>
 
 #include <Shobjidl.h>
@@ -283,6 +285,18 @@ enum class FocusAssistQuery {
 	Unavailable,
 };
 
+FocusAssistQuery FocusAssistActivationFailed(HRESULT error) {
+	if (error != REGDB_E_CLASSNOTREG) {
+		// A temporary COM failure is not evidence that Focus Assist is off.
+		// Keep the cached decision and retry at the next check.
+		return FocusAssistQuery::Idle;
+	}
+	LOG(("Focus Assist: Class not registered, "
+		"disabling queries until restart."));
+	FocusAssistBlocks = false;
+	return FocusAssistQuery::Unavailable;
+}
+
 // Thanks https://www.withinrafael.com/2019/09/19/determine-if-your-app-is-in-a-focus-assist-profiles-priority-list/
 FocusAssistQuery ReadFocusAssist(const std::wstring &appUserModelId) {
 	auto error = HRESULT();
@@ -290,17 +304,7 @@ FocusAssistQuery ReadFocusAssist(const std::wstring &appUserModelId) {
 		IQuietHoursSettings
 	>(CLSID_QuietHoursSettings, CLSCTX_LOCAL_SERVER, nullptr, &error);
 	if (!quietHoursSettings) {
-		if (error == REGDB_E_CLASSNOTREG) {
-			LOG(("Focus Assist: Class not registered, "
-				"disabling queries until restart."));
-		}
-		if (FocusAssistBlocks) {
-			LOG(("Focus Assist: Unavailable."));
-			FocusAssistBlocks = false;
-		}
-		return (error == REGDB_E_CLASSNOTREG)
-			? FocusAssistQuery::Unavailable
-			: FocusAssistQuery::Idle;
+		return FocusAssistActivationFailed(error);
 	}
 
 	// On Windows 11 UserSelectedProfile stays unrestricted while Focus
@@ -411,16 +415,23 @@ void QueryFocusAssist() {
 	if (!query.compare_exchange_strong(idle, FocusAssistQuery::Pending)) {
 		return;
 	}
+	// Notification checks use the last published value while COM is busy.
 	crl::async([appUserModelId = AppUserModelId::Id()] {
-		const auto hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 		auto next = FocusAssistQuery::Idle;
 		const auto finish = gsl::finally([&] { query = next; });
-		if (SUCCEEDED(hr)) {
-			const auto coGuard = gsl::finally([] { CoUninitialize(); });
-			next = ReadFocusAssist(appUserModelId);
-		} else if (hr == RPC_E_CHANGED_MODE) {
-			next = ReadFocusAssist(appUserModelId);
+		const auto hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+		const auto initialized = SUCCEEDED(hr);
+		if (!initialized && hr != RPC_E_CHANGED_MODE) {
+			return;
 		}
+		const auto coGuard = gsl::finally([=] {
+			// A successful call (including S_FALSE) must be balanced;
+			// RPC_E_CHANGED_MODE leaves the existing apartment untouched.
+			if (initialized) {
+				CoUninitialize();
+			}
+		});
+		next = ReadFocusAssist(appUserModelId);
 	});
 }
 
