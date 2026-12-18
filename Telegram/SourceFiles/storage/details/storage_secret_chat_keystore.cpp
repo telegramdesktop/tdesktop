@@ -40,7 +40,11 @@ SecretChatStoreLock::~SecretChatStoreLock() {
 
 std::unique_ptr<SecretChatStoreLock> SecretChatStoreLock::Acquire(
 		const QString &basePath) {
-	const auto path = basePath + u"secret-chats.db.lock"_q;
+	return AcquirePath(basePath + u"secret-chats.db.lock"_q);
+}
+
+std::unique_ptr<SecretChatStoreLock> SecretChatStoreLock::AcquirePath(
+		const QString &path) {
 #ifdef Q_OS_WIN
 	const auto native = QDir::toNativeSeparators(path);
 	const auto handle = CreateFileW(

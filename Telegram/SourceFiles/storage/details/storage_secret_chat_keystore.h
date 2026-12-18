@@ -24,6 +24,8 @@ public:
 
 	[[nodiscard]] static std::unique_ptr<SecretChatStoreLock> Acquire(
 		const QString &basePath);
+	[[nodiscard]] static std::unique_ptr<SecretChatStoreLock> AcquirePath(
+		const QString &path);
 
 private:
 #ifdef Q_OS_WIN

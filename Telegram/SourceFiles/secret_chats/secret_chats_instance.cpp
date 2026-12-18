@@ -33,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_send_retry.h"
 #include "secret_chats/secret_chats_sticker_sets.h"
 #include "secret_chats/secret_chats_store.h"
+#include "storage/details/storage_secret_chat_keystore.h"
 #include "storage/details/storage_secret_chat_records.h"
 #include "storage/file_download.h"
 #include "storage/file_upload.h"
@@ -43,11 +44,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/item_text_options.h"
 
 #include <QtCore/QDir>
-#include <QtCore/QLockFile>
 
 namespace SecretChats {
 namespace {
-
 
 constexpr auto kAssumedPeerLayer = 73;
 constexpr auto kEncryptedBigFileThreshold = int64(10) * 1024 * 1024;
@@ -55,12 +54,15 @@ constexpr auto kEncryptedBigFileThreshold = int64(10) * 1024 * 1024;
 const auto kSendTempPrefix = u"tdesktop_secret_send_"_q;
 const auto kSendTempLockSuffix = u".lock"_q;
 
-void RemoveSendTempFile(const QString &path, QLockFile *lock) {
+void RemoveSendTempFile(
+		const QString &path,
+		std::unique_ptr<Storage::details::SecretChatStoreLock> &lock) {
 	if (!path.isEmpty()) {
 		QFile(path).remove();
 	}
-	if (lock) {
-		lock->unlock();
+	lock.reset();
+	if (!path.isEmpty()) {
+		QFile(path + kSendTempLockSuffix).remove();
 	}
 }
 
@@ -73,11 +75,12 @@ void RemoveStaleSendFiles() {
 		if (path.endsWith(kSendTempLockSuffix)) {
 			continue;
 		}
-		auto lock = QLockFile(path + kSendTempLockSuffix);
-		lock.setStaleLockTime(0);
-		if (lock.tryLock()) {
+		const auto lockPath = path + kSendTempLockSuffix;
+		if (auto lock
+			= Storage::details::SecretChatStoreLock::AcquirePath(lockPath)) {
 			QFile(path).remove();
-			lock.unlock();
+			lock.reset();
+			QFile(lockPath).remove();
 		}
 	}
 }
@@ -91,7 +94,7 @@ struct Instance::ExistingDocumentSend {
 	TextWithTags caption;
 	MsgId replyTo;
 	QString tempPath;
-	std::unique_ptr<QLockFile> tempLock;
+	std::unique_ptr<Storage::details::SecretChatStoreLock> tempLock;
 };
 
 Instance::Instance(not_null<Main::Session*> session)
@@ -114,7 +117,7 @@ Instance::Instance(not_null<Main::Session*> session)
 
 Instance::~Instance() {
 	for (const auto &send : _existingDocumentSends) {
-		RemoveSendTempFile(send->tempPath, send->tempLock.get());
+		RemoveSendTempFile(send->tempPath, send->tempLock);
 	}
 	for (auto &[fileId, file] : _fileSecrets) {
 		WipeAndClear(file.key);
@@ -600,21 +603,21 @@ void Instance::sendExistingDocument(
 			checkExistingDocumentSends();
 		}, _lifetime);
 	}
-	const auto raw = send.get();
-	_existingDocumentSends.push_back(std::move(send));
 	if (document->size > Storage::kMaxFileInMemory) {
-		raw->tempPath = QDir::temp().filePath(
+		send->tempPath = QDir::temp().filePath(
 			kSendTempPrefix
 				+ QString::number(
 				base::RandomValue<uint64>()));
-		raw->tempLock = std::make_unique<QLockFile>(
-			raw->tempPath + kSendTempLockSuffix);
-		raw->tempLock->setStaleLockTime(0);
-		raw->tempLock->tryLock();
-		document->save(document->stickerOrGifOrigin(), raw->tempPath);
-	} else {
-		document->save(document->stickerOrGifOrigin(), QString());
+		send->tempLock = Storage::details::SecretChatStoreLock::AcquirePath(
+			send->tempPath + kSendTempLockSuffix);
+		if (!send->tempLock) {
+			LOG(("SecretChats Error: could not lock temporary send file."));
+			return;
+		}
 	}
+	const auto path = send->tempPath;
+	_existingDocumentSends.push_back(std::move(send));
+	document->save(document->stickerOrGifOrigin(), path);
 	checkExistingDocumentSends();
 }
 
@@ -657,7 +660,7 @@ bool Instance::tryFinishExistingDocumentSend(ExistingDocumentSend &send) {
 			send.replyTo);
 		sendFile(send.peer, prepared);
 	}
-	RemoveSendTempFile(send.tempPath, send.tempLock.get());
+	RemoveSendTempFile(send.tempPath, send.tempLock);
 	return true;
 }
 
