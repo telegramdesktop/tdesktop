@@ -126,6 +126,10 @@ void Viewport::setup() {
 			handleMousePress(
 				static_cast<QMouseEvent*>(e.get())->pos(),
 				static_cast<QMouseEvent*>(e.get())->button());
+		} else if (type == QEvent::MouseButtonDblClick) {
+			handleMouseDoubleClick(
+				static_cast<QMouseEvent*>(e.get())->pos(),
+				static_cast<QMouseEvent*>(e.get())->button());
 		} else if (type == QEvent::MouseButtonRelease) {
 			handleMouseRelease(
 				static_cast<QMouseEvent*>(e.get())->pos(),
@@ -208,19 +212,43 @@ void Viewport::handleMousePress(QPoint position, Qt::MouseButton button) {
 	setPressed(_selected);
 }
 
+void Viewport::handleMouseDoubleClick(
+		QPoint position,
+		Qt::MouseButton button) {
+	handleMouseMove(position);
+	if (button != Qt::LeftButton || videoStream()) {
+		return;
+	}
+	const auto tile = _selected.tile;
+	if (!tile) {
+		return;
+	}
+	_skipNextMouseRelease = true;
+	_doubleClicks.fire_copy(tile->endpoint());
+}
+
 void Viewport::handleMouseRelease(QPoint position, Qt::MouseButton button) {
 	handleMouseMove(position);
 	const auto pressed = _pressed;
 	setPressed({});
+	if (_skipNextMouseRelease && button == Qt::LeftButton) {
+		_skipNextMouseRelease = false;
+		return;
+	}
 	if (const auto tile = pressed.tile) {
 		if (pressed == _selected) {
+			const auto largeFullscreenScreen = _fullscreen
+				&& (tile == _large)
+				&& (tile->endpoint().type == VideoEndpointType::Screen)
+				&& (pressed.element == Selection::Element::Tile);
 			if (videoStream()) {
 				return;
 			} else if (button == Qt::RightButton) {
 				tile->row()->showContextMenu();
-			} else if (!wide()
-				|| (_hasTwoOrMore && !_large)
-				|| pressed.element != Selection::Element::PinButton) {
+			} else if (!largeFullscreenScreen
+				&& (!wide()
+					|| (_hasTwoOrMore && !_large)
+					|| pressed.element != Selection::Element::PinButton)) {
 				_clicks.fire_copy(tile->endpoint());
 			} else if (pressed.element == Selection::Element::PinButton) {
 				_pinToggles.fire(!tile->pinned());
@@ -965,6 +993,10 @@ rpl::producer<bool> Viewport::pinToggled() const {
 
 rpl::producer<VideoEndpoint> Viewport::clicks() const {
 	return _clicks.events();
+}
+
+rpl::producer<VideoEndpoint> Viewport::doubleClicks() const {
+	return _doubleClicks.events();
 }
 
 rpl::producer<VideoQualityRequest> Viewport::qualityRequests() const {
