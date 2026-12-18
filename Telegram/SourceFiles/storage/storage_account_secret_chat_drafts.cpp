@@ -9,6 +9,18 @@
 #include <gsl/gsl>
 
 namespace Storage {
+namespace {
+
+struct DraftBytes {
+	QByteArray value;
+
+	~DraftBytes() {
+		SecretChats::WipeAndClear(value);
+	}
+};
+
+} // namespace
+
 bool Account::queueSecretDraft(
 		SecretChatId id,
 		DraftPart part,
@@ -25,26 +37,31 @@ bool Account::queueSecretDraft(
 		SecretChats::WipeAndClear(data);
 		return false;
 	}
-	const auto size = size_t(data.size());
-	return secretChatQueue().post(
-		[
-		this,
-		id,
-		peer,
-		cursor,
-		data = std::move(data)
-	]() mutable -> SecretTask<> {
-		const auto wipe = gsl::finally([&] {
-			SecretChats::WipeAndClear(data);
-		});
-		if (!hasStoredSecretChat(id)) {
+	auto &context = secretContext();
+	const auto revision = ++context.draftRevision;
+	const auto key = std::pair(id, cursor);
+	const auto bytes = std::make_shared<DraftBytes>();
+	bytes->value = std::move(data);
+	const auto accepted = context.queue.post(
+		[=]() -> SecretTask<> {
+		auto &versions = secretContext().draftVersions;
+		const auto latest = [&] {
+			const auto i = versions.find(key);
+			return i != versions.end() && i->second == revision;
+		};
+		if (!latest() || !hasStoredSecretChat(id)) {
 			co_return;
 		}
-		if (!co_await secretContext().call(
-				&SecretChatStore::writeDraft,
-				id,
-				cursor,
-				data)) {
+		const auto written = co_await secretContext().call(
+			&SecretChatStore::writeDraft,
+			id,
+			cursor,
+			bytes->value);
+		if (!latest()) {
+			co_return;
+		}
+		versions.remove(key);
+		if (!written) {
 			_draftsNotReadMap.emplace(peer, true);
 			LOG(("SecretChats Error: local draft update failed."));
 			co_return;
@@ -52,14 +69,20 @@ bool Account::queueSecretDraft(
 		auto &entry = _secretChatsMap[id];
 		auto &value = cursor ? entry.cursor : entry.draft;
 		SecretChats::WipeAndClear(value);
-		value = std::move(data);
+		value = std::move(bytes->value);
 		auto &map = cursor ? _draftCursorsMap : _draftsMap;
 		if (const auto i = map.find(peer); i != map.end() && !i->second) {
 			map.erase(i);
 			writeMapQueued();
 		}
 	},
-		size);
+		bytes->value.size());
+	if (accepted) {
+		context.draftVersions[key] = revision;
+	} else if (clearing) {
+		context.draftVersions.remove(key);
+	}
+	return accepted;
 }
 
 bool Account::writeDraftFile(

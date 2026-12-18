@@ -22,6 +22,8 @@ public:
 	}
 
 	SecretChatQueue queue;
+	uint64 draftRevision = 0;
+	base::flat_map<std::pair<SecretChatId, bool>, uint64> draftVersions;
 
 private:
 	friend struct Core::SecretChatsSelftests::Access;
