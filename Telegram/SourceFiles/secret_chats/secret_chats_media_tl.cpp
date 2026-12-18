@@ -54,7 +54,7 @@ struct MediaProbe {
 		const mtpPrime *&from,
 		const mtpPrime *end,
 		int count) {
-	if (!(count >= 0) || (from + count > end)) {
+	if (count < 0 || (end - from) < count) {
 		return false;
 	}
 	from += count;
