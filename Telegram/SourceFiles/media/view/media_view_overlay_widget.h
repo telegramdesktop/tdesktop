@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/timer.h"
+#include "base/weak_ptr.h"
 #include "data/data_cloud_themes.h" // Data::CloudTheme.
 #include "data/data_shared_media.h"
 #include "data/data_user_photos.h"
@@ -904,6 +905,7 @@ private:
 	TimeId _ttlBadgeDestroyAt = 0;
 	std::optional<uint64> _ttlDeferredClose;
 	uint64 _displayGeneration = 0;
+	base::has_weak_ptr _secretOpenGuard;
 
 	QString _chapterText;
 	QRect _chapterRect;

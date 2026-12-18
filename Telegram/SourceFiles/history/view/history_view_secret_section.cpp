@@ -38,6 +38,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "menu/menu_send.h"
+#include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_media_prepare.h"
@@ -771,19 +772,36 @@ void SecretWidget::createComposeSearch(const QString &query) {
 		updateControlsGeometry();
 	};
 	const auto secret = _peer->asSecretChat();
-	auto materialize = [=](MsgId msgId, Fn<void()> done) {
+	auto materialize = [=](
+			MsgId msgId,
+			Fn<bool()> requested,
+			Fn<void()> done) {
+		const auto chat = session().secretChats().chatByRawId(
+			secret->rawId());
+		if (!chat) {
+			return;
+		}
 		const auto weak = base::make_weak(this);
-		session().secretChats().post([=]() -> SecretChats::Task<> {
-			if (weak) {
-				co_await secret->session().secretChats().materializeAround(
-					secret,
-					msgId,
-					30,
-					30,
-					[=] { return bool(weak); });
-				if (weak) {
-					done();
-				}
+		const auto valid = [=, visible = chat->viewGuard()] {
+			return weak
+				&& requested()
+				&& visible()
+				&& controller()->activeChatCurrent().history() == _history;
+		};
+		chat->post([=]() -> SecretChats::Task<> {
+			if (!valid()) {
+				co_return;
+			}
+			const auto slice = co_await chat->materializeAround(
+				msgId,
+				30,
+				30,
+				valid);
+			const auto id = FullMsgId(secret->id, msgId);
+			if (valid()
+				&& chat->recordAccessible(msgId)
+				&& ranges::contains(slice.ids, id)) {
+				done();
 			}
 		});
 	};
@@ -975,7 +993,13 @@ rpl::producer<Data::MessagesSlice> SecretWidget::listSource(
 		lifetime.add([=] { ++*generation; });
 		const auto publish = [=] {
 			const auto revision = ++*generation;
-			const auto valid = [=] { return *generation == revision; };
+			if (Core::App().passcodeLocked()) {
+				return;
+			}
+			const auto valid = [=] {
+				return *generation == revision
+					&& !Core::App().passcodeLocked();
+			};
 			secret->session().secretChats().post(
 				[=]() -> SecretChats::Task<> {
 				if (!valid()) {
@@ -1003,6 +1027,13 @@ rpl::producer<Data::MessagesSlice> SecretWidget::listSource(
 		};
 		session().data().newItemAdded() | rpl::on_next(refresh, lifetime);
 		session().data().itemRemoved() | rpl::on_next(refresh, lifetime);
+		Core::App().passcodeLockChanges() | rpl::on_next([=](bool locked) {
+			if (locked) {
+				++*generation;
+			} else {
+				queued->call();
+			}
+		}, lifetime);
 		publish();
 		return lifetime;
 	});
@@ -1378,6 +1409,9 @@ void SecretWidget::saveState(not_null<SecretMemento*> memento) {
 }
 
 void SecretWidget::restoreState(not_null<SecretMemento*> memento) {
+	if (_composeSearch) {
+		_composeSearch->cancelPendingJump();
+	}
 	_inner->restoreState(memento->list());
 	if (const auto highlight = memento->highlightId()) {
 		const auto item = session().data().message(
@@ -1396,6 +1430,9 @@ void SecretWidget::showAtEnd() {
 void SecretWidget::showAtPosition(
 		Data::MessagePosition position,
 		FullMsgId originItemId) {
+	if (_composeSearch) {
+		_composeSearch->cancelPendingJump();
+	}
 	_lastShownAt = position.fullId;
 	controller()->setActiveChatEntry(activeChat());
 	_inner->showAtPosition(

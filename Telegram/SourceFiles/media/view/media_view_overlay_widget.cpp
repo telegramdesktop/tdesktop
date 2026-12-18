@@ -51,6 +51,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_poll.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
+#include "dialogs/dialogs_key.h"
 #include "history/view/media/history_view_media.h"
 #include "history/view/media/history_view_media_common.h"
 #include "history/view/reactions/history_view_reactions_selector.h"
@@ -128,14 +129,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_ttl_media.h"
 
 #include <QGraphicsOpacityEffect>
-
-#include <QtWidgets/QApplication>
 #include <QtCore/QBuffer>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QNativeGestureEvent>
 #include <QtGui/QPainterPathStroker>
-#include <QtGui/QWindow>
 #include <QtGui/QScreen>
+#include <QtGui/QWindow>
+#include <QtWidgets/QApplication>
 
 #include <kurlmimedata.h>
 
@@ -3187,6 +3187,7 @@ void OverlayWidget::zoomUpdate(
 }
 
 void OverlayWidget::clearSession() {
+	invalidate_weak_ptrs(&_secretOpenGuard);
 	if (!isHidden()) {
 		hide();
 	}
@@ -3345,6 +3346,7 @@ void OverlayWidget::showSaveMsgFile() {
 }
 
 void OverlayWidget::close() {
+	invalidate_weak_ptrs(&_secretOpenGuard);
 	if (isHidden()) {
 		return;
 	}
@@ -4836,6 +4838,7 @@ void OverlayWidget::activate() {
 }
 
 void OverlayWidget::show(OpenRequest request) {
+	invalidate_weak_ptrs(&_secretOpenGuard);
 	const auto story = request.story();
 	const auto document = story ? story->document() : request.document();
 	const auto photo = story ? story->photo() : request.photo();
@@ -4867,16 +4870,29 @@ void OverlayWidget::show(OpenRequest request) {
 			}
 		}
 	}
-	const auto controller = base::make_weak(request.controller());
-	if (contextItem
-		&& !SecretChats::OpenTimedMedia(
-			contextItem,
-			crl::guard(_widget, [=] {
-				if (!request.controller() || controller) {
-					show(request);
-				}
-			}))) {
-		return;
+	if (contextItem && contextItem->history()->peer->isSecretChat()) {
+		const auto controller = base::make_weak(request.controller());
+		const auto from = controller
+			? controller->activeChatCurrent()
+			: Dialogs::Key();
+		const auto guard = base::make_weak(&_secretOpenGuard);
+		const auto requested = [=, bound = bool(controller)] {
+			return guard
+				&& (!bound
+					|| (controller
+						&& controller->activeChatCurrent() == from));
+		};
+		const auto resume = [=] {
+			const auto media = contextItem->media();
+			if (media
+				&& ((photo && photo == media->photo())
+					|| (document && document == media->document()))) {
+				show(request);
+			}
+		};
+		if (!SecretChats::OpenTimedMedia(contextItem, resume, requested)) {
+			return;
+		}
 	}
 	const auto continuing = !story
 		&& !request.gallery()
@@ -8515,6 +8531,7 @@ void OverlayWidget::setSession(not_null<Main::Session*> session) {
 }
 
 bool OverlayWidget::moveToNext(int delta) {
+	invalidate_weak_ptrs(&_secretOpenGuard);
 	if (_stories) {
 		return _stories->subjumpFor(delta);
 	} else if (!_index) {
@@ -8532,18 +8549,28 @@ bool OverlayWidget::moveToNext(int delta) {
 }
 
 bool OverlayWidget::moveToEntity(const Entity &entity, int preloadDelta) {
+	invalidate_weak_ptrs(&_secretOpenGuard);
 	if (!entity.valid()) {
 		return false;
 	}
 	if (const auto item = entity.item) {
-		if (!SecretChats::OpenTimedMedia(
-			item,
-			crl::guard(_widget, [=] {
-			if (!isHidden()) {
-				moveToEntity(entity, preloadDelta);
+		if (item->history()->peer->isSecretChat()) {
+			const auto guard = base::make_weak(&_secretOpenGuard);
+			const auto requested = [=, generation = _displayGeneration] {
+				return guard
+					&& generation == _displayGeneration
+					&& _session
+					&& !isHidden();
+			};
+			const auto resume = [=] {
+				const auto current = entityForItemId(item->fullId());
+				if (current.item == item && current.data == entity.data) {
+					moveToEntity(entity, preloadDelta);
+				}
+			};
+			if (!SecretChats::OpenTimedMedia(item, resume, requested)) {
+				return false;
 			}
-		}))) {
-			return false;
 		}
 		setContext(ItemContext{
 			item,
@@ -9490,6 +9517,7 @@ Window::SessionController *OverlayWidget::findWindow(bool switchTo) const {
 
 // #TODO unite and check
 void OverlayWidget::clearBeforeHide() {
+	invalidate_weak_ptrs(&_secretOpenGuard);
 	if (base::take(_retireProtectedWindow)) {
 		_screenshotProtected = true;
 	}

@@ -412,7 +412,10 @@ Task<bool> Instance::openTimedMedia(
 	co_return false;
 }
 
-bool OpenTimedMedia(not_null<HistoryItem*> item, Fn<void()> ready) {
+bool OpenTimedMedia(
+		not_null<HistoryItem*> item,
+		Fn<void()> ready,
+		Fn<bool()> requested) {
 	const auto history = item->history();
 	const auto secret = history->peer->asSecretChat();
 	if (!secret) {
@@ -420,14 +423,18 @@ bool OpenTimedMedia(not_null<HistoryItem*> item, Fn<void()> ready) {
 	}
 	const auto chat = history->session().secretChats().chatByRawId(
 		secret->rawId());
-	if (!chat || !chat->recordAccessible(item->id)) {
+	if (!chat
+		|| Core::App().passcodeLocked()
+		|| !chat->recordAccessible(item->id)) {
 		return false;
 	}
 	if (chat->mediaOpenAllowed(item->id)) {
 		return true;
 	}
 	const auto id = item->fullId();
-	const auto valid = chat->viewGuard();
+	const auto valid = [visible = chat->viewGuard(), requested] {
+		return visible() && (!requested || requested());
+	};
 	chat->post([=]() -> Task<> {
 		auto &data = chat->peer()->session().data();
 		if (valid()

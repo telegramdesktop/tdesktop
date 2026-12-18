@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_messages_search_merged.h"
 #include "base/timer.h"
 #include "base/unixtime.h"
+#include "base/weak_ptr.h"
 #include "boxes/peer_list_box.h"
 #include "core/click_handler_types.h"
 #include "core/shortcuts.h"
@@ -451,6 +452,7 @@ public:
 
 	void setInnerFocus();
 	void setQuery(const QString &query, PeerData *from);
+	[[nodiscard]] QString query() const;
 
 	[[nodiscard]] rpl::producer<SearchRequest> searchRequests() const;
 	[[nodiscard]] rpl::producer<PeerData*> fromValue() const;
@@ -492,7 +494,12 @@ private:
 	rpl::event_stream<> _queryChanges;
 	rpl::event_stream<> _cancelRequests;
 	rpl::event_stream<not_null<QKeyEvent*>> _keyEvents;
+
 };
+
+QString TopBar::query() const {
+	return _select->getQuery();
+}
 
 TopBar::TopBar(
 	not_null<Ui::RpWidget*> parent,
@@ -1080,10 +1087,11 @@ public:
 		not_null<History*> history,
 		PeerData *from,
 		const QString &query,
-		Fn<void(MsgId, Fn<void()>)> materializeForJump);
+		MaterializeForJump materializeForJump);
 	~Inner();
 
 	void hideAnimated();
+	void cancelPendingJump();
 	void setInnerFocus();
 	void setQuery(const QString &query, PeerData *from);
 	void setTopMsgId(MsgId topMsgId);
@@ -1098,6 +1106,7 @@ public:
 private:
 	void showAnimated();
 	void hideList();
+	[[nodiscard]] bool currentQuery() const;
 
 	const not_null<Window::SessionController*> _window;
 	const not_null<History*> _history;
@@ -1120,7 +1129,8 @@ private:
 	rpl::variable<bool> _filterAllowsFrom = true;
 	Dialogs::Key _calendarChat;
 	Fn<void(FullMsgId, Fn<void()>)> _calendarJump;
-	Fn<void(MsgId, Fn<void()>)> _materializeForJump;
+	MaterializeForJump _materializeForJump;
+	base::has_weak_ptr _jumpGuard;
 
 	rpl::event_stream<Activation> _activations;
 	rpl::event_stream<> _destroyRequests;
@@ -1133,10 +1143,9 @@ ComposeSearch::Inner::Inner(
 	not_null<History*> history,
 	PeerData *from,
 	const QString &query,
-	Fn<void(MsgId, Fn<void()>)> materializeForJump)
+	MaterializeForJump materializeForJump)
 : _window(window)
 , _history(history)
-, _materializeForJump(std::move(materializeForJump))
 , _topBar(base::make_unique_q<TopBar>(parent, window, history, from, query))
 , _bottomBar(base::make_unique_q<BottomBar>(parent, HasChooseFrom(history)))
 , _list(
@@ -1147,7 +1156,8 @@ ComposeSearch::Inner::Inner(
 			return e->key() == Qt::Key_PageDown || e->key() == Qt::Key_PageUp;
 		})))
 , _apiSearch(history)
-, _calendarChat(history) {
+, _calendarChat(history)
+, _materializeForJump(std::move(materializeForJump)) {
 	showAnimated();
 
 	rpl::combine(
@@ -1168,6 +1178,7 @@ ComposeSearch::Inner::Inner(
 
 	_topBar->searchRequests(
 	) | rpl::on_next([=](SearchRequest search) {
+		cancelPendingJump();
 		if (search.query.isEmpty() && search.tags.empty()) {
 			if (!search.from || _history->peer->isSelf()) {
 				return;
@@ -1184,6 +1195,11 @@ ComposeSearch::Inner::Inner(
 
 	_topBar->queryChanges(
 	) | rpl::on_next([=] {
+		if (_materializeForJump) {
+			cancelPendingJump();
+			_list.controller->addItems({}, true);
+			_bottomBar->updateTotal(0);
+		}
 		hideList();
 	}, _topBar->lifetime());
 
@@ -1194,6 +1210,7 @@ ComposeSearch::Inner::Inner(
 
 	_topBar->cancelRequests(
 	) | rpl::on_next([=] {
+		cancelPendingJump();
 		if (!_list.container->isHidden()) {
 			Ui::Animations::HideWidgets({ _list.container.get() });
 		} else {
@@ -1203,6 +1220,9 @@ ComposeSearch::Inner::Inner(
 
 	_apiSearch.newFounds(
 	) | rpl::on_next([=] {
+		if (!currentQuery()) {
+			return;
+		}
 		const auto &apiData = _apiSearch.messages();
 		if (apiData.localHasMore) {
 			_pendingJump.data = {};
@@ -1217,6 +1237,9 @@ ComposeSearch::Inner::Inner(
 
 	_apiSearch.nextFounds(
 	) | rpl::on_next([=](int from) {
+		if (!currentQuery()) {
+			return;
+		}
 		const auto &apiData = _apiSearch.messages();
 		const auto ids = gsl::make_span(apiData.messages);
 		_list.controller->addItems(
@@ -1235,6 +1258,10 @@ ComposeSearch::Inner::Inner(
 		_pendingJump.jumps.events() | rpl::filter(rpl::mappers::_1 >= 0),
 		_bottomBar->showItemRequests()
 	) | rpl::on_next([=](BottomBar::Index index) {
+		if (!currentQuery()) {
+			return;
+		}
+		invalidate_weak_ptrs(&_jumpGuard);
 		const auto &apiData = _apiSearch.messages();
 		const auto &messages = apiData.messages;
 		const auto size = int(messages.size());
@@ -1261,7 +1288,11 @@ ComposeSearch::Inner::Inner(
 			}
 		});
 		if (_materializeForJump) {
-			_materializeForJump(id.msg, activate);
+			const auto guard = base::make_weak(&_jumpGuard);
+			_materializeForJump(
+				id.msg,
+				[=] { return bool(guard); },
+				activate);
 		} else {
 			activate();
 		}
@@ -1278,7 +1309,7 @@ ComposeSearch::Inner::Inner(
 
 	_list.controller->searchMoreRequests(
 	) | rpl::on_next([=] {
-		if (_apiSearch.canLoadMore()) {
+		if (currentQuery() && _apiSearch.canLoadMore()) {
 			_apiSearch.searchMore();
 		}
 	}, _list.container->lifetime());
@@ -1309,6 +1340,7 @@ ComposeSearch::Inner::Inner(
 
 	_bottomBar->showCalendarRequests(
 	) | rpl::on_next([=] {
+		cancelPendingJump();
 		hideList();
 		auto descriptor = Window::SessionController::ShowCalendarDescriptor();
 		descriptor.chat = _calendarChat;
@@ -1394,10 +1426,23 @@ void ComposeSearch::Inner::showAnimated() {
 }
 
 void ComposeSearch::Inner::hideAnimated() {
+	cancelPendingJump();
 	hideList();
 	Ui::Animations::HideWidgets({ _topBar.get(), _bottomBar.get() });
 
 	_destroyRequests.fire({});
+}
+
+void ComposeSearch::Inner::cancelPendingJump() {
+	if (_materializeForJump) {
+		invalidate_weak_ptrs(&_jumpGuard);
+		_pendingJump.data = {};
+	}
+}
+
+bool ComposeSearch::Inner::currentQuery() const {
+	return !_materializeForJump
+		|| _apiSearch.request().query == _topBar->query();
 }
 
 void ComposeSearch::Inner::hideList() {
@@ -1427,7 +1472,7 @@ ComposeSearch::ComposeSearch(
 	not_null<History*> history,
 	PeerData *from,
 	const QString &query,
-	Fn<void(MsgId, Fn<void()>)> materializeForJump)
+	MaterializeForJump materializeForJump)
 : _inner(std::make_unique<Inner>(
 	parent,
 	window,
@@ -1442,6 +1487,10 @@ ComposeSearch::~ComposeSearch() {
 
 void ComposeSearch::hideAnimated() {
 	_inner->hideAnimated();
+}
+
+void ComposeSearch::cancelPendingJump() {
+	_inner->cancelPendingJump();
 }
 
 void ComposeSearch::setInnerFocus() {

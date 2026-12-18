@@ -54,7 +54,8 @@ struct ChatState;
 
 bool OpenTimedMedia(
 	not_null<HistoryItem*> item,
-	Fn<void()> ready = nullptr);
+	Fn<void()> ready = nullptr,
+	Fn<bool()> requested = nullptr);
 [[nodiscard]] int32 TimedMediaTtl(not_null<HistoryItem*> item);
 
 [[nodiscard]] QString LogoutWarningText(Main::Session *session);

@@ -907,6 +907,7 @@ Instance *maybeInstance() {
 }
 
 void Instance::play(AudioMsgId::Type type) {
+	invalidate_weak_ptrs(&_secretPlayGuard);
 	if (const auto data = getData(type)) {
 		if (!data->streamed || IsStopped(getState(type).state)) {
 			play(data->current);
@@ -924,18 +925,26 @@ void Instance::play(AudioMsgId::Type type) {
 void Instance::play(
 		const AudioMsgId &audioId,
 		std::optional<PlaylistContext> context) {
+	invalidate_weak_ptrs(&_secretPlayGuard);
 	const auto document = audioId.audio();
 	if (!document) {
 		return;
 	}
-	if (const auto item = document->owner().message(audioId.contextId());
-		item
-			&& !SecretChats::OpenTimedMedia(item, [=] {
-			if (maybeInstance() == this) {
+	if (const auto item = document->owner().message(audioId.contextId())
+		; item && item->history()->peer->isSecretChat()) {
+		const auto guard = base::make_weak(&_secretPlayGuard);
+		const auto requested = [=] {
+			return guard && maybeInstance() == this;
+		};
+		const auto resume = [=] {
+			const auto media = item->media();
+			if (media && media->document() == document) {
 				play(audioId, context);
 			}
-		})) {
-		return;
+		};
+		if (!SecretChats::OpenTimedMedia(item, resume, requested)) {
+			return;
+		}
 	}
 	_pendingContext = context;
 	_pendingContextFor = audioId;
@@ -1021,6 +1030,7 @@ Streaming::PlaybackOptions Instance::streamingOptions(
 }
 
 void Instance::pause(AudioMsgId::Type type) {
+	invalidate_weak_ptrs(&_secretPlayGuard);
 	if (const auto data = getData(type)) {
 		if (data->streamed) {
 			if (data->streamed->instance.active()) {
@@ -1032,6 +1042,7 @@ void Instance::pause(AudioMsgId::Type type) {
 }
 
 void Instance::stop(AudioMsgId::Type type, bool asFinished) {
+	invalidate_weak_ptrs(&_secretPlayGuard);
 	if (const auto data = getData(type)) {
 		if (data->streamed) {
 			clearStreamed(data);
@@ -1239,6 +1250,7 @@ void Instance::setupShuffleData(not_null<Data*> data) {
 }
 
 void Instance::playPause(AudioMsgId::Type type) {
+	invalidate_weak_ptrs(&_secretPlayGuard);
 	if (const auto data = getData(type)) {
 		if (!data->streamed) {
 			play(data->current);
@@ -1259,6 +1271,7 @@ void Instance::playPause(AudioMsgId::Type type) {
 }
 
 void Instance::pauseOnCall(AudioMsgId::Type type) {
+	invalidate_weak_ptrs(&_secretPlayGuard);
 	const auto state = getState(type);
 	if (!state.id
 		|| IsStopped(state.state)
@@ -1309,6 +1322,7 @@ void Instance::resumeSongAfterVoice(bool force) {
 }
 
 bool Instance::next(AudioMsgId::Type type) {
+	invalidate_weak_ptrs(&_secretPlayGuard);
 	if (const auto data = getData(type)) {
 		return moveInPlaylist(data, 1, false);
 	}
@@ -1316,6 +1330,7 @@ bool Instance::next(AudioMsgId::Type type) {
 }
 
 bool Instance::previous(AudioMsgId::Type type) {
+	invalidate_weak_ptrs(&_secretPlayGuard);
 	if (const auto data = getData(type)) {
 		return moveInPlaylist(data, -1, false);
 	}
