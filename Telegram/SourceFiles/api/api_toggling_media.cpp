@@ -24,6 +24,9 @@ void ToggleExistingMedia(
 		Data::FileOrigin origin,
 		ToggleRequestCallback toggleRequest,
 		DoneCallback &&done) {
+	if (document->isSecretFile()) {
+		return;
+	}
 	const auto api = &document->session().api();
 
 	auto performRequest = [=](const auto &repeatRequest) -> void {

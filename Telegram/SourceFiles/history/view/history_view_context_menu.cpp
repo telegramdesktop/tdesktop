@@ -2594,7 +2594,7 @@ void AddSaveSoundForNotifications(
 		not_null<HistoryItem*> item,
 		not_null<DocumentData*> document,
 		not_null<Window::SessionController*> controller) {
-	if (ItemHasTtl(item)) {
+	if (document->isSecretFile() || ItemHasTtl(item)) {
 		return;
 	}
 	const auto &ringtones = document->session().api().ringtones();
