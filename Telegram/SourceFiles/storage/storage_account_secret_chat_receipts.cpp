@@ -45,6 +45,9 @@ bool Store::deferDeadlines(
 		SecretChatId id,
 		const std::vector<Deadline> &pending) {
 	Expects(_secretChatChanges.has_value());
+	if (!id || !currentSecretChatExists(id)) {
+		return false;
+	}
 	const auto db = _secretChatDatabase.get();
 	for (const auto &[msgId, randomId, when] : pending) {
 		const auto previous = ReadPendingDeadline(db, id, msgId, randomId);
@@ -70,6 +73,9 @@ std::optional<TimeId> Store::applyDeferredDeadline(
 		int64 msgId,
 		uint64 randomId) {
 	Expects(_secretChatChanges.has_value());
+	if (!id || !currentSecretChatExists(id)) {
+		return std::nullopt;
+	}
 	const auto db = _secretChatDatabase.get();
 	const auto when = ReadPendingDeadline(db, id, msgId, randomId);
 	if (!when || !*when) {
