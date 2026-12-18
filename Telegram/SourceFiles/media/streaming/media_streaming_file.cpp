@@ -123,7 +123,7 @@ int File::Context::read(bytes::span buffer) {
 
 int64_t File::Context::seek(int64_t offset, int whence) {
 	const auto checkedSeek = [&](int64_t offset) {
-		if (_failed || offset < 0 || offset > _size) {
+		if (_failed || !_seekable || offset < 0 || offset > _size) {
 			return int64(-1);
 		}
 		return (_offset = offset);
@@ -322,12 +322,14 @@ void File::Context::start(StartOptions options) {
 	if (unroll()) {
 		return;
 	}
+	_seekable = options.seekable;
 	auto format = unlocked([&] {
 		return FFmpeg::MakeFormatPointer(
 			static_cast<void*>(this),
 			&Context::Read,
 			nullptr,
-			options.seekable ? &Context::Seek : nullptr);
+			&Context::Seek,
+			{ .seekable = options.seekable });
 	});
 	if (unroll()) {
 		return;
