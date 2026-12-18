@@ -42,6 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_media_types.h"
 #include "data/data_message_reactions.h"
 #include "data/data_peer_values.h"
+#include "data/data_premium_limits.h"
 #include "data/data_saved_messages.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_send_action.h"
@@ -6800,9 +6801,16 @@ void InnerWidget::setupShortcuts() {
 					? (filtersCount - 1)
 					: std::clamp(index, 0, filtersCount - 1);
 				request->check(command) && request->handle([=] {
-					if (select <= filtersCount) {
-						_controller->setActiveChatsFilter(
-							filters->lookupId(select));
+					const auto id = filters->lookupId(select);
+					const auto &list = filters->list();
+					const auto position = int(ranges::find(
+						list,
+						id,
+						&Data::ChatFilter::id
+					) - begin(list));
+					const auto limits = Data::PremiumLimits(&session());
+					if (!id || position <= limits.dialogFiltersCurrent()) {
+						_controller->setActiveChatsFilter(id);
 					}
 					return true;
 				});
