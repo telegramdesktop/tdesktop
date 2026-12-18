@@ -134,11 +134,15 @@ constexpr auto kReadableCodeColumns = 16;
 	return false;
 }
 
+[[nodiscard]] bool IsBodyTextBlock(const PreparedBlock &prepared) {
+	return (prepared.kind == PreparedBlockKind::Paragraph
+			|| prepared.kind == PreparedBlockKind::Heading)
+		&& !prepared.supplementary
+		&& !prepared.footer;
+}
+
 [[nodiscard]] bool KeepLeadingBreaks(const PreparedBlock &prepared) {
-	if ((prepared.kind != PreparedBlockKind::Paragraph
-			&& prepared.kind != PreparedBlockKind::Heading)
-		|| prepared.supplementary
-		|| prepared.footer) {
+	if (!IsBodyTextBlock(prepared)) {
 		return false;
 	}
 	const auto &text = prepared.text.text;
@@ -3630,7 +3634,10 @@ LaidOutBlock LayoutGroupedMediaBlock(
 		: block->leaf;
 	const auto lines = displayLeaf.countLinesGeometry(block->textWidth);
 	auto naturalHeight = LeafHeight(displayLeaf, textStyle, block->textWidth);
-	if (context.editMode) {
+	if (context.editMode
+		|| (context.blockFollows
+			&& IsBodyTextBlock(prepared)
+			&& !block->leaf.isEmpty())) {
 		const auto &text = prepared.text.text;
 		for (auto i = text.size(); i && text[i - 1].isSpace(); --i) {
 			if (text[i - 1] == QChar::LineFeed) {

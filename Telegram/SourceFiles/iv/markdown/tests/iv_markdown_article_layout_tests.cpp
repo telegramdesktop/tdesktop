@@ -588,18 +588,38 @@ void ExpectRecount(
 		u"heading soft break"_q,
 		MakePage({
 			std::move(heading),
-			ParagraphBlock(u"1. Following paragraph"_q),
+			ParagraphBlock(u"1. Following paragraph\n\n"_q),
 		}),
 		600);
 	if (run && run->blocks.size() == 2) {
-		const auto line = run->blocks.front().textRect.height();
-		const auto next = run->blocks.back().outer.y();
-		run->content.editMode = true;
-		expect.flag(u"editable recount"_q, LayoutRetained(*run, 600), true);
+		const auto line = TextLineHeight(st::defaultMarkdown.body);
+		const auto height = 2 * TextLineHeight(st::defaultMarkdown.heading1);
+		const auto top = height + st::defaultMarkdown.blockSkips.paragraph;
 		expect.number(
-			u"following paragraph top"_q,
+			u"displayed heading height"_q,
+			run->blocks.front().textRect.height(),
+			height);
+		expect.number(
+			u"displayed paragraph top"_q,
 			run->blocks.back().outer.y(),
-			next + line);
+			top);
+		expect.number(
+			u"displayed paragraph height"_q,
+			run->blocks.back().textRect.height(),
+			line);
+		run->content.editMode = true;
+		const auto retained = LayoutRetained(*run, 600);
+		expect.flag(u"editable recount"_q, retained, true);
+		if (retained) {
+			expect.number(
+				u"editable paragraph top"_q,
+				run->blocks.back().outer.y(),
+				top);
+			expect.number(
+				u"editable paragraph height"_q,
+				run->blocks.back().textRect.height(),
+				3 * line);
+		}
 	} else {
 		expect.flag(u"two blocks"_q, false, true);
 	}
