@@ -32,6 +32,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_helpers.h" // NewMessageFlags.
+#include "lang/lang_keys.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
@@ -40,6 +41,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/localimageloader.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/text/text_entity.h" // TextWithEntities.
+#include "ui/toast/toast.h"
 #include "ui/item_text_options.h" // Ui::ItemTextOptions.
 
 namespace Api {
@@ -735,16 +737,30 @@ void SendSecretText(
 	TextUtilities::PrepareForSending(text, flags);
 	const auto reply = message.action.replyTo.messageId;
 	const auto replyTo = (reply.peer == peer->id) ? reply.msg : MsgId();
-	const auto bytes = size_t(text.text.size()) * sizeof(QChar);
-	const auto accepted = session.secretChats().enqueue(
-		[
+	auto bytes = size_t(text.text.size() + message.textWithTags.text.size())
+		* sizeof(QChar);
+	for (const auto &tag : message.textWithTags.tags) {
+		bytes += sizeof(tag) + size_t(tag.id.size()) * sizeof(QChar);
+	}
+	for (const auto &entity : text.entities) {
+		bytes += sizeof(entity)
+			+ size_t(entity.data().size()) * sizeof(QChar);
+	}
+	const auto report = [finished = std::move(finished)](bool sent) {
+		if (finished) {
+			finished(sent);
+		} else if (!sent) {
+			Ui::Toast::Show(tr::lng_secret_message_not_saved(tr::now));
+		}
+	};
+	auto submit = [
 		peer,
 		history,
 		text = std::move(text),
 		replyTo,
 		draft = message.textWithTags,
 		clear = message.action.clearDraft,
-		finished
+		report
 	]() mutable -> SecretChats::Task<> {
 		const auto sent = co_await peer->session().secretChats().sendText(
 			peer,
@@ -758,13 +774,12 @@ void SendSecretText(
 				history->clearLocalDraft(MsgId(), PeerId());
 			}
 		}
-		if (finished) {
-			finished(sent);
-		}
-	},
-		bytes);
-	if (!accepted && finished) {
-		finished(false);
+		report(sent);
+	};
+	auto &chats = session.secretChats();
+	if (!chats.enqueue(submit, bytes)
+		&& !chats.postControl(std::move(submit), bytes)) {
+		report(false);
 	}
 }
 

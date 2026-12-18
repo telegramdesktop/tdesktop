@@ -128,7 +128,7 @@ public:
 	Task<> sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info);
 	Task<> failUploadedFile(int64 msgId);
 	void retainUpload(int64 msgId, const Api::RemoteFileInfo *info);
-	Task<> sendSticker(
+	[[nodiscard]] Task<bool> sendSticker(
 		not_null<DocumentData*> document,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		MsgId replyTo);

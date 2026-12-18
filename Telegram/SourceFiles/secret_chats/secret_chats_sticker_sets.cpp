@@ -10,11 +10,13 @@
 #include "data/data_session.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_media.h"
 #include "storage/download_manager_mtproto.h"
+#include "ui/toast/toast.h"
 
 namespace SecretChats {
 namespace {
@@ -191,11 +193,16 @@ void StickerSets::send(
 			? BuildExternalDocument(original, name)
 			: BuildExternalDocument(document, name);
 		if (media) {
-			live->post([=]() -> Task<> {
-				if (live->state().state == State::Ready) {
-					co_await live->sendSticker(document, *media, replyTo);
+			const auto fail = [] {
+				Ui::Toast::Show(tr::lng_secret_message_not_saved(tr::now));
+			};
+			if (!live->post([=]() -> Task<> {
+				if (!co_await live->sendSticker(document, *media, replyTo)) {
+					fail();
 				}
-			});
+			})) {
+				fail();
+			}
 		}
 	};
 	const auto sticker = document->sticker();

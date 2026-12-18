@@ -695,15 +695,14 @@ Task<bool> Chat::sendTextPart(const TextWithEntities &text, MsgId replyTo) {
 	co_return true;
 }
 
-Task<> Chat::sendSticker(
+Task<bool> Chat::sendSticker(
 		not_null<DocumentData*> document,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		MsgId replyTo) {
-	if (_state.state == State::Ready) {
-		co_await commitProtocolState([&] {
+	co_return _state.state == State::Ready
+		&& co_await commitProtocolState([&] {
 			return enqueueSticker(document, media, replyTo);
 		});
-	}
 }
 
 Task<bool> Chat::enqueueSticker(
