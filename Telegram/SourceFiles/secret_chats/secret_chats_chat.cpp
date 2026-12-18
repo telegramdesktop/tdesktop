@@ -1973,25 +1973,6 @@ Task<bool> Chat::applyInboundAction(
 	co_return true;
 }
 
-Task<> Chat::readHistory(TimeId observed) {
-	if (!observed) {
-		observed = base::unixtime::now();
-	}
-	const auto heads = co_await queryHeads({
-		.filter = HeadFilter::Inbound,
-		.limit = 1,
-		.newestFirst = true,
-	});
-	if (heads && !heads->empty()) {
-		const auto &record = heads->front();
-		co_await readUpToDate(record.date, MsgId(record.msgId), observed);
-	}
-}
-
-Task<> Chat::readHistoryTill(TimeId date, MsgId till, TimeId observed) {
-	co_await readUpToDate(date, till, observed);
-}
-
 void Chat::scrubRecordMedia(const HistoryRecord &record) {
 	auto &data = session().data();
 	const auto cache = data.secretChatCache(id(), false);

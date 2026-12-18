@@ -10,7 +10,10 @@
 
 namespace SecretChats {
 
-void Chat::requestReadTill(TimeId date, MsgId till, TimeId observed) {
+void Chat::requestReadTill(
+		std::optional<TimeId> date,
+		MsgId till,
+		TimeId observed) {
 	if (!_pendingReadMarks.empty()) {
 		const auto [last, mark] = _pendingReadMarks.back();
 		if (last >= till.bare) {
@@ -32,12 +35,30 @@ Task<> Chat::drainReadMarks() {
 	_readingMarks = true;
 	constexpr auto kMaxPerPass = 16;
 	for (auto i = 0; i != kMaxPerPass && !_pendingReadMarks.empty(); ++i) {
-		const auto [till, mark] = _pendingReadMarks.front();
-		co_await readHistoryTill(mark.date, MsgId(till), mark.observed);
+		const auto [bound, mark] = _pendingReadMarks.front();
+		auto till = bound;
+		auto date = mark.date;
+		if (!date) {
+			const auto heads = co_await queryHeads({
+				.filter = HeadFilter::Inbound,
+				.last = bound,
+				.limit = 1,
+				.newestFirst = true,
+			});
+			if (!heads) {
+				break;
+			} else if (heads->empty()) {
+				_pendingReadMarks.remove(bound);
+				continue;
+			}
+			till = heads->front().msgId;
+			date = heads->front().date;
+		}
+		co_await readUpToDate(*date, MsgId(till), mark.observed);
 		if (_state.inboxReadTillId < till) {
 			break;
 		}
-		_pendingReadMarks.remove(till);
+		_pendingReadMarks.remove(bound);
 	}
 	_readingMarks = false;
 	if (!_pendingReadMarks.empty()) {

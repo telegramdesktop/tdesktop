@@ -150,9 +150,10 @@ public:
 		const EnvelopeFile &file,
 		std::optional<int32> liveQts = {});
 
-	Task<> readHistory(TimeId observed = 0);
-	void requestReadTill(TimeId date, MsgId till, TimeId observed);
-	Task<> readHistoryTill(TimeId date, MsgId till, TimeId observed);
+	void requestReadTill(
+		std::optional<TimeId> date,
+		MsgId till,
+		TimeId observed);
 	Task<Data::MessagesSlice> materializeAround(
 		MsgId around, int before, int after, Fn<bool()> valid = nullptr);
 	[[nodiscard]] Task<WindowBounds> materializedWindow() const;

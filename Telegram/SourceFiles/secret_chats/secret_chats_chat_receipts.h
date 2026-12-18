@@ -7,7 +7,7 @@
 namespace SecretChats {
 
 struct ReadMark {
-	TimeId date = 0;
+	std::optional<TimeId> date;
 	TimeId observed = 0;
 };
 

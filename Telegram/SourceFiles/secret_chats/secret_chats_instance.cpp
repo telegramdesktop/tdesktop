@@ -661,11 +661,13 @@ Task<> Instance::handleUpdate(
 	}
 }
 
-Task<> Instance::readHistory(
-		not_null<SecretChatData*> peer,
-		TimeId observed) {
-	if (const auto chat = chatByRawId(peer->rawId())) {
-		co_await chat->readHistory(observed);
+void Instance::readHistory(not_null<SecretChatData*> peer) {
+	const auto chat = chatByRawId(peer->rawId());
+	if (chat && chat->state().lastMsgId > 0) {
+		chat->requestReadTill(
+			std::nullopt,
+			MsgId(chat->state().lastMsgId),
+			base::unixtime::now());
 	}
 }
 

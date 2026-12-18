@@ -190,12 +190,7 @@ void Histories::clearAll() {
 void Histories::readInbox(not_null<History*> history) {
 	DEBUG_LOG(("Reading: readInbox called."));
 	if (const auto secret = history->peer->asSecretChat()) {
-		const auto observed = base::unixtime::now();
-		secret->session().secretChats().post([=] {
-			return secret->session().secretChats().readHistory(
-				secret,
-				observed);
-		});
+		secret->session().secretChats().readHistory(secret);
 		return;
 	} else if (history->lastServerMessageKnown()) {
 		const auto last = history->lastServerMessage();

@@ -161,9 +161,7 @@ public:
 	Task<bool> clearHistory(not_null<SecretChatData*> peer, bool revoke);
 	Task<> setTTL(not_null<SecretChatData*> peer, int32 ttl);
 
-	Task<> readHistory(
-		not_null<SecretChatData*> peer,
-		TimeId observed = 0);
+	void readHistory(not_null<SecretChatData*> peer);
 	void readHistoryTill(
 		not_null<SecretChatData*> peer,
 		not_null<HistoryItem*> till);
