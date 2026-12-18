@@ -123,7 +123,7 @@ namespace {
 
 constexpr auto kQuitPreventTimeoutMs = crl::time(1500);
 constexpr auto kAutoLockTimeoutLateMs = crl::time(3000);
-constexpr auto kClearEmojiImageSourceTimeout = 10 * crl::time(1000);
+constexpr auto kClearEmojiImageSourceTimeout = 60 * crl::time(1000);
 
 LaunchState GlobalLaunchState/* = LaunchState::Running*/;
 
@@ -701,10 +701,9 @@ void Application::activate() {
 
 auto Application::prepareEmojiSourceImages()
 -> std::shared_ptr<Ui::Emoji::UniversalImages> {
+	// The loader keeps its own copy of the source images: it loads them on
+	// demand and frees them when large emoji were not prepared for a while.
 	const auto &images = Ui::Emoji::SourceImages();
-	if (settings().largeEmoji()) {
-		return images;
-	}
 	Ui::Emoji::ClearSourceImages(images);
 	return std::make_shared<Ui::Emoji::UniversalImages>(images->id());
 }
@@ -1006,21 +1005,17 @@ void Application::startLocalStorage() {
 
 void Application::startEmojiImageLoader() {
 	_emojiImageLoader.with([
-		source = prepareEmojiSourceImages(),
-		large = settings().largeEmoji()
+		source = prepareEmojiSourceImages()
 	](Stickers::EmojiImageLoader &loader) mutable {
-		loader.init(std::move(source), large);
+		loader.init(std::move(source), [] {
+			crl::on_main([] {
+				if (IsAppLaunched()) {
+					App()._clearEmojiImageLoaderTimer.callOnce(
+						kClearEmojiImageSourceTimeout);
+				}
+			});
+		});
 	});
-
-	settings().largeEmojiChanges(
-	) | rpl::on_next([=](bool large) {
-		if (large) {
-			_clearEmojiImageLoaderTimer.cancel();
-		} else {
-			_clearEmojiImageLoaderTimer.callOnce(
-				kClearEmojiImageSourceTimeout);
-		}
-	}, _lifetime);
 
 	Ui::Emoji::Updated(
 	) | rpl::on_next([=] {
