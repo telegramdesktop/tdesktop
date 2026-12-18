@@ -34,6 +34,7 @@ QString filedialogNextFilename(
 namespace File {
 
 [[nodiscard]] bool IsUrlSchemeAllowed(const QString &scheme);
+[[nodiscard]] bool IsExternalAppUrlAllowed(const QUrl &url);
 void ShowUnsupportedUrl();
 
 enum class LaunchMode {
@@ -45,6 +46,7 @@ enum class LaunchMode {
 void OpenUrl(const QString &url);
 // Only for a url that has just got our own auto-login token.
 void OpenUrlWithOwnAutoLogin(const QString &url);
+void OpenExternalAppUrl(const QUrl &url);
 void OpenEmailLink(const QString &email);
 void OpenWith(const QString &filepath, Fn<void()> fallback);
 void Launch(const QString &filepath, LaunchMode mode = LaunchMode::Default);
