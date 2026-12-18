@@ -79,10 +79,20 @@ bool DeferReceipt(
 		TimeId maxDate,
 		TimeId readAt) {
 	const auto schedule = receipts.empty();
-	const auto [i, added] = receipts.emplace(maxDate, readAt);
-	if (!added) {
-		i->second = std::min(i->second, readAt);
+	auto next = receipts.lower_bound(maxDate);
+	if (next != end(receipts) && next->second <= readAt) {
+		return false;
 	}
+	if (next == end(receipts) || next->first != maxDate) {
+		next = receipts.emplace(maxDate, readAt).first;
+	} else {
+		next->second = readAt;
+	}
+	auto first = next;
+	while (first != begin(receipts) && std::prev(first)->second >= readAt) {
+		--first;
+	}
+	receipts.erase(first, next);
 	return schedule;
 }
 

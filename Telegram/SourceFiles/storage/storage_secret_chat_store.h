@@ -146,6 +146,13 @@ public:
 	[[nodiscard]] std::optional<int> countSecretChatHeads(
 		SecretChatId id,
 		details::SecretChatDatabase::HeadQuery query);
+	[[nodiscard]] bool deferDeadlines(
+		SecretChatId id,
+		const std::vector<details::SecretChatPendingDeadline> &pending);
+	[[nodiscard]] std::optional<TimeId> applyDeferredDeadline(
+		SecretChatId id,
+		int64 msgId,
+		uint64 randomId);
 	[[nodiscard]] bool writeSecretChatHead(
 		SecretChatId id,
 		int64 msgId,

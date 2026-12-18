@@ -125,9 +125,9 @@ void Instance::postUpdate(const MTPUpdate &update) {
 	case mtpc_updateEncryptedMessagesRead:
 		if (!postControl(submit, 128)) {
 			const auto &data = update.c_updateEncryptedMessagesRead();
-			if (const auto chat = chatByRawId(data.vchat_id().v)) {
-				chat->deferReceipt(data.vmax_date().v, observed);
-			} else if (!enqueue(submit, 128)) {
+			const auto chat = chatByRawId(data.vchat_id().v);
+			if ((!chat || !chat->deferReceipt(data.vmax_date().v, observed))
+				&& !enqueue(submit, 128)) {
 				requestResync();
 			}
 		}

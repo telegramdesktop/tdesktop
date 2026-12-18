@@ -234,6 +234,12 @@ Task<> Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 			record->file = *file;
 		}
 	}
+	const auto head = cachedHead(msgId);
+	const auto checkDeadline = !op->service
+		&& msgId > 0
+		&& !rejectedFile
+		&& (!head || head->ttl > 0);
+	auto when = std::optional<TimeId>();
 	const auto committed = (!rewrite || record)
 		&& co_await session().local().secretChatTransaction([&]()
 			-> Task<bool> {
@@ -244,8 +250,17 @@ Task<> Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 				{ msgId })) {
 				co_return false;
 			}
-			co_return (!record || co_await writeRecord(*record, true))
-				&& (retire ? co_await outboxLogRemove(randomId)
+			if (record && !co_await writeRecord(*record, true)) {
+				co_return false;
+			}
+			if (checkDeadline) {
+				when = co_await session().local()
+					.applyDeferredSecretChatDeadline(id(), msgId, randomId);
+				if (!when) {
+					co_return false;
+				}
+			}
+			co_return (retire ? co_await outboxLogRemove(randomId)
 					: co_await outboxLogUpdate(**staged))
 				&& co_await _owner->saveState(state);
 		});
@@ -264,6 +279,9 @@ Task<> Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 	}
 	if (record) {
 		std::swap(_history[index], *record);
+	}
+	if (when && *when) {
+		co_await publishDeadlines({ { msgId, *when } });
 	}
 	publishSent(msgId, randomId, file.has_value());
 }

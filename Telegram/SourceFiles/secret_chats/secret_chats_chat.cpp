@@ -2195,6 +2195,7 @@ Task<bool> Chat::commitContentRead(
 		const QVector<MTPlong> &randomIds) {
 	const auto now = base::unixtime::now();
 	auto deadlines = base::flat_map<int64, TimeId>();
+	auto pending = PendingDeadlines();
 	const auto wanted = Deletion::UniqueRandomIds(randomIds);
 	auto left = std::span<const uint64>(wanted);
 	while (!left.empty()) {
@@ -2223,11 +2224,15 @@ Task<bool> Chat::commitContentRead(
 					|| !matched.emplace(id).second) {
 					continue;
 				}
-				if (Ttl::CanStart(record)
-					&& OutboxSendStatus(_state, record) == MessageFlag()) {
-					const auto deadline = Ttl::Deadline(record, now);
-					deadlines.emplace(record.msgId, deadline);
-					(void)cacheHead(record);
+				if (Ttl::CanStart(record)) {
+					addOutboundDeadline(
+						record,
+						Ttl::Deadline(record, now),
+						deadlines,
+						pending);
+					if (deadlines.contains(record.msgId)) {
+						(void)cacheHead(record);
+					}
 				}
 			}
 			if (records->size() < Ttl::kContentReadPage) {
@@ -2240,7 +2245,10 @@ Task<bool> Chat::commitContentRead(
 		message,
 		nullptr,
 		[&]() -> Task<bool> {
-			co_return co_await writeDeadlines(deadlines);
+			co_return co_await writeDeadlines(deadlines)
+				&& co_await session().local().deferSecretChatDeadlines(
+					id(),
+					std::move(pending));
 		})) {
 		co_return false;
 	}
@@ -2287,7 +2295,6 @@ Task<> Chat::readUpToDate(TimeId maxDate, MsgId tillId, TimeId observed) {
 			complete = co_await collectReadDeadlines(
 				*heads,
 				now,
-				false,
 				deadlines);
 			if (!complete) {
 				break;

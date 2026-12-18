@@ -439,6 +439,7 @@ bool Store::clearSecretChatHistory(SecretChatId id) {
 		&& db->transaction([&] {
 		return db->erase(id.bare, Collection::Account, 3)
 			&& db->erase(id.bare, Collection::Account, 1)
+			&& db->clear(id.bare, Collection::PendingDeadline)
 			&& db->clear(id.bare, Collection::RecordKey)
 			&& db->clear(id.bare, Collection::Head)
 			&& db->clear(id.bare, Collection::Payload)
@@ -549,7 +550,10 @@ bool Store::writeSecretChatOutbox(
 	case Type::Remove:
 		return db->erase(id.bare, Collection::Outbox, op.key);
 	case Type::Clear:
-		return db->clear(id.bare, Collection::Outbox);
+		return db->transaction([&] {
+			return db->clear(id.bare, Collection::PendingDeadline)
+				&& db->clear(id.bare, Collection::Outbox);
+		});
 	default:
 		return false;
 	}
@@ -653,6 +657,7 @@ bool Store::removeSecretChatHistoryRecords(
 				return false;
 			}
 			for (const auto kind : {
+				Kind::PendingDeadline,
 				Kind::RecordKey,
 				Kind::Payload,
 				Kind::Head

@@ -28,6 +28,7 @@ public:
 		PeerDeletion,
 		PendingDeletion = 12,
 		Draft,
+		PendingDeadline = 14,
 	};
 	struct Record {
 		qint64 id = 0;

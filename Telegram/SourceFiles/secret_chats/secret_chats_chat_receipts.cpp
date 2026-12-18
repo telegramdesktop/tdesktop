@@ -45,18 +45,30 @@ Task<> Chat::drainReadMarks() {
 	}
 }
 
-void Chat::deferReceipt(TimeId maxDate, TimeId readAt) {
+bool Chat::deferReceipt(TimeId maxDate, TimeId readAt) {
 	if (Ttl::DeferReceipt(_pendingReadReceipts, maxDate, readAt)) {
 		_owner->scheduleChatStorageRetry(id());
 	}
+	if (_pendingReadReceipts.size() > Storage::SecretChatQueue::kMaxJobs) {
+		_pendingReadReceipts.remove(maxDate);
+		return false;
+	}
+	return true;
 }
 
 Task<> Chat::applyMessagesRead(TimeId maxDate, TimeId readAt) {
 	if (!_pendingReadReceipts.empty()) {
-		deferReceipt(maxDate, readAt);
+		const auto queued = deferReceipt(maxDate, readAt);
 		co_await retryReceipts();
-	} else if (!co_await writeReceipt(maxDate, readAt)) {
-		deferReceipt(maxDate, readAt);
+		if (queued) {
+			co_return;
+		}
+	}
+	if (!_pendingReadReceipts.empty()
+		|| !co_await writeReceipt(maxDate, readAt)) {
+		if (!deferReceipt(maxDate, readAt)) {
+			_owner->requestResync();
+		}
 	}
 }
 
@@ -78,6 +90,26 @@ Task<> Chat::retryReceipts() {
 	}
 }
 
+void Chat::addOutboundDeadline(
+		const HistoryRecord &record,
+		TimeId when,
+		base::flat_map<int64, TimeId> &deadlines,
+		PendingDeadlines &pending) {
+	if (record.sendFailed || !record.out) {
+		return;
+	}
+	const auto op = opByRandomId(record.randomId);
+	if (op && !op->sent) {
+		if (!op->service
+			&& op->msgId == record.msgId
+			&& _state.state == State::Ready) {
+			pending.push_back({ record.msgId, record.randomId, when });
+		}
+	} else if (!record.fileMissing) {
+		deadlines.emplace(record.msgId, when);
+	}
+}
+
 Task<bool> Chat::writeReceipt(TimeId maxDate, TimeId readAt) {
 	const auto latest = co_await queryHeads({
 		.filter = HeadFilter::Outbound,
@@ -88,6 +120,7 @@ Task<bool> Chat::writeReceipt(TimeId maxDate, TimeId readAt) {
 	const auto readTillId = (latest && !latest->empty())
 		? latest->front().msgId : int64(0);
 	auto deadlines = base::flat_map<int64, TimeId>();
+	auto pending = PendingDeadlines();
 	auto complete = latest.has_value();
 	auto first = int64(1);
 	while (complete) {
@@ -107,15 +140,15 @@ Task<bool> Chat::writeReceipt(TimeId maxDate, TimeId readAt) {
 		complete = co_await collectReadDeadlines(
 			*candidates,
 			readAt,
-			true,
-			deadlines);
+			deadlines,
+			&pending);
 		if (!complete) {
 			break;
 		}
 		first = pageLast + 1;
 	}
 	const auto advanced = (readTillId > _state.outboxReadTillId);
-	if (complete && !advanced && deadlines.empty()) {
+	if (complete && !advanced && deadlines.empty() && pending.empty()) {
 		co_return true;
 	}
 	auto state = _state;
@@ -125,6 +158,9 @@ Task<bool> Chat::writeReceipt(TimeId maxDate, TimeId readAt) {
 		|| !co_await session().local().secretChatTransaction([&]()
 			-> Task<bool> {
 		co_return co_await writeDeadlines(deadlines)
+			&& co_await session().local().deferSecretChatDeadlines(
+				id(),
+				std::move(pending))
 			&& co_await _owner->saveState(state);
 	})) {
 		co_return false;

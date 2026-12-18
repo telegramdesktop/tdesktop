@@ -193,7 +193,7 @@ public:
 	}
 
 	Task<> applyMessagesRead(TimeId maxDate, TimeId readAt);
-	void deferReceipt(TimeId maxDate, TimeId readAt);
+	[[nodiscard]] bool deferReceipt(TimeId maxDate, TimeId readAt);
 
 	using SearchResult = Storage::details::SecretChatDatabase::SearchPage;
 	[[nodiscard]] Task<SearchResult> searchLocal(
@@ -440,11 +440,18 @@ private:
 	void applyPayloads(
 		const std::vector<int> &indexes,
 		const std::vector<QByteArray> &payloads);
+	using PendingDeadlines
+		= std::vector<Storage::details::SecretChatPendingDeadline>;
+	void addOutboundDeadline(
+		const HistoryRecord &record,
+		TimeId when,
+		base::flat_map<int64, TimeId> &deadlines,
+		PendingDeadlines &pending);
 	[[nodiscard]] Task<bool> collectReadDeadlines(
 		const std::vector<HistoryRecord> &heads,
 		TimeId readAt,
-		bool outbound,
-		base::flat_map<int64, TimeId> &deadlines);
+		base::flat_map<int64, TimeId> &deadlines,
+		PendingDeadlines *pending = nullptr);
 
 	void invalidateSearchCache();
 	void unloadPayloadAt(int index);

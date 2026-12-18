@@ -158,8 +158,16 @@ Task<> Chat::failOutgoing(uint64 randomId) {
 		co_return co_await session().local().secretChatTransaction(
 			[&]()
 			-> Task<bool> {
-			co_return co_await rewrite()
-				&& (!mark || co_await writeHead(*head));
+			if (!co_await rewrite() || (mark && !co_await writeHead(*head))) {
+				co_return false;
+			}
+			co_return !mark
+				|| !head->ttl
+				|| (co_await session().local()
+					.applyDeferredSecretChatDeadline(
+						id(),
+						msgId,
+						randomId)).has_value();
 		},
 			&retryable);
 	};

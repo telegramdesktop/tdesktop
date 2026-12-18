@@ -364,6 +364,13 @@ public:
 	[[nodiscard]] auto secretChatDeadlines() const {
 		return _secretChatDeadlines.events();
 	}
+	[[nodiscard]] SecretTask<bool> deferSecretChatDeadlines(
+		SecretChatId id,
+		std::vector<details::SecretChatPendingDeadline> pending);
+	[[nodiscard]] auto applyDeferredSecretChatDeadline(
+		SecretChatId id,
+		int64 msgId,
+		uint64 randomId) -> SecretTask<std::optional<TimeId>>;
 	[[nodiscard]] SecretTask<bool> writeSecretChatHead(
 		SecretChatId id,
 		int64 msgId,

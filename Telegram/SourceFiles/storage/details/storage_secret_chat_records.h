@@ -6,6 +6,12 @@
 
 namespace Storage::details {
 
+struct SecretChatPendingDeadline {
+	int64 msgId = 0;
+	uint64 randomId = 0;
+	TimeId deadline = 0;
+};
+
 struct SecretChatLogOp {
 	enum class Type : qint32 {
 		Append = 1,

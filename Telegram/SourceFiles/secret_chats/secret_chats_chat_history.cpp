@@ -17,7 +17,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_lifetime.h"
 #include "secret_chats/secret_chats_media_tl.h"
-#include "secret_chats/secret_chats_outbox_revoke.h"
 #include "storage/details/storage_secret_chat_log.h"
 #include "storage/storage_account.h"
 
@@ -312,14 +311,17 @@ void Chat::applyPayloads(
 Task<bool> Chat::collectReadDeadlines(
 		const std::vector<HistoryRecord> &heads,
 		TimeId readAt,
-		bool outbound,
-		base::flat_map<int64, TimeId> &deadlines) {
+		base::flat_map<int64, TimeId> &deadlines,
+		PendingDeadlines *pending) {
 	const auto append = [&](const HistoryRecord &record) {
-		if (const auto deadline = Ttl::ReadDeadline(
-				record,
-				readAt,
-				outbound)) {
-			deadlines.emplace(record.msgId, *deadline);
+		const auto when = Ttl::ReadDeadline(
+			record,
+			readAt,
+			pending != nullptr);
+		if (when && pending) {
+			addOutboundDeadline(record, *when, deadlines, *pending);
+		} else if (when) {
+			deadlines.emplace(record.msgId, *when);
 		}
 	};
 	auto requests = std::vector<std::pair<
@@ -330,7 +332,7 @@ Task<bool> Chat::collectReadDeadlines(
 	wanted.reserve(heads.size());
 	for (auto i = 0; i != int(heads.size()); ++i) {
 		const auto &head = heads[i];
-		if (outbound && OutboxSendStatus(_state, head) != MessageFlag()) {
+		if (pending && head.sendFailed) {
 			continue;
 		}
 		if (const auto cached = cachedHead(head.msgId)) {

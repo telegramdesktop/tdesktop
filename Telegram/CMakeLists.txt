@@ -2590,6 +2590,8 @@ PRIVATE
     storage/storage_account_secret_chat_delete.h
     storage/storage_account_secret_chat_history.cpp
     storage/storage_account_secret_chat_history.h
+    storage/storage_account_secret_chat_receipts.cpp
+    storage/storage_account_secret_chat_receipts.h
     storage/storage_cloud_blob.cpp
     storage/storage_cloud_blob.h
     storage/storage_domain.cpp

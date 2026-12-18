@@ -959,11 +959,13 @@ bool SecretChatDatabase::eraseHistoryPage(
 			|| !eraseSearchRows(chat, ids)) {
 			return false;
 		}
+		static_assert(int(Collection::PendingDeadline) == 14);
 		auto records = PrepareMessagePage(
 			_handle,
 			chat,
 			ids,
-			"DELETE FROM records WHERE chat=?1 AND kind IN (3,4,5) AND id IN "
+			"DELETE FROM records WHERE chat=?1 "
+			"AND kind IN (3,4,5,14) AND id IN "
 				+ MessagePlaceholders(ids.size()));
 		return records && write(records.get());
 	});
