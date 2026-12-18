@@ -87,6 +87,7 @@ public:
 	[[nodiscard]] bool postControl(FnMut<Task<>()> action, size_t bytes = 0);
 	[[nodiscard]] bool postDifference(FnMut<Task<>()> action, size_t bytes);
 	void postUpdate(const MTPUpdate &update);
+	void observeReceipts(const MTPUpdates &updates);
 	[[nodiscard]] uint64 recoveryRevision() const;
 	Task<> finishRecovery(uint64 revision);
 	Task<> processUpdate(const MTPUpdate &update, TimeId observed);
@@ -359,6 +360,7 @@ private:
 	uint64 _recoveryRevision = 0;
 	int32 _recoveryQts = -1;
 	base::flat_map<int32, bool> _recoveryDiscards;
+	[[nodiscard]] bool delayDiscard(int32 raw, bool revoke);
 	void requestResync(int32 qts = -1);
 	void recoverUpdates();
 	void retainUpdate(const MTPDupdateNewEncryptedMessage &data);

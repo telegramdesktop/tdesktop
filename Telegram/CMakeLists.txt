@@ -2321,6 +2321,8 @@ PRIVATE
     secret_chats/secret_chats_chat_outbox.h
     secret_chats/secret_chats_outbox_revoke.cpp
     secret_chats/secret_chats_outbox_revoke.h
+    secret_chats/secret_chats_chat_receipts.cpp
+    secret_chats/secret_chats_chat_receipts.h
     secret_chats/secret_chats_chat_rekey.cpp
     secret_chats/secret_chats_chat_rekey.h
     secret_chats/secret_chats_protocol_transaction.cpp

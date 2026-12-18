@@ -639,6 +639,9 @@ Task<> Instance::handleUpdate(const MTPDupdateEncryption &data) {
 			&& (_started
 				|| _session->local().hasStoredSecretChat(
 					secretChatIdFromRawId(rawId)))) {
+			if (delayDiscard(rawId, data.is_history_deleted())) {
+				co_return;
+			}
 			co_await applyDifference(
 				{},
 				std::max(qts(), 0),

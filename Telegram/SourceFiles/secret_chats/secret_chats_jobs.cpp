@@ -99,7 +99,8 @@ void Instance::postUpdate(const MTPUpdate &update) {
 	case mtpc_updateEncryption: {
 		const auto &chat = update.c_updateEncryption().vchat();
 		const auto discard = (chat.type() == mtpc_encryptedChatDiscarded);
-		if ((!discard || !_resyncNeeded) && postControl(submit, 1024)) {
+		if ((!discard || !_resyncNeeded)
+			&& (postControl(submit, 1024) || enqueue(submit, 1024))) {
 			return;
 		}
 		if (discard) {
@@ -113,12 +114,37 @@ void Instance::postUpdate(const MTPUpdate &update) {
 		}
 		requestResync();
 	} break;
-	default:
-		if (!postControl(submit, 1024)) {
-			requestResync();
+	case mtpc_updateEncryptedMessagesRead:
+		if (!postControl(submit, 128)) {
+			const auto &data = update.c_updateEncryptedMessagesRead();
+			if (const auto chat = chatByRawId(data.vchat_id().v)) {
+				chat->deferReceipt(data.vmax_date().v, observed);
+			} else if (!enqueue(submit, 128)) {
+				requestResync();
+			}
 		}
 		break;
+	default: Unexpected("Secret chat update type.");
 	}
+}
+
+void Instance::observeReceipts(const MTPUpdates &updates) {
+	const auto inspect = [&](const MTPUpdate &entry) {
+		if (entry.type() == mtpc_updateEncryptedMessagesRead) {
+			postUpdate(entry);
+		}
+	};
+	updates.match([&](const MTPDupdates &data) {
+		for (const auto &entry : data.vupdates().v) {
+			inspect(entry);
+		}
+	}, [&](const MTPDupdatesCombined &data) {
+		for (const auto &entry : data.vupdates().v) {
+			inspect(entry);
+		}
+	}, [&](const MTPDupdateShort &data) {
+		inspect(data.vupdate());
+	}, [](const auto &) {});
 }
 
 Task<> Instance::processUpdate(const MTPUpdate &update, TimeId observed) {
@@ -155,9 +181,24 @@ uint64 Instance::recoveryRevision() const {
 	return _resyncNeeded ? _recoveryRevision : 0;
 }
 
+bool Instance::delayDiscard(int32 raw, bool revoke) {
+	if (!_resyncNeeded
+		&& !_inboundStorageRefused
+		&& _pendingMessages.empty()
+		&& !_refusedDifferenceDropped) {
+		return false;
+	}
+	_recoveryDiscards[raw] |= revoke;
+	requestResync(_refusedDifferenceQts);
+	return true;
+}
+
 void Instance::requestResync(int32 qts) {
 	if (_closing) {
 		return;
+	}
+	if (!_pendingMessages.empty()) {
+		qts = std::max(qts, _pendingMessages.back().first);
 	}
 	_recoveryQts = std::max(_recoveryQts, qts);
 	++_recoveryRevision;
@@ -194,6 +235,8 @@ Task<> Instance::finishRecovery(uint64 revision) {
 		|| revision != _recoveryRevision
 		|| _qts < _recoveryQts
 		|| _inboundStorageRefused
+		|| !_pendingMessages.empty()
+		|| _refusedDifferenceDropped
 		|| !updatesAllowed()) {
 		co_return;
 	}

@@ -1186,7 +1186,10 @@ void Updates::mtpUpdateReceived(const MTPUpdates &updates) {
 		|| HasForceLogoutNotification(updates)) {
 		applyUpdates(updates);
 	} else {
-		_updatesAfterSnapshot |= _applyingSnapshot;
+		if (_applyingSnapshot) {
+			_updatesAfterSnapshot = true;
+			session().secretChats().observeReceipts(updates);
+		}
 		applyGroupCallParticipantUpdates(updates);
 		if (_droppedBeforeState) {
 			rememberDroppedMessages(updates);

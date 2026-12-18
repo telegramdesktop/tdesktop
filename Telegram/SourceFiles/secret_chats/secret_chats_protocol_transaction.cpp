@@ -46,6 +46,10 @@ Task<bool> Chat::retryStorageOperations() {
 		co_await resume();
 		co_await scheduleTtlCheck();
 	}
+	const auto pendingReads = _pendingReadReceipts.size();
+	if (pendingReads) {
+		co_await retryReceipts();
+	}
 	const auto discard = std::exchange(_pendingDiscard, std::nullopt);
 	if (discard
 		&& !co_await applyDiscarded(
@@ -80,6 +84,7 @@ Task<bool> Chat::retryStorageOperations() {
 	const auto announced = co_await announceLayerIfNeeded();
 	const auto uploaded = co_await retryUploadedFiles();
 	co_return uploaded
+		|| _pendingReadReceipts.size() < pendingReads
 		|| announced
 		|| rekeyCommitted
 		|| discard.has_value()

@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_chat_history.h"
 #include "secret_chats/secret_chats_chat_media.h"
 #include "secret_chats/secret_chats_chat_metadata.h"
+#include "secret_chats/secret_chats_chat_receipts.h"
 #include "secret_chats/secret_chats_chat_window.h"
 #include "secret_chats/secret_chats_delete.h"
 #include "secret_chats/secret_chats_deletion.h"
@@ -188,6 +189,7 @@ public:
 	}
 
 	Task<> applyMessagesRead(TimeId maxDate, TimeId readAt);
+	void deferReceipt(TimeId maxDate, TimeId readAt);
 
 	using SearchResult = Storage::details::SecretChatDatabase::SearchPage;
 	[[nodiscard]] Task<SearchResult> searchLocal(
@@ -467,6 +469,8 @@ private:
 		const base::flat_map<int64,
 		TimeId> &deadlines);
 	Task<> publishDeadlines(const base::flat_map<int64, TimeId> &deadlines);
+	Task<> retryReceipts();
+	[[nodiscard]] Task<bool> writeReceipt(TimeId maxDate, TimeId readAt);
 	Task<> readUpToDate(TimeId maxDate, MsgId tillId, TimeId observed = 0);
 	Task<bool> requestResend(Resend::Range range);
 	Task<bool> serveResend(int32 startWire, int32 endWire);
@@ -501,7 +505,7 @@ private:
 	Task<> saveMetadata();
 	base::flat_set<Metadata> _metadataChanges;
 
-	base::flat_map<TimeId, TimeId> _pendingReadReceipts;
+	PendingReadReceipts _pendingReadReceipts;
 	base::flat_map<uint64, int> _sendRetries;
 	base::flat_map<uint64, base::flat_set<mtpRequestId>> _sendRequests;
 	Resend::Scheduler _resends;

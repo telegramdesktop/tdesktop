@@ -143,7 +143,9 @@ Task<> Instance::drainPendingMessages() {
 }
 
 Task<> Instance::applyClosedRpcError(not_null<Chat*> chat) {
-	if (_initialDifferenceComplete && !_resyncNeeded) {
+	if (delayDiscard(chat->rawId(), false)) {
+		co_return;
+	} else if (_initialDifferenceComplete) {
 		co_await chat->applyDiscarded(false);
 	} else {
 		_earlyClosedChats.emplace(chat->rawId());
@@ -814,15 +816,9 @@ Task<bool> Instance::retryDeferredInbound() {
 }
 
 void Instance::checkQtsGap() {
-	if (_inboundStorageRefused) {
-		_session->updates().getDifference();
-		return;
+	if (!_pendingMessages.empty() || _inboundStorageRefused) {
+		requestResync();
 	}
-	if (_pendingMessages.empty()) {
-		return;
-	}
-	_pendingMessages.clear();
-	_session->updates().getDifference();
 }
 
 Task<> Instance::sendReceivedQueue() {

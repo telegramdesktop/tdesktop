@@ -2314,6 +2314,7 @@ Task<> Chat::readUpToDate(TimeId maxDate, MsgId tillId, TimeId observed) {
 			for (const auto &view : block->messages) {
 				const auto item = view->data();
 				if (!item->out()
+					&& item->id.bare <= newTill
 					&& item->date() <= maxDate
 					&& item->unread(history)) {
 					item->markClientSideAsRead();
@@ -2333,83 +2334,6 @@ Task<> Chat::readUpToDate(TimeId maxDate, MsgId tillId, TimeId observed) {
 				inputChat(),
 				MTP_int(maxDate)
 			)).send();
-	}
-}
-
-Task<> Chat::applyMessagesRead(TimeId maxDate, TimeId readAt) {
-	const auto latest = co_await queryHeads({
-		.filter = HeadFilter::Outbound,
-		.maxDate = maxDate,
-		.limit = 1,
-		.newestFirst = true,
-	});
-	const auto readTillId = (latest && !latest->empty())
-		? latest->front().msgId : int64(0);
-	auto deadlines = base::flat_map<int64, TimeId>();
-	auto complete = latest.has_value();
-	auto first = int64(1);
-	while (complete) {
-		auto candidates = co_await queryHeads({
-			.filter = HeadFilter::OutboxTtl,
-			.first = first,
-			.maxDate = maxDate,
-			.limit = Ttl::kReadPage,
-		});
-		if (!candidates) {
-			complete = false;
-			break;
-		} else if (candidates->empty()) {
-			break;
-		}
-		const auto pageLast = candidates->back().msgId;
-		complete = co_await collectReadDeadlines(
-			*candidates,
-			readAt,
-			true,
-			deadlines);
-		if (!complete) {
-			break;
-		}
-		first = pageLast + 1;
-	}
-	const auto advanced = (readTillId > _state.outboxReadTillId);
-	if (complete && !advanced && deadlines.empty()) {
-		co_return;
-	}
-	auto state = _state;
-	const auto wipe = gsl::finally([&] { WipeState(state); });
-	state.outboxReadTillId = std::max(state.outboxReadTillId, readTillId);
-	if (!complete
-		|| !co_await session().local().secretChatTransaction([&]()
-			-> Task<bool> {
-		co_return co_await writeDeadlines(deadlines)
-			&& co_await _owner->saveState(state);
-	})) {
-		if (Ttl::DeferReceipt(_pendingReadReceipts, maxDate, readAt)) {
-			base::call_delayed(
-				1000,
-				[weak = base::make_weak(this)] {
-				if (weak) {
-					const auto receipts = base::take(
-						weak->_pendingReadReceipts);
-					for (const auto &[date, observed] :
-						receipts) {
-						weak->post([=] {
-							return weak->applyMessagesRead(date, observed);
-						});
-					}
-				}
-			});
-		}
-		co_return;
-	}
-	std::swap(_state, state);
-	co_await publishDeadlines(deadlines);
-	if (advanced) {
-		if (const auto history = session().data().historyLoaded(
-			_peer)) {
-			history->outboxRead(MsgId(readTillId));
-		}
 	}
 }
 
