@@ -1,6 +1,8 @@
 #include "storage/file_upload_prepare.h"
 
 #include "media/media_video_encode.h"
+#include "storage/file_download.h"
+#include "storage/file_upload_secret.h"
 #include "storage/localimageloader.h"
 
 #include <QtCore/QFile>
@@ -52,7 +54,9 @@ void PrepareSecretUploadContent(FilePrepareResult &file) {
 		kFileSizePremiumLimit,
 		[](float64) { return true; });
 	using Status = ArchiveWriteResult::Status;
-	file.transcodedTempPath = prepared.path;
+	if (!prepared.path.isEmpty()) {
+		file.temporaryPath = SecretFileUpload::Temporary(prepared.path);
+	}
 	if (prepared.status != Status::Done) {
 		file.filesize = (prepared.status == Status::TooLarge)
 			? prepared.size
@@ -69,6 +73,14 @@ void PrepareSecretUploadContent(FilePrepareResult &file) {
 		if (file.filesize <= 0 || file.filesize > kFileSizePremiumLimit) {
 			return;
 		}
+		if (file.filesize > kMaxFileInMemory) {
+			file.filepath = std::move(prepared.path);
+			file.content.clear();
+			file.videoSource.reset();
+			file.animationJob.reset();
+			file.archive.reset();
+			return;
+		}
 		prepared.bytes = output.readAll();
 		if (prepared.bytes.size() != file.filesize
 			|| output.error() != QFileDevice::NoError
@@ -76,7 +88,7 @@ void PrepareSecretUploadContent(FilePrepareResult &file) {
 			file.filesize = 0;
 			return;
 		}
-		file.transcodedTempPath.clear();
+		file.temporaryPath.reset();
 	}
 	file.content = std::move(prepared.bytes);
 	file.filesize = file.content.size();

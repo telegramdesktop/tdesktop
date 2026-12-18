@@ -30,60 +30,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_media.h"
-#include "secret_chats/secret_chats_send_retry.h"
 #include "secret_chats/secret_chats_sticker_sets.h"
 #include "secret_chats/secret_chats_store.h"
-#include "storage/details/storage_secret_chat_keystore.h"
 #include "storage/details/storage_secret_chat_records.h"
 #include "storage/file_download.h"
 #include "storage/file_upload.h"
-#include "storage/file_upload_prepare.h"
+#include "storage/file_upload_secret.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_account.h"
-#include "ui/text/text_utilities.h"
-#include "ui/item_text_options.h"
-
-#include <QtCore/QDir>
 
 namespace SecretChats {
 namespace {
 
 constexpr auto kAssumedPeerLayer = 73;
-constexpr auto kEncryptedBigFileThreshold = int64(10) * 1024 * 1024;
-
-const auto kSendTempPrefix = u"tdesktop_secret_send_"_q;
-const auto kSendTempLockSuffix = u".lock"_q;
-
-void RemoveSendTempFile(
-		const QString &path,
-		std::unique_ptr<Storage::details::SecretChatStoreLock> &lock) {
-	if (!path.isEmpty()) {
-		QFile(path).remove();
-	}
-	lock.reset();
-	if (!path.isEmpty()) {
-		QFile(path + kSendTempLockSuffix).remove();
-	}
-}
-
-void RemoveStaleSendFiles() {
-	const auto temp = QDir::temp();
-	for (const auto &info : temp.entryInfoList(
-			{ kSendTempPrefix + u"*"_q },
-			QDir::Files | QDir::Hidden)) {
-		const auto path = info.filePath();
-		if (path.endsWith(kSendTempLockSuffix)) {
-			continue;
-		}
-		const auto lockPath = path + kSendTempLockSuffix;
-		if (auto lock
-			= Storage::details::SecretChatStoreLock::AcquirePath(lockPath)) {
-			QFile(path).remove();
-			lock.reset();
-			QFile(lockPath).remove();
-		}
-	}
-}
 
 } // namespace
 
@@ -93,8 +52,7 @@ struct Instance::ExistingDocumentSend {
 	std::shared_ptr<Data::DocumentMedia> media;
 	TextWithTags caption;
 	MsgId replyTo;
-	QString tempPath;
-	std::unique_ptr<Storage::details::SecretChatStoreLock> tempLock;
+	std::shared_ptr<const QString> temporary;
 };
 
 Instance::Instance(not_null<Main::Session*> session)
@@ -139,9 +97,6 @@ Instance::Instance(not_null<Main::Session*> session)
 }
 
 Instance::~Instance() {
-	for (const auto &send : _existingDocumentSends) {
-		RemoveSendTempFile(send->tempPath, send->tempLock);
-	}
 	for (auto &[fileId, file] : _fileSecrets) {
 		WipeAndClear(file.key);
 		WipeAndClear(file.iv);
@@ -149,7 +104,7 @@ Instance::~Instance() {
 }
 
 void Instance::restore() {
-	crl::async([] { RemoveStaleSendFiles(); });
+	crl::async([] { Storage::SecretFileUpload::CleanStale(); });
 	_session->api().authorizations().reload();
 	post([=]() -> Task<> {
 		auto &local = _session->local();
@@ -480,124 +435,6 @@ Task<bool> Instance::sendText(
 	co_return co_await chat->sendText(std::move(text), replyTo);
 }
 
-Task<> Instance::sendFile(
-		not_null<SecretChatData*> peer,
-		std::shared_ptr<FilePrepareResult> file) {
-	const auto chat = chatByRawId(peer->rawId());
-	if (!chat || !chat->id() || chat->state().state != State::Ready) {
-		LOG(("SecretChats Error: sendFile into a not-ready chat %1."
-			).arg(peer->rawId()));
-		co_return;
-	}
-	if (Storage::NeedsUploadPreparation(*file)) {
-		LOG(("SecretChats Error: unfinished file preparation."));
-		co_return;
-	}
-	auto plain = QByteArray();
-	if (file->type == SendMediaType::Photo) {
-		auto plainSize = 0;
-		for (const auto &part : file->fileparts) {
-			plainSize += part.size();
-		}
-		plain.reserve(plainSize);
-		for (const auto &part : file->fileparts) {
-			plain.append(part);
-		}
-	} else {
-		plain = std::move(file->content);
-		if (plain.isEmpty() && !file->filepath.isEmpty()) {
-			auto disk = QFile(file->filepath);
-			if (disk.open(QIODevice::ReadOnly)) {
-				plain = disk.readAll();
-				if (disk.error() != QFileDevice::NoError
-					|| plain.size() != disk.size()) {
-					WipeAndClear(plain);
-					co_return;
-				}
-			}
-		}
-	}
-	if (plain.isEmpty()) {
-		LOG(("SecretChats Error: empty file for chat "
-			"%1.").arg(peer->rawId()));
-		co_return;
-	}
-	auto secret = GenerateFileSecret(plain.size());
-	const auto wipeSecret = gsl::finally([&] {
-		WipeAndClear(secret.key);
-		WipeAndClear(secret.iv);
-	});
-	auto caption = TextWithEntities{
-		file->caption.text,
-		TextUtilities::ConvertTextTagsToEntities(file->caption.tags),
-	};
-	const auto prepareFlags = Ui::ItemTextOptions(
-		_session->data().history(peer),
-		_session->user()).flags;
-	TextUtilities::PrepareForSending(caption, prepareFlags);
-	TextUtilities::Trim(caption);
-	const auto media = BuildOutgoingMedia(*file, secret, caption.text);
-	if (!media) {
-		LOG(("SecretChats Error: could not build media for chat %1."
-			).arg(peer->rawId()));
-		co_return;
-	}
-	auto preview = MaterializedMedia();
-	if (file->type == SendMediaType::Photo) {
-		preview.photo = _session->data().processPhoto(
-			file->photo, file->photoThumbs, chat->id());
-	} else {
-		preview.document = _session->data().processDocument(
-			file->document, nullptr, chat->id());
-	}
-
-	file->videoCover.reset();
-	EncryptFileContentsInPlace(secret, plain);
-	file->filepath = QString();
-	file->filesize = plain.size();
-	file->bigFileThresholdOverride = kEncryptedBigFileThreshold;
-	for (auto &part : file->thumbparts) {
-		WipeAndClear(part);
-	}
-	file->thumbparts.clear();
-	file->thumbmd5.clear();
-	if (file->type == SendMediaType::Photo) {
-		for (auto &part : file->fileparts) {
-			WipeAndClear(part);
-		}
-		file->fileparts.clear();
-		file->setFileData(plain);
-	} else {
-		file->content = std::move(plain);
-	}
-
-	const auto album = file->album.lock();
-	const auto groupedId = album ? album->groupId : uint64(0);
-	const auto replyTo = (file->to.replyTo.messageId.peer == peer->id)
-		? file->to.replyTo.messageId.msg
-		: MsgId();
-	const auto fingerprint = FileFingerprint(secret);
-	const auto start = [=](not_null<Chat*> target) -> Task<bool> {
-		const auto itemId = co_await target->sendFile(
-			file->id,
-			fingerprint,
-			*media,
-			caption,
-			preview,
-			groupedId,
-			replyTo,
-			int32(file->to.options.ttlSeconds));
-		if (!itemId) {
-			co_return false;
-		}
-		target->peer()->session().uploader().upload(*itemId, file);
-		co_return true;
-	};
-	if (!co_await start(chat)) {
-		OfferFileSendRetry(chat, start);
-	}
-}
-
 void Instance::sendSticker(
 		not_null<SecretChatData*> peer,
 		const MTPDocument &document,
@@ -654,37 +491,58 @@ void Instance::sendExistingDocument(
 		return;
 	}
 
-	auto send = std::make_unique<ExistingDocumentSend>(
-		ExistingDocumentSend{
-			.peer = peer,
-			.document = document,
-			.media = document->createMediaView(),
-			.caption = std::move(caption),
-			.replyTo = replyTo,
-		});
-	if (!_existingDocumentTracking) {
-		_existingDocumentTracking = true;
-		_session->downloaderTaskFinished(
-		) | rpl::on_next([=] {
-			checkExistingDocumentSends();
-		}, _lifetime);
+	if (_closing || _existingDocumentSends.size() >= 32) {
+		return;
 	}
-	if (document->size > Storage::kMaxFileInMemory) {
-		send->tempPath = QDir::temp().filePath(
-			kSendTempPrefix
-				+ QString::number(
-				base::RandomValue<uint64>()));
-		send->tempLock = Storage::details::SecretChatStoreLock::AcquirePath(
-			send->tempPath + kSendTempLockSuffix);
-		if (!send->tempLock) {
-			LOG(("SecretChats Error: could not lock temporary send file."));
+	const auto media = document->createMediaView();
+	const auto weak = base::make_weak(chat);
+	auto begin = [=, caption = std::move(caption)](
+			std::shared_ptr<const QString> path) mutable {
+		if (!weak
+			|| weak->state().state != State::Ready
+			|| !document->mediaAccessible()) {
 			return;
 		}
+		if (!_existingDocumentTracking) {
+			_existingDocumentTracking = true;
+			_session->downloaderTaskFinished(
+			) | rpl::on_next([=] {
+				checkExistingDocumentSends();
+			}, _lifetime);
+		}
+		_existingDocumentSends.push_back(
+			std::make_unique<ExistingDocumentSend>(
+				ExistingDocumentSend{
+					.peer = peer,
+					.document = document,
+					.media = media,
+					.caption = std::move(caption),
+					.replyTo = replyTo,
+					.temporary = path,
+				}));
+		if (!media->loaded(false)) {
+			document->save(
+				document->stickerOrGifOrigin(),
+				path ? *path : QString());
+		}
+		checkExistingDocumentSends();
+	};
+	if (document->size <= Storage::kMaxFileInMemory || media->loaded(false)) {
+		begin(nullptr);
+		return;
 	}
-	const auto path = send->tempPath;
-	_existingDocumentSends.push_back(std::move(send));
-	document->save(document->stickerOrGifOrigin(), path);
-	checkExistingDocumentSends();
+	auto &files = _session->local().secretFileQueue();
+	if (!files.post(
+		[begin, &files]() mutable -> Task<> {
+		auto path = co_await Storage::SecretFileUpload::Reserve(files);
+		if (path) {
+			begin(std::move(path));
+		}
+	},
+		0,
+		Storage::SecretChatQueue::Kind::File)) {
+		LOG(("SecretChats Error: too many pending file preparations."));
+	}
 }
 
 void Instance::checkExistingDocumentSends() {
@@ -700,33 +558,27 @@ void Instance::checkExistingDocumentSends() {
 
 bool Instance::tryFinishExistingDocumentSend(ExistingDocumentSend &send) {
 	const auto document = send.document;
-	auto plain = send.media->bytes();
-	if (plain.isEmpty()) {
-		const auto path = document->filepath(true);
-		if (!path.isEmpty()) {
-			auto disk = QFile(path);
-			if (disk.open(QIODevice::ReadOnly)) {
-				plain = disk.readAll();
-			}
-		}
+	if (!document->mediaAccessible()) {
+		return true;
 	}
-	if (plain.isEmpty()) {
+	auto plain = send.media->bytes();
+	const auto path = plain.isEmpty() ? document->filepath(false) : QString();
+	if (plain.isEmpty() && path.isEmpty()) {
 		if (document->loading()) {
 			return false;
 		}
 		LOG(("SecretChats Error: could not load document %1 to send."
 			).arg(document->id));
-	} else {
-		const auto prepared = PrepareExistingDocument(
-			document,
-			std::move(plain),
-			std::move(send.caption));
-		prepared->to.replyTo.messageId = FullMsgId(
-			send.peer->id,
-			send.replyTo);
-		postFile(send.peer, std::move(prepared));
+		return true;
 	}
-	RemoveSendTempFile(send.tempPath, send.tempLock);
+	auto file = PrepareExistingDocument(
+		document,
+		std::move(plain),
+		std::move(send.caption));
+	file->filepath = path;
+	file->temporaryPath = std::move(send.temporary);
+	file->to.replyTo.messageId = FullMsgId(send.peer->id, send.replyTo);
+	postFile(send.peer, std::move(file));
 	return true;
 }
 

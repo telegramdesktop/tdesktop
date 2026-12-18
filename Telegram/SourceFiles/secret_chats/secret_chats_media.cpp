@@ -651,7 +651,9 @@ std::shared_ptr<FilePrepareResult> PrepareExistingDocument(
 	});
 	result->filename = document->filename();
 	result->filemime = document->mimeString();
-	result->filesize = content.size();
+	result->filesize = content.isEmpty()
+		? document->location(false).size
+		: content.size();
 	result->content = std::move(content);
 
 	result->document = MTP_document(

@@ -24,9 +24,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "storage/file_upload_prepare.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "storage/file_download.h"
+#include "storage/file_upload_prepare.h"
+#include "storage/file_upload_secret.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_account.h"
 #include "storage/storage_folder_archive.h"
@@ -108,6 +109,8 @@ struct Uploader::Entry {
 	HashMd5 md5Hash;
 
 	std::unique_ptr<QFile> docFile;
+	std::optional<QByteArray> encryptedPart;
+	bool readingPart = false;
 	int64 docSize = 0;
 	int64 docSentSize = 0;
 	int docPartSize = 0;
@@ -710,10 +713,15 @@ QByteArray Uploader::readDocPart(not_null<Entry*> entry) {
 		}
 		return result;
 	};
+	if (entry->encryptedPart) {
+		return checked(std::move(*base::take(entry->encryptedPart)));
+	}
 	const auto &content = entry->file->content;
 	if (!content.isEmpty()) {
 		const auto offset = entry->docPartsSent * entry->docPartSize;
 		return checked(content.mid(offset, entry->docPartSize));
+	} else if (peerIsSecretChat(entry->itemId.peer)) {
+		return {};
 	} else if (!entry->docFile) {
 		const auto filepath = entry->file->filepath;
 		entry->docFile = std::make_unique<QFile>(filepath);
@@ -760,7 +768,14 @@ std::optional<uchar> Uploader::chooseDcIndexForNextRequest(
 
 Uploader::Entry *Uploader::chooseEntryForNextRequest() {
 	for (auto i = begin(_queue); i != end(_queue); ++i) {
-		if (i->preparing) {
+		if (i->preparing || i->readingPart) {
+			continue;
+		}
+		if (i->file->secretUpload
+			&& i->file->content.isEmpty()
+			&& !i->encryptedPart
+			&& i->docPartsSent < i->docPartsCount) {
+			readSecretPart(&*i);
 			continue;
 		}
 		if (i->partsSent < i->parts->size()
@@ -769,6 +784,33 @@ Uploader::Entry *Uploader::chooseEntryForNextRequest() {
 		}
 	}
 	return nullptr;
+}
+
+void Uploader::readSecretPart(not_null<Entry*> entry) {
+	Expects(peerIsSecretChat(entry->itemId.peer));
+
+	const auto id = entry->itemId;
+	const auto part = entry->docPartsSent;
+	const auto source = entry->file->secretUpload;
+	entry->readingPart = true;
+	source->readPart(
+		int64(part) * entry->docPartSize,
+		entry->docPartSize,
+		[weak = base::make_weak(this), id, part, source](QByteArray bytes) {
+			if (!weak) {
+				return;
+			}
+			const auto i = ranges::find(weak->_queue, id, &Entry::itemId);
+			if (i == end(weak->_queue)
+				|| i->file->secretUpload != source
+				|| !i->readingPart
+				|| i->docPartsSent != part) {
+				return;
+			}
+			i->readingPart = false;
+			i->encryptedPart = std::move(bytes);
+			weak->maybeSend();
+		});
 }
 
 auto Uploader::sendPart(not_null<Entry*> entry, uchar dcIndex)

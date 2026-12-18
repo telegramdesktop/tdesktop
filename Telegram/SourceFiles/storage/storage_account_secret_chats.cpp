@@ -24,6 +24,10 @@ SecretChatQueue &Account::secretChatQueue() {
 	return secretContext().queue;
 }
 
+SecretChatQueue &Account::secretFileQueue() {
+	return secretContext().files;
+}
+
 void Account::prepareSecretChatLogout() {
 	_secretLogout = SecretLogout::Requested;
 }

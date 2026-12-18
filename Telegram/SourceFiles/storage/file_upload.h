@@ -151,6 +151,7 @@ private:
 	[[nodiscard]] auto sendSlicedPart(not_null<Entry*> entry, uchar dcIndex)
 		-> SendResult;
 	[[nodiscard]] QByteArray readDocPart(not_null<Entry*> entry);
+	void readSecretPart(not_null<Entry*> entry);
 	void removeDcIndex();
 	void retireDcIndex(int dcIndex);
 

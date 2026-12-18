@@ -152,6 +152,8 @@ void SecretChatContext::reset(bool logout, FnMut<void(bool)> erased) {
 		return;
 	}
 	Registry().active.remove(this);
+	files.cancel();
+	files.finish(nullptr);
 	queue.cancel();
 	queue.finish(nullptr);
 	const auto closing = std::make_shared<SecretChatClosing>();
@@ -196,7 +198,9 @@ bool SecretChatContext::PreventExit(Fn<void()> retry) {
 	stores.exit = std::move(retry);
 	const auto active = stores.active;
 	for (const auto context : active) {
-		context->queue.finish([=] { context->reset(false); });
+		context->files.finish([=] {
+			context->queue.finish([=] { context->reset(false); });
+		});
 	}
 	return true;
 }

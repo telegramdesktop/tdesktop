@@ -286,6 +286,7 @@ public:
 	template <typename T = void>
 	using SecretTask = SecretChats::Task<T>;
 	[[nodiscard]] SecretChatQueue &secretChatQueue();
+	[[nodiscard]] SecretChatQueue &secretFileQueue();
 	void prepareSecretChatLogout();
 	void cancelSecretChatJobs();
 	[[nodiscard]] SecretTask<> openSecretChats();

@@ -1282,7 +1282,7 @@ void FileLoadTask::process(ProcessArgs &&args) {
 		if (filesize <= 0 || filesize > kFileSizePremiumLimit) {
 			return;
 		}
-		_filepath.clear();
+		_filepath = std::move(_result->filepath);
 		_content = std::move(_result->content);
 	}
 	thumbnail = FinalizeFileThumbnail(

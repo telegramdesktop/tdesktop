@@ -2358,6 +2358,8 @@ PRIVATE
     secret_chats/secret_chats_instance.h
     secret_chats/secret_chats_media.cpp
     secret_chats/secret_chats_media.h
+    secret_chats/secret_chats_send_file.cpp
+    secret_chats/secret_chats_send_file.h
     secret_chats/secret_chats_send_retry.cpp
     secret_chats/secret_chats_send_retry.h
     secret_chats/secret_chats_tl_view.h
@@ -2534,6 +2536,8 @@ PRIVATE
     storage/file_download_web.h
     storage/file_upload.cpp
     storage/file_upload.h
+    storage/file_upload_secret.cpp
+    storage/file_upload_secret.h
     storage/file_upload_prepare.cpp
     storage/file_upload_prepare.h
     storage/localimageloader.cpp

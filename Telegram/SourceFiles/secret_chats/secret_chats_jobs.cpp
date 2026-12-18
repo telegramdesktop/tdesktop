@@ -5,37 +5,15 @@
 #include "base/unixtime.h"
 #include "core/application.h"
 #include "data/data_secret_chat.h"
-#include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_instance.h"
-#include "storage/localimageloader.h"
 #include "storage/storage_account.h"
-#include "ui/toast/toast.h"
 
 namespace SecretChats {
 namespace {
 
 using Queue = Storage::SecretChatQueue;
-
-[[nodiscard]] size_t FileBytes(const FilePrepareResult &file) {
-	auto size = size_t(file.content.size())
-		+ size_t(file.thumbbytes.size())
-		+ size_t(file.thumb.sizeInBytes())
-		+ size_t(file.goodThumbnail.sizeInBytes())
-		+ size_t(file.goodThumbnailBytes.size())
-		+ size_t(file.caption.text.size()) * sizeof(QChar);
-	for (const auto &part : file.fileparts) {
-		size += part.size();
-	}
-	for (const auto &part : file.thumbparts) {
-		size += part.size();
-	}
-	for (const auto &[id, thumb] : file.photoThumbs) {
-		size += thumb.image.sizeInBytes() + thumb.bytes.size();
-	}
-	return size;
-}
 
 } // namespace
 
@@ -96,22 +74,6 @@ void Instance::uploadFinished(
 		if (!ok) {
 			chat->retainUpload(id.msg.bare, info);
 		}
-	}
-}
-
-void Instance::postFile(
-		not_null<SecretChatData*> peer,
-		std::shared_ptr<FilePrepareResult> file) {
-	if (_closing) {
-		return;
-	}
-	const auto size = FileBytes(*file);
-	const auto queued = _session->local().secretChatQueue().post(
-		[=] { return sendFile(peer, file); },
-		size,
-		Queue::Kind::File);
-	if (!queued) {
-		Ui::Toast::Show(tr::lng_secret_message_not_saved(tr::now));
 	}
 }
 

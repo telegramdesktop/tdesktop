@@ -29,7 +29,7 @@ void OfferFileSendRetry(
 		} else if (std::exchange(*pending, true)) {
 			return;
 		}
-		target->post([=]() -> Task<> {
+		const auto queued = target->post([=]() -> Task<> {
 			const auto done = target->state().state == State::Ready
 				&& co_await retry(target);
 			*pending = false;
@@ -42,6 +42,12 @@ void OfferFileSendRetry(
 				}
 			}
 		});
+		if (!queued) {
+			*pending = false;
+			if (window) {
+				window->showToast(tr::lng_secret_message_not_saved(tr::now));
+			}
+		}
 	};
 	controller->show(
 		Ui::MakeConfirmBox({

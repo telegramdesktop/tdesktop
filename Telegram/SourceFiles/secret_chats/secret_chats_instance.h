@@ -38,6 +38,10 @@ namespace Main {
 class Session;
 } // namespace Main
 
+namespace Storage {
+class SecretFileUpload;
+} // namespace Storage
+
 namespace Storage::details {
 struct SecretChatLogOp;
 } // namespace Storage::details
@@ -114,9 +118,6 @@ public:
 		not_null<SecretChatData*> peer,
 		TextWithEntities text,
 		MsgId replyTo);
-	Task<> sendFile(
-		not_null<SecretChatData*> peer,
-		std::shared_ptr<FilePrepareResult> file);
 	void sendSticker(
 		not_null<SecretChatData*> peer,
 		const MTPDocument &document,
@@ -346,6 +347,7 @@ private:
 		std::unique_ptr<
 		ExistingDocumentSend>> _existingDocumentSends;
 	bool _existingDocumentTracking = false;
+	std::vector<std::weak_ptr<Storage::SecretFileUpload>> _uploads;
 
 	int32 _qts = -1;
 	int32 _ackedQts = -1;

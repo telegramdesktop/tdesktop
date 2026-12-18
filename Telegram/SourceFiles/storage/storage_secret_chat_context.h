@@ -28,6 +28,7 @@ public:
 	}
 
 	SecretChatQueue queue;
+	SecretChatQueue files;
 	FnMut<void(FnMut<void()>)> drainMedia;
 	uint64 draftRevision = 0;
 	base::flat_map<std::pair<SecretChatId, bool>, uint64> draftVersions;
