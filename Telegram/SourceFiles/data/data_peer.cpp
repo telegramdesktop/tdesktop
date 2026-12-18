@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_forum.h"
 #include "data/data_forum_topic.h"
 #include "data/data_histories.h"
+#include "data/data_history_messages.h"
 #include "data/data_message_reaction_id.h"
 #include "data/data_photo.h"
 #include "data/data_saved_messages.h"
@@ -807,6 +808,15 @@ bool PeerData::canExportChatHistory() const {
 			if (!message->data()->isService()) {
 				return true;
 			}
+		}
+	}
+	if (const auto messages = _owner->history(id)->maybeMessages()) {
+		const auto ordinary = [&](MsgId msgId) {
+			const auto item = _owner->message(id, msgId);
+			return item && item->isRegular() && !item->isService();
+		};
+		if (messages->anyOf(ordinary)) {
+			return true;
 		}
 	}
 	if (const auto from = migrateFrom()) {

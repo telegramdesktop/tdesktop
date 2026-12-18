@@ -55,6 +55,7 @@ public:
 		MsgId tillId,
 		int limit,
 		Fn<bool(MsgId)> counts) const;
+	[[nodiscard]] bool anyOf(Fn<bool(MsgId)> check) const;
 	[[nodiscard]] auto sliceUpdated() const
 		-> rpl::producer<Storage::SparseIdsSliceUpdate>;
 	[[nodiscard]] rpl::producer<MsgId> oneRemoved() const;

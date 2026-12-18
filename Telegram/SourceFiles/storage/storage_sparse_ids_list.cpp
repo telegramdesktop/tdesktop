@@ -273,6 +273,17 @@ bool SparseIdsList::empty() const {
 	return true;
 }
 
+bool SparseIdsList::anyOf(Fn<bool(MsgId)> check) const {
+	for (const auto &slice : _slices) {
+		for (const auto id : slice.messages) {
+			if (check(id)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 rpl::producer<SparseIdsSliceUpdate> SparseIdsList::sliceUpdated() const {
 	return _sliceUpdated.events();
 }
