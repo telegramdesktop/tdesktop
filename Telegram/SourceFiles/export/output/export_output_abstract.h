@@ -87,7 +87,7 @@ public:
 		const Data::DialogInfo &data) = 0;
 	[[nodiscard]] virtual Result writeDialogSlice(
 		const Data::MessagesSlice &data) = 0;
-	[[nodiscard]] virtual Result writeDialogEnd() = 0;
+	[[nodiscard]] virtual Result writeDialogEnd(bool historyUnavailable = false) = 0;
 	[[nodiscard]] virtual Result writeDialogsEnd() = 0;
 
 	[[nodiscard]] virtual Result finish() = 0;
