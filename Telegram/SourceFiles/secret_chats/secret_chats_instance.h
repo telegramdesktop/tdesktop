@@ -279,6 +279,8 @@ private:
 	Task<> acceptRequested(const MTPDencryptedChatRequested &data);
 	Task<> discardWithTombstone(int32 rawId, bool deleteHistory);
 	void sendTombstonedDiscard(int32 rawId, bool deleteHistory);
+	void confirmTombstone(int32 rawId, mtpRequestId request);
+	Task<> retireTombstone(int32 rawId, mtpRequestId request);
 
 	void checkExistingDocumentSends();
 	[[nodiscard]] bool tryFinishExistingDocumentSend(
@@ -329,6 +331,8 @@ private:
 	const std::unique_ptr<StickerSets> _stickerSets;
 
 	base::flat_map<SecretChatId, std::unique_ptr<Chat>> _chats;
+	base::flat_map<int32, mtpRequestId> _discardRequests;
+	base::flat_map<int32, mtpRequestId> _confirmedTombstones;
 
 	DhConfig _dhConfig;
 	std::vector<std::pair<DhConfigUser, Fn<void(

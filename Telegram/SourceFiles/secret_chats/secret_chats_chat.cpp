@@ -396,7 +396,9 @@ Task<> Chat::resume() {
 		co_await maybeRekey();
 		break;
 	case State::Closed:
-		if (_state.discardPending) {
+		if (_discardConfirmed) {
+			co_await commitDiscard(_discardRequest);
+		} else if (_state.discardPending && !_discardRequest) {
 			sendDiscard();
 		}
 		break;
@@ -2390,41 +2392,6 @@ Task<bool> Chat::applyDiscarded(bool deleteHistory, bool notifyServer) {
 			).arg(rawId()));
 	}
 	co_return false;
-}
-
-void Chat::sendDiscard() {
-	using Flag = MTPmessages_DiscardEncryption::Flag;
-	_api.request(
-		MTPmessages_DiscardEncryption(
-			MTP_flags(_state.discardWithHistory
-				? Flag::f_delete_history
-				: Flag(0)),
-			MTP_int(_state.rawId)
-		)).done([weak = base::make_weak(this)] {
-		if (!weak) {
-			return;
-		}
-		weak->post([=]() -> Task<> {
-			weak->_state.discardPending = false;
-			if (!co_await weak->persist()) {
-				weak->_state.discardPending = true;
-			}
-		});
-	}).fail([weak = base::make_weak(this)](const MTP::Error &error) {
-		if (!weak) {
-			return;
-		}
-		LOG(("SecretChats Error: discardEncryption for %1 failed: %2."
-			).arg(
-				weak->_state.rawId)
-			.arg(error.type()));
-		weak->post([=]() -> Task<> {
-			weak->_state.discardPending = false;
-			if (!co_await weak->persist()) {
-				weak->_state.discardPending = true;
-			}
-		});
-	}).send();
 }
 
 void Chat::checkStillExists() {

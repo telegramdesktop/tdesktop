@@ -276,9 +276,8 @@ Task<> Instance::deleteChat(
 	const auto mediaCachePath = _session->local().secretChatMediaCachePath(
 		id);
 	const auto i = _chats.find(id);
-	const auto revoke = (i != end(_chats)
-		&& i->second->state().state != State::Closed)
-		? std::make_optional(revokeHistory)
+	const auto revoke = (i != end(_chats))
+		? i->second->discardOnRemoval(revokeHistory)
 		: std::nullopt;
 	if (!co_await _session->local().removeSecretChat(id, revoke)) {
 		LOG(("SecretChats Error: failed to delete chat %1.").arg(
@@ -299,38 +298,6 @@ Task<> Instance::deleteChat(
 	peer->setState(SecretChatState::Closed);
 	wipeChatMedia(id, mediaCachePath);
 	_session->data().deleteConversationLocally(peer);
-}
-
-Task<> Instance::discardWithTombstone(int32 rawId, bool deleteHistory) {
-	if (co_await _session->local().addSecretChatTombstone(
-		rawId,
-		deleteHistory)) {
-		sendTombstonedDiscard(rawId, deleteHistory);
-	}
-}
-
-void Instance::sendTombstonedDiscard(int32 rawId, bool deleteHistory) {
-	using Flag = MTPmessages_DiscardEncryption::Flag;
-	const auto flags = MTP_flags(
-		deleteHistory ? Flag::f_delete_history : Flag(0));
-	_session->api().request(
-		MTPmessages_DiscardEncryption(
-			flags,
-			MTP_int(rawId))).done([=] {
-		post([=] {
-			return _session->local().removeSecretChatTombstone(rawId);
-		});
-	}).fail([=](const MTP::Error &error) {
-		LOG(("SecretChats Error: discardEncryption for %1 failed: %2."
-			).arg(
-				rawId
-			).arg(error.type()));
-		if (!error.type().startsWith(u"FLOOD_WAIT"_q)) {
-			post([=] {
-			return _session->local().removeSecretChatTombstone(rawId);
-		});
-		}
-	}).send();
 }
 
 Task<Storage::DeletionResult> Instance::deleteMessages(
@@ -843,6 +810,7 @@ bool Instance::chatIdAvailable(int32 rawId) const {
 	}
 	const auto id = secretChatIdFromRawId(rawId);
 	return !_chats.contains(id)
+		&& !_session->local().secretChatTombstones().contains(rawId)
 		&& !_session->local().hasStoredSecretChat(id)
 		&& !_session->data().peerLoaded(peerFromSecretChat(id));
 }

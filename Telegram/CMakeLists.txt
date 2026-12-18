@@ -2332,6 +2332,8 @@ PRIVATE
     secret_chats/secret_chats_deletion.cpp
     secret_chats/secret_chats_dh_config.cpp
     secret_chats/secret_chats_dh_config.h
+    secret_chats/secret_chats_discard.cpp
+    secret_chats/secret_chats_discard.h
     secret_chats/secret_chats_delete.cpp
     secret_chats/secret_chats_delete.h
     history/view/controls/history_view_secret_search_record_row.cpp

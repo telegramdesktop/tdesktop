@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_chat_window.h"
 #include "secret_chats/secret_chats_delete.h"
 #include "secret_chats/secret_chats_deletion.h"
+#include "secret_chats/secret_chats_discard.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_inbound_core.h"
 #include "secret_chats/secret_chats_outbox.h"
@@ -106,6 +107,7 @@ public:
 	Task<bool> applyDiscarded(bool deleteHistory, bool notifyServer = false);
 	bool mergePendingDiscard(bool deleteHistory, bool notifyServer);
 	Task<> discard(bool deleteHistory);
+	[[nodiscard]] std::optional<bool> discardOnRemoval(bool revoke) const;
 
 	[[nodiscard]] Task<bool> sendText(TextWithEntities text, MsgId replyTo);
 	[[nodiscard]] Task<std::optional<FullMsgId>> sendFile(
@@ -235,6 +237,8 @@ private:
 		bool *retryable = nullptr);
 	Task<InboundAdmission> failAndDiscard(const QString &reason);
 	void sendDiscard();
+	void confirmDiscard(mtpRequestId request);
+	Task<> commitDiscard(mtpRequestId request);
 	void checkStillExists();
 	void clearHandshake();
 	void wipeKeys();
@@ -491,12 +495,9 @@ private:
 	std::optional<MTPEncryptedChat> _pendingHandshake;
 	bool _retryResume = false;
 	int _resumeRetryDelay = 1000;
-	struct PendingDiscard {
-		bool deleteHistory = false;
-		bool notifyServer = false;
-	};
-	std::optional<
-		PendingDiscard> _pendingDiscard;
+	std::optional<PendingDiscard> _pendingDiscard;
+	mtpRequestId _discardRequest = 0;
+	bool _discardConfirmed = false;
 	base::flat_set<uint64> _pendingSendFailures;
 	base::flat_set<int64> _pendingRecordRemovals;
 	[[nodiscard]] Task<bool> commitProtocolState(

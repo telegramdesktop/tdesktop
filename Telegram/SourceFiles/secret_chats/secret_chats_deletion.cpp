@@ -69,6 +69,7 @@ void Instance::scheduleDeletionRetry() {
 		|| _inboundStorageRefused
 		|| !_pendingMessages.empty()
 		|| _peerDeletionRetry
+		|| !_confirmedTombstones.empty()
 		|| !_deferredInboundRetry.empty()
 		|| !_unknownKeyRetry.empty()
 		|| !_chatStorageRetries.empty()) {
@@ -92,6 +93,11 @@ Task<> Instance::retryDeletions() {
 	const auto replayPassGuard = gsl::finally([&] { endReplayPass(); });
 	auto advanced
 		= (co_await _session->local().retrySecretChatDeletion()).advanced;
+	if (!_confirmedTombstones.empty()) {
+		const auto [raw, request] = _confirmedTombstones.front();
+		co_await retireTombstone(raw, request);
+		advanced |= !_confirmedTombstones.contains(raw);
+	}
 	for (const auto id : base::take(_chatStorageRetries)) {
 		if (const auto chat = chatByRawId(rawIdFromSecretChatId(id))) {
 			advanced |= co_await chat->retryStorageOperations();
