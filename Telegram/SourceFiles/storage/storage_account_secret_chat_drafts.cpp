@@ -78,7 +78,8 @@ bool Account::queueSecretDraft(
 			writeMapQueued();
 		}
 	},
-		bytes->value.size());
+		bytes->value.size(),
+		SecretChatQueue::Kind::Maintenance);
 	if (accepted) {
 		context.draftVersions[key] = revision;
 	} else if (clearing) {

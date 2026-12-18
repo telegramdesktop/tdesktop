@@ -287,8 +287,8 @@ public:
 	using SecretTask = SecretChats::Task<T>;
 	[[nodiscard]] SecretChatQueue &secretChatQueue();
 	[[nodiscard]] SecretChatQueue &secretFileQueue();
-	[[nodiscard]] auto allowSecretView() {
-		return secretChatQueue().allowView(!_secretChatTransaction);
+	[[nodiscard]] auto allowSecretLocalWork() {
+		return secretChatQueue().allowLocalWork(!_secretChatTransaction);
 	}
 	[[nodiscard]] bool retireSecretChats(Fn<void()> done);
 	void cancelSecretChatJobs();

@@ -474,6 +474,9 @@ private:
 		const TextWithEntities &caption,
 		const MaterializedMedia &preview);
 	Task<> scheduleTtlCheck();
+	void postExpiry();
+	[[nodiscard]] auto loadExpiredPage(TimeId now, TimeId after, int64 msgId)
+		-> Task<std::optional<Ttl::Deadlines>>;
 	Task<> destroyExpiredRecords();
 	Task<> applyHistoryCounts();
 	[[nodiscard]] Task<bool> logAppend(HistoryRecord &record);
@@ -553,7 +556,7 @@ private:
 	std::deque<PendingScrub> _pendingScrub;
 	std::unordered_set<int64> _scrubbingIds;
 	[[nodiscard]] bool deletionRequested(int64 msgId) const;
-	[[nodiscard]] bool deletionCommitted(int64 msgId) const;
+	[[nodiscard]] bool blockedByDeletion(int64 msgId) const;
 	int _pendingHistoryDeletions = 0;
 	int _pendingRevokes = 0;
 	base::flat_map<int64, int> _deleting;

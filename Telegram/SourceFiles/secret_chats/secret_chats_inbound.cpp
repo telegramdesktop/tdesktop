@@ -217,7 +217,7 @@ Task<> Instance::applyDifference(
 			&& _replayPassDepth == 1
 			&& !_loading
 			&& _differenceDiscards.empty()) {
-			co_await _session->local().allowSecretView();
+			co_await _session->local().allowSecretLocalWork();
 		}
 		const auto tail = std::span(messages).subspan(i);
 		const auto consumed = co_await tryTextBatch(tail);
@@ -723,7 +723,7 @@ Task<> Instance::replayDeferredPage(
 				&& _replayPassDepth <= 1
 				&& !_loading
 				&& _differenceDiscards.empty()) {
-				co_await local.allowSecretView();
+				co_await local.allowSecretLocalWork();
 			}
 			if (i >= page.size()) {
 				LOG(("SecretChats Error: invalid deferred message in chat %1."

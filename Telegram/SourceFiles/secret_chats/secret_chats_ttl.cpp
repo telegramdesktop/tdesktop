@@ -38,21 +38,82 @@ bool Chat::recordAccessible(MsgId msgId) const {
 	return RecordAlive(cached, _previewDeadlines, msgId.bare, now);
 }
 
+void Chat::postExpiry() {
+	if (_owner->_closing) {
+		return;
+	}
+	const auto weak = base::make_weak(this);
+	const auto ordered = [weak] { return weak->destroyExpiredRecords(); };
+	if (!state().outbox.empty()
+		|| !session().local().secretChatQueue().post(
+			[=]() -> Task<> {
+				if (!weak) {
+					co_return;
+				} else if (!weak->_state.outbox.empty()) {
+					weak->post(ordered);
+				} else {
+					co_await weak->destroyExpiredRecords();
+				}
+			},
+			0,
+			Storage::SecretChatQueue::Kind::Maintenance)) {
+		post(ordered);
+	}
+}
+
+auto Chat::loadExpiredPage(TimeId now, TimeId after, int64 msgId)
+-> Task<std::optional<Ttl::Deadlines>> {
+	auto due = co_await session().local().expiredSecretChatMessageIds(
+		id(),
+		now,
+		Ttl::kExpiredFetch,
+		after,
+		msgId);
+	if (!due) {
+		co_return std::nullopt;
+	}
+	auto ids = std::vector<qint64>();
+	auto count = size_t(0);
+	for (const auto &[id, deadline] : *due) {
+		if (!cachedHead(id)) {
+			if (blockedByDeletion(id)) {
+				continue;
+			}
+			ids.push_back(id);
+		}
+		if (++count == Ttl::kExpiredBatch) {
+			break;
+		}
+	}
+	if (!ids.empty()) {
+		auto page = co_await queryHeads({
+			.messageIds = std::move(ids),
+			.limit = int(Ttl::kExpiredBatch),
+		});
+		if (!page) {
+			co_return std::nullopt;
+		}
+		for (auto &row : *page) {
+			(void)cacheHead(std::move(row));
+		}
+	}
+	co_return std::move(due);
+}
+
 Task<> Chat::destroyExpiredRecords() {
 	const auto now = base::unixtime::now();
 	const auto indexes = co_await _ttlScheduler.expiredIndexes(
 		now,
 		_history,
-		[&](TimeId after, int64 msgId)
-			-> Task<std::optional<Ttl::Deadlines>> {
-			co_return co_await session().local().expiredSecretChatMessageIds(
-				id(),
-				now,
-				Ttl::kExpiredFetch,
-				after,
-				msgId);
+		[=](TimeId after, int64 msgId) {
+			return loadExpiredPage(now, after, msgId);
 		},
-		[this](int64 id) -> Task<int> { co_return co_await ensureHead(id); });
+		[this](int64 id) -> Task<int> {
+			if (!cachedHead(id) && blockedByDeletion(id)) {
+				co_return -1;
+			}
+			co_return co_await ensureHead(id);
+		});
 	if (indexes.empty()) {
 		_ttlScheduler.resetRetry();
 		co_await scheduleTtlCheck();
@@ -118,7 +179,7 @@ Task<> Chat::destroyExpiredRecords() {
 		_ttlTimer.cancel();
 		crl::on_main([weak = base::make_weak(this)] {
 			if (weak) {
-				weak->post([=] { return weak->destroyExpiredRecords(); });
+				weak->postExpiry();
 			}
 		});
 		co_return;

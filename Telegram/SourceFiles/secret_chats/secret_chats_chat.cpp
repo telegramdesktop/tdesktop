@@ -123,9 +123,7 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 : _owner(owner)
 , _api(&owner->session().api().instance())
 , _state(std::move(state)) {
-	_ttlTimer.setCallback([=] {
-		post([=] { return destroyExpiredRecords(); });
-	});
+	_ttlTimer.setCallback([=] { postExpiry(); });
 	const auto data = &session().data();
 	const auto user = data->user(UserId(_state.userId));
 	if (!user->isMinimalLoaded()) {
@@ -1037,7 +1035,7 @@ void Chat::sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper) {
 	Expects(_state.state == State::Ready);
 	Expects(_state.key.size() == kKeySize);
 
-	if (!op.service && deletionRequested(op.msgId)) {
+	if (!op.service && hidden(op.msgId)) {
 		deferResend(op.seq, op.seq, 1);
 		return;
 	}

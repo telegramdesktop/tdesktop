@@ -32,21 +32,23 @@ struct SecretChatQueue::State {
 	bool finishing = false;
 	Fn<void()> drained;
 	bool yielding = false;
-	bool servingView = false;
+	bool servingLocal = false;
 
 	[[nodiscard]] Usage &usedBy(Kind kind) {
 		return usage[size_t(kind == Kind::Live ? Kind::Regular : kind)];
 	}
 
-	bool promoteView(std::list<Entry>::iterator first) {
-		if (!usedBy(Kind::View).count) {
+	bool promoteLocal(std::list<Entry>::iterator first) {
+		if (!usedBy(Kind::View).count && !usedBy(Kind::Maintenance).count) {
 			return false;
 		}
 		auto i = first;
 		while (i != jobs.end() && i->kind == Kind::Live && !i->active) {
 			++i;
 		}
-		if (i == jobs.end() || i->kind != Kind::View || i->active) {
+		if (i == jobs.end()
+			|| i->active
+			|| (i->kind != Kind::View && i->kind != Kind::Maintenance)) {
 			return false;
 		}
 		jobs.splice(jobs.begin(), jobs, i);
@@ -64,7 +66,7 @@ struct SecretChatQueue::State {
 		}
 		if (s.cancelled) {
 			return;
-		} else if (std::exchange(s.servingView, false)) {
+		} else if (std::exchange(s.servingLocal, false)) {
 			crl::on_main(continuation(state));
 			return;
 		} else if (std::exchange(s.yielding, false)) {
@@ -78,7 +80,7 @@ struct SecretChatQueue::State {
 			const auto live = (job.kind == Kind::Live);
 			s.jobs.pop_front();
 			if (live) {
-				s.promoteView(s.jobs.begin());
+				s.promoteLocal(s.jobs.begin());
 			}
 		} else {
 			return;
@@ -162,6 +164,7 @@ bool SecretChatQueue::post(Job job, size_t bytes, Kind kind) {
 	const auto limit = [&]() -> State::Usage {
 		switch (kind) {
 		case Kind::Live:
+		case Kind::Maintenance:
 		case Kind::Regular: return { kMaxJobs, kMaxBytes };
 		case Kind::View: return { 64, kMaxBytes };
 		case Kind::Control: return { 1024, 8 * mb };
@@ -205,19 +208,20 @@ FnMut<void()> SecretChatQueue::suspend(std::coroutine_handle<> next) {
 	return State::continuation(_state);
 }
 
-bool SecretChatQueue::ViewTurn::await_suspend(
+bool SecretChatQueue::LocalTurn::await_suspend(
 		std::coroutine_handle<> next) {
 	if (!queue) {
 		return false;
 	}
 	auto &state = *queue->_state;
 	auto &job = state.jobs.front();
-	Expects(job.active && !job.next && job.kind != Kind::View);
-	if (!state.promoteView(std::next(state.jobs.begin()))) {
+	Expects(job.active && !job.next);
+	Expects(job.kind != Kind::View && job.kind != Kind::Maintenance);
+	if (!state.promoteLocal(std::next(state.jobs.begin()))) {
 		return false;
 	}
 	job.next = next;
-	state.servingView = true;
+	state.servingLocal = true;
 	return true;
 }
 

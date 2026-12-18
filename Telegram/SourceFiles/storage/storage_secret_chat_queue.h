@@ -27,6 +27,7 @@ public:
 		Regular,
 		Live,
 		View,
+		Maintenance,
 		Control,
 		Difference,
 		File,
@@ -54,13 +55,13 @@ public:
 		return { {}, this };
 	}
 
-	struct ViewTurn : std::suspend_always {
+	struct LocalTurn : std::suspend_always {
 		SecretChatQueue *queue = nullptr;
 
 		bool await_suspend(std::coroutine_handle<> next);
 	};
 
-	[[nodiscard]] ViewTurn allowView(bool enabled = true) {
+	[[nodiscard]] LocalTurn allowLocalWork(bool enabled = true) {
 		return { {}, enabled ? this : nullptr };
 	}
 

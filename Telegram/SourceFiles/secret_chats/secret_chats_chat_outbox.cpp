@@ -221,10 +221,13 @@ Task<> Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 	}
 	const auto index = (found >= 0 && _history[found].randomId == randomId)
 		? found : -1;
+	if (file && !rejectedFile && blockedByDeletion(msgId)) {
+		retry();
+		co_return;
+	}
 	const auto rewrite = file
 		&& !rejectedFile
 		&& index >= 0
-		&& !deletionCommitted(msgId)
 		&& !ExpiredAt(_history[index].destroyAt, base::unixtime::now());
 	if (rewrite) {
 		co_await ensurePayloadAt(index);

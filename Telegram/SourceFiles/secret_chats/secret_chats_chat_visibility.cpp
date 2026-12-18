@@ -110,7 +110,9 @@ bool Chat::requestDeletion(
 		weak->refreshSentFiles();
 		done(result.accepted());
 	};
-	if (!_owner->enqueue(submit, ids.size() * sizeof(int64))) {
+	const auto bytes = ids.size() * sizeof(int64);
+	if (!_owner->enqueue(submit, bytes)
+		&& !_owner->postControl(submit, bytes)) {
 		return false;
 	}
 	hide(ids, true);
@@ -142,14 +144,14 @@ void Chat::hide(const std::vector<int64> &ids, bool add) {
 }
 
 bool Chat::hidden(int64 msgId) const {
-	return deletionRequested(msgId) || deletionCommitted(msgId);
+	return deletionRequested(msgId) || blockedByDeletion(msgId);
 }
 
 bool Chat::deletionRequested(int64 msgId) const {
 	return _pendingHistoryDeletions || _deleting.contains(msgId);
 }
 
-bool Chat::deletionCommitted(int64 msgId) const {
+bool Chat::blockedByDeletion(int64 msgId) const {
 	return _scrubbingIds.contains(msgId)
 		|| session().local().secretChatRecordDenied(id(), msgId);
 }
