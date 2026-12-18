@@ -70,6 +70,10 @@ public:
 	SecretChatDatabase &operator=(const SecretChatDatabase &) = delete;
 
 	[[nodiscard]] bool retryableError() const;
+	[[nodiscard]] bool beginTransaction(bool *retryable = nullptr);
+	[[nodiscard]] bool finishTransaction(
+		bool success,
+		bool *retryable = nullptr);
 	[[nodiscard]] bool transaction(
 		const std::function<bool()> &operation,
 		bool *retryable = nullptr);
@@ -160,6 +164,7 @@ public:
 
 private:
 	explicit SecretChatDatabase(tdesktop_sqlite3 *handle);
+	void rollbackTransaction();
 	[[nodiscard]] bool write(tdesktop_sqlite3_stmt *statement);
 	[[nodiscard]] bool eraseSearchRows(
 		quint64 chat,
@@ -176,6 +181,7 @@ private:
 	QByteArray _contentKey;
 	mutable quint64 _payloadRowsRead = 0;
 	mutable quint64 _headRowsRead = 0;
+	qint64 _changesBefore = 0;
 	bool _inTransaction = false;
 	bool _rollback = false;
 

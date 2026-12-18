@@ -305,6 +305,7 @@ SecretChatDatabase::SecretChatDatabase(tdesktop_sqlite3 *handle)
 }
 
 SecretChatDatabase::~SecretChatDatabase() {
+	rollbackTransaction();
 	tdesktop_sqlite3_close(_handle);
 	SecretChats::WipeAndClear(_contentKey);
 }
@@ -649,25 +650,52 @@ bool SecretChatDatabase::transaction(
 			|| tdesktop_sqlite3_get_autocommit(_handle);
 		return result(!_rollback);
 	}
-	if (!Execute(_handle, "BEGIN IMMEDIATE")) {
-		return result(false);
+	if (!beginTransaction(retryable)) {
+		return false;
+	}
+	const auto rollback = gsl::finally([&] { rollbackTransaction(); });
+	return finishTransaction(operation(), retryable);
+}
+
+bool SecretChatDatabase::beginTransaction(bool *retryable) {
+	if (_inTransaction || !Execute(_handle, "BEGIN IMMEDIATE")) {
+		if (retryable) {
+			*retryable = retryableError();
+		}
+		return false;
 	}
 	_inTransaction = true;
 	_rollback = false;
-	const auto done = gsl::finally([&] {
-		if (!tdesktop_sqlite3_get_autocommit(_handle)) {
-			(void)Execute(_handle, "ROLLBACK");
+	_changesBefore = tdesktop_sqlite3_total_changes64(_handle);
+	return GenerationsMatch(_handle)
+		? true
+		: finishTransaction(false, retryable);
+}
+
+void SecretChatDatabase::rollbackTransaction() {
+	if (std::exchange(_inTransaction, false)
+		&& !tdesktop_sqlite3_get_autocommit(_handle)
+		&& !Execute(_handle, "ROLLBACK")) {
+		LOG(("SecretChats Error: transaction rollback failed."));
+	}
+}
+
+bool SecretChatDatabase::finishTransaction(bool success, bool *retryable) {
+	Expects(_inTransaction);
+
+	const auto result = [&](bool ok) {
+		if (!ok && retryable) {
+			*retryable = retryableError();
 		}
-		_inTransaction = false;
-	});
-	const auto before = tdesktop_sqlite3_total_changes64(_handle);
-	if (!GenerationsMatch(_handle)
-		|| !operation()
+		return ok;
+	};
+	const auto done = gsl::finally([&] { rollbackTransaction(); });
+	if (!success
 		|| _rollback
 		|| tdesktop_sqlite3_get_autocommit(_handle)) {
 		return result(false);
 	}
-	if (tdesktop_sqlite3_total_changes64(_handle) != before
+	if (tdesktop_sqlite3_total_changes64(_handle) != _changesBefore
 		&& !Execute(
 			_handle,
 			"UPDATE main.generation SET stamp=randomblob(32) "
