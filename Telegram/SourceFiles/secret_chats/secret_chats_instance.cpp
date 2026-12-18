@@ -639,7 +639,16 @@ Task<> Instance::handleUpdate(const MTPDupdateEncryption &data) {
 			&& (_started
 				|| _session->local().hasStoredSecretChat(
 					secretChatIdFromRawId(rawId)))) {
-			if (delayDiscard(rawId, data.is_history_deleted())) {
+			const auto revoke = data.is_history_deleted();
+			if (const auto live = chatByRawId(rawId)
+				; live && live->mergePendingDiscard(revoke, false)) {
+				const auto i = _differenceDiscards.find(rawId);
+				if (i != _differenceDiscards.end()) {
+					i->second |= revoke;
+				}
+				co_return;
+			}
+			if (delayDiscard(rawId, revoke)) {
 				co_return;
 			}
 			co_await applyDifference(
