@@ -56,6 +56,7 @@ struct UploadKey {
 Task<> SendPreparedFile(
 		not_null<Chat*> chat,
 		std::shared_ptr<FilePrepareResult> file,
+		uint64 groupedId,
 		const FileSecret &secret) {
 	const auto peer = chat->peer();
 	const auto session = &peer->session();
@@ -88,8 +89,6 @@ Task<> SendPreparedFile(
 	}
 
 	file->videoCover.reset();
-	const auto album = file->album.lock();
-	const auto groupedId = album ? album->groupId : uint64(0);
 	const auto replyTo = (file->to.replyTo.messageId.peer == peer->id)
 		? file->to.replyTo.messageId.msg
 		: MsgId();
@@ -134,6 +133,8 @@ void Instance::postFile(
 		return;
 	}
 	const auto source = std::make_shared<Storage::SecretFileUpload>();
+	const auto album = file->album.lock();
+	const auto groupedId = album ? album->groupId : uint64(0);
 	_uploads.push_back(source);
 	auto &files = _session->local().secretFileQueue();
 	const auto prepare = [
@@ -151,9 +152,13 @@ void Instance::postFile(
 		}
 		file->secretUpload = source;
 		auto &queue = _session->local().secretChatQueue();
-		const auto submit = [weak, file, key]() -> Task<> {
+		const auto submit = [weak, file, key, groupedId]() -> Task<> {
 			if (weak && weak->state().state == State::Ready) {
-				co_await SendPreparedFile(weak.get(), file, key->secret);
+				co_await SendPreparedFile(
+					weak.get(),
+					file,
+					groupedId,
+					key->secret);
 			}
 		};
 		if (!key->secret.valid()
