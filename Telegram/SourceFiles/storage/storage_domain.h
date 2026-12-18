@@ -171,6 +171,7 @@ public:
 		bool enabled,
 		PasscodeVerification verification);
 	void clearPasscodeAfterReset();
+	void clearPasscodeWithNewLocalKey();
 
 	[[nodiscard]] int oldVersion() const;
 	void clearOldVersion();

@@ -500,7 +500,7 @@ bool Domain::passcodeRemovalAuthorized() const {
 bool Domain::clearPasscodeAfterLastLogout() {
 	Expects(passcodeRemovalAuthorized());
 
-	_local->clearPasscodeAfterReset();
+	_local->clearPasscodeWithNewLocalKey();
 	if (_local->hasPasscode()) {
 		return false;
 	}

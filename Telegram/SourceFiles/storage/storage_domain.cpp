@@ -1276,6 +1276,38 @@ void Domain::clearPasscodeAfterReset() {
 	_passcodeKeyChanged.fire({});
 }
 
+void Domain::clearPasscodeWithNewLocalKey() {
+	Expects(_localKey != nullptr);
+
+	auto pass = QByteArray(MTP::AuthKey::kSize, Qt::Uninitialized);
+	base::RandomFill(pass.data(), pass.size());
+	const auto salt = RandomSalt();
+	auto nextKey = CreateLocalKey(pass, salt);
+	SecretChats::WipeAndClear(pass);
+
+	auto previousLocalKey = std::exchange(_localKey, std::move(nextKey));
+	auto updated = *_keyData;
+	updated.legacy = false;
+	updated.legacyPasscode = false;
+	updated.passcodeWraps.clear();
+	updated.committed = _keyData->committed + 1;
+	installOpenWrap(updated);
+
+	Assert(!updated.openKeyEncrypted.isEmpty());
+	if (!writeKeyDataChecked(updated)) {
+		_localKey = std::move(previousLocalKey);
+		return;
+	}
+	*_keyData = std::move(updated);
+	_keyDataDirty = false;
+	_verificationNonce = 0;
+
+	for (const auto &[index, account] : _owner->accounts()) {
+		account->local().replaceLocalKey(_localKey);
+	}
+	_passcodeKeyChanged.fire({});
+}
+
 int Domain::oldVersion() const {
 	return _oldVersion;
 }

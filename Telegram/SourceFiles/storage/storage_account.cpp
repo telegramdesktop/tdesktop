@@ -273,6 +273,18 @@ void Account::startAdded(MTP::AuthKeyPtr localKey) {
 	clearLegacyFiles();
 }
 
+void Account::replaceLocalKey(MTP::AuthKeyPtr localKey) {
+	Expects(localKey != nullptr);
+
+	_localKey = std::move(localKey);
+	_secretChatMaster.reset();
+	_secretChatMasterTried = false;
+	_mapChanged = true;
+	writeMap();
+	writeMtpData();
+	writeMtpConfig();
+}
+
 void Account::clearLegacyFiles() {
 	if (_secretChatsIndexUnreadable) {
 		LOG(("SecretChats Error: skipping account file cleanup, "
