@@ -1188,7 +1188,7 @@ PhotoData *DocumentData::goodThumbnailPhoto() const {
 }
 
 Storage::Cache::Key DocumentData::bigFileBaseCacheKey() const {
-	return hasRemoteLocation()
+	return (!isSecretFile() && hasRemoteLocation())
 		? StorageFileLocation(
 			_dc,
 			session().userId(),
@@ -1600,8 +1600,8 @@ void DocumentData::cancel() {
 }
 
 void DocumentData::scrubSecretData() {
+	_secretDataScrubbed = true;
 	cancel();
-	setSecretExpiration(1);
 	if (const auto active = activeMediaView()) {
 		active->wipeBytes();
 	}
@@ -1616,6 +1616,15 @@ void DocumentData::scrubSecretData() {
 		OPENSSL_cleanse(_fileReference.data(), _fileReference.size());
 	}
 	_fileReference = QByteArray();
+	if (const auto data = song()) {
+		*data = SongData();
+	} else if (const auto data = voice() ? voice() : round()) {
+		auto previous = VoiceData();
+		previous.waveform.swap(data->waveform);
+		data->wavemax = 0;
+	} else if (const auto data = sticker()) {
+		data->alt = QString();
+	}
 	_filename = QString();
 	_mimeString = QString();
 	_url = QString();
@@ -2313,6 +2322,7 @@ bool DocumentData::isSecretFile() const {
 
 void DocumentData::setSecretChatId(SecretChatId chatId) {
 	_secretChatId = chatId;
+	_secretDataScrubbed = false;
 }
 
 SecretChatId DocumentData::secretChatId() const {

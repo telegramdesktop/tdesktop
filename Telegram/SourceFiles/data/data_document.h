@@ -476,6 +476,7 @@ private:
 	mutable Flags _flags = kStreamingSupportedUnknown;
 	SecretChatId _secretChatId;
 	TimeId _secretDestroyAt = 0;
+	bool _secretDataScrubbed = false;
 	GoodThumbnailState _goodThumbnailState = GoodThumbnailState();
 	Core::NameType _nameType = Core::NameType();
 	std::unique_ptr<FileLoader> _loader;
