@@ -44,12 +44,18 @@ bool SyncDirectoryToDisk(const QString &path) {
 		OPEN_EXISTING,
 		FILE_FLAG_BACKUP_SEMANTICS,
 		nullptr);
+	const auto unsupported = [](DWORD code) {
+		return (code == ERROR_ACCESS_DENIED)
+			|| (code == ERROR_INVALID_FUNCTION)
+			|| (code == ERROR_NOT_SUPPORTED);
+	};
 	if (handle == INVALID_HANDLE_VALUE) {
-		return false;
+		return unsupported(GetLastError());
 	}
 	const auto result = FlushFileBuffers(handle) != 0;
+	const auto err = result ? ERROR_SUCCESS : GetLastError();
 	CloseHandle(handle);
-	return result;
+	return result || unsupported(err);
 }
 
 } // namespace Storage::details

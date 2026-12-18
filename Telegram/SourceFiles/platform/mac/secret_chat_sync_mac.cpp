@@ -7,12 +7,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/details/storage_secret_chat_file.h"
 
+#include <cerrno>
 #include <fcntl.h>
+#include <unistd.h>
 
 namespace Storage::details {
 
 bool SyncDescriptorToDisk(int fd) {
-	return ::fcntl(fd, F_FULLFSYNC) == 0;
+	if (::fcntl(fd, F_FULLFSYNC) == 0) {
+		return true;
+	}
+	if (errno == ENOTSUP || errno == EINVAL || errno == ENOTTY) {
+		return ::fsync(fd) == 0;
+	}
+	return false;
 }
 
 } // namespace Storage::details

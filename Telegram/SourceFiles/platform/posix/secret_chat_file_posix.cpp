@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/details/storage_secret_chat_file.h"
 
 #include <QtCore/QFileInfo>
+#include <cerrno>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -30,8 +31,15 @@ bool SyncDirectoryToDisk(const QString &path) {
 		return false;
 	}
 	const auto result = SyncDescriptorToDisk(fd);
+	const auto err = errno;
 	::close(fd);
-	return result;
+	if (result) {
+		return true;
+	}
+	return (err == EINVAL)
+		|| (err == EOPNOTSUPP)
+		|| (err == ENOTSUP)
+		|| (err == ENOTTY);
 }
 
 } // namespace Storage::details
