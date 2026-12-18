@@ -707,9 +707,7 @@ void Instance::readHistoryTill(
 		not_null<HistoryItem*> till) {
 	if (const auto chat = chatByRawId(peer->rawId())) {
 		const auto observed = base::unixtime::now();
-		chat->post([chat, date = till->date(), id = till->id, observed] {
-			return chat->readHistoryTill(date, id, observed);
-		});
+		chat->requestReadTill(till->date(), till->id, observed);
 	}
 }
 

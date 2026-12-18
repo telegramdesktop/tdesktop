@@ -10,6 +10,41 @@
 
 namespace SecretChats {
 
+void Chat::requestReadTill(TimeId date, MsgId till, TimeId observed) {
+	if (!_pendingReadMarks.empty()) {
+		const auto [last, mark] = _pendingReadMarks.back();
+		if (last >= till.bare) {
+			return;
+		} else if (mark.observed == observed) {
+			_pendingReadMarks.remove(last);
+		}
+	}
+	if (_pendingReadMarks.size() == Storage::SecretChatQueue::kMaxJobs) {
+		return;
+	}
+	_pendingReadMarks.emplace(till.bare, ReadMark{ date, observed });
+	if (!_readingMarks) {
+		_readingMarks = post([=] { return drainReadMarks(); });
+	}
+}
+
+Task<> Chat::drainReadMarks() {
+	_readingMarks = true;
+	constexpr auto kMaxPerPass = 16;
+	for (auto i = 0; i != kMaxPerPass && !_pendingReadMarks.empty(); ++i) {
+		const auto [till, mark] = _pendingReadMarks.front();
+		co_await readHistoryTill(mark.date, MsgId(till), mark.observed);
+		if (_state.inboxReadTillId < till) {
+			break;
+		}
+		_pendingReadMarks.remove(till);
+	}
+	_readingMarks = false;
+	if (!_pendingReadMarks.empty()) {
+		_owner->scheduleChatStorageRetry(id());
+	}
+}
+
 void Chat::deferReceipt(TimeId maxDate, TimeId readAt) {
 	if (Ttl::DeferReceipt(_pendingReadReceipts, maxDate, readAt)) {
 		_owner->scheduleChatStorageRetry(id());

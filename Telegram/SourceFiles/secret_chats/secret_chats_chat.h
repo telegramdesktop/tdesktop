@@ -147,6 +147,7 @@ public:
 		std::optional<int32> liveQts = {});
 
 	Task<> readHistory(TimeId observed = 0);
+	void requestReadTill(TimeId date, MsgId till, TimeId observed);
 	Task<> readHistoryTill(TimeId date, MsgId till, TimeId observed);
 	Task<Data::MessagesSlice> materializeAround(
 		MsgId around, int before, int after, Fn<bool()> valid = nullptr);
@@ -470,6 +471,7 @@ private:
 		const base::flat_map<int64,
 		TimeId> &deadlines);
 	Task<> publishDeadlines(const base::flat_map<int64, TimeId> &deadlines);
+	Task<> drainReadMarks();
 	Task<> retryReceipts();
 	[[nodiscard]] Task<bool> writeReceipt(TimeId maxDate, TimeId readAt);
 	Task<> readUpToDate(TimeId maxDate, MsgId tillId, TimeId observed = 0);
@@ -506,7 +508,9 @@ private:
 	Task<> saveMetadata();
 	base::flat_set<Metadata> _metadataChanges;
 
-	PendingReadReceipts _pendingReadReceipts;
+	base::flat_map<int64, ReadMark> _pendingReadMarks;
+	bool _readingMarks = false;
+	base::flat_map<TimeId, TimeId> _pendingReadReceipts;
 	base::flat_map<uint64, int> _sendRetries;
 	base::flat_map<uint64, base::flat_set<mtpRequestId>> _sendRequests;
 	Resend::Scheduler _resends;
