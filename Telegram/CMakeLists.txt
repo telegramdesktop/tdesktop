@@ -2344,6 +2344,8 @@ PRIVATE
     storage/storage_domain_secret_chats.h
     secret_chats/secret_chats_entities.cpp
     secret_chats/secret_chats_entities.h
+    secret_chats/secret_chats_jobs.cpp
+    secret_chats/secret_chats_jobs.h
     secret_chats/secret_chats_inbound.cpp
     secret_chats/secret_chats_inbound.h
     secret_chats/secret_chats_sticker_sets.cpp

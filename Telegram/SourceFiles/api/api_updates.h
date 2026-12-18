@@ -119,6 +119,9 @@ private:
 		not_null<ChannelData*> channel,
 		ChannelDifferenceRequest from = ChannelDifferenceRequest::Unknown);
 	SecretChats::Task<> differenceDone(const MTPupdates_Difference &result);
+	SecretChats::Task<> processDifference(
+		const MTPupdates_Difference &result,
+		TimeId observed);
 	SecretChats::Task<> finishDifference(
 		QVector<MTPEncryptedMessage> messages,
 		base::flat_map<int32, bool> discards,
@@ -131,7 +134,8 @@ private:
 		const MTPVector<MTPChat> &chats,
 		const MTPVector<MTPMessage> &msgs,
 		const MTPVector<MTPUpdate> &other,
-		const MTPVector<MTPForumTopic> *topics);
+		const MTPVector<MTPForumTopic> *topics,
+		QVector<MTPUpdate> &encrypted);
 	SecretChats::Task<> stateDone(MTPupdates_State state);
 	void setState(int32 pts, int32 date, int32 qts, int32 seq);
 	void channelDifferenceDone(

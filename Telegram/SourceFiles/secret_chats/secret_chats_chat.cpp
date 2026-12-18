@@ -203,15 +203,22 @@ Task<> Chat::initialize() {
 	co_await scheduleTtlCheck();
 }
 
-void Chat::post(FnMut<Task<>()> action) {
-	_owner->post([
+bool Chat::post(FnMut<Task<>()> action, size_t bytes) {
+	const auto queued = _owner->postControl(
+		[
 		weak = base::make_weak(this),
 		action = std::move(action)
 	]() mutable -> Task<> {
 		if (weak) {
 			co_await action();
 		}
-	});
+	},
+		bytes);
+	if (!queued) {
+		_retryResume = true;
+		_owner->scheduleChatStorageRetry(id());
+	}
+	return queued;
 }
 
 void Chat::notifyNameChanged() {
@@ -1005,7 +1012,7 @@ void Chat::sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper) {
 	const auto done = [=](
 			const MTPmessages_SentEncryptedMessage &result,
 			mtpRequestId requestId) {
-		post([=]() -> Task<> {
+		if (!post([=]() -> Task<> {
 			if (!finishRequest(randomId, requestId)) {
 				co_return;
 			}
@@ -1015,14 +1022,18 @@ void Chat::sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper) {
 			}, [&](const MTPDmessages_sentEncryptedMessage &data) {
 				return applySent(randomId, data.vdate().v);
 			});
-		});
+		})) {
+			_retryResume |= finishRequest(randomId, requestId);
+		}
 	};
 	const auto fail = [=](const MTP::Error &error, mtpRequestId requestId) {
-		post([=]() -> Task<> {
+		if (!post([=]() -> Task<> {
 			if (finishRequest(randomId, requestId)) {
 				co_await failSent(randomId, error);
 			}
-		});
+		})) {
+			_retryResume |= finishRequest(randomId, requestId);
+		}
 	};
 
 	const auto history = this->history();

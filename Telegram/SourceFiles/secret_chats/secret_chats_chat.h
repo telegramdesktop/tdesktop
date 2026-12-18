@@ -85,7 +85,7 @@ public:
 	[[nodiscard]] not_null<UserData*> user() const;
 
 	Task<> initialize();
-	void post(FnMut<Task<>()> action);
+	bool post(FnMut<Task<>()> action, size_t bytes = 0);
 	Task<> resume();
 	Task<bool> retryStorageOperations();
 	void showInChatList();
@@ -122,6 +122,7 @@ public:
 		const QString &shortName);
 	Task<> sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info);
 	Task<> failUploadedFile(int64 msgId);
+	void retainUpload(int64 msgId, const Api::RemoteFileInfo *info);
 	Task<> sendSticker(
 		not_null<DocumentData*> document,
 		const SecretApi::MTPDecryptedMessageMedia &media,
@@ -322,6 +323,7 @@ private:
 	void cancelPendingUploads();
 	void wipePendingUploads();
 
+	bool prepareUpload(int64 msgId, const Api::RemoteFileInfo *info);
 	Task<bool> enqueueUploadedFile(int64 msgId);
 	[[nodiscard]] Task<bool> retryUploadedFiles();
 	void forgetPendingUpload(int64 msgId);
@@ -472,6 +474,7 @@ private:
 	bool _unparsableLayerNotified = false;
 	uint64 _rekeyConfigGeneration = 0;
 	int _rekeyConfigRetrySeconds = 0;
+	bool _retryResume = false;
 	int _resumeRetryDelay = 1000;
 	struct PendingDiscard {
 		bool deleteHistory = false;

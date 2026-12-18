@@ -102,13 +102,24 @@ Instance::Instance(not_null<Main::Session*> session)
 , _stickerSets(std::make_unique<StickerSets>(session))
 , _qts(session->local().secretChatsQts())
 , _qtsGapTimer([=] {
-	post([=]() -> Task<> {
+	if (!postControl([=]() -> Task<> {
 		checkQtsGap();
 		co_return;
-	});
+	})) {
+		requestResync();
+	}
 })
-, _receivedQueueTimer([=] { post([=] { return sendReceivedQueue(); }); })
-, _deletionTimer([=] { post([=] { return retryDeletions(); }); }) {
+, _receivedQueueTimer([=] {
+	if (!postControl([=] { return sendReceivedQueue(); }) && !_closing) {
+		_receivedQueueTimer.callOnce(kQtsGapWait);
+	}
+})
+, _deletionTimer([=] {
+	if (!postControl([=] { return retryDeletions(); }) && !_closing) {
+		_deletionTimer.callOnce(_deletionRetryDelay);
+	}
+}) {
+	_resyncTimer.setCallback([=] { recoverUpdates(); });
 	_session->local().secretChatDeadlines(
 	) | rpl::on_next([=](const Storage::Account::SecretChatDeadline &update) {
 		const auto raw = rawIdFromSecretChatId(update.chat);
@@ -149,32 +160,6 @@ void Instance::restore() {
 		}
 		_loading = false;
 	});
-}
-
-void Instance::shutdown() {
-	if (!std::exchange(_closing, true)) {
-		_lifetime.destroy();
-		_receivedQueueTimer.cancel();
-		_qtsGapTimer.cancel();
-		_deletionTimer.cancel();
-		_session->local().cancelSecretChatJobs();
-	}
-}
-
-bool Instance::enqueue(FnMut<Task<>()> action, size_t bytes) {
-	return !_closing
-		&& _session->local().secretChatQueue().post(
-		std::move(action),
-		bytes);
-}
-
-void Instance::post(FnMut<Task<>()> action, size_t bytes) {
-	if (!_closing && !enqueue(std::move(action), bytes)) {
-		LOG(("SecretChats Error: account storage queue is full."));
-		_inboundStorageRefused = true;
-		_refusedDifferenceDropped = true;
-		scheduleDeletionRetry();
-	}
 }
 
 Task<> Instance::start() {
@@ -732,7 +717,7 @@ bool Instance::tryFinishExistingDocumentSend(ExistingDocumentSend &send) {
 		prepared->to.replyTo.messageId = FullMsgId(
 			send.peer->id,
 			send.replyTo);
-		post([=, peer = send.peer] { return sendFile(peer, prepared); });
+		postFile(send.peer, std::move(prepared));
 	}
 	RemoveSendTempFile(send.tempPath, send.tempLock);
 	return true;
@@ -1014,6 +999,10 @@ Task<not_null<Chat*>> Instance::emplaceChat(ChatState &&state) {
 void Instance::withDhConfig(
 		DhConfigUser done,
 		Fn<void(const QString &)> fail) {
+	if (_dhWaiters.size() >= Storage::SecretChatQueue::kMaxJobs) {
+		fail(u"Too many pending secret chat requests."_q);
+		return;
+	}
 	_dhWaiters.emplace_back(std::move(done), std::move(fail));
 	if (!_dhRequestId) {
 		requestDhConfig();
@@ -1081,7 +1070,8 @@ void Instance::requestDhConfig() {
 		Assert(!_dhWaiters.empty());
 		const auto [done, fail] = std::move(_dhWaiters.front());
 		_dhWaiters.erase(_dhWaiters.begin());
-		post([
+		if (!postControl(
+			[
 			done = std::move(done),
 			config = _dhConfig,
 			bytes = bytes::make_vector(random)
@@ -1090,7 +1080,10 @@ void Instance::requestDhConfig() {
 				bytes::set_with_const(bytes, gsl::byte());
 			});
 			co_await done(config, bytes);
-		});
+		},
+			random.size() + _dhConfig.p.size())) {
+			fail(u"Storage busy."_q);
+		}
 		_dhRequestId = 0;
 		if (!_dhWaiters.empty()) {
 			requestDhConfig();

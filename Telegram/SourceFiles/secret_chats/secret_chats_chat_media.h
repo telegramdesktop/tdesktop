@@ -17,6 +17,7 @@ struct PendingUpload {
 	uint64 replyToRandomId = 0;
 	int32 parts = 0;
 	bool big = false;
+	bool failed = false;
 };
 
 } // namespace SecretChats

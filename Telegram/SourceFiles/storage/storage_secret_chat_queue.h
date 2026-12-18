@@ -19,7 +19,18 @@ public:
 	SecretChatQueue &operator=(const SecretChatQueue &) = delete;
 	~SecretChatQueue();
 
-	[[nodiscard]] bool post(Job job, size_t bytes = 0);
+	enum class Kind {
+		Regular,
+		Control,
+		Difference,
+		File,
+		Recovery,
+	};
+
+	[[nodiscard]] bool post(
+		Job job,
+		size_t bytes = 0,
+		Kind kind = Kind::Regular);
 	[[nodiscard]] size_t size() const;
 	[[nodiscard]] size_t bytes() const;
 	void cancel();

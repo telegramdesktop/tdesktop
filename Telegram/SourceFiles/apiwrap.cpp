@@ -4883,13 +4883,7 @@ void ApiWrap::sendUploadedPhoto(
 		Api::RemoteFileInfo info,
 		Api::SendOptions options) {
 	if (peerIsSecretChat(localId.peer)) {
-		_session->secretChats().post([
-			session = _session,
-			localId,
-			info = std::move(info)
-		] {
-			return session->secretChats().sendUploadedFile(localId, info);
-		});
+		_session->secretChats().uploadFinished(localId, &info);
 		return;
 	}
 	if (const auto item = _session->data().message(localId)) {
@@ -4907,13 +4901,7 @@ void ApiWrap::sendUploadedDocument(
 		Api::RemoteFileInfo info,
 		Api::SendOptions options) {
 	if (peerIsSecretChat(localId.peer)) {
-		_session->secretChats().post([
-			session = _session,
-			localId,
-			info = std::move(info)
-		] {
-			return session->secretChats().sendUploadedFile(localId, info);
-		});
+		_session->secretChats().uploadFinished(localId, &info);
 		return;
 	}
 	if (const auto item = _session->data().message(localId)) {

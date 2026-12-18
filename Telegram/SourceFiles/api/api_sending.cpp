@@ -1480,11 +1480,7 @@ void SendConfirmedFile(
 		action.clearDraft = false;
 		action.replyTo = file->to.replyTo;
 		session->api().sendAction(action);
-		session->secretChats().post([=] {
-			return session->secretChats().sendFile(
-				peer->asSecretChat(),
-				file);
-		});
+		session->secretChats().postFile(peer->asSecretChat(), file);
 		return;
 	}
 	const auto welcomeTemplate = file->to.options.welcomeTemplate;

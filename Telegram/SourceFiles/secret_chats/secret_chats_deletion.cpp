@@ -129,6 +129,15 @@ void Instance::retainRefusedDifference(
 	if (_refusedDifferenceDropped) {
 		return;
 	}
+	const auto size = [](const MTPEncryptedMessage &message) {
+		return message.match([](const auto &data) {
+			return size_t(data.vbytes().v.size()) + 128;
+		});
+	};
+	auto bytes = size_t(0);
+	for (const auto &message : _refusedDifference) {
+		bytes += size(message);
+	}
 	for (const auto &message : messages) {
 		if (!ranges::any_of(
 			_refusedDifference,
@@ -137,8 +146,9 @@ void Instance::retainRefusedDifference(
 					existing) == identity(
 					message);
 			})) {
-			if (_refusedDifference.size()
-				>= Instance::kMaxRefusedInbound) {
+			bytes += size(message);
+			if (_refusedDifference.size() >= Instance::kMaxRefusedInbound
+				|| bytes > Storage::SecretChatQueue::kMaxBytes) {
 				_refusedDifference = QVector<MTPEncryptedMessage>();
 				_refusedDifferenceQts = -1;
 				_refusedDifferenceDropped = true;

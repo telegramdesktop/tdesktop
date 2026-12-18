@@ -36,6 +36,16 @@ void Chat::afterProtocolCommit(Fn<void()> effect) {
 }
 
 Task<bool> Chat::retryStorageOperations() {
+	if (std::exchange(_retryResume, false)) {
+		if (!_metadataChanges.empty()) {
+			co_await saveMetadata();
+		}
+		if (!_pendingScrub.empty()) {
+			co_await continueScrubDeletedRecords();
+		}
+		co_await resume();
+		co_await scheduleTtlCheck();
+	}
 	const auto discard = std::exchange(_pendingDiscard, std::nullopt);
 	if (discard
 		&& !co_await applyDiscarded(

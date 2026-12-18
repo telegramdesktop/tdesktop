@@ -77,6 +77,16 @@ public:
 	void restore();
 	void shutdown();
 	void post(FnMut<Task<>()> action, size_t bytes = 0);
+	[[nodiscard]] bool postControl(FnMut<Task<>()> action, size_t bytes = 0);
+	[[nodiscard]] bool postDifference(FnMut<Task<>()> action, size_t bytes);
+	void postUpdate(const MTPUpdate &update);
+	Task<> processUpdate(const MTPUpdate &update, TimeId observed);
+	void uploadFinished(
+		FullMsgId id,
+		const Api::RemoteFileInfo *info = nullptr);
+	void postFile(
+		not_null<SecretChatData*> peer,
+		std::shared_ptr<FilePrepareResult> file);
 	[[nodiscard]] bool enqueue(FnMut<Task<>()> action, size_t bytes = 0);
 	[[nodiscard]] bool loading() const {
 		return _loading;
@@ -168,9 +178,11 @@ public:
 		return _inboundStorageRefused;
 	}
 	[[nodiscard]] int32 qts() const {
-		return (_qts < 0 && (_loading || _locked || _inboundStorageRefused))
-			? 0
-			: _qts;
+		const auto pending = _loading
+			|| _locked
+			|| _inboundStorageRefused
+			|| _resyncNeeded;
+		return (_qts < 0 && pending) ? 0 : _qts;
 	}
 	Task<> seedQts(int32 qts);
 	Task<> finishInitialDifference(int32 qts);
@@ -333,6 +345,11 @@ private:
 	bool _started = false;
 	bool _loading = true;
 	bool _closing = false;
+	bool _resyncNeeded = false;
+	void requestResync();
+	void recoverUpdates();
+	void retainUpdate(const MTPDupdateNewEncryptedMessage &data);
+	base::Timer _resyncTimer;
 	bool _locked = false;
 	bool _lockedUpdatesLogged = false;
 	bool _quarantinePrompted = false;

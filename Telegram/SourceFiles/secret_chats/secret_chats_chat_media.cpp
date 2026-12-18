@@ -92,38 +92,58 @@ Task<std::optional<FullMsgId>> Chat::sendFile(
 	co_return FullMsgId{ _peer->id, MsgId(msgId) };
 }
 
-Task<> Chat::sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info) {
+bool Chat::prepareUpload(int64 msgId, const Api::RemoteFileInfo *info) {
 	const auto i = _pendingUploads.find(msgId);
-	if (i == end(_pendingUploads) || i->second.parts) {
-		co_return;
+	if (i == end(_pendingUploads) || i->second.parts || i->second.failed) {
+		return false;
 	}
 	auto &pending = i->second;
-	info.file.match([&](const MTPDinputFile &data) {
-		pending.parts = data.vparts().v;
-	}, [&](const MTPDinputFileBig &data) {
-		pending.parts = data.vparts().v;
-		pending.big = true;
-	}, [&](const MTPDinputFileStoryDocument &) {
-		LOG(("SecretChats Error: story document upload in chat %1."
-			).arg(_state.rawId));
-	});
-	if (pending.parts > 0) {
-		co_await enqueueUploadedFile(msgId);
-	} else {
+	if (info) {
+		info->file.match([&](const MTPDinputFile &data) {
+			pending.parts = data.vparts().v;
+		}, [&](const MTPDinputFileBig &data) {
+			pending.parts = data.vparts().v;
+			pending.big = true;
+		}, [&](const MTPDinputFileStoryDocument &) {
+			LOG(("SecretChats Error: story document upload in chat %1."
+				).arg(_state.rawId));
+		});
+	}
+	pending.failed = pending.parts <= 0;
+	return true;
+}
+
+void Chat::retainUpload(int64 msgId, const Api::RemoteFileInfo *info) {
+	if (prepareUpload(msgId, info)) {
+		_owner->scheduleChatStorageRetry(id());
+	}
+}
+
+Task<> Chat::sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info) {
+	if (!prepareUpload(msgId, &info)) {
+		co_return;
+	} else if (_pendingUploads[msgId].failed) {
 		co_await failUploadedFile(msgId);
+	} else {
+		co_await enqueueUploadedFile(msgId);
 	}
 }
 
 Task<bool> Chat::retryUploadedFiles() {
 	auto ready = std::vector<int64>();
 	for (const auto &[id, pending] : _pendingUploads) {
-		if (pending.parts) {
+		if (pending.parts || pending.failed) {
 			ready.push_back(id);
 		}
 	}
 	auto advanced = false;
 	for (const auto id : ready) {
-		advanced |= co_await enqueueUploadedFile(id);
+		const auto i = _pendingUploads.find(id);
+		if (i != end(_pendingUploads) && i->second.failed) {
+			co_await failUploadedFile(id);
+		} else {
+			advanced |= co_await enqueueUploadedFile(id);
+		}
 	}
 	co_return advanced;
 }

@@ -2,6 +2,7 @@
 
 #include "secret_chats/secret_chats_encryption.h"
 
+#include <array>
 #include <list>
 
 namespace Storage {
@@ -10,10 +11,17 @@ struct SecretChatQueue::State {
 	struct Entry {
 		Job job;
 		size_t bytes = 0;
+		Kind kind = Kind::Regular;
 		std::optional<SecretChats::Task<>> active;
 		std::coroutine_handle<> next;
 	};
 
+	struct Usage {
+		size_t count = 0;
+		size_t bytes = 0;
+	};
+
+	std::array<Usage, size_t(Kind::Recovery) + 1> usage = {};
 	std::list<Entry> jobs;
 	size_t bytes = 0;
 	bool cancelled = false;
@@ -36,6 +44,9 @@ struct SecretChatQueue::State {
 			s.jobs.splice(s.jobs.end(), s.jobs, s.jobs.begin());
 		} else if (job.active->await_ready()) {
 			job.active.reset();
+			auto &used = s.usage[size_t(job.kind)];
+			--used.count;
+			used.bytes -= job.bytes;
 			s.bytes -= job.bytes;
 			s.jobs.pop_front();
 		} else {
@@ -88,14 +99,34 @@ size_t SecretChatQueue::bytes() const {
 	return _state->bytes;
 }
 
-bool SecretChatQueue::post(Job job, size_t bytes) {
+bool SecretChatQueue::post(Job job, size_t bytes, Kind kind) {
+	constexpr auto mb = size_t(1024 * 1024);
+	const auto limit = [&]() -> State::Usage {
+		switch (kind) {
+		case Kind::Regular: return { kMaxJobs, kMaxBytes };
+		case Kind::Control: return { 1024, 8 * mb };
+		case Kind::Difference: return { 1, 128 * mb };
+		case Kind::File: return { 32, 128 * mb };
+		case Kind::Recovery: return { 1, 0 };
+		}
+		Unexpected("Storage job type.");
+	}();
+	auto &used = _state->usage[size_t(kind)];
+	const auto singleFile = (kind == Kind::File)
+		&& !used.count
+		&& bytes <= 4000 * mb;
 	if (_state->finishing
-		|| size() >= kMaxJobs
-		|| bytes > kMaxBytes - _state->bytes) {
+		|| used.count >= limit.count
+		|| (!singleFile
+			&& (used.bytes > limit.bytes
+				|| bytes > limit.bytes - used.bytes))
+		|| bytes > std::numeric_limits<size_t>::max() - _state->bytes) {
 		return false;
 	}
+	++used.count;
+	used.bytes += bytes;
 	_state->bytes += bytes;
-	_state->jobs.push_back({ std::move(job), bytes });
+	_state->jobs.push_back({ std::move(job), bytes, kind });
 	if (size() == 1) {
 		crl::on_main(State::continuation(_state));
 	}

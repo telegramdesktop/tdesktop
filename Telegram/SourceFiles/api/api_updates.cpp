@@ -625,27 +625,39 @@ SecretChats::Task<> Updates::finishDifference(
 
 SecretChats::Task<> Updates::differenceDone(
 		const MTPupdates_Difference &result) {
+	return processDifference(result, base::unixtime::now());
+}
+
+SecretChats::Task<> Updates::processDifference(
+		const MTPupdates_Difference &result,
+		TimeId observed) {
 	if (result.type() == mtpc_updates_differenceTooLong) {
 		failDifferenceStartTimerFor(nullptr);
-		return []() -> SecretChats::Task<> { co_return; }();
+		co_return;
 	}
 	if (!session().secretChats().inboundStorageRefused()) {
 		_failDifferenceTimeout = 1;
 	}
 	if (result.type() == mtpc_updates_differenceEmpty) {
 		const auto &d = result.c_updates_differenceEmpty();
-		return emptyDifference(d.vdate().v, d.vseq().v);
+		co_await emptyDifference(d.vdate().v, d.vseq().v);
+		co_return;
 	}
 	const auto apply = [&](const auto &d,
 			const MTPupdates_State &state,
-			std::optional<int32> slicePts) {
+			std::optional<int32> slicePts) -> SecretChats::Task<> {
+		auto encrypted = QVector<MTPUpdate>();
 		auto discards = feedDifference(
 			d.vusers(),
 			d.vchats(),
 			d.vnew_messages(),
 			d.vother_updates(),
-			d.vtopics());
-		return finishDifference(
+			d.vtopics(),
+			encrypted);
+		for (const auto &update : encrypted) {
+			co_await session().secretChats().processUpdate(update, observed);
+		}
+		co_await finishDifference(
 			d.vnew_encrypted_messages().v,
 			std::move(discards),
 			state,
@@ -653,10 +665,11 @@ SecretChats::Task<> Updates::differenceDone(
 	};
 	if (result.type() == mtpc_updates_differenceSlice) {
 		const auto &d = result.c_updates_differenceSlice();
-		return apply(d, d.vintermediate_state(), _ptsWaiter.current());
+		co_await apply(d, d.vintermediate_state(), _ptsWaiter.current());
+	} else {
+		const auto &d = result.c_updates_difference();
+		co_await apply(d, d.vstate(), std::nullopt);
 	}
-	const auto &d = result.c_updates_difference();
-	return apply(d, d.vstate(), std::nullopt);
 }
 
 bool Updates::whenGetDiffChanged(
@@ -749,7 +762,8 @@ base::flat_map<int32, bool> Updates::feedDifference(
 		const MTPVector<MTPChat> &chats,
 		const MTPVector<MTPMessage> &msgs,
 		const MTPVector<MTPUpdate> &other,
-		const MTPVector<MTPForumTopic> *topics) {
+		const MTPVector<MTPForumTopic> *topics,
+		QVector<MTPUpdate> &encrypted) {
 	Core::App().checkAutoLock();
 	session().data().processUsers(users);
 	session().data().processChats(chats);
@@ -761,12 +775,18 @@ base::flat_map<int32, bool> Updates::feedDifference(
 	auto updates = other;
 	auto &list = updates.v;
 	const auto discardUpdate = [&](const MTPUpdate &entry) {
-		if (entry.type() != mtpc_updateEncryption) {
+		if (entry.type() == mtpc_updateNewEncryptedMessage
+			|| entry.type() == mtpc_updateEncryptedChatTyping
+			|| entry.type() == mtpc_updateEncryptedMessagesRead) {
+			encrypted.push_back(entry);
+			return true;
+		} else if (entry.type() != mtpc_updateEncryption) {
 			return false;
 		}
 		const auto &chat = entry.c_updateEncryption().vchat();
 		if (chat.type() != mtpc_encryptedChatDiscarded) {
-			return false;
+			encrypted.push_back(entry);
+			return true;
 		}
 		const auto &discard = chat.c_encryptedChatDiscarded();
 		discards[discard.vid().v] |= discard.is_history_deleted();
@@ -885,10 +905,9 @@ void Updates::getDifference() {
 		} else if (result.type() == mtpc_updates_difference) {
 			measure(result.c_updates_difference());
 		}
-		if (!session().secretChats().enqueue(
-				[task = differenceDone(result)]() mutable {
-					return std::move(task);
-				},
+		const auto observed = base::unixtime::now();
+		if (!session().secretChats().postDifference(
+				[=] { return processDifference(result, observed); },
 				bytes)) {
 			failDifferenceStartTimerFor(nullptr);
 		}
@@ -1078,7 +1097,11 @@ void Updates::requestState() {
 	const auto repeated = base::take(_stateRefused);
 	api().request(MTPupdates_GetState(
 	)).done([=](const MTPupdates_State &result) {
-		session().secretChats().post([=] { return stateDone(result); });
+		if (!session().secretChats().postDifference(
+				[=] { return stateDone(result); },
+				sizeof(result))) {
+			failDifferenceStartTimerFor(nullptr);
+		}
 	}).fail([=] {
 		_stateRefused = true;
 		if (!repeated && _repeatStartPending && !simRestricted()) {
@@ -2545,31 +2568,7 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 	case mtpc_updateEncryptedChatTyping:
 	case mtpc_updateEncryption:
 	case mtpc_updateEncryptedMessagesRead: {
-		const auto bytes = (update.type() == mtpc_updateNewEncryptedMessage)
-			? update.c_updateNewEncryptedMessage().vmessage().match(
-				[](const auto &data) { return data.vbytes().v.size(); })
-			: 0;
-		const auto observed = base::unixtime::now();
-		session().secretChats().post(
-			[=] {
-			auto &chats = session().secretChats();
-			switch (update.type()) {
-			case mtpc_updateNewEncryptedMessage:
-				return chats.handleUpdate(
-					update.c_updateNewEncryptedMessage());
-			case mtpc_updateEncryptedChatTyping:
-				return chats.handleUpdate(
-					update.c_updateEncryptedChatTyping());
-			case mtpc_updateEncryption:
-				return chats.handleUpdate(update.c_updateEncryption());
-			case mtpc_updateEncryptedMessagesRead:
-				return chats.handleUpdate(
-					update.c_updateEncryptedMessagesRead(),
-					observed);
-			}
-			Unexpected("Secret chat update type.");
-		},
-			bytes + 128);
+		session().secretChats().postUpdate(update);
 	} break;
 
 	case mtpc_updatePhoneCall:
