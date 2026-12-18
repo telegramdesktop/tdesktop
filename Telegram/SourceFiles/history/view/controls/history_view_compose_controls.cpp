@@ -4090,6 +4090,12 @@ void ComposeControls::applyCloudDraft() {
 		|| bypassNormalDraftHandling()) {
 		return;
 	}
+	if (_preview && _preview->draft().manual) {
+		const auto draft = _history->draft(draftKey(DraftType::Normal));
+		if (draft && !draft->webpage.manual && !draft->webpage.removed) {
+			_preview->dropManual();
+		}
+	}
 	applyDraft(Ui::InputField::HistoryAction::NewEntry);
 }
 

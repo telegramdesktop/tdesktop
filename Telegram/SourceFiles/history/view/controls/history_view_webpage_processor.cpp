@@ -283,14 +283,26 @@ void WebpageProcessor::apply(Data::WebPageDraft draft, bool reparse) {
 		_link = _draft.url;
 		const auto page = draft.id
 			? _history->owner().webpage(draft.id).get()
-			: nullptr;
-		if (page && page->url == draft.url) {
+			: (ShowWebPagePreview(_data) && _data->url == draft.url)
+			? _data
+			: _resolver->lookup(draft.url).value_or(nullptr);
+		if (page
+			&& (!draft.id
+				|| page->url == draft.url
+				|| page->pendingTill > 0
+				|| _resolver->lookup(draft.url).value_or(nullptr) == page)) {
 			_data = page;
+			_draft.id = page->id;
+			if (page->pendingTill <= 0) {
+				_draft.url = page->url;
+			}
 			if (const auto link = _resolver->find(page); !link.isEmpty()) {
 				_link = link;
 			}
 			updateFromData();
 		} else {
+			_data = nullptr;
+			updateFromData();
 			_resolver->request(_link);
 			return;
 		}

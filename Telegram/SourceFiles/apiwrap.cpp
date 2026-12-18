@@ -2594,6 +2594,9 @@ mtpRequestId ApiWrap::savePreparedDraftToCloud(
 		flags |= MTPmessages_SaveDraft::Flag::f_no_webpage;
 	} else if (!draft.webpage.url.isEmpty()) {
 		flags |= MTPmessages_SaveDraft::Flag::f_media;
+		if (draft.webpage.invert) {
+			flags |= MTPmessages_SaveDraft::Flag::f_invert_media;
+		}
 	}
 	if (reply.messageId
 		|| reply.topicRootId

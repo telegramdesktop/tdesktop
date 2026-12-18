@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "settings/sections/settings_premium.h"
 #include "settings/settings_common.h"
+#include "storage/storage_account.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/effects/path_shift_gradient.h"
@@ -1736,6 +1737,9 @@ void ShowReplyToChatBox(
 		const auto history = thread->owningHistory();
 		const auto topicRootId = thread->topicRootId();
 		const auto monoforumPeerId = thread->monoforumPeerId();
+		// Clear first: the read may restore a stored edit to keep open.
+		history->clearLocalEditDraft(topicRootId, monoforumPeerId);
+		history->session().local().readDraftsWithCursors(history);
 		const auto draft = history->localDraft(topicRootId, monoforumPeerId);
 		const auto textWithTags = draft
 			? draft->textWithTags
@@ -1749,7 +1753,6 @@ void ShowReplyToChatBox(
 			SuggestOptions(),
 			cursor,
 			draft ? draft->webpage : Data::WebPageDraft()));
-		history->clearLocalEditDraft(topicRootId, monoforumPeerId);
 		history->session().changes().entryUpdated(
 			thread,
 			Data::EntryUpdate::Flag::LocalDraftSet);

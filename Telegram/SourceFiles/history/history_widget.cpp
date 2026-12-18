@@ -3415,6 +3415,12 @@ void HistoryWidget::applyCloudDraft(History *history) {
 	if (_history == history
 		&& !_editMsgId
 		&& !bypassNormalDraftHandling()) {
+		if (_preview && _preview->draft().manual) {
+			const auto draft = _history->localDraft(MsgId(), PeerId());
+			if (draft && !draft->webpage.manual && !draft->webpage.removed) {
+				_preview->dropManual();
+			}
+		}
 		applyDraft(Ui::InputField::HistoryAction::NewEntry);
 
 		updateControlsVisibility();
