@@ -40,6 +40,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "menu/menu_send.h"
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_instance.h"
+#include "secret_chats/secret_chats_view_request.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_media_prepare.h"
 #include "ui/boxes/confirm_box.h"
@@ -772,6 +773,7 @@ void SecretWidget::createComposeSearch(const QString &query) {
 		updateControlsGeometry();
 	};
 	const auto secret = _peer->asSecretChat();
+	const auto jump = std::make_shared<SecretChats::ViewRequest>();
 	auto materialize = [=](
 			MsgId msgId,
 			Fn<bool()> requested,
@@ -788,7 +790,7 @@ void SecretWidget::createComposeSearch(const QString &query) {
 				&& visible()
 				&& controller()->activeChatCurrent().history() == _history;
 		};
-		chat->post([=]() -> SecretChats::Task<> {
+		jump->submit(&session(), [=]() -> SecretChats::Task<> {
 			if (!valid()) {
 				co_return;
 			}
@@ -989,6 +991,7 @@ rpl::producer<Data::MessagesSlice> SecretWidget::listSource(
 	const auto secret = _peer->asSecretChat();
 	return rpl::make_producer<Data::MessagesSlice>([=](const auto &consumer) {
 		auto lifetime = rpl::lifetime();
+		const auto request = lifetime.make_state<SecretChats::ViewRequest>();
 		const auto generation = std::make_shared<uint64>(0);
 		lifetime.add([=] { ++*generation; });
 		const auto publish = [=] {
@@ -1000,7 +1003,8 @@ rpl::producer<Data::MessagesSlice> SecretWidget::listSource(
 				return *generation == revision
 					&& !Core::App().passcodeLocked();
 			};
-			secret->session().secretChats().post(
+			request->submit(
+				&secret->session(),
 				[=]() -> SecretChats::Task<> {
 				if (!valid()) {
 					co_return;

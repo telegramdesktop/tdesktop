@@ -25,6 +25,8 @@ public:
 
 	enum class Kind {
 		Regular,
+		Live,
+		View,
 		Control,
 		Difference,
 		File,
@@ -50,6 +52,16 @@ public:
 
 	[[nodiscard]] Yield yield() {
 		return { {}, this };
+	}
+
+	struct ViewTurn : std::suspend_always {
+		SecretChatQueue *queue = nullptr;
+
+		bool await_suspend(std::coroutine_handle<> next);
+	};
+
+	[[nodiscard]] ViewTurn allowView(bool enabled = true) {
+		return { {}, enabled ? this : nullptr };
 	}
 
 	struct Callback : std::suspend_always {

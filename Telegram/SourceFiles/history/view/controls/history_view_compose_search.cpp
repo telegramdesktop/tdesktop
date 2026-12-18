@@ -31,6 +31,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_instance.h"
+#include "secret_chats/secret_chats_view_request.h"
 #include "ui/effects/show_animation.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
@@ -137,6 +138,7 @@ public:
 	[[nodiscard]] rpl::producer<> resetScrollRequests() const;
 
 private:
+	void loadPreviews(size_t count, std::vector<MsgId> ids);
 	void pruneExpiredRows();
 
 	const not_null<History*> _history;
@@ -150,6 +152,7 @@ private:
 	base::Timer _expiryTimer;
 	uint64 _revision = 0;
 	size_t _submitted = 0;
+	SecretChats::ViewRequest _previews;
 
 };
 
@@ -269,68 +272,26 @@ void ListController::addItems(gsl::span<const FullMsgId> ids, bool clear) {
 	if (clear) {
 		++_revision;
 		_submitted = 0;
+		_previews.cancel();
 		_resetScrollRequests.fire({});
 		_content->clearRows();
 	}
 
 	const auto &owner = _history->owner();
 	const auto key = Dialogs::Key{ _history };
-	const auto chat = _secret
-		? session().secretChats().chatByRawId(_secret->rawId())
-		: nullptr;
-	if (chat && !ids.empty()) {
-		auto msgIds = std::vector<MsgId>();
+	if (_secret && !ids.empty()) {
 		const auto start = std::min(_submitted, size_t(ids.size()));
-		msgIds.reserve(ids.size() - start);
-		for (auto i = start; i < size_t(ids.size()); ++i) {
-			msgIds.push_back(ids[i].msg);
+		if (start < ids.size()) {
+			auto page = std::vector<MsgId>();
+			page.reserve(ids.size() - start);
+			for (auto i = start; i < ids.size(); ++i) {
+				page.push_back(ids[i].msg);
+			}
+			loadPreviews(ids.size(), std::move(page));
 		}
-		_submitted = ids.size();
-		if (msgIds.empty()) {
-			return;
-		}
-		chat->post([
-			weak = base::make_weak(this),
-			revision = _revision,
-			valid = chat->viewGuard(),
-			chat,
-			msgIds = std::move(msgIds)
-		]() -> SecretChats::Task<> {
-			if (!weak || weak->_revision != revision || !valid()) {
-				co_return;
-			}
-			const auto previews = co_await chat->recordPreviews(msgIds);
-			if (!weak || weak->_revision != revision || !valid()) {
-				co_return;
-			}
-			const auto list = weak->delegate();
-			for (auto i = 0; i != int(msgIds.size()); ++i) {
-				const auto &preview = previews[i];
-				if (!preview.valid || !chat->recordAccessible(msgIds[i])) {
-					continue;
-				}
-				list->peerListAppendRow(
-					std::make_unique<SecretSearchRecordRow>(
-					weak->_history->peer,
-					msgIds[i],
-					preview.text.isEmpty() ? u"[media]"_q : preview.text,
-					preview.date,
-					preview.out,
-					preview.deadline));
-			}
-			list->peerListRefreshRows();
-			if (weak && list->peerListFullRowsCount()) {
-				weak->_expiryTimer.callOnce(1000);
-			} else if (weak) {
-				weak->_showItemRequests.fire({});
-			}
-		});
 		return;
 	}
 	for (const auto &id : ids) {
-		if (_secret) {
-			break;
-		}
 		if (const auto item = owner.message(id)) {
 			const auto shared = std::make_shared<Row*>(nullptr);
 			auto row = std::make_unique<Row>(
@@ -351,6 +312,65 @@ void ListController::addItems(gsl::span<const FullMsgId> ids, bool clear) {
 	if (!delegate()->peerListFullRowsCount()) {
 		_showItemRequests.fire({});
 	}
+}
+
+void ListController::loadPreviews(size_t count, std::vector<MsgId> ids) {
+	const auto chat = session().secretChats().chatByRawId(_secret->rawId());
+	if (!chat) {
+		return;
+	}
+	const auto bytes = ids.size() * sizeof(MsgId);
+	_previews.submit(
+		&session(),
+		[
+		weak = base::make_weak(this),
+		revision = ++_revision,
+		target = base::make_weak(chat),
+		count,
+		msgIds = std::move(ids)
+	]() mutable -> SecretChats::Task<> {
+		if (!weak || weak->_revision != revision || !target) {
+			co_return;
+		}
+		const auto valid = target->viewGuard();
+		if (!valid()) {
+			co_return;
+		}
+		const auto previews = co_await target->recordPreviews(msgIds);
+		if (!weak || weak->_revision != revision || !target) {
+			co_return;
+		}
+		if (!valid()) {
+			const auto available = target->viewGuard();
+			if (available()) {
+				weak->loadPreviews(count, std::move(msgIds));
+			}
+			co_return;
+		}
+		weak->_submitted = count;
+		const auto list = weak->delegate();
+		for (auto i = 0; i != int(msgIds.size()); ++i) {
+			const auto &preview = previews[i];
+			if (!preview.valid || !target->recordAccessible(msgIds[i])) {
+				continue;
+			}
+			list->peerListAppendRow(
+				std::make_unique<SecretSearchRecordRow>(
+					weak->_history->peer,
+					msgIds[i],
+					preview.text.isEmpty() ? u"[media]"_q : preview.text,
+					preview.date,
+					preview.out,
+					preview.deadline));
+		}
+		list->peerListRefreshRows();
+		if (weak && list->peerListFullRowsCount()) {
+			weak->_expiryTimer.callOnce(1000);
+		} else if (weak) {
+			weak->_showItemRequests.fire({});
+		}
+	},
+		bytes);
 }
 
 void ListController::pruneExpiredRows() {

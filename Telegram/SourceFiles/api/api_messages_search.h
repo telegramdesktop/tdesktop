@@ -20,6 +20,10 @@ namespace Data {
 struct ReactionId;
 } // namespace Data
 
+namespace SecretChats {
+class ViewRequest;
+} // namespace SecretChats
+
 namespace Api {
 
 enum class SearchFilter {
@@ -79,6 +83,7 @@ private:
 	bool _localSearchFinished = false;
 	quint64 _localSearchOwner = 0;
 	base::binary_guard _localSearch;
+	std::unique_ptr<SecretChats::ViewRequest> _localView;
 
 	int _searchInHistoryRequest = 0; // Not real mtpRequestId.
 	mtpRequestId _requestId = 0;

@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_instance.h"
+#include "secret_chats/secret_chats_view_request.h"
 #include "storage/storage_account.h"
 
 namespace Api {
@@ -119,6 +120,9 @@ void MessagesSearch::searchMessages(Request request) {
 		_cacheOfStartByToken.clear();
 	}
 	_localSearch = nullptr;
+	if (_localView) {
+		_localView->cancel();
+	}
 	_request = std::move(request);
 	_offsetId = {};
 	_localSearchFinished = false;
@@ -257,9 +261,15 @@ void MessagesSearch::searchLocal() {
 				: SecretChats::Chat::SearchResult());
 		}
 	};
-	if (!chats.enqueue(std::move(request), query.size() * sizeof(QChar))) {
+	const auto bytes = query.size() * sizeof(QChar);
+	if (bytes > Storage::SecretChatQueue::kMaxBytes) {
 		apply({});
+		return;
 	}
+	if (!_localView) {
+		_localView = std::make_unique<SecretChats::ViewRequest>();
+	}
+	_localView->submit(&_history->session(), std::move(request), bytes);
 }
 
 void MessagesSearch::searchReceived(

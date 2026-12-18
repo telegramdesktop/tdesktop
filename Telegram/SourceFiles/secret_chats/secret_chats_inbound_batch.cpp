@@ -69,7 +69,10 @@ bool Instance::enqueueLive(
 	batch->messages.push_back(message);
 	batch->firstQts = qts;
 	batch->bytes = bytes;
-	if (!enqueue([=] { return processLive(*batch); }, bytes)) {
+	if (!queue.post(
+			[=] { return processLive(*batch); },
+			bytes,
+			Storage::SecretChatQueue::Kind::Live)) {
 		return false;
 	}
 	batch->ticket = queue.lastTicket();

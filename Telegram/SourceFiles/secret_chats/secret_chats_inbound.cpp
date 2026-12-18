@@ -213,6 +213,12 @@ Task<> Instance::applyDifference(
 	auto deferred = QVector<MTPEncryptedMessage>();
 	auto deferredChats = base::flat_set<SecretChatId>();
 	for (auto i = 0; i < messages.size();) {
+		if (i
+			&& _replayPassDepth == 1
+			&& !_loading
+			&& _differenceDiscards.empty()) {
+			co_await _session->local().allowSecretView();
+		}
 		const auto tail = std::span(messages).subspan(i);
 		const auto consumed = co_await tryTextBatch(tail);
 		if (!consumed) {
@@ -713,6 +719,12 @@ Task<> Instance::replayDeferredPage(
 			page.push_back(std::move(*message));
 		}
 		for (auto i = 0; i < int(rows->size()) && budget > 0;) {
+			if (i
+				&& _replayPassDepth <= 1
+				&& !_loading
+				&& _differenceDiscards.empty()) {
+				co_await local.allowSecretView();
+			}
 			if (i >= page.size()) {
 				LOG(("SecretChats Error: invalid deferred message in chat %1."
 					).arg(id.bare));

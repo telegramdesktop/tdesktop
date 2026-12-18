@@ -2348,6 +2348,8 @@ PRIVATE
     secret_chats/secret_chats_entities.h
     secret_chats/secret_chats_jobs.cpp
     secret_chats/secret_chats_jobs.h
+    secret_chats/secret_chats_view_request.cpp
+    secret_chats/secret_chats_view_request.h
     secret_chats/secret_chats_inbound.cpp
     secret_chats/secret_chats_inbound.h
     secret_chats/secret_chats_inbound_batch.cpp

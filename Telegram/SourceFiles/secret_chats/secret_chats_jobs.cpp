@@ -47,6 +47,14 @@ bool Instance::postControl(Queue::Job action, size_t bytes) {
 		Queue::Kind::Control);
 }
 
+bool Instance::postView(Queue::Job action, size_t bytes) {
+	return !_closing
+		&& _session->local().secretChatQueue().post(
+		std::move(action),
+		bytes,
+		Queue::Kind::View);
+}
+
 bool Instance::postDifference(Queue::Job action, size_t bytes) {
 	return !_closing
 		&& _session->local().secretChatQueue().post(

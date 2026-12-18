@@ -32,6 +32,26 @@ struct SecretChatQueue::State {
 	bool finishing = false;
 	Fn<void()> drained;
 	bool yielding = false;
+	bool servingView = false;
+
+	[[nodiscard]] Usage &usedBy(Kind kind) {
+		return usage[size_t(kind == Kind::Live ? Kind::Regular : kind)];
+	}
+
+	bool promoteView(std::list<Entry>::iterator first) {
+		if (!usedBy(Kind::View).count) {
+			return false;
+		}
+		auto i = first;
+		while (i != jobs.end() && i->kind == Kind::Live && !i->active) {
+			++i;
+		}
+		if (i == jobs.end() || i->kind != Kind::View || i->active) {
+			return false;
+		}
+		jobs.splice(jobs.begin(), jobs, i);
+		return true;
+	}
 
 	static void run(const std::shared_ptr<State> &state) {
 		auto &s = *state;
@@ -44,15 +64,22 @@ struct SecretChatQueue::State {
 		}
 		if (s.cancelled) {
 			return;
+		} else if (std::exchange(s.servingView, false)) {
+			crl::on_main(continuation(state));
+			return;
 		} else if (std::exchange(s.yielding, false)) {
 			s.jobs.splice(s.jobs.end(), s.jobs, s.jobs.begin());
 		} else if (job.active->await_ready()) {
 			job.active.reset();
-			auto &used = s.usage[size_t(job.kind)];
+			auto &used = s.usedBy(job.kind);
 			used.count -= job.count;
 			used.bytes -= job.bytes;
 			s.bytes -= job.bytes;
+			const auto live = (job.kind == Kind::Live);
 			s.jobs.pop_front();
+			if (live) {
+				s.promoteView(s.jobs.begin());
+			}
 		} else {
 			return;
 		}
@@ -108,7 +135,7 @@ uint64 SecretChatQueue::lastTicket() const {
 }
 
 bool SecretChatQueue::extendLast(uint64 ticket, size_t bytes) {
-	auto &used = _state->usage[size_t(Kind::Regular)];
+	auto &used = _state->usedBy(Kind::Live);
 	if (_state->finishing
 		|| _state->jobs.empty()
 		|| ticket != _state->lastTicket
@@ -119,7 +146,7 @@ bool SecretChatQueue::extendLast(uint64 ticket, size_t bytes) {
 	auto &entry = _state->jobs.back();
 	if (entry.ticket != ticket
 		|| entry.active
-		|| entry.kind != Kind::Regular) {
+		|| entry.kind != Kind::Live) {
 		return false;
 	}
 	++entry.count;
@@ -134,7 +161,9 @@ bool SecretChatQueue::post(Job job, size_t bytes, Kind kind) {
 	constexpr auto mb = size_t(1024 * 1024);
 	const auto limit = [&]() -> State::Usage {
 		switch (kind) {
+		case Kind::Live:
 		case Kind::Regular: return { kMaxJobs, kMaxBytes };
+		case Kind::View: return { 64, kMaxBytes };
 		case Kind::Control: return { 1024, 8 * mb };
 		case Kind::Difference: return { 1, 128 * mb };
 		case Kind::File: return { 32, 128 * mb };
@@ -142,7 +171,7 @@ bool SecretChatQueue::post(Job job, size_t bytes, Kind kind) {
 		}
 		Unexpected("Storage job type.");
 	}();
-	auto &used = _state->usage[size_t(kind)];
+	auto &used = _state->usedBy(kind);
 	const auto singleFile = (kind == Kind::File)
 		&& !used.count
 		&& bytes <= 4000 * mb;
@@ -174,6 +203,22 @@ FnMut<void()> SecretChatQueue::suspend(std::coroutine_handle<> next) {
 	Expects(job.active && !job.next);
 	job.next = next;
 	return State::continuation(_state);
+}
+
+bool SecretChatQueue::ViewTurn::await_suspend(
+		std::coroutine_handle<> next) {
+	if (!queue) {
+		return false;
+	}
+	auto &state = *queue->_state;
+	auto &job = state.jobs.front();
+	Expects(job.active && !job.next && job.kind != Kind::View);
+	if (!state.promoteView(std::next(state.jobs.begin()))) {
+		return false;
+	}
+	job.next = next;
+	state.servingView = true;
+	return true;
 }
 
 void SecretChatQueue::Callback::await_suspend(

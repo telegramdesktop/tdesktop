@@ -85,6 +85,7 @@ public:
 	void shutdown();
 	void post(FnMut<Task<>()> action, size_t bytes = 0);
 	[[nodiscard]] bool postControl(FnMut<Task<>()> action, size_t bytes = 0);
+	[[nodiscard]] bool postView(FnMut<Task<>()> action, size_t bytes);
 	[[nodiscard]] bool postDifference(FnMut<Task<>()> action, size_t bytes);
 	void postUpdate(const MTPUpdate &update);
 	void observeReceipts(const MTPUpdates &updates);
