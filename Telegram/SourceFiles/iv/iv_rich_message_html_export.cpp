@@ -1178,7 +1178,11 @@ void SerializeBlocks(
 		if (block.kind == RichPage::BlockKind::Paragraph) {
 			const auto text = plain(block.text.text);
 			if (!text.isEmpty()) {
-				return text.left(kMaxFolderNameLength).trimmed();
+				auto limit = kMaxFolderNameLength;
+				if (text.size() > limit && text[limit - 1].isHighSurrogate()) {
+					--limit;
+				}
+				return text.left(limit).trimmed();
 			}
 		}
 	}
