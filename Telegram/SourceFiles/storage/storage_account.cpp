@@ -899,8 +899,7 @@ void Account::reset() {
 	for (auto i = names.begin(); i != names.end();) {
 		i = secret(*i) ? names.erase(i) : std::next(i);
 	}
-	resetSecretChatState(std::exchange(_secretLogout, SecretLogout::None)
-		!= SecretLogout::Scheduled);
+	resetSecretChatState(!std::exchange(_secretLogoutScheduled, false));
 	_draftsMap.clear();
 	_draftCursorsMap.clear();
 	_draftsNotReadMap.clear();

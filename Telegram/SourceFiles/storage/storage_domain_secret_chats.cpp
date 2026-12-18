@@ -41,7 +41,7 @@ bool RemoveSecretChatStoreFiles(const QString &path) {
 			u"secret-chats.db-*"_q,
 			u"secret-chats.db.anchor"_q,
 			u"secret-chats.db.anchor-*"_q,
-			u"secret-chats.db.logout"_q,
+			u"secret-chats.db.logoutt*"_q,
 			u"scmedia_*"_q,
 			u"scmk*"_q,
 			u"keysecret_scmk*"_q,
@@ -91,7 +91,13 @@ bool RemoveSecretChatStoreFiles(const QString &path) {
 		|| !details::SyncDirectoryToDisk(path + u"scmk"_q)) {
 		return false;
 	}
-	return true;
+	const auto marker = QFileInfo(path + u"secret-chats.db.logout"_q);
+	return !marker.isSymLink()
+		&& (!marker.exists()
+			|| (marker.isFile()
+				&& accountFolderSafe()
+				&& QFile::remove(marker.absoluteFilePath())
+				&& details::SyncDirectoryToDisk(marker.absoluteFilePath())));
 }
 
 bool SecretChatStore::eraseLocked() {

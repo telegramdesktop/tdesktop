@@ -220,9 +220,6 @@ void Account::destroySession(DestroyReason reason) {
 	// listener may enter a nested event dispatch that drains crl::on_main.
 	// Nothing may delete this Account while we're still on the stack.
 	_destroyingSession = true;
-	if (reason == DestroyReason::LoggedOut) {
-		local().prepareSecretChatLogout();
-	}
 	_session->secretChats().shutdown();
 	_sessionValue = nullptr;
 
@@ -557,18 +554,35 @@ bool Account::loggingOut() const {
 
 void Account::forcedLogOut() {
 	if (sessionExists()) {
+		_resetKeysOnLogout = true;
 		loggedOut();
-		resetAuthorizationKeys();
 	}
 }
 
 void Account::loggedOut() {
-	_loggingOut = false;
+	if (_retiringSecretChats) {
+		return;
+	}
 	Media::Player::mixer()->stopAndClear();
+	if (sessionExists()
+		&& local().retireSecretChats(
+			crl::guard(this, [=] { finishLoggedOut(); }))) {
+		_retiringSecretChats = _loggingOut = true;
+		_session->secretChats().shutdown();
+		return;
+	}
+	finishLoggedOut();
+}
+
+void Account::finishLoggedOut() {
+	_retiringSecretChats = _loggingOut = false;
 	destroySession(DestroyReason::LoggedOut);
 	Tgw::EraseStorage(this);
 	local().reset();
 	cSetOtherOnline(0);
+	if (std::exchange(_resetKeysOnLogout, false)) {
+		resetAuthorizationKeys();
+	}
 }
 
 void Account::destroyMtpKeys(MTP::AuthKeysList &&keys) {

@@ -250,6 +250,8 @@ private:
 		const std::function<bool()> &operation);
 	QString _basePath;
 	std::optional<QByteArray> _logoutAnchor;
+	std::optional<QByteArray> _interruptedLogout;
+	[[nodiscard]] bool checkLogoutMarker();
 	[[nodiscard]] bool eraseLocked();
 	MTP::AuthKeyPtr _localKey;
 	std::optional<QByteArray> _generation;

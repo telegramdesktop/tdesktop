@@ -140,6 +140,7 @@ private:
 	void resetAuthorizationKeys();
 
 	void loggedOut();
+	void finishLoggedOut();
 	void destroySession(DestroyReason reason);
 
 	const not_null<Domain*> _domain;
@@ -165,6 +166,8 @@ private:
 	MTP::Instance::Fields _mtpFields;
 	MTP::AuthKeysList _mtpKeysToDestroy;
 	bool _loggingOut = false;
+	bool _retiringSecretChats = false;
+	bool _resetKeysOnLogout = false;
 	bool _destroyingSession = false;
 
 	rpl::lifetime _lifetime;

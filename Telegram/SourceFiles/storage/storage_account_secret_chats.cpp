@@ -28,16 +28,24 @@ SecretChatQueue &Account::secretFileQueue() {
 	return secretContext().files;
 }
 
-void Account::prepareSecretChatLogout() {
-	_secretLogout = SecretLogout::Requested;
+bool Account::retireSecretChats(Fn<void()> done) {
+	if (!_secretContext) {
+		return false;
+	}
+	const auto pending = hasSecretChatDatabase()
+		|| !_secretChatInitialized
+		|| _secretContext->queue.size();
+	_secretLogoutScheduled = true;
+	_secretContext->reset(true, [=](bool) {
+		if (pending) {
+			done();
+		}
+	});
+	return pending;
 }
 
 void Account::cancelSecretChatJobs() {
-	const auto logout = (_secretLogout == SecretLogout::Requested);
-	if (logout) {
-		_secretLogout = SecretLogout::Scheduled;
-	}
-	resetSecretChatState(logout);
+	resetSecretChatState(false);
 }
 
 void Account::resetSecretChatState(bool logout) {

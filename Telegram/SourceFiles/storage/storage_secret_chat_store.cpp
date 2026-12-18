@@ -74,6 +74,26 @@ SecretChatStorage Store::chatInfo(SecretChatId id) const {
 	return (i == _secretChatsMap.end()) ? SecretChatStorage() : i->second;
 }
 
+bool Store::checkLogoutMarker() {
+	Expects(_secretChatWriterLock != nullptr);
+
+	const auto marker = QFileInfo(_basePath + u"secret-chats.db.logout"_q);
+	if (!marker.exists() && !marker.isSymLink()) {
+		return true;
+	}
+	const auto expected = marker.isFile() && !marker.isSymLink()
+		? SecretChatMasterFile::ReadMasterBytes(marker.absoluteFilePath())
+		: QByteArray();
+	const auto current = ReadAnchor(_basePath);
+	if (expected.size() == 32 && !current.isEmpty() && expected != current) {
+		return true;
+	}
+	_interruptedLogout = (expected.size() == 32) ? expected : QByteArray();
+	_secretChatsIndexUnreadable = _existing = true;
+	_secretChatDatabaseVersionUnsupported = !_interruptedLogout->isEmpty();
+	return false;
+}
+
 void Store::markInterruptedLogout() {
 	if (!_logoutAnchor
 		|| _logoutAnchor->isEmpty()
@@ -81,13 +101,18 @@ void Store::markInterruptedLogout() {
 		return;
 	}
 	const auto path = _basePath + u"secret-chats.db.logout"_q;
-	auto marker = QFile(path);
-	if (marker.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
-		if (!SyncOpenFileToDisk(marker) || !SyncDirectoryToDisk(path)) {
-			LOG(("SecretChats Error: logout marker sync failed."));
+	const auto marker = QFileInfo(path);
+	if (marker.isSymLink() || (marker.exists() && !marker.isFile())) {
+		return;
+	}
+	if (marker.exists()) {
+		const auto previous = SecretChatMasterFile::ReadMasterBytes(path);
+		if (!_secretChatWriterLock || previous == *_logoutAnchor) {
+			return;
 		}
-	} else if (!QFileInfo(path).exists()) {
-		LOG(("SecretChats Error: could not mark incomplete logout."));
+	}
+	if (!SecretChatMasterFile::WriteMasterFile(path, *_logoutAnchor)) {
+		LOG(("SecretChats Error: logout marker not persisted."));
 	}
 }
 
@@ -150,14 +175,26 @@ Store::EraseResult Store::logout(
 			return EraseResult::Failed;
 		}
 	}
+	const auto current = ReadAnchor(path);
 	if (_logoutAnchor
 		&& (_logoutAnchor->isEmpty()
-			|| *_logoutAnchor != ReadAnchor(path))) {
-		return EraseResult::Failed;
+			|| *_logoutAnchor != current)) {
+		const auto marker = QFileInfo(path + u"secret-chats.db.logout"_q);
+		if (!current.isEmpty()
+			|| _logoutAnchor->isEmpty()
+			|| QFile::exists(path + u"scmk"_q)
+			|| QFile::exists(path + u"scmkb"_q)
+			|| !marker.isFile()
+			|| marker.isSymLink()
+			|| *_logoutAnchor != SecretChatMasterFile::ReadMasterBytes(
+				marker.absoluteFilePath())) {
+			return EraseResult::Failed;
+		}
 	}
 	if (!_logoutAnchor) {
-		_logoutAnchor = ReadAnchor(path);
+		_logoutAnchor = current;
 	}
+	markInterruptedLogout();
 	return eraseLocked() ? EraseResult::Done : EraseResult::Failed;
 }
 
@@ -166,15 +203,6 @@ SecretChatOpening Store::open(SecretChatProfile profile) {
 	_basePath = std::move(profile.path);
 	_localKey = std::move(profile.key);
 	_generation = std::move(profile.generation);
-	const auto marker = QFileInfo(_basePath + u"secret-chats.db.logout"_q);
-	if (marker.exists() || marker.isSymLink()) {
-		_logoutAnchor = ReadAnchor(_basePath);
-		_existing = _secretChatsIndexUnreadable = true;
-		_secretChatDatabaseVersionUnsupported = !_logoutAnchor->isEmpty();
-		auto result = opening();
-		result.interruptedLogout = _logoutAnchor;
-		return result;
-	}
 	const auto discarded = (!hasSecretChatDatabase() || lockSecretChatStore())
 		&& discardOrphanSecretChatWitness();
 	_existing = hasSecretChatDatabase();
@@ -227,6 +255,7 @@ SecretChatOpening Store::opening() {
 		.existing = _existing,
 		.unreadable = _secretChatsIndexUnreadable,
 		.incompatible = _secretChatDatabaseVersionUnsupported,
+		.interruptedLogout = _interruptedLogout,
 	};
 }
 
@@ -246,6 +275,7 @@ SecretChatOpening Store::unlock(bool reset) {
 
 void Store::close() {
 	_logoutAnchor.reset();
+	_interruptedLogout.reset();
 	_secretChatDatabase.reset();
 	_secretChatMaster.reset();
 	_secretChatWriterLock.reset();
@@ -278,7 +308,10 @@ std::vector<SecretChatId> Store::secretChatsIds() const {
 }
 
 bool Store::hasSecretChatDatabase() {
-	return _generation.has_value()
+	const auto marker = QFileInfo(_basePath + u"secret-chats.db.logout"_q);
+	return marker.exists()
+		|| marker.isSymLink()
+		|| _generation.has_value()
 		|| QFile::exists(_basePath + u"secret-chats.db"_q)
 		|| QFile::exists(_basePath + u"secret-chats.db.anchor"_q);
 }
@@ -293,7 +326,7 @@ bool Store::lockSecretChatStore() {
 			_logoutAnchor.reset();
 		}
 	}
-	return _secretChatWriterLock != nullptr;
+	return _secretChatWriterLock && checkLogoutMarker();
 }
 
 bool Store::discardOrphanSecretChatWitness() {

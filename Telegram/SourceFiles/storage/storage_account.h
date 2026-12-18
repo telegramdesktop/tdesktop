@@ -287,7 +287,7 @@ public:
 	using SecretTask = SecretChats::Task<T>;
 	[[nodiscard]] SecretChatQueue &secretChatQueue();
 	[[nodiscard]] SecretChatQueue &secretFileQueue();
-	void prepareSecretChatLogout();
+	[[nodiscard]] bool retireSecretChats(Fn<void()> done);
 	void cancelSecretChatJobs();
 	[[nodiscard]] SecretTask<> openSecretChats();
 	[[nodiscard]] SecretTask<bool> activateSecretChats();
@@ -609,8 +609,7 @@ private:
 	base::flat_map<PeerId, FileKey> _botStoragesMap;
 	base::flat_map<PeerId, bool> _botStoragesNotReadMap;
 
-	enum class SecretLogout { None, Requested, Scheduled };
-	SecretLogout _secretLogout = SecretLogout::None;
+	bool _secretLogoutScheduled = false;
 	std::unique_ptr<SecretChatContext> _secretContext;
 	bool _secretChatInitialized = false;
 	bool _secretChatExisting = false;
