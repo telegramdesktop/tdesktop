@@ -113,24 +113,7 @@ std::shared_ptr<Streaming::Reader> Streaming::sharedReader(
 		return nullptr;
 	}
 	const auto cache = KeepsOnDisk(data) ? &_owner->cacheBigFile() : nullptr;
-	auto result = std::shared_ptr<Reader>();
-	if constexpr (std::is_same_v<Data, DocumentData>) {
-		if (_owner->secretDocumentIfExists(data->id) == data.get()) {
-			auto owned = std::make_unique<Reader>(std::move(loader), cache);
-			result = std::shared_ptr<Reader>(
-				owned.release(),
-				[weak = base::make_weak(data.get())](Reader *reader) {
-					delete reader;
-					crl::on_main(weak, [=] {
-						weak->owner().removeReleasedSecretDocument(
-							weak.get());
-					});
-				});
-		}
-	}
-	if (!result) {
-		result = std::make_shared<Reader>(std::move(loader), cache);
-	}
+	auto result = std::make_shared<Reader>(std::move(loader), cache);
 	if (!PruneDestroyedAndSet(readers, data, result)) {
 		readers.emplace_or_assign(data, result);
 	}

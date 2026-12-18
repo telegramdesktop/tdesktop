@@ -671,10 +671,8 @@ void Session::clear() {
 	_games.clear();
 	_documents.clear();
 	_secretDocuments.clear();
-	_releasedSecretDocuments.clear();
 	_photos.clear();
 	_secretPhotos.clear();
-	_releasedSecretPhotos.clear();
 }
 
 void Session::keepAlive(std::shared_ptr<PhotoMedia> media) {
@@ -3979,7 +3977,6 @@ not_null<PhotoData*> Session::photo(PhotoId id) {
 }
 
 not_null<PhotoData*> Session::secretPhoto(PhotoId id) {
-	_releasedSecretPhotos.erase(id);
 	auto i = _secretPhotos.find(id);
 	if (i == _secretPhotos.end()) {
 		i = _secretPhotos.emplace(
@@ -3999,21 +3996,8 @@ void Session::removeSecretPhoto(PhotoId id) {
 	if (i == _secretPhotos.end()) {
 		return;
 	}
-	if (_photoItems.contains(i->second.get())
-		|| i->second->activeMediaView()) {
-		_releasedSecretPhotos.insert(id);
-		return;
-	}
-	_releasedSecretPhotos.erase(id);
 	_photosScheduledForCacheClear.erase(i->second.get());
-	_secretPhotos.erase(i);
-}
-
-void Session::removeReleasedSecretPhoto(not_null<const PhotoData*> photo) {
-	if (_releasedSecretPhotos.contains(photo->id)
-		&& secretPhotoIfExists(photo->id) == photo.get()) {
-		removeSecretPhoto(photo->id);
-	}
+	i->second->scrubSecretData();
 }
 
 not_null<PhotoData*> Session::processPhoto(const MTPPhoto &data) {
@@ -4331,7 +4315,6 @@ not_null<DocumentData*> Session::document(DocumentId id) {
 }
 
 not_null<DocumentData*> Session::secretDocument(DocumentId id) {
-	_releasedSecretDocuments.erase(id);
 	auto i = _secretDocuments.find(id);
 	if (i == _secretDocuments.cend()) {
 		i = _secretDocuments.emplace(
@@ -4351,24 +4334,7 @@ void Session::removeSecretDocument(DocumentId id) {
 	if (i == _secretDocuments.end()) {
 		return;
 	}
-	const auto player = ::Media::Player::maybeInstance();
-	if (_documentItems.contains(i->second.get())
-		|| i->second->activeMediaView()
-		|| _streaming->inUse(i->second.get())
-		|| (player && player->usesDocument(i->second.get()))) {
-		_releasedSecretDocuments.insert(id);
-		return;
-	}
-	_releasedSecretDocuments.erase(id);
-	_secretDocuments.erase(i);
-}
-
-void Session::removeReleasedSecretDocument(
-		not_null<const DocumentData*> document) {
-	if (_releasedSecretDocuments.contains(document->id)
-		&& secretDocumentIfExists(document->id) == document.get()) {
-		removeSecretDocument(document->id);
-	}
+	i->second->scrubSecretData();
 }
 
 bool Session::secretMediaInUse(uint64 id) const {
@@ -5512,7 +5478,6 @@ void Session::unregisterPhotoItem(
 			}
 			if (items.empty()) {
 				_photoItems.erase(i);
-				removeReleasedSecretPhoto(photo);
 			}
 		}
 	}
@@ -5535,7 +5500,6 @@ void Session::unregisterDocumentItem(
 		auto &items = i->second;
 		if (items.remove(item) && items.empty()) {
 			_documentItems.erase(i);
-			removeReleasedSecretDocument(document);
 		}
 	}
 }

@@ -161,6 +161,7 @@ public:
 	[[nodiscard]] bool isSecret() const;
 	[[nodiscard]] bool mediaAccessible() const;
 	void setSecretExpiration(TimeId destroyAt);
+	void scrubSecretData();
 	[[nodiscard]] SecretChatId secretChatId() const;
 	void setSecretChatId(SecretChatId chatId);
 

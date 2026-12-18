@@ -737,7 +737,6 @@ public:
 	[[nodiscard]] not_null<PhotoData*> secretPhoto(PhotoId id);
 	[[nodiscard]] PhotoData *secretPhotoIfExists(PhotoId id) const;
 	void removeSecretPhoto(PhotoId id);
-	void removeReleasedSecretPhoto(not_null<const PhotoData*> photo);
 	not_null<PhotoData*> processPhoto(const MTPPhoto &data);
 	not_null<PhotoData*> processPhoto(const MTPDphoto &data);
 	not_null<PhotoData*> processPhoto(
@@ -769,7 +768,6 @@ public:
 	[[nodiscard]] not_null<DocumentData*> document(DocumentId id);
 	[[nodiscard]] not_null<DocumentData*> secretDocument(DocumentId id);
 	void removeSecretDocument(DocumentId id);
-	void removeReleasedSecretDocument(not_null<const DocumentData*> document);
 	[[nodiscard]] DocumentData *secretDocumentIfExists(DocumentId id) const;
 	[[nodiscard]] bool secretMediaInUse(uint64 id) const;
 	[[nodiscard]] DocumentData *documentIfExists(DocumentId id) const;
@@ -1352,7 +1350,6 @@ private:
 		PhotoId,
 		std::unique_ptr<PhotoData>> _photos;
 	decltype(_photos) _secretPhotos;
-	std::unordered_set<PhotoId> _releasedSecretPhotos;
 	std::unordered_map<
 		not_null<const PhotoData*>,
 		base::flat_map<not_null<HistoryItem*>, int>> _photoItems;
@@ -1362,7 +1359,6 @@ private:
 		DocumentId,
 		std::unique_ptr<DocumentData>> _documents;
 	decltype(_documents) _secretDocuments;
-	std::unordered_set<DocumentId> _releasedSecretDocuments;
 	std::unordered_map<
 		not_null<const DocumentData*>,
 		base::flat_set<not_null<HistoryItem*>>> _documentItems;

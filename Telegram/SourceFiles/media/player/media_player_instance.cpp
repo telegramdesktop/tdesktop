@@ -1047,21 +1047,10 @@ void Instance::stop(AudioMsgId::Type type, bool asFinished) {
 }
 
 void Instance::stopAndClear(not_null<Data*> data) {
-	const auto previous = data->current.audio();
-	const auto streamedPrevious = data->streamed
-		? data->streamed->id.audio()
-		: nullptr;
 	getData(AudioMsgId::Type::Song)->resumeOnVoiceEnd = false;
 	stop(data->type);
 	*data = Data(data->type, data->overview);
 	_tracksFinished.fire_copy(data->type);
-	if (previous) {
-		previous->owner().removeReleasedSecretDocument(previous);
-	}
-	if (streamedPrevious && streamedPrevious != previous) {
-		streamedPrevious->owner().removeReleasedSecretDocument(
-			streamedPrevious);
-	}
 }
 
 bool Instance::usesDocument(not_null<const DocumentData*> document) const {

@@ -41,6 +41,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/streamed_file_downloader.h"
 #include "test/test_transfer.h"
 #include "ui/boxes/confirm_box.h"
+
+#include <openssl/crypto.h>
 #include "window/window_session_controller.h"
 
 #include <QtCore/QBuffer>
@@ -1418,11 +1420,9 @@ void DocumentData::save(
 
 				setLocation(Core::FileLocation(toFile));
 				if (!isSecretFile()) {
-					if (!isSecretFile()) {
-						session().local().writeFileLocation(
-							mediaKey(),
-							Core::FileLocation(toFile));
-					}
+					session().local().writeFileLocation(
+						mediaKey(),
+						Core::FileLocation(toFile));
 				}
 			} else if (l.accessEnable()) {
 				auto copied = false;
@@ -1542,16 +1542,18 @@ void DocumentData::save(
 
 void DocumentData::handleLoaderUpdates() {
 	_loader->updates(
-	) | rpl::on_next_error_done([=] {
-		_owner->documentLoadProgress(this);
-	}, [=](FileLoader::Error error) {
+	) | rpl::on_next_error_done(
+		[=] { _owner->documentLoadProgress(this); },
+		[=](FileLoader::Error error) {
 		using FailureReason = FileLoader::FailureReason;
-		if (error.started && _loader) {
+		if (error.started && _loader && mediaAccessible()) {
 			const auto origin = _loader->fileOrigin();
 			const auto failedFileName = _loader->fileName();
 			const auto retry = [=] {
 				Ui::hideLayer();
-				save(origin, failedFileName);
+				if (mediaAccessible()) {
+					save(origin, failedFileName);
+				}
 			};
 			Ui::show(Ui::MakeConfirmBox({
 				tr::lng_download_finish_failed(),
@@ -1578,10 +1580,12 @@ void DocumentData::handleLoaderUpdates() {
 		status = FileDownloadFailed;
 		Test::NotifyDocumentLoadFailed(this, error.started);
 		_owner->documentLoadFail(this, error.started);
-	}, [=] {
+	},
+		[=] {
 		finishLoad();
 		_owner->documentLoadDone(this);
-	}, _loader->lifetime());
+	},
+		_loader->lifetime());
 
 }
 
@@ -1593,6 +1597,34 @@ void DocumentData::cancel() {
 	_flags |= Flag::DownloadCancelled;
 	destroyLoader();
 	_owner->documentLoadDone(this);
+}
+
+void DocumentData::scrubSecretData() {
+	cancel();
+	setSecretExpiration(1);
+	if (const auto active = activeMediaView()) {
+		active->wipeBytes();
+	}
+	if (!_inlineThumbnailBytes.isEmpty()
+		&& _inlineThumbnailBytes.isDetached()) {
+		OPENSSL_cleanse(
+			_inlineThumbnailBytes.data(),
+			_inlineThumbnailBytes.size());
+	}
+	_inlineThumbnailBytes = QByteArray();
+	if (!_fileReference.isEmpty() && _fileReference.isDetached()) {
+		OPENSSL_cleanse(_fileReference.data(), _fileReference.size());
+	}
+	_fileReference = QByteArray();
+	_filename = QString();
+	_mimeString = QString();
+	_url = QString();
+	_location = Core::FileLocation();
+	_replyPreview = nullptr;
+	_thumbnail.clear();
+	_videoThumbnail.clear();
+	_dc = 0;
+	_access = 0;
 }
 
 void DocumentData::clearLocalCache() {

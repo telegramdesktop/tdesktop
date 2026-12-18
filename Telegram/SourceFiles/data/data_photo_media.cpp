@@ -24,23 +24,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Data {
 
 PhotoMedia::PhotoMedia(not_null<PhotoData*> owner)
-: _owner(owner)
-, _ownerWeak(
-	owner->owner().secretPhotoIfExists(owner->id) == owner.get()
-		? owner.get()
-		: nullptr) {
+: _owner(owner) {
 }
 
 // NB! Right now DocumentMedia can outlive Main::Session!
 // In DocumentData::collectLocalData a shared_ptr is sent on_main.
 // In case this is a problem the ~Gif code should be rewritten.
-PhotoMedia::~PhotoMedia() {
-	if (_ownerWeak) {
-		crl::on_main(_ownerWeak, [weak = _ownerWeak] {
-			weak->owner().removeReleasedSecretPhoto(weak.get());
-		});
-	}
-}
+PhotoMedia::~PhotoMedia() = default;
 
 void PhotoMedia::wipeBytes() {
 	const auto wipe = [](QByteArray &bytes) {

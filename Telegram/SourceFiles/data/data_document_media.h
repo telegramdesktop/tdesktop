@@ -111,7 +111,6 @@ private:
 	// In DocumentData::collectLocalData a shared_ptr is sent on_main.
 	// In case this is a problem the ~Gif code should be rewritten.
 	const not_null<DocumentData*> _owner;
-	const base::weak_ptr<DocumentData> _ownerWeak;
 	std::unique_ptr<Image> _goodThumbnail;
 	mutable std::unique_ptr<Image> _inlineThumbnail;
 	mutable QPainterPath _pathThumbnail;

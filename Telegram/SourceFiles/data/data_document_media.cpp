@@ -172,11 +172,7 @@ bool VideoPreviewState::loaded() const {
 }
 
 DocumentMedia::DocumentMedia(not_null<DocumentData*> owner)
-: _owner(owner)
-, _ownerWeak(
-	owner->owner().secretDocumentIfExists(owner->id) == owner.get()
-		? owner.get()
-		: nullptr) {
+: _owner(owner) {
 }
 
 // NB! Right now DocumentMedia can outlive Main::Session!
@@ -185,11 +181,6 @@ DocumentMedia::DocumentMedia(not_null<DocumentData*> owner)
 DocumentMedia::~DocumentMedia() {
 	if (_secretFile) {
 		wipeBytes();
-	}
-	if (_ownerWeak) {
-		crl::on_main(_ownerWeak, [weak = _ownerWeak] {
-			weak->owner().removeReleasedSecretDocument(weak.get());
-		});
 	}
 }
 

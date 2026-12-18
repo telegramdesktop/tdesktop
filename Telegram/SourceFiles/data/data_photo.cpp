@@ -20,6 +20,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/file_download.h"
 #include "storage/storage_account.h"
 
+#include <openssl/crypto.h>
+
 namespace {
 
 constexpr auto kPhotoSideLimit = 2560;
@@ -526,6 +528,33 @@ SecretChatId PhotoData::secretChatId() const {
 
 void PhotoData::setSecretChatId(SecretChatId chatId) {
 	_secretChatId = chatId;
+}
+
+void PhotoData::scrubSecretData() {
+	cancel();
+	setSecretExpiration(1);
+	if (const auto active = activeMediaView()) {
+		active->wipeBytes();
+	}
+	if (!_inlineThumbnailBytes.isEmpty()
+		&& _inlineThumbnailBytes.isDetached()) {
+		OPENSSL_cleanse(
+			_inlineThumbnailBytes.data(),
+			_inlineThumbnailBytes.size());
+	}
+	_inlineThumbnailBytes = QByteArray();
+	if (!_fileReference.isEmpty() && _fileReference.isDetached()) {
+		OPENSSL_cleanse(_fileReference.data(), _fileReference.size());
+	}
+	_fileReference = QByteArray();
+	_location = Core::FileLocation();
+	_replyPreview = nullptr;
+	for (auto &image : _images) {
+		image.clear();
+	}
+	_videoSizes = nullptr;
+	_dc = 0;
+	_access = 0;
 }
 
 int PhotoData::width() const {

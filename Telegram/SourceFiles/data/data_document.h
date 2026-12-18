@@ -322,6 +322,7 @@ public:
 	[[nodiscard]] bool isSecretFile() const;
 	[[nodiscard]] bool mediaAccessible() const;
 	void setSecretExpiration(TimeId destroyAt);
+	void scrubSecretData();
 	void setSecretChatId(SecretChatId chatId);
 	[[nodiscard]] SecretChatId secretChatId() const;
 	[[nodiscard]] Storage::Cache::Key secretFileCacheKey() const;

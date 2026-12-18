@@ -372,7 +372,7 @@ void AddPhotoActions(
 			}
 		}, &st::menuIconCopy);
 	}
-	if (photo->hasAttachedStickers()) {
+	if (!photo->isSecret() && photo->hasAttachedStickers()) {
 		const auto controller = list->controller();
 		auto callback = [=] {
 			auto &attached = photo->session().api().attachedStickers();
@@ -446,7 +446,8 @@ void AddDocumentActions(
 				}
 			}, &st::menuIconShowInChat);
 		}
-		if (!list->hasCopyMediaRestriction(item)) {
+		if (!document->isSecretFile()
+			&& !list->hasCopyMediaRestriction(item)) {
 			menu->addAction(tr::lng_context_save_gif(tr::now), [=] {
 				SaveGif(list->controller(), contextId);
 			}, &st::menuIconGif);
@@ -461,13 +462,16 @@ void AddDocumentActions(
 			&st::menuIconStickers);
 	}
 	const auto sending = item && item->isSending();
-	if (!sending && document->sticker() && !document->sticker()->set) {
+	if (!sending
+		&& !document->isSecretFile()
+		&& document->sticker()
+		&& !document->sticker()->set) {
 		Api::AddAddToOwnedSetAction(
 			Ui::Menu::CreateAddActionCallback(menu),
 			controller->uiShow(),
 			document);
 	}
-	if (!sending && document->sticker()) {
+	if (!sending && !document->isSecretFile() && document->sticker()) {
 		const auto isFaved = document->owner().stickers().isFaved(document);
 		menu->addAction(
 			(isFaved
@@ -484,7 +488,7 @@ void AddDocumentActions(
 			[=] { ShowInFolder(document); },
 			&st::menuIconShowInFolder);
 	}
-	if (document->hasAttachedStickers()) {
+	if (!document->isSecretFile() && document->hasAttachedStickers()) {
 		const auto controller = list->controller();
 		auto callback = [=] {
 			auto &attached = session->api().attachedStickers();
@@ -495,7 +499,9 @@ void AddDocumentActions(
 			std::move(callback),
 			&st::menuIconStickers);
 	}
-	if (item && !list->hasCopyMediaRestriction(item)) {
+	if (item
+		&& !document->isSecretFile()
+		&& !list->hasCopyMediaRestriction(item)) {
 		const auto controller = list->controller();
 		AddSaveSoundForNotifications(menu, item, document, controller);
 	}
