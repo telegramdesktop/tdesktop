@@ -27,6 +27,7 @@ constexpr auto kSpoilerAndCustomEmojiLayer = 144;
 constexpr auto kMaxInboundEntities = 1000;
 constexpr auto kMaxInboundCustomEmoji = 100;
 constexpr auto kMaxInboundPre = 100;
+constexpr auto kMaxAutoParseLength = 4096;
 
 struct InboundEntityKey {
 	EntityType type = EntityType::Invalid;
@@ -436,13 +437,28 @@ EntitiesInText InboundEntities(
 		not_null<Main::Session*> session,
 		const QString &text,
 		const QVector<SecretApi::MTPMessageEntity> &entities) {
+	const auto scan = (text.size() > kMaxAutoParseLength)
+		? text.left(kMaxAutoParseLength)
+		: text;
 	auto result = TextUtilities::ParseEntities(
-		text,
+		scan,
 		TextParseLinks
 			| TextParseMentions
 			| TextParseHashtags
 			| TextParseBotCommands).entities;
-	result += ConvertEntities(session, entities, &text);
+	if (scan.size() < text.size() && !text.at(scan.size()).isSpace()) {
+		while (!result.empty()
+			&& result.back().offset() + result.back().length()
+				== scan.size()) {
+			result.pop_back();
+		}
+	}
+	const auto formatting = ConvertEntities(session, entities, &text);
+	const auto available = kMaxInboundEntities - formatting.size();
+	if (result.size() > available) {
+		result.erase(result.begin() + available, result.end());
+	}
+	result += formatting;
 	ranges::stable_sort(result, std::less<>(), &EntityInText::offset);
 	return result;
 }
