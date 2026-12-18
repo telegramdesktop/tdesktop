@@ -131,6 +131,13 @@ constexpr auto kMinAcceptableContrast = 1.14;// 4.5;
 					Qt::KeepAspectRatio,
 					Qt::SmoothTransformation)
 				: request.background.preparedForTiled;
+			if (request.background.isPattern && !gradient.isNull()) {
+				tiled = PreparePatternForPainting(
+					std::move(tiled),
+					IsPatternInverted(
+						request.background.colors,
+						request.background.patternOpacity));
+			}
 			const auto w = tiled.width() / float(ratio);
 			const auto h = tiled.height() / float(ratio);
 
@@ -1067,11 +1074,25 @@ QImage PreprocessBackgroundImage(QImage image) {
 }
 
 std::optional<QColor> CalculateImageMonoColor(const QImage &image) {
-	Expects(image.bytesPerLine() == 4 * image.width());
-
 	if (image.isNull()) {
 		return std::nullopt;
 	}
+	if (image.format() == QImage::Format_Alpha8) {
+		const auto width = image.width();
+		const auto height = image.height();
+		const auto first = image.constScanLine(0)[0];
+		for (auto y = 0; y != height; ++y) {
+			const auto line = image.constScanLine(y);
+			for (auto x = 0; x != width; ++x) {
+				if (line[x] != first) {
+					return std::nullopt;
+				}
+			}
+		}
+		return QColor(0, 0, 0, first);
+	}
+	Expects(image.bytesPerLine() == 4 * image.width());
+
 	const auto bits = reinterpret_cast<const uint32*>(image.constBits());
 	const auto first = bits[0];
 	for (auto i = 0; i < image.width() * image.height(); i++) {
@@ -1092,16 +1113,19 @@ QImage PrepareImageForTiled(const QImage &prepared) {
 	}
 	const auto repeatTimesX = (kMinimumTiledSize + width - 1) / width;
 	const auto repeatTimesY = (kMinimumTiledSize + height - 1) / height;
+	const auto format = (prepared.format() == QImage::Format_Alpha8)
+		? QImage::Format_Alpha8
+		: QImage::Format_ARGB32_Premultiplied;
 	auto result = QImage(
 		width * repeatTimesX,
 		height * repeatTimesY,
-		QImage::Format_ARGB32_Premultiplied);
+		format);
 	if (result.isNull()) {
 		return prepared;
 	}
 	result.setDevicePixelRatio(prepared.devicePixelRatio());
 	auto imageForTiledBytes = result.bits();
-	auto bytesInLine = width * sizeof(uint32);
+	const auto bytesInLine = width * (result.depth() / 8);
 	for (auto timesY = 0; timesY != repeatTimesY; ++timesY) {
 		auto imageBytes = prepared.constBits();
 		for (auto y = 0; y != height; ++y) {
@@ -1236,6 +1260,48 @@ QImage GenerateBackgroundImage(
 		QImage::Format_ARGB32_Premultiplied);
 }
 
+QImage TryConvertPatternToAlpha8(QImage pattern) {
+	if (pattern.isNull()
+		|| pattern.format() != QImage::Format_ARGB32_Premultiplied) {
+		return pattern;
+	}
+	const auto width = pattern.width();
+	const auto height = pattern.height();
+	for (auto y = 0; y != height; ++y) {
+		const auto line = reinterpret_cast<const uint32*>(
+			pattern.constScanLine(y));
+		for (auto x = 0; x != width; ++x) {
+			if (line[x] & 0x00FFFFFFU) {
+				return pattern;
+			}
+		}
+	}
+	auto result = QImage(width, height, QImage::Format_Alpha8);
+	if (result.isNull()) {
+		return pattern;
+	}
+	result.setDevicePixelRatio(pattern.devicePixelRatio());
+	for (auto y = 0; y != height; ++y) {
+		const auto src = reinterpret_cast<const uint32*>(
+			pattern.constScanLine(y));
+		auto dst = result.scanLine(y);
+		for (auto x = 0; x != width; ++x) {
+			dst[x] = uchar(src[x] >> 24);
+		}
+	}
+	return result;
+}
+
+QImage PreparePatternForPainting(QImage pattern, bool inverted) {
+	if (inverted) {
+		return InvertPatternImage(std::move(pattern));
+	} else if (pattern.format() == QImage::Format_Alpha8) {
+		return std::move(pattern).convertToFormat(
+			QImage::Format_ARGB32_Premultiplied);
+	}
+	return pattern;
+}
+
 QImage PreparePatternImage(
 		QImage pattern,
 		const std::vector<QColor> &bg,
@@ -1247,9 +1313,9 @@ QImage PreparePatternImage(
 		gradientRotation,
 		patternOpacity,
 		[&](QPainter &p, bool inverted) {
-			if (inverted) {
-				pattern = InvertPatternImage(std::move(pattern));
-			}
+			pattern = PreparePatternForPainting(
+				std::move(pattern),
+				inverted);
 			p.drawImage(QRect(QPoint(), pattern.size()), pattern);
 		});
 
@@ -1258,6 +1324,29 @@ QImage PreparePatternImage(
 }
 
 QImage InvertPatternImage(QImage pattern) {
+	if (pattern.format() == QImage::Format_Alpha8) {
+		auto result = QImage(
+			pattern.size(),
+			QImage::Format_ARGB32_Premultiplied);
+		if (result.isNull()) {
+			return pattern;
+		}
+		result.setDevicePixelRatio(pattern.devicePixelRatio());
+		const auto width = pattern.width();
+		const auto height = pattern.height();
+		for (auto y = 0; y != height; ++y) {
+			const auto src = pattern.constScanLine(y);
+			auto dst = reinterpret_cast<uint32*>(result.scanLine(y));
+			for (auto x = 0; x != width; ++x) {
+				const auto value = uint32(src[x]);
+				dst[x] = (value << 24)
+					| (value << 16)
+					| (value << 8)
+					| value;
+			}
+		}
+		return result;
+	}
 	pattern = std::move(pattern).convertToFormat(
 		QImage::Format_ARGB32_Premultiplied);
 	const auto w = pattern.bytesPerLine() / 4;
@@ -1322,8 +1411,8 @@ ChatThemeBackground PrepareBackgroundImage(
 				data.colors,
 				data.gradientRotation,
 				data.patternOpacity);
-		} else if (IsPatternInverted(data.colors, data.patternOpacity)) {
-			prepared = InvertPatternImage(std::move(prepared));
+		} else {
+			prepared = TryConvertPatternToAlpha8(std::move(prepared));
 		}
 		prepared.setDevicePixelRatio(style::DevicePixelRatio());
 	} else if (data.colors.empty()) {

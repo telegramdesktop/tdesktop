@@ -653,16 +653,16 @@ void writeBackground(const Data::WallPaper &paper, const QImage &image) {
 		: _backgroundKeyDay;
 	auto imageData = QByteArray();
 	if (!image.isNull()) {
-		const auto width = qint32(image.width());
-		const auto height = qint32(image.height());
-		const auto perpixel = (image.depth() >> 3);
-		const auto srcperline = image.bytesPerLine();
-		const auto srcsize = srcperline * height;
-		const auto dstperline = width * perpixel;
-		const auto dstsize = dstperline * height;
 		const auto copy = (image.format() != kSavedBackgroundFormat)
 			? image.convertToFormat(kSavedBackgroundFormat)
 			: image;
+		const auto width = qint32(copy.width());
+		const auto height = qint32(copy.height());
+		const auto perpixel = (copy.depth() >> 3);
+		const auto srcperline = copy.bytesPerLine();
+		const auto srcsize = srcperline * height;
+		const auto dstperline = width * perpixel;
+		const auto dstsize = dstperline * height;
 		imageData.resize(2 * sizeof(qint32) + dstsize);
 
 		auto dst = bytes::make_detached_span(imageData);
