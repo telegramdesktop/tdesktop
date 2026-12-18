@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/platform/base_platform_process.h"
 #include "base/invoke_queued.h"
 #include "base/options.h"
+#include "chat_helpers/stickers_emoji_image_loader.h"
 #include "core/application.h"
 #include "core/core_syntax_highlighting.h"
 #include "core/crash_report_window.h"
@@ -102,8 +103,11 @@ constexpr auto kCleanupQuitTimeout = 30 * crl::time(1000);
 }
 
 [[nodiscard]] bool IsHelperExitPrevent() {
-	return Tgw::Runtime::IsExitPrevent(Sandbox::QuitWhenStarted)
-		|| IsSyntaxHighlightingExitPrevent(Sandbox::QuitWhenStarted);
+	const auto retry = Sandbox::QuitWhenStarted;
+	return Tgw::Runtime::IsExitPrevent(retry)
+		|| IsSyntaxHighlightingExitPrevent(retry)
+		|| (IsAppLaunched()
+			&& App().emojiImages().preventExit(retry));
 }
 
 } // namespace
@@ -270,7 +274,9 @@ void Sandbox::QuitWhenStarted() {
 		// and since Qt 6.7 even exit() emits aboutToQuit synchronously, which
 		// destroys windows mid-dispatch. So exit(0), deferred one loop tick.
 		InvokeQueued(&Instance(), [] {
-			QCoreApplication::exit(0);
+			if (!IsHelperExitPrevent()) {
+				QCoreApplication::exit(0);
+			}
 		});
 	}
 }
@@ -279,6 +285,7 @@ void Sandbox::launchApplication() {
 	InvokeQueued(this, [=] {
 		if (Quitting()) {
 			quit();
+			return;
 		} else if (_application) {
 			return;
 		}
