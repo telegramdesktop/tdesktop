@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/discrete_sliders.h"
 
 #include "ui/effects/ripple_animation.h"
+#include "ui/screen_reader_mode.h"
 
 #include "styles/style_widgets.h"
 
@@ -22,7 +23,15 @@ DiscreteSlider::DiscreteSlider(QWidget *parent, bool snapToLabel)
 DiscreteSlider::~DiscreteSlider() = default;
 
 void DiscreteSlider::setActiveSection(int index) {
-	_activeIndex = index;
+	const auto previous = std::exchange(_activeIndex, index);
+	if (previous != index) {
+		const auto count = int(_sections.size());
+		for (const auto changed : { previous, index }) {
+			if (changed >= 0 && changed < count) {
+				accessibilityChildSelectionChanged(changed);
+			}
+		}
+	}
 	activateCallback();
 	setSelectedSection(index);
 }
@@ -80,6 +89,20 @@ void DiscreteSlider::selectSection(int index) {
 	startRipple(index);
 }
 
+rpl::producer<int> DiscreteSlider::accessibilitySectionBrowsed() const {
+	return _accessibilitySectionBrowsed.events();
+}
+
+void DiscreteSlider::setAccessibilityActivateOnBrowse(bool activate) {
+	_accessibilityActivateOnBrowse = activate;
+}
+
+void DiscreteSlider::restoreAccessibilityFocus(int index) {
+	if (hasFocus()) {
+		setAccessibilitySelected(index, Announce::Always);
+	}
+}
+
 int DiscreteSlider::sectionsCount() const {
 	return int(_sections.size());
 }
@@ -104,6 +127,7 @@ std::vector<DiscreteSlider::Section> &DiscreteSlider::sectionsRef() {
 
 void DiscreteSlider::addSection(const QString &label) {
 	_sections.push_back(Section(label, getLabelStyle()));
+	_sections.back().accessibilityToken = ++_lastAccessibilityToken;
 	resizeToWidth(width());
 }
 
@@ -112,6 +136,7 @@ void DiscreteSlider::addSection(
 		Text::MarkedContext context) {
 	context.repaint = [this] { update(); };
 	_sections.push_back(Section(label, getLabelStyle(), context));
+	_sections.back().accessibilityToken = ++_lastAccessibilityToken;
 	resizeToWidth(width());
 }
 
@@ -122,6 +147,7 @@ void DiscreteSlider::setSections(const std::vector<QString> &labels) {
 	for (const auto &label : labels) {
 		_sections.push_back(Section(label, getLabelStyle()));
 	}
+	assignAccessibilityTokens();
 	refresh();
 }
 
@@ -137,6 +163,7 @@ void DiscreteSlider::setSections(
 	for (const auto &label : labels) {
 		_sections.push_back(Section(label, getLabelStyle(), context));
 	}
+	assignAccessibilityTokens();
 	_paused = std::move(paused);
 	refresh();
 }
@@ -149,8 +176,14 @@ void DiscreteSlider::refresh() {
 	if (_selected >= _sections.size()) {
 		_selected = 0;
 	}
+	if (_accessibilitySelected >= int(_sections.size())) {
+		_accessibilitySelected = -1;
+	}
 	resizeToWidth(width());
 	update();
+
+	auto event = QAccessibleEvent(this, QAccessible::ObjectReorder);
+	QAccessible::updateAccessibility(&event);
 }
 
 DiscreteSlider::Range DiscreteSlider::getFinalActiveRange() const {
@@ -223,6 +256,13 @@ void DiscreteSlider::mouseReleaseEvent(QMouseEvent *e) {
 	}
 	if (_selectOnPress || index == pressed) {
 		setActiveSection(index);
+		// With the focus here the arrows go on from the clicked section, so
+		// the browse position follows it, announced only if it moved - on a
+		// strip that activates on browse; an opted-out one keeps browsing
+		// apart from activation. A click never takes the focus.
+		if (hasFocus() && _accessibilityActivateOnBrowse) {
+			setAccessibilitySelected(index, Announce::OnChange);
+		}
 	}
 }
 
@@ -251,6 +291,253 @@ int DiscreteSlider::getIndexFromPosition(QPoint pos) {
 		}
 	}
 	return count - 1;
+}
+
+void DiscreteSlider::focusInEvent(QFocusEvent *e) {
+	// On real Tab traversal always land on the active section: the
+	// accessibility SetFocus / Invoke actions leave a browse position behind,
+	// and keeping it here would move Tab focus to whatever section was last
+	// acted on instead. Those actions themselves come through with
+	// OtherFocusReason (plain setFocus()) and must keep the position they
+	// have just set.
+	const auto count = int(_sections.size());
+	const auto tab = (e->reason() == Qt::TabFocusReason)
+		|| (e->reason() == Qt::BacktabFocusReason);
+	if (count > 0 && (tab || _accessibilitySelected < 0)) {
+		setAccessibilitySelected(
+			std::clamp(_activeIndex, 0, count - 1),
+			Announce::No);
+	}
+	RpWidget::focusInEvent(e);
+}
+
+void DiscreteSlider::keyPressEvent(QKeyEvent *e) {
+	// The keys switch tabs for a screen reader only: without one the strip
+	// is not focusable, and a focus it kept from before the reader was
+	// stopped must not keep the keys either.
+	if (!ScreenReaderModeActive()) {
+		RpWidget::keyPressEvent(e);
+		return;
+	}
+	const auto count = int(_sections.size());
+	const auto key = e->key();
+	// Sections are painted mirrored in RTL, so arrows move by visual order.
+	const auto forward = style::RightToLeft() ? Qt::Key_Left : Qt::Key_Right;
+	const auto backward = style::RightToLeft() ? Qt::Key_Right : Qt::Key_Left;
+	if ((key == forward || key == backward) && count > 0) {
+		const auto current = (_accessibilitySelected >= 0)
+			? _accessibilitySelected
+			: _activeIndex;
+		const auto delta = (key == forward) ? 1 : -1;
+		browseAndActivate(std::clamp(current + delta, 0, count - 1));
+	} else if (key == Qt::Key_Home && count > 0) {
+		browseAndActivate(0);
+	} else if (key == Qt::Key_End && count > 0) {
+		browseAndActivate(count - 1);
+	} else if (!e->isAutoRepeat()
+		&& !_accessibilityActivateOnBrowse
+		&& (key == Qt::Key_Space
+			|| key == Qt::Key_Return
+			|| key == Qt::Key_Enter)
+		&& _accessibilitySelected >= 0
+		&& _accessibilitySelected < count) {
+		// Only an opted-out strip needs the explicit commit step.
+		activateSectionByAccessibility(_accessibilitySelected);
+	} else {
+		RpWidget::keyPressEvent(e);
+	}
+}
+
+void DiscreteSlider::browseAndActivate(int index) {
+	// An opted-out strip (see setAccessibilityActivateOnBrowse) only moves
+	// the browse position, keeping activation on Enter / Space.
+	if (!_accessibilityActivateOnBrowse) {
+		setAccessibilitySelected(index, Announce::Always);
+		return;
+	}
+	// A native Windows tab control switches to the tab the arrows land on
+	// right away, with no separate Enter / Space step, and what the screen
+	// reader announces is the focus moving onto that tab - which by then
+	// already reports itself selected. Activate before moving focus.
+	if (index != _activeIndex) {
+		setActiveSection(index);
+		setAccessibilitySelected(index, Announce::Always);
+	} else {
+		// Nothing to switch (e.g. the edge tab again) - just keep the browse
+		// position in place, announcing only if it actually moved.
+		setAccessibilitySelected(index, Announce::OnChange);
+	}
+}
+
+void DiscreteSlider::activateSectionByAccessibility(int index) {
+	setActiveSection(index);
+}
+
+int DiscreteSlider::accessibilityBrowsedSection() const {
+	return (_accessibilitySelected >= 0
+		&& _accessibilitySelected < int(_sections.size()))
+		? _accessibilitySelected
+		: -1;
+}
+
+void DiscreteSlider::setAccessibilitySelected(int index, Announce announce) {
+	if (index >= int(_sections.size())) {
+		return;
+	}
+	const auto changed = (_accessibilitySelected != index);
+	_accessibilitySelected = index;
+	if (changed && index >= 0) {
+		_accessibilitySectionBrowsed.fire_copy(index);
+	}
+	const auto shouldAnnounce = (announce == Announce::Always)
+		|| (announce == Announce::OnChange && changed);
+	if (shouldAnnounce && index >= 0) {
+		accessibilityChildFocused(index);
+	}
+}
+
+QAccessible::Role DiscreteSlider::accessibilityRole() {
+	return QAccessible::PageTabList;
+}
+
+bool DiscreteSlider::accessibilitySelectionList() const {
+	// Grants the sections the platform selection item pattern, which is what
+	// a screen reader reads "selected" / "not selected" from while browsing.
+	return true;
+}
+
+Qt::FocusPolicy DiscreteSlider::accessibilityFocusPolicy() {
+	return Qt::TabFocus;
+}
+
+std::optional<Qt::Orientation> DiscreteSlider::accessibilityOrientation() const {
+	return Qt::Horizontal;
+}
+
+QAccessible::Role DiscreteSlider::accessibilityChildRole() const {
+	return QAccessible::PageTab;
+}
+
+QAccessible::State DiscreteSlider::accessibilityChildState(int index) const {
+	QAccessible::State state;
+	state.selectable = true;
+	if (ScreenReaderModeActive()) {
+		state.focusable = true;
+	}
+	if (index == _activeIndex) {
+		state.selected = true;
+	}
+	if (index == _accessibilitySelected) {
+		state.active = true;
+		if (hasFocus()) {
+			state.focused = true;
+		}
+	}
+	return state;
+}
+
+int DiscreteSlider::accessibilityChildCount() const {
+	return int(_sections.size());
+}
+
+QString DiscreteSlider::accessibilityChildName(int index) const {
+	if (index < 0 || index >= int(_sections.size())) {
+		return {};
+	}
+	return _sections[index].label.toString();
+}
+
+QRect DiscreteSlider::accessibilityChildRect(int index) const {
+	if (index < 0 || index >= int(_sections.size())) {
+		return {};
+	}
+	const auto &section = _sections[index];
+	return myrtlrect(section.left, 0, section.width, height());
+}
+
+bool DiscreteSlider::accessibilityChildSupportsActions(int index) const {
+	// Every section can be focused and activated, and each has a stable
+	// identity below. Tying the opt-in to a valid identity keeps the action
+	// interface off invalid indices.
+	return accessibilityChildIdentity(index) != 0;
+}
+
+void DiscreteSlider::assignAccessibilityTokens() {
+	// A fresh token per section on every rebuild: an action queued against
+	// the old sections then resolves to nothing instead of another
+	// section, and two sections with the same label stay apart.
+	for (auto &section : _sections) {
+		section.accessibilityToken = ++_lastAccessibilityToken;
+	}
+}
+
+quintptr DiscreteSlider::accessibilityChildIdentity(int index) const {
+	// The sections are rebuilt wholesale by setSections(), so an index is
+	// not stable by the time a queued action runs; the token a section
+	// got at that rebuild is, see assignAccessibilityTokens().
+	return (index >= 0 && index < int(_sections.size()))
+		? _sections[index].accessibilityToken
+		: 0;
+}
+
+int DiscreteSlider::accessibilityChildIndexByIdentity(
+		quintptr identity) const {
+	if (!identity) {
+		return -1;
+	}
+	const auto count = accessibilityChildCount();
+	for (auto i = 0; i != count; ++i) {
+		if (accessibilityChildIdentity(i) == identity) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+void DiscreteSlider::accessibilityChildSetFocus(quintptr identity) {
+	// UIA invokes provider actions (SetFocus) on a background thread, so hop
+	// to the main thread before touching any widget state. Resolve the stable
+	// identity to its current index here (not on the background thread) so a
+	// sections rebuild does not move focus to another section.
+	crl::on_main(this, [=] {
+		const auto index = accessibilityChildIndexByIdentity(identity);
+		if (index < 0) {
+			return;
+		}
+		// The sections are virtual (no real QWidget), so the screen reader's
+		// SetFocus can't move real keyboard focus to a section. Translate it
+		// into our browse position, then either announce it directly or grab
+		// keyboard focus (taking it announces the section by itself).
+		setAccessibilitySelected(
+			index,
+			hasFocus() ? Announce::Always : Announce::No);
+		// The keyboard focus is for a screen reader only; the action itself
+		// is available regardless.
+		if (!hasFocus() && ScreenReaderModeActive()) {
+			setFocus();
+		}
+	});
+}
+
+void DiscreteSlider::accessibilityChildActivate(quintptr identity) {
+	// UIA invokes the press action on a background thread too; resolve the
+	// identity, move the browse position and activate the section on the
+	// main thread. Take focus onto the section first (as the SetFocus action
+	// does), so the "selected" announcement is heard from Invoke as well as
+	// from Space.
+	crl::on_main(this, [=] {
+		const auto index = accessibilityChildIndexByIdentity(identity);
+		if (index < 0) {
+			return;
+		}
+		setAccessibilitySelected(
+			index,
+			hasFocus() ? Announce::OnChange : Announce::No);
+		if (!hasFocus() && ScreenReaderModeActive()) {
+			setFocus();
+		}
+		activateSectionByAccessibility(index);
+	});
 }
 
 DiscreteSlider::Section::Section(
