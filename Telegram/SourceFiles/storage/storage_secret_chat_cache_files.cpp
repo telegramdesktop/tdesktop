@@ -27,7 +27,10 @@ bool SecretChatCacheFiles::Recover(const QString &path) {
 		return true;
 	}
 	if (marker.isFile()) {
-		QDir(path).removeRecursively();
+		const auto cleared = SecretChatCacheFiles().remove(path);
+		if (!cleared) {
+			LOG(("SecretChats Error: cache cleanup pending."));
+		}
 	}
 	return false;
 }
@@ -56,21 +59,36 @@ auto SecretChatCacheFiles::prepare(
 }
 
 bool SecretChatCacheFiles::remove(const QString &path) {
-	return !path.isEmpty() && !Linked(path) && QDir(path).removeRecursively();
+	if (path.isEmpty() || Linked(path)) {
+		return false;
+	}
+	if (QDir(path).removeRecursively()) {
+		return true;
+	}
+	if (!Linked(path)) {
+		auto marker = QFile(Marker(path));
+		marker.open(QIODevice::WriteOnly | QIODevice::NewOnly);
+	}
+	return false;
 }
 
-void SecretChatCacheFiles::sweep(const QString &base) {
-	if (base.isEmpty() || Linked(base)) {
-		return;
+auto SecretChatCacheFiles::sweep(const QString &base)
+-> std::optional<base::flat_set<QString>> {
+	if (base.isEmpty() || Linked(base) || !QDir(base).isReadable()) {
+		return std::nullopt;
 	}
+	auto failed = base::flat_set<QString>();
 	const auto entries = QDir(base).entryInfoList(
 		QDir::Dirs | QDir::NoDotAndDotDot);
 	for (const auto &entry : entries) {
+		const auto path = entry.absoluteFilePath() + '/';
 		if (entry.fileName().startsWith(u"scmedia_"_q)
-			&& !entry.isSymLink()) {
-			QDir(entry.absoluteFilePath()).removeRecursively();
+			&& !entry.isSymLink()
+			&& !remove(path)) {
+			failed.emplace(path);
 		}
 	}
+	return failed;
 }
 
 } // namespace Storage

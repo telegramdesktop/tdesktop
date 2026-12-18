@@ -1,6 +1,9 @@
 #pragma once
 
+#include "base/flat_set.h"
+
 #include <QtCore/QString>
+#include <optional>
 
 namespace Storage {
 
@@ -15,7 +18,8 @@ public:
 	[[nodiscard]] static bool Recover(const QString &path);
 	[[nodiscard]] Result prepare(const QString &path, bool create);
 	[[nodiscard]] bool remove(const QString &path);
-	void sweep(const QString &base);
+	[[nodiscard]] std::optional<base::flat_set<QString>> sweep(
+		const QString &base);
 
 };
 

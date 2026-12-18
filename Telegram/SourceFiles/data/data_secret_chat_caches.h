@@ -50,7 +50,9 @@ private:
 	[[nodiscard]] Task maintain();
 	[[nodiscard]] Task clearTag(const Slot &slot, uint8 tag);
 	void invalidate(const Slot &slot);
+	[[nodiscard]] bool available() const;
 	void scheduleMaintenance();
+	void retryCleanup();
 	void scheduleClose();
 	void recomputeStats();
 
@@ -59,6 +61,9 @@ private:
 	std::deque<Slot> _open;
 	base::flat_map<QString, Slot> _removing;
 	base::flat_set<QString> _removed;
+	base::flat_set<QString> _failed;
+	base::Timer _retryTimer;
+	crl::time _retryDelay = 1000;
 	std::deque<Slot> _tagged;
 	QString _sweep;
 	bool _maintenance = false;

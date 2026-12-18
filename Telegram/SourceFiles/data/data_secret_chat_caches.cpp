@@ -47,10 +47,17 @@ struct SecretChatCaches::Entry {
 
 SecretChatCaches::SecretChatCaches(not_null<Main::Session*> session)
 : _session(session)
+, _retryTimer([=] { retryCleanup(); })
 , _closeTimer([=] { scheduleMaintenance(); }) {
 }
 
 SecretChatCaches::~SecretChatCaches() = default;
+
+bool SecretChatCaches::available() const {
+	return !_closing
+		&& _session->local().secretChatsProtection()
+		!= Storage::Account::SecretChatsProtection::Locked;
+}
 
 void SecretChatCaches::bind() {
 	if (std::exchange(_bound, true)) {
@@ -65,6 +72,7 @@ void SecretChatCaches::bind() {
 void SecretChatCaches::finish(FnMut<void()> done) {
 	scheduleMaintenance();
 	_closing = true;
+	_retryTimer.cancel();
 	_closeTimer.cancel();
 	_drained = std::move(done);
 	for (const auto &[id, slot] : _entries) {
@@ -78,12 +86,14 @@ void SecretChatCaches::finish(FnMut<void()> done) {
 }
 
 Storage::MediaCache *SecretChatCaches::cache(SecretChatId id, bool create) {
-	if (_closing || !_sweep.isEmpty()) {
+	if (!available() || !_sweep.isEmpty()) {
 		return nullptr;
 	}
 	auto &local = _session->local();
 	const auto path = local.secretChatMediaCachePath(id);
-	if (path.isEmpty() || _removing.contains(path)) {
+	if (path.isEmpty()
+		|| _removing.contains(path)
+		|| _failed.contains(path)) {
 		return nullptr;
 	}
 	if (const auto i = _entries.find(id); i != _entries.end()) {
@@ -121,7 +131,7 @@ Storage::MediaCache *SecretChatCaches::cache(SecretChatId id, bool create) {
 }
 
 void SecretChatCaches::submit(const Slot &slot, Request request) {
-	if (_closing || slot->invalid) {
+	if (!available() || slot->invalid) {
 		request.run(nullptr);
 		return;
 	}
@@ -296,7 +306,7 @@ void SecretChatCaches::invalidate(const Slot &slot) {
 }
 
 void SecretChatCaches::remove(SecretChatId id, const QString &path) {
-	if (_closing) {
+	if (!available()) {
 		return;
 	}
 	if (const auto i = _entries.find(id); i != _entries.end()) {
@@ -318,11 +328,17 @@ void SecretChatCaches::remove(SecretChatId id, const QString &path) {
 }
 
 void SecretChatCaches::clear() {
-	if (_closing || !_sweep.isEmpty()) {
+	if (!available() || !_sweep.isEmpty()) {
 		return;
 	}
 	bind();
 	_sweep = _session->local().basePath();
+	for (const auto id : _session->local().secretChatsIds()) {
+		const auto path = _session->local().secretChatMediaCachePath(id);
+		if (!path.isEmpty()) {
+			_removed.emplace(path);
+		}
+	}
 	while (!_entries.empty()) {
 		const auto slot = _entries.begin()->second;
 		invalidate(slot);
@@ -332,7 +348,7 @@ void SecretChatCaches::clear() {
 }
 
 void SecretChatCaches::clear(uint8 tag) {
-	if (_closing || !_sweep.isEmpty()) {
+	if (!available() || !_sweep.isEmpty()) {
 		return;
 	}
 	for (const auto id : _session->local().secretChatsIds()) {
@@ -382,6 +398,19 @@ auto SecretChatCaches::clearTag(const Slot &slot, uint8 tag) -> Task {
 	});
 	if (!*success) {
 		invalidate(slot);
+	} else {
+		co_await _queue.wait([&](FnMut<void()> done) {
+			slot->database->waitForCleaner(std::move(done));
+		});
+	}
+}
+
+void SecretChatCaches::retryCleanup() {
+	if (available()) {
+		for (const auto &path : base::take(_failed)) {
+			_removing.emplace(path, Slot());
+		}
+		scheduleMaintenance();
 	}
 }
 
@@ -397,12 +426,25 @@ auto SecretChatCaches::maintain() -> Task {
 			}
 			if (_sweep.isEmpty()
 				&& !co_await _queue.call(_files, &Files::remove, path)) {
+				_failed.emplace(path);
 				LOG(("SecretChats Error: removing a media cache failed."));
+			} else {
+				_removed.emplace(path);
+				_failed.remove(path);
 			}
-			_removed.emplace(path);
 			_removing.remove(path);
 		} else if (!_sweep.isEmpty()) {
-			co_await _queue.call(_files, &Files::sweep, _sweep);
+			const auto failures = co_await _queue.call(
+				_files,
+				&Files::sweep,
+				_sweep);
+			if (!failures) {
+				if (!_closing) {
+					break;
+				}
+			} else {
+				_failed = std::move(*failures);
+			}
 			_sweep.clear();
 		} else if (!_tagged.empty()) {
 			const auto slot = _tagged.front();
@@ -419,6 +461,15 @@ auto SecretChatCaches::maintain() -> Task {
 		}
 	}
 	_maintenance = false;
+	if (!_closing && (!_failed.empty() || !_sweep.isEmpty())) {
+		if (!_retryTimer.isActive()) {
+			_retryTimer.callOnce(_retryDelay);
+			_retryDelay = std::min(crl::time(30000), 2 * _retryDelay);
+		}
+	} else {
+		_retryDelay = 1000;
+		_retryTimer.cancel();
+	}
 	scheduleClose();
 }
 
