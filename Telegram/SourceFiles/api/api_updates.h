@@ -47,6 +47,8 @@ public:
 	void updateOnline(crl::time lastNonIdleTime = 0);
 	[[nodiscard]] bool isIdle() const;
 	[[nodiscard]] rpl::producer<bool> isIdleValue() const;
+	[[nodiscard]] bool simRestricted() const;
+	[[nodiscard]] rpl::producer<bool> simRestrictionChanges() const;
 	void checkIdleFinish(crl::time lastNonIdleTime = 0);
 	bool lastWasOnline() const;
 	crl::time lastSetOnline() const;
@@ -135,6 +137,8 @@ private:
 
 	void mtpUpdateReceived(const MTPUpdates &updates);
 	void mtpNewSessionCreated();
+	void requestSimBindState();
+	void feedSimBindState(const MTPUpdates &updates);
 	void feedUpdateVector(
 		const MTPVector<MTPUpdate> &updates,
 		SkipUpdatePolicy policy = SkipUpdatePolicy::SkipNone);
@@ -225,6 +229,9 @@ private:
 	crl::time _lastSetOnline = 0;
 	bool _lastWasOnline = false;
 	rpl::variable<bool> _isIdle = false;
+
+	rpl::variable<bool> _simRestricted = false;
+	mtpRequestId _simBindRequestId = 0;
 
 	rpl::lifetime _lifetime;
 

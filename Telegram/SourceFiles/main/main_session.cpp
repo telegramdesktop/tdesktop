@@ -64,6 +64,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_utilities.h"
 #include "wallet/wallet_panel.h"
 #include "wallet/wallet_session.h"
+#include "window/notifications_manager.h"
 #include "window/window_controller.h"
 #include "window/window_lock_widgets.h"
 #include "window/window_session_controller.h"
@@ -278,6 +279,15 @@ Session::Session(
 	appConfig().value(
 	) | rpl::on_next([=] {
 		appConfigRefreshed();
+	}, _lifetime);
+
+	updates().simRestrictionChanges(
+	) | rpl::filter(
+		rpl::mappers::_1
+	) | rpl::on_next([=] {
+		attachWebView().closeAll();
+		Wallet::CloseWallet(this);
+		Core::App().notifications().clearFromSession(this);
 	}, _lifetime);
 }
 

@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_attached_stickers.h"
 #include "api/api_peer_photo.h"
 #include "api/api_polls.h"
+#include "api/api_updates.h"
 #include "apiwrap.h"
 #include "base/platform/base_platform_haptic.h"
 #include "base/platform/base_platform_info.h"
@@ -4815,6 +4816,18 @@ void OverlayWidget::show(OpenRequest request) {
 	const auto contextPeer = request.peer();
 	const auto contextTopicRootId = request.topicRootId();
 	const auto contextMonoforumPeerId = request.monoforumPeerId();
+	const auto session = photo
+		? &photo->session()
+		: document
+		? &document->session()
+		: story
+		? &story->session()
+		: call
+		? &call->session()
+		: nullptr;
+	if (session && session->updates().simRestricted()) {
+		return;
+	}
 	_drawButtonEnabled = request.showDrawButton();
 	if (!request.continueStreaming() && !request.startTime() && !_reShow) {
 		if (_message && (_message == contextItem)) {
@@ -4851,7 +4864,7 @@ void OverlayWidget::show(OpenRequest request) {
 		if (contextItem && contextPeer) {
 			return;
 		}
-		setSession(&photo->session());
+		setSession(session);
 
 		if (story) {
 			setContext(StoriesContext{
@@ -4893,11 +4906,7 @@ void OverlayWidget::show(OpenRequest request) {
 		displayFinished(anim::activation::normal);
 		activateControls();
 	} else if (story || document || call) {
-		setSession(document
-			? &document->session()
-			: story
-			? &story->session()
-			: &call->session());
+		setSession(session);
 
 		if (story) {
 			setContext(StoriesContext{
@@ -6248,7 +6257,9 @@ void OverlayWidget::switchToPip() {
 			_pip = nullptr;
 		}, _pip->lifetime);
 	}
-	Core::App().passcodeLockChanges(
+	rpl::merge(
+		Core::App().passcodeLockChanges(),
+		document->session().updates().simRestrictionChanges()
 	) | rpl::filter(
 		rpl::mappers::_1
 	) | rpl::on_next([=] {
@@ -8432,6 +8443,13 @@ void OverlayWidget::setSession(not_null<Main::Session*> session) {
 				}
 			});
 		}
+	}, _sessionLifetime);
+
+	session->updates().simRestrictionChanges(
+	) | rpl::filter(
+		rpl::mappers::_1
+	) | rpl::on_next([=] {
+		close();
 	}, _sessionLifetime);
 
 	session->account().sessionChanges(

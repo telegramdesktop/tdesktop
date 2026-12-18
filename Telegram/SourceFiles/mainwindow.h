@@ -27,8 +27,10 @@ namespace Window {
 class MediaPreviewWidget;
 class SectionMemento;
 struct SectionShow;
+class LockWidget;
 class PasscodeLockWidget;
 class SetupEmailLockWidget;
+class SimLockWidget;
 namespace Theme {
 struct BackgroundUpdate;
 class WarningWidget;
@@ -58,6 +60,8 @@ public:
 	void clearPasscodeLock();
 	void setupSetupEmailLock();
 	void clearSetupEmailLock();
+	void setSimLock(bool locked);
+	[[nodiscard]] bool simLocked() const;
 	void setupIntro(
 		Intro::EnterPoint point,
 		Main::Account *accountBeforeIntro,
@@ -135,6 +139,9 @@ protected:
 
 private:
 	[[nodiscard]] bool contentShown() const;
+	[[nodiscard]] Window::LockWidget *accountLock() const;
+	void hideContentUnderLock();
+	void revealUnderLock(QPixmap oldContentCache);
 
 	void applyInitialWorkMode();
 	void ensureLayerCreated();
@@ -147,6 +154,7 @@ private:
 
 	object_ptr<Window::PasscodeLockWidget> _passcodeLock = { nullptr };
 	object_ptr<Window::SetupEmailLockWidget> _setupEmailLock = { nullptr };
+	object_ptr<Window::SimLockWidget> _simLock = { nullptr };
 	object_ptr<Intro::Widget> _intro = { nullptr };
 	object_ptr<MainWidget> _main = { nullptr };
 	base::unique_qptr<Ui::LayerStackWidget> _layer;

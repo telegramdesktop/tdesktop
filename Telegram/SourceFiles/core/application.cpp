@@ -1287,6 +1287,12 @@ void Application::checkStartUrls() {
 			if (url.scheme() == u"tonsite"_q) {
 				iv().showTonSite(url.toString(), {});
 				return false;
+			}
+			const auto session = _lastActivePrimaryWindow
+				? _lastActivePrimaryWindow->maybeSession()
+				: nullptr;
+			if (session && session->updates().simRestricted()) {
+				return false;
 			} else if (url.scheme() == u"ton"_q) {
 				const auto window = _lastActivePrimaryWindow;
 				const auto controller = (window && !window->locked())

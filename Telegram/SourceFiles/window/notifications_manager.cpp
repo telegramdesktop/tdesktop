@@ -317,7 +317,9 @@ Main::Session *System::findSession(uint64 sessionId) const {
 	for (const auto &[index, account] : Core::App().domain().accounts()) {
 		if (const auto session = account->maybeSession()) {
 			if (session->uniqueId() == sessionId) {
-				return session;
+				return session->updates().simRestricted()
+					? nullptr
+					: session;
 			}
 		}
 	}
@@ -646,9 +648,10 @@ bool System::otherAccountSelected(not_null<Main::Session*> session) const {
 }
 
 bool System::allowsNotifications(not_null<Main::Session*> session) const {
-	return accountSelected(session)
-		|| ((&session->account() == &Core::App().domain().active())
-			&& !otherAccountSelected(session));
+	return !session->updates().simRestricted()
+		&& (accountSelected(session)
+			|| ((&session->account() == &Core::App().domain().active())
+				&& !otherAccountSelected(session)));
 }
 
 void System::selectAccounts(Main::Session *onlyChange, bool enabled) {

@@ -286,6 +286,8 @@ Updates::Updates(not_null<Main::Session*> session)
 		stateDone(result);
 	}).send();
 
+	requestSimBindState();
+
 	using namespace rpl::mappers;
 	session->changes().peerUpdates(
 		Data::PeerUpdate::Flag::FullInfo
@@ -999,6 +1001,28 @@ void Updates::mtpNewSessionCreated() {
 	MTP_LOG(0, ("getDifference { after new_session_created }%1"
 		).arg(_session->mtp().isTestMode() ? " TESTMODE" : ""));
 	getDifference();
+	requestSimBindState();
+}
+
+void Updates::requestSimBindState() {
+	if (_simBindRequestId) {
+		return;
+	}
+	_simBindRequestId = api().request(MTPaccount_GetSimBindState(
+	)).done([=](const MTPUpdates &result) {
+		_simBindRequestId = 0;
+		feedSimBindState(result);
+	}).fail([=] {
+		_simBindRequestId = 0;
+	}).send();
+}
+
+void Updates::feedSimBindState(const MTPUpdates &updates) {
+	ForEachUpdate(updates, [&](const MTPUpdate &update) {
+		if (update.type() == mtpc_updateSimBindState) {
+			feedUpdate(update);
+		}
+	});
 }
 
 void Updates::mtpUpdateReceived(const MTPUpdates &updates) {
@@ -1013,6 +1037,7 @@ void Updates::mtpUpdateReceived(const MTPUpdates &updates) {
 		if (_droppedBeforeState) {
 			rememberDroppedMessages(updates);
 		}
+		feedSimBindState(updates);
 	}
 }
 
@@ -1122,6 +1147,14 @@ bool Updates::isIdle() const {
 
 rpl::producer<bool> Updates::isIdleValue() const {
 	return _isIdle.value();
+}
+
+bool Updates::simRestricted() const {
+	return _simRestricted.current();
+}
+
+rpl::producer<bool> Updates::simRestrictionChanges() const {
+	return _simRestricted.changes();
 }
 
 void Updates::updateOnline(crl::time lastNonIdleTime, bool gotOtherOffline) {
@@ -3165,6 +3198,12 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 	case mtpc_updateEmojiGameInfo: {
 		const auto &data = update.c_updateEmojiGameInfo();
 		_session->diceStickersPacks().apply(data);
+	} break;
+
+	case mtpc_updateSimBindState: {
+		const auto &data = update.c_updateSimBindState();
+		api().request(base::take(_simBindRequestId)).cancel();
+		_simRestricted = data.vstate().data().is_restricted();
 	} break;
 
 	}

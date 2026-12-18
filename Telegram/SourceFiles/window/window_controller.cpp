@@ -201,6 +201,14 @@ void Controller::showAccount(
 				highlight,
 				std::move(oldContentCache));
 
+			_widget.setSimLock(session->updates().simRestricted());
+			session->updates().simRestrictionChanges(
+			) | rpl::on_next([=](bool restricted) {
+				_widget.setSimLock(restricted);
+				checkLockByTerms();
+				_widget.updateGlobalMenu();
+			}, _sessionController->lifetime());
+
 			session->updates().isIdleValue(
 			) | rpl::filter([=](bool idle) {
 				return !idle;
@@ -282,6 +290,8 @@ void Controller::checkLockByTerms() {
 			_termsBox->closeBox();
 		}
 		return;
+	} else if (Core::App().passcodeLocked() || _widget.simLocked()) {
+		return;
 	}
 	hideSettingsAndLayer(anim::type::instant);
 	Wallet::CloseWallet(&account().session());
@@ -313,7 +323,11 @@ void Controller::checkLockByTerms() {
 	}, box->lifetime());
 
 	QObject::connect(box.get(), &QObject::destroyed, [=] {
-		crl::on_main(widget(), [=] { checkLockByTerms(); });
+		crl::on_main(widget(), [=] {
+			if (!_termsBox) {
+				checkLockByTerms();
+			}
+		});
 	});
 
 	_termsBox = box;
@@ -377,7 +391,8 @@ auto Controller::sessionControllerValue() const
 }
 
 bool Controller::locked() const {
-	if (Core::App().passcodeLocked()/* || Core::App().setupEmailLocked()*/) {
+	if (Core::App().passcodeLocked()/* || Core::App().setupEmailLocked()*/
+		|| _widget.simLocked()) {
 		return true;
 	} else if (const auto controller = sessionController()) {
 		return controller->session().termsLocked().has_value();
@@ -402,6 +417,7 @@ void Controller::clearPasscodeLock() {
 		showAccount(&Core::App().activeAccount());
 	} else {
 		_widget.clearPasscodeLock();
+		checkLockByTerms();
 	}
 }
 

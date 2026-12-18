@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "payments/payments_checkout_process.h"
 
 #include "api/api_cloud_password.h"
+#include "api/api_updates.h"
 #include "apiwrap.h"
 #include "boxes/passcode_box.h"
 #include "core/application.h"
@@ -341,6 +342,15 @@ CheckoutProcess::CheckoutProcess(
 		_panel->widget(),
 		_panel->screenshotProtectionValue(),
 		_panel->lifetime());
+
+	const auto updates = &_session->updates();
+	rpl::single(
+		updates->simRestricted()
+	) | rpl::then(
+		updates->simRestrictionChanges()
+	) | rpl::on_next([=](bool restricted) {
+		_panel->widget()->setDisabled(restricted);
+	}, _panel->lifetime());
 
 	_panel->savedMethodChosen(
 	) | rpl::on_next([=](QString id) {
