@@ -438,7 +438,7 @@ auto SecretChatDatabase::Open(
 	}
 	if (schema != 1 && !(schema == 0 && allowCreate)) {
 		if (unsupportedVersion) {
-			*unsupportedVersion = (schema > 0);
+			*unsupportedVersion = !result->retryableError();
 		}
 		LOG(("SecretChats Error: could not open database schema %1 "
 			"(SQLite %2).")
@@ -447,6 +447,9 @@ auto SecretChatDatabase::Open(
 		return nullptr;
 	}
 	if (!AttachWitness(handle, witness, subkey)) {
+		if (unsupportedVersion) {
+			*unsupportedVersion = !result->retryableError();
+		}
 		LOG(("SecretChats Error: could not attach database "
 			"generation witness for schema %1.")
 			.arg(schema));
@@ -460,6 +463,9 @@ auto SecretChatDatabase::Open(
 		if (!journal
 			|| tdesktop_sqlite3_step(journal.get()) != SQLITE_ROW
 			|| Blob(journal, 0) != "delete") {
+			if (unsupportedVersion) {
+				*unsupportedVersion = !result->retryableError();
+			}
 			return nullptr;
 		}
 	}
@@ -476,6 +482,9 @@ auto SecretChatDatabase::Open(
 				"trusted_schema=OFF;")
 		|| Scalar(handle, "PRAGMA main.synchronous") != 3
 		|| Scalar(handle, "PRAGMA witness.synchronous") != 3) {
+		if (unsupportedVersion) {
+			*unsupportedVersion = !result->retryableError();
+		}
 		return nullptr;
 	}
 	const auto valid = [&] {

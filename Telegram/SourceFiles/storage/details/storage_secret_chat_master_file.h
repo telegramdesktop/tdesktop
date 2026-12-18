@@ -14,7 +14,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Storage::details::SecretChatMasterFile {
 
-[[nodiscard]] QByteArray ReadMasterBytes(const QString &path);
+[[nodiscard]] QByteArray ReadMasterBytes(
+	const QString &path,
+	bool *readError = nullptr);
 [[nodiscard]] QString MasterFileName(const QString &basePath, bool mirror);
 [[nodiscard]] QString TempFileName(const QString &target);
 [[nodiscard]] bool WriteMasterFile(

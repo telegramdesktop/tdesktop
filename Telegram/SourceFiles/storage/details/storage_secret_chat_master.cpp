@@ -266,6 +266,10 @@ SecretChatMasterMode SecretChatMasterKey::mode() const {
 	return _key.isEmpty() ? SecretChatMasterMode::Locked : _mode;
 }
 
+bool SecretChatMasterKey::permanentFailure() const {
+	return _permanentFailure;
+}
+
 QByteArray SecretChatMasterKey::subkey(const QByteArray &identity) const {
 	Expects(!_key.isEmpty());
 	return Derive(_key, "tprivate scmk subkey " + identity, 64);
@@ -376,6 +380,7 @@ QByteArray SecretChatMasterKey::open(
 
 bool SecretChatMasterKey::loadOrCreate(const QByteArray &profileSecret) {
 	SecretChats::WipeAndClear(_key);
+	_permanentFailure = false;
 	if (profileSecret.size() != kKeySize) {
 		return false;
 	}
@@ -383,17 +388,24 @@ bool SecretChatMasterKey::loadOrCreate(const QByteArray &profileSecret) {
 	const auto mirror = MasterFileName(_basePath, true);
 	if (!QFile::exists(main) && !QFile::exists(mirror)) {
 		if (_requireExisting) {
+			_permanentFailure = true;
 			return false;
 		}
 		const auto system = _keystore && !_keystore->allowsLocalKey();
 		return create(profileSecret, system);
 	}
-	const auto anchor = ReadMasterBytes(MasterAnchorName(_basePath));
+	auto anchorError = false;
+	const auto anchor = ReadMasterBytes(
+		MasterAnchorName(_basePath),
+		&anchorError);
 	if (anchor.size() != kKeySize) {
+		_permanentFailure = !anchorError;
 		return false;
 	}
-	const auto first = ReadMasterBytes(main);
-	const auto second = ReadMasterBytes(mirror);
+	auto firstError = false;
+	auto secondError = false;
+	const auto first = ReadMasterBytes(main, &firstError);
+	const auto second = ReadMasterBytes(mirror, &secondError);
 	const auto firstElement = RecordElement(first);
 	const auto secondElement = RecordElement(second);
 	auto osSecret = QByteArray();
@@ -419,6 +431,7 @@ bool SecretChatMasterKey::loadOrCreate(const QByteArray &profileSecret) {
 		}
 	};
 	loadOsSecret(first, firstElement);
+	const auto firstLoaded = (osSecret.size() == kKeySize);
 	auto key = open(first, anchor, profileSecret, osSecret);
 	const auto wipeKey = gsl::finally([&] {
 		SecretChats::WipeAndClear(key);
@@ -429,6 +442,9 @@ bool SecretChatMasterKey::loadOrCreate(const QByteArray &profileSecret) {
 		key = open(second, anchor, profileSecret, osSecret);
 	}
 	if (key.isEmpty()) {
+		if (firstError || secondError) {
+			return false;
+		}
 		if (!_requireExisting
 			&& !QFile::exists(main)
 			&& RecordType(second) == kSystem
@@ -440,11 +456,29 @@ bool SecretChatMasterKey::loadOrCreate(const QByteArray &profileSecret) {
 			return RemoveSecretChatMasterFiles(_basePath)
 				&& create(profileSecret, true);
 		}
+		const auto recordPermanent = [&](
+				const QByteArray &record,
+				const QByteArray &element) {
+			if (RecordType(record) != kSystem || element.isEmpty()) {
+				return true;
+			}
+			return _keystore && _keystore->confirmsAbsent(element);
+		};
+		if ((firstLoaded || recordPermanent(first, firstElement))
+			&& (first == second
+				|| (loadedElement == secondElement
+					&& osSecret.size() == kKeySize)
+				|| recordPermanent(second, secondElement))) {
+			_permanentFailure = true;
+		}
 		return false;
 	}
 
 	const auto &valid = restore ? second : first;
-	if (first != second && !WriteMasterFile(restore ? main : mirror, valid)) {
+	if (first != second
+		&& !firstError
+		&& !secondError
+		&& !WriteMasterFile(restore ? main : mirror, valid)) {
 		return false;
 	}
 	if (!RemoveCreationMarker(_basePath)) {

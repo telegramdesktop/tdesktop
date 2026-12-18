@@ -59,6 +59,7 @@ public:
 
 	[[nodiscard]] bool loadOrCreate(const QByteArray &profileSecret);
 	[[nodiscard]] SecretChatMasterMode mode() const;
+	[[nodiscard]] bool permanentFailure() const;
 	[[nodiscard]] QByteArray subkey(const QByteArray &identity) const;
 
 private:
@@ -72,6 +73,7 @@ private:
 	QString _basePath;
 	std::unique_ptr<SecretChatKeystore> _keystore;
 	bool _requireExisting = false;
+	bool _permanentFailure = false;
 	SecretChatMasterMode _mode = SecretChatMasterMode::Locked;
 	QByteArray _key;
 

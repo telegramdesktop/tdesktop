@@ -2,6 +2,7 @@
 
 #include "base/platform/base_platform_file_utilities.h"
 #include "secret_chats/secret_chats_encryption.h"
+#include "storage/details/storage_secret_chat_keystore.h"
 #include "storage/details/storage_secret_chat_master.h"
 #include "storage/storage_account.h"
 
@@ -46,22 +47,66 @@ details::SecretChatDatabase *Account::secretChatDatabase() {
 
 bool Account::resetIncompatibleSecretChats() {
 	if (!_secretChatDatabaseVersionUnsupported
-		|| !_secretChatsIndexUnreadable
-		|| !_secretChatMaster) {
+		|| !_secretChatsIndexUnreadable) {
 		return false;
 	}
 	retrySecretChatMaster();
-	if (!_secretChatDatabaseVersionUnsupported || !_secretChatMaster) {
+	if (!_secretChatDatabaseVersionUnsupported) {
 		return false;
 	}
 	_secretChatDatabase.reset();
+	const auto name = u"secret-chats.db"_q;
+	const auto live = _basePath + name;
+	const auto removeAuxiliary = [&] {
+		auto dir = QDir(_basePath);
+		for (const auto &entry : dir.entryInfoList(
+				{ u"scmedia_*"_q },
+				QDir::Dirs | QDir::NoDotAndDotDot)) {
+			if (entry.isSymLink()
+				|| !QDir(entry.absoluteFilePath()).removeRecursively()) {
+				return false;
+			}
+		}
+		for (const auto &suffix : {
+			u"-journal"_q, u"-wal"_q, u"-shm"_q,
+			u".anchor-journal"_q, u".anchor-wal"_q, u".anchor-shm"_q }) {
+			if (QFile::exists(live + suffix)
+				&& !QFile::remove(live + suffix)) {
+				return false;
+			}
+		}
+		const auto files = dir.entryList(
+			{ u"secret-chats.db-mj*"_q },
+			QDir::Files);
+		for (const auto &file : files) {
+			if (dir.exists(file) && !dir.remove(file)) {
+				return false;
+			}
+		}
+		return true;
+	};
+	if (!_secretChatMaster) {
+		const auto elements = details::ReadSecretChatKeystoreElements(
+			_basePath);
+		if (!removeAuxiliary()
+			|| (QFile::exists(live) && !QFile::remove(live))
+			|| (QFile::exists(live + u".anchor"_q)
+				&& !QFile::remove(live + u".anchor"_q))
+			|| !details::RemoveSecretChatMasterFiles(_basePath)) {
+			return false;
+		}
+		details::RemoveSecretChatKeystoreElements(_basePath, elements);
+		clearPref("secret-chats-database");
+		writePrefs();
+		_secretChatDeletions = {};
+		retrySecretChatMaster();
+		return !_secretChatsIndexUnreadable;
+	}
 	auto staging = QTemporaryDir(_basePath + u"sc-reset-XXXXXX"_q);
 	if (!staging.isValid()) {
 		return false;
 	}
-	const auto name = u"secret-chats.db"_q;
 	const auto fresh = staging.filePath(name);
-	const auto live = _basePath + name;
 	auto key = _secretChatMaster->subkey("secret-chat-database-v1");
 	const auto created = bool(
 		details::SecretChatDatabase::Open(
@@ -69,30 +114,8 @@ bool Account::resetIncompatibleSecretChats() {
 			key,
 			true));
 	SecretChats::WipeAndClear(key);
-	if (!created) {
+	if (!created || !removeAuxiliary()) {
 		return false;
-	}
-	auto dir = QDir(_basePath);
-	for (const auto &entry : dir.entryInfoList(
-			{ u"scmedia_*"_q },
-			QDir::Dirs | QDir::NoDotAndDotDot)) {
-		if (entry.isSymLink()
-			|| !QDir(entry.absoluteFilePath()).removeRecursively()) {
-			return false;
-		}
-	}
-	for (const auto &suffix : {
-		u"-journal"_q, u"-wal"_q, u"-shm"_q,
-		u".anchor-journal"_q, u".anchor-wal"_q, u".anchor-shm"_q }) {
-		if (QFile::exists(live + suffix) && !QFile::remove(live + suffix)) {
-			return false;
-		}
-	}
-	const auto files = dir.entryList({ u"secret-chats.db-mj*"_q }, QDir::Files);
-	for (const auto &file : files) {
-		if (dir.exists(file) && !dir.remove(file)) {
-			return false;
-		}
 	}
 	if (!base::Platform::RenameWithOverwrite(
 			fresh + u".anchor"_q,

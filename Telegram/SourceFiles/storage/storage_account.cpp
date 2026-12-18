@@ -678,8 +678,7 @@ Account::ReadMapResult Account::readMapWith(
 	const auto databaseExists
 		= QFile::exists(_basePath + u"secret-chats.db"_q);
 	_secretChatsIndexUnreadable = !discarded
-		|| (hasSecretChatDatabase()
-			&& (!databaseExists || !readSecretChats()));
+		|| (hasSecretChatDatabase() && !readSecretChats());
 	if (databaseExists && !_secretChatsIndexUnreadable) {
 		auto alive = base::flat_set<FileKey>();
 		for (const auto &[id, entry] : _secretChatsMap) {
@@ -3646,6 +3645,9 @@ bool Account::ensureSecretChatMaster() {
 		CreateAccountKeystore(_basePath),
 		hasSecretChatDatabase());
 	if (!master->loadOrCreate(secret)) {
+		if (master->permanentFailure()) {
+			_secretChatDatabaseVersionUnsupported = true;
+		}
 		LOG(("SecretChats Error: could not open the master key."));
 		return false;
 	}

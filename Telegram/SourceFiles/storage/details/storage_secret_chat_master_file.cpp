@@ -16,13 +16,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Storage::details::SecretChatMasterFile {
 
-QByteArray ReadMasterBytes(const QString &path) {
+QByteArray ReadMasterBytes(const QString &path, bool *readError) {
 	constexpr auto kMaxSize = 1024;
 	auto file = QFile(path);
 	if (!file.open(QIODevice::ReadOnly)) {
+		if (readError) {
+			*readError = file.exists()
+				|| file.error() == QFileDevice::PermissionsError;
+		}
 		return {};
 	}
 	const auto data = file.read(kMaxSize + 1);
+	if (readError) {
+		*readError = (file.error() != QFileDevice::NoError);
+	}
 	return (file.error() == QFileDevice::NoError && data.size() <= kMaxSize)
 		? data
 		: QByteArray();
