@@ -95,8 +95,13 @@ void Instance::retryDeletions() {
 		}
 	}
 	advanced |= deliverDeletionActions();
-	advanced |= retryDeferredInbound();
-	advanced |= retryRefusedInbound();
+	if (!_differenceDiscards.empty()) {
+		advanced |= retryRefusedInbound();
+		advanced |= retryDeferredInbound();
+	} else {
+		advanced |= retryDeferredInbound();
+		advanced |= retryRefusedInbound();
+	}
 	_retryingDeletions = false;
 	_deletionRetryDelay = Deletion::RetryDelay(_deletionRetryDelay, advanced);
 	scheduleDeletionRetry();
@@ -161,7 +166,8 @@ bool Instance::retryRefusedInbound() {
 		auto messages = base::take(_refusedDifference);
 		const auto qts = std::exchange(_refusedDifferenceQts, -1);
 		applyDifference(messages, qts);
-		advanced = !_inboundStorageRefused;
+		advanced = !_inboundStorageRefused
+			|| (!_differenceDiscards.empty() && !_replayPassBudget);
 	}
 	while (!_inboundStorageRefused
 		&& !_pendingMessages.empty()

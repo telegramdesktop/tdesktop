@@ -170,7 +170,9 @@ void Instance::finishInitialDifference(int32 serverQts) {
 	_pendingInitialDifferenceQts = -1;
 	_initialDifferenceComplete = true;
 	for (const auto rawId : base::take(_earlyClosedChats)) {
-		_differenceDiscards.try_emplace(rawId, false);
+		if (_differenceDiscards.try_emplace(rawId, false).second) {
+			_deferredReplayCursor.remove(secretChatIdFromRawId(rawId));
+		}
 	}
 	if (!_differenceDiscards.empty()) {
 		applyDifference({}, std::max(qts(), 0));
@@ -187,6 +189,9 @@ void Instance::applyDifference(
 		int32 stateQts,
 		const base::flat_map<int32, bool> &discards) {
 	for (const auto &[rawId, revoke] : discards) {
+		if (!_differenceDiscards.contains(rawId)) {
+			_deferredReplayCursor.remove(secretChatIdFromRawId(rawId));
+		}
 		_differenceDiscards[rawId] |= revoke;
 		if (const auto chat = chatByRawId(rawId)) {
 			chat->mergePendingDiscard(revoke, false);
@@ -283,11 +288,15 @@ bool Instance::applyDifferenceDiscard(SecretChatId id, bool revoke) {
 			_replayingDeferred.remove(id);
 			_replayDeferredAgain.remove(id);
 		});
-		auto afterId = qint64(0);
+		auto afterId = _deferredReplayCursor.take(id).value_or(0);
 		auto delivered = std::vector<std::pair<int64, uint64>>();
-		auto deferred = false;
+		auto deferred = (afterId != 0);
 		auto initialSeq = chat->state().inSeqNo;
-		auto budget = kReplayPassBudget;
+		auto &budget = _replayPassBudget;
+		if (!budget) {
+			_deferredReplayCursor[id] = afterId;
+			return false;
+		}
 		while (chat->state().state == State::Ready && budget > 0) {
 			const auto limit = std::min(budget, kDeferredReplayBatch);
 			const auto rows = local.deferredSecretMessages(
@@ -323,13 +332,25 @@ bool Instance::applyDifferenceDiscard(SecretChatId id, bool revoke) {
 					deferred = true;
 				}
 			}
-			if (rows->size() == limit && budget > 0) {
+			if (chat->state().state != State::Ready) {
+				break;
+			}
+			if (!budget && (rows->size() == limit || deferred)) {
+				if (!delivered.empty()) {
+					if (!local.removeDeferredSecretMessages(id, delivered)) {
+						return false;
+					}
+				} else if (!rows->empty()) {
+					_deferredReplayCursor[id] = rows->back().id;
+				}
+				return false;
+			}
+			if (rows->size() == limit) {
 				afterId = rows->back().id;
 				continue;
 			}
 			if (!deferred
 				|| delivered.empty()
-				|| budget <= 0
 				|| (initialSeq == chat->state().inSeqNo
 					&& !_replayDeferredAgain.contains(id))) {
 				break;
@@ -564,6 +585,9 @@ void Instance::replayDeferredInbound(
 		SecretChatId id,
 		int &budget,
 		bool &advanced) {
+	if (_differenceDiscards.contains(rawIdFromSecretChatId(id))) {
+		return;
+	}
 	if (budget <= 0) {
 		scheduleDeferredInboundReplay(id);
 		return;
@@ -622,6 +646,9 @@ void Instance::replayDeferredInbound(
 		} else if (rows->empty()) {
 			if (afterId > 0) {
 				_deferredReplayCursor.remove(id);
+				if (keptUnknownKey || keptDeferred) {
+					break;
+				}
 				afterId = 0;
 				continue;
 			}
@@ -720,6 +747,9 @@ bool Instance::retryDeferredInbound() {
 		}
 		const auto id = *i++;
 		_deferredReplayAfter = id;
+		if (_differenceDiscards.contains(rawIdFromSecretChatId(id))) {
+			continue;
+		}
 		const auto before = budget;
 		replayDeferredInbound(id, budget, advanced);
 		if (budget == before) {
