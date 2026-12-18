@@ -297,6 +297,21 @@ void WebpageProcessor::apply(Data::WebPageDraft draft, bool reparse) {
 	} else if (!draft.manual && !_draft.manual) {
 		_draft = draft;
 		checkNow(reparse);
+		const auto page = (!reparse && draft.id && !draft.removed)
+			? _history->owner().webpage(draft.id).get()
+			: nullptr;
+		if (page
+			&& !page->failed
+			&& page->url == draft.url
+			&& !_parsedLinks.isEmpty()
+			&& _data != page) {
+			_resolver->cancel(_link);
+			const auto link = _resolver->find(page);
+			_link = link.isEmpty() ? draft.url : link;
+			_data = page;
+			_draft = draft;
+			updateFromData();
+		}
 	}
 	if (_link != was) {
 		_resolver->cancel(was);
