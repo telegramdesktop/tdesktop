@@ -2346,6 +2346,8 @@ PRIVATE
     secret_chats/secret_chats_chat_visibility.h
     secret_chats/secret_chats_chat_window.cpp
     secret_chats/secret_chats_chat_window.h
+    storage/storage_domain_reset.cpp
+    storage/storage_domain_reset.h
     storage/storage_domain_secret_chats.cpp
     storage/storage_domain_secret_chats.h
     secret_chats/secret_chats_entities.cpp

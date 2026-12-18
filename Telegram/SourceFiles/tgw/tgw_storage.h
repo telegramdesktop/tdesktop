@@ -61,7 +61,8 @@ void StorageHostReleased(uint64 id);
 void EraseStorage(not_null<Main::Account*> account);
 void EraseDomainStorage(
 	not_null<Main::Domain*> domain,
-	const QString &dataName);
+	const QString &dataName,
+	FnMut<void()> done);
 void ClearChatStorage(not_null<Main::Session*> session, PeerId peer);
 void DeleteChatStorage(not_null<Main::Session*> session, PeerId peer);
 void ClearMessagesStorage(

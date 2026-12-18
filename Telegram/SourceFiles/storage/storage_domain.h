@@ -134,7 +134,7 @@ public:
 		not_null<Main::Account*> account,
 		std::unique_ptr<MTP::Config> config);
 	void writeAccounts();
-	[[nodiscard]] bool prepareReset();
+	void prepareReset(Fn<void(bool)> done);
 	void resumeReset(Fn<void(bool)> done);
 
 	[[nodiscard]] WalletEngineValue readWalletKeyring() const;
@@ -208,7 +208,10 @@ private:
 	void migrateFromLegacy(const QByteArray &passcode);
 	[[nodiscard]] PasscodeDerivation prepareMigrationWrap(
 		const QByteArray &passcode) const;
-	[[nodiscard]] bool finishResetFromScratch();
+	[[nodiscard]] static MTP::AuthKeyPtr NewLocalKey();
+	[[nodiscard]] QString walletKeyringPath() const;
+	void commitResetKey(MTP::AuthKeyPtr key, Fn<void(bool)> done);
+	void finishResetFromScratch(Fn<void(bool)> done);
 	void eraseSecretChatStores(Fn<void(bool)> done);
 	[[nodiscard]] QByteArray prepareAccountsInfo() const;
 	[[nodiscard]] QByteArray prepareAccountsInfo(

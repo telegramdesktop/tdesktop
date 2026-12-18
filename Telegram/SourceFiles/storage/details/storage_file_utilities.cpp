@@ -120,7 +120,9 @@ public:
 	void write(WriteEntry &&entry);
 	[[nodiscard]] bool writeSync(WriteEntry &&entry);
 	void remove(RemoveEntry &&entry);
+	void writeChecked(WriteEntry entry, FnMut<void(bool)> done);
 	void sync();
+	void syncAsync(FnMut<void()> done);
 	void stop();
 
 private:
@@ -351,6 +353,23 @@ bool AsyncWriteManager::writeSync(WriteEntry &&entry) {
 	return result;
 }
 
+void AsyncWriteManager::writeChecked(
+		WriteEntry entry,
+		FnMut<void(bool)> done) {
+	Expects(!_finished);
+
+	if (!_manager) {
+		_manager.emplace();
+	}
+	_manager->with([
+		entry = std::move(entry),
+		done = std::move(done)
+	](WriteManager &manager) mutable {
+		const auto ok = manager.writeSync(std::move(entry));
+		crl::on_main([done = std::move(done), ok]() mutable { done(ok); });
+	});
+}
+
 void AsyncWriteManager::remove(RemoveEntry &&entry) {
 	Expects(!_finished);
 
@@ -368,6 +387,17 @@ void AsyncWriteManager::sync() {
 			manager.writeSyncAll();
 		});
 	}
+}
+
+void AsyncWriteManager::syncAsync(FnMut<void()> done) {
+	if (!_manager) {
+		crl::on_main(std::move(done));
+		return;
+	}
+	_manager->with([done = std::move(done)](WriteManager &manager) mutable {
+		manager.writeSyncAll();
+		crl::on_main(std::move(done));
+	});
 }
 
 void AsyncWriteManager::stop() {
@@ -729,6 +759,16 @@ void FileWriteDescriptor::writeEncrypted(
 }
 
 bool FileWriteDescriptor::finish() {
+	return finishWith(nullptr);
+}
+
+void FileWriteDescriptor::finishAsync(FnMut<void(bool)> done) {
+	Expects(!_sync && _stream.device() && done);
+
+	finishWith(std::move(done));
+}
+
+bool FileWriteDescriptor::finishWith(FnMut<void(bool)> done) {
 	if (!_stream.device()) {
 		return _result;
 	}
@@ -747,7 +787,9 @@ bool FileWriteDescriptor::finish() {
 		.data = _safeData,
 		.md5 = QByteArray((const char*)_md5.result(), 0x10)
 	};
-	if (_sync) {
+	if (done) {
+		Manager.writeChecked(std::move(entry), std::move(done));
+	} else if (_sync) {
 		_result = Manager.writeSync(std::move(entry));
 	} else {
 		Manager.write(std::move(entry));
@@ -994,6 +1036,10 @@ void ScheduleRemoveFolder(const QString &path) {
 
 void Sync() {
 	Manager.sync();
+}
+
+void SyncAsync(FnMut<void()> done) {
+	Manager.syncAsync(std::move(done));
 }
 
 void Finish() {

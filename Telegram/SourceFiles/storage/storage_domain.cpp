@@ -18,7 +18,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/details/storage_secret_chat_file.h"
 #include "storage/serialize_common.h"
 #include "storage/storage_account.h"
-#include "tgw/tgw_storage.h"
+#include "storage/storage_domain_reset.h"
+#include "storage/storage_secret_chat_context.h"
 
 namespace Storage {
 
@@ -312,6 +313,45 @@ void WriteKeyData(
 	file.writeData(trailer);
 }
 
+void InstallOpenWrap(KeyData &data, const MTP::AuthKeyPtr &key) {
+	Expects(key != nullptr);
+
+	data.openSalt = RandomSalt();
+	const auto wrapKey = CreateLocalKey(QByteArray(), data.openSalt);
+	data.openKeyEncrypted = WrapLocalKey(key, wrapKey);
+	data.openKeyVerified = WrapOpensLocalKey(
+		data.openKeyEncrypted,
+		wrapKey,
+		key);
+}
+
+void WriteResetKey(
+		const QString &name,
+		const KeyData &data,
+		const QByteArray &accountsInfo,
+		Fn<void(bool)> done) {
+	if (data.legacy
+		|| !data.openKeyVerified
+		|| data.openKeyEncrypted.isEmpty()
+		|| !data.passcodeWraps.empty()) {
+		done(false);
+		return;
+	}
+
+	auto file = FileWriteDescriptor(ComputeKeyName(name), BaseGlobalPath());
+	WriteKeyData(file, data, accountsInfo);
+	file.finishAsync([
+		done = std::move(done),
+		release = SecretChatContext::HoldExit()
+	](bool written) mutable {
+		if (!written) {
+			LOG(("App Error: could not write reset state."));
+		}
+		done(written);
+		release();
+	});
+}
+
 } // namespace
 
 PasscodeVerification::PasscodeVerification(quint64 nonce)
@@ -452,25 +492,20 @@ void Domain::generateLocalKey() {
 	Expects(_keyData->openKeyEncrypted.isEmpty());
 	Expects(_keyData->passcodeWraps.empty());
 
-	auto pass = QByteArray(MTP::AuthKey::kSize, Qt::Uninitialized);
-	base::RandomFill(pass.data(), pass.size());
-	const auto salt = RandomSalt();
-	_localKey = CreateLocalKey(pass, salt);
-	SecretChats::WipeAndClear(pass);
-
+	_localKey = NewLocalKey();
 	installOpenWrap(*_keyData);
 }
 
-void Domain::installOpenWrap(KeyData &data) const {
-	Expects(_localKey != nullptr);
+MTP::AuthKeyPtr Domain::NewLocalKey() {
+	auto pass = QByteArray(MTP::AuthKey::kSize, Qt::Uninitialized);
+	base::RandomFill(pass.data(), pass.size());
+	auto result = CreateLocalKey(pass, RandomSalt());
+	SecretChats::WipeAndClear(pass);
+	return result;
+}
 
-	data.openSalt = RandomSalt();
-	const auto wrapKey = CreateLocalKey(QByteArray(), data.openSalt);
-	data.openKeyEncrypted = WrapLocalKey(_localKey, wrapKey);
-	data.openKeyVerified = WrapOpensLocalKey(
-		data.openKeyEncrypted,
-		wrapKey,
-		_localKey);
+void Domain::installOpenWrap(KeyData &data) const {
+	InstallOpenWrap(data, _localKey);
 }
 
 // Turning the app lock on drops the open wrap, recording its absence with
@@ -926,65 +961,53 @@ bool Domain::writeWalletKeyring(const QByteArray &bytes) const {
 	return written;
 }
 
-bool Domain::removeWalletKeyring() {
-	const auto base = BaseGlobalPath() + ComputeWalletKeyringName(_dataName);
-	auto result = true;
-	for (const auto suffix : { 's', '0', '1' }) {
-		const auto path = base + suffix;
-		if (QFileInfo::exists(path) && !QFile::remove(path)) {
-			result = false;
-		}
-	}
-	if (!details::SyncDirectoryToDisk(base + 's')) {
-		result = false;
-	}
-	return result;
+QString Domain::walletKeyringPath() const {
+	return BaseGlobalPath() + ComputeWalletKeyringName(_dataName);
 }
 
-bool Domain::prepareReset() {
-	auto previousKeyData = std::exchange(*_keyData, KeyData());
-	auto previousLocalKey = std::exchange(_localKey, nullptr);
-	generateLocalKey();
+bool Domain::removeWalletKeyring() {
+	return RemoveKeyringFiles(walletKeyringPath());
+}
+
+void Domain::commitResetKey(
+		MTP::AuthKeyPtr key,
+		Fn<void(bool)> done) {
+	auto data = KeyData();
+	InstallOpenWrap(data, key);
+	if (!data.openKeyVerified) {
+		done(false);
+		return;
+	}
 	auto pending = EncryptedDescriptor(sizeof(qint32));
 	pending.stream << kPendingAccountReset;
-	if (!writeKeyDataChecked(
-			*_keyData,
-			PrepareEncrypted(pending, _localKey))) {
-		LOG(("App Error: the reset was not applied, the old data is "
-			"kept."));
-		*_keyData = std::move(previousKeyData);
-		_localKey = std::move(previousLocalKey);
-		return false;
-	}
-	return true;
+	WriteResetKey(
+		_dataName,
+		data,
+		PrepareEncrypted(pending, key),
+		crl::guard(_owner, [=](bool written) {
+			if (written) {
+				*_keyData = data;
+				_localKey = key;
+			}
+			done(written);
+		}));
 }
 
-void Domain::resumeReset(Fn<void(bool)> done) {
-	Expects(!_owner->started());
-
-	eraseSecretChatStores(crl::guard(_owner, [=](bool erased) {
-		if (!erased) {
-			LOG(("SecretChats Error: could not clear the discarded "
-				"account stores."));
-		}
-		done(finishResetFromScratch());
-	}));
-}
-
-bool Domain::finishResetFromScratch() {
-	if (!removeWalletKeyring()) {
-		LOG(("Wallet Error: could not remove the discarded device keyring."));
-	}
-	Tgw::EraseDomainStorage(_owner, _dataName);
-	if (!writeKeyDataChecked(*_keyData, prepareAccountsInfo({ 0 }))) {
-		return false;
-	}
-	_keyDataDirty = false;
-	_verificationNonce = 0;
-	startWithSingleAccount(
-		QByteArray(),
-		std::make_unique<Main::Account>(_owner, _dataName, 0));
-	return true;
+void Domain::finishResetFromScratch(Fn<void(bool)> done) {
+	WriteResetKey(
+		_dataName,
+		*_keyData,
+		prepareAccountsInfo({ 0 }),
+		crl::guard(_owner, [=](bool written) {
+			if (written) {
+				_keyDataDirty = false;
+				_verificationNonce = 0;
+				startWithSingleAccount(
+					QByteArray(),
+					std::make_unique<Main::Account>(_owner, _dataName, 0));
+			}
+			done(written);
+		}));
 }
 
 std::unique_ptr<PasscodeWrap> Domain::wrapToOpen() const {
@@ -1287,13 +1310,7 @@ void Domain::clearPasscodeWithNewLocalKey() {
 	Expects(_owner->accounts().size() == 1);
 	Expects(!_owner->accounts().front().account->sessionExists());
 
-	auto pass = QByteArray(MTP::AuthKey::kSize, Qt::Uninitialized);
-	base::RandomFill(pass.data(), pass.size());
-	const auto salt = RandomSalt();
-	auto nextKey = CreateLocalKey(pass, salt);
-	SecretChats::WipeAndClear(pass);
-
-	auto previousLocalKey = std::exchange(_localKey, std::move(nextKey));
+	auto previousLocalKey = std::exchange(_localKey, NewLocalKey());
 	auto updated = *_keyData;
 	updated.legacy = false;
 	updated.legacyPasscode = false;

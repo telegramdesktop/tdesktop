@@ -756,12 +756,13 @@ void EraseStorage(not_null<Main::Account*> account) {
 
 void EraseDomainStorage(
 		not_null<Main::Domain*> domain,
-		const QString &dataName) {
+		const QString &dataName,
+		FnMut<void()> done) {
 	for (auto i = 0; i != Main::Domain::kPremiumMaxAccounts; ++i) {
 		auto account = Main::Account(domain, dataName, i);
 		EraseStorage(&account);
 	}
-	Storage::details::Sync();
+	Storage::details::SyncAsync(std::move(done));
 }
 
 void ClearChatStorage(not_null<Main::Session*> session, PeerId peer) {

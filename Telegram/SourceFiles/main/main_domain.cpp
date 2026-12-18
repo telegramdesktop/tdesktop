@@ -186,9 +186,14 @@ void Domain::resetWithForgottenPasscode() {
 		_walletKeyring->clear();
 	}
 	if (_accounts.empty()) {
-		if (_local->prepareReset()) {
-			resumeReset();
-		}
+		_resetting = true;
+		_local->prepareReset([=](bool written) {
+			if (written) {
+				resumeReset();
+			} else {
+				_resetting = false;
+			}
+		});
 	} else {
 		for (const auto &[index, account] : _accounts) {
 			account->logOut();
