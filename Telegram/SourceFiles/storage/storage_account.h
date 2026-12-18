@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/details/storage_secret_chat_records.h"
 #include "storage/storage_account_secret_chat_delete.h"
 #include "storage/storage_account_secret_chat_drafts.h"
+#include "storage/storage_account_secret_chat_queries.h"
 #include "storage/storage_encryption.h"
 #include "storage/storage_secret_chat_queue.h"
 #include "storage/storage_secret_chat_store.h"
@@ -354,6 +355,10 @@ public:
 	[[nodiscard]] SecretTask<std::optional<int>> countSecretChatHeads(
 		SecretChatId id,
 		details::SecretChatDatabase::HeadQuery query);
+	using SecretChatDeadline = Storage::SecretChatDeadline;
+	[[nodiscard]] auto secretChatDeadlines() const {
+		return _secretChatDeadlines.events();
+	}
 	[[nodiscard]] SecretTask<bool> writeSecretChatHead(
 		SecretChatId id,
 		int64 msgId,
@@ -602,6 +607,8 @@ private:
 	bool _secretChatExisting = false;
 	bool _secretChatTransaction = false;
 	bool _secretChatRollback = false;
+	rpl::event_stream<SecretChatDeadline> _secretChatDeadlines;
+	std::vector<SecretChatDeadline> _pendingDeadlines;
 	bool _secretChatRefreshIndex = false;
 	bool _secretChatRefreshDeletions = false;
 	SecretChatsProtection _secretChatProtection

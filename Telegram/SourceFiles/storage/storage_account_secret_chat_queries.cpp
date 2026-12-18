@@ -98,11 +98,26 @@ Task<bool> Account::writeSecretChatHead(
 	if (!co_await ensureSecretChatStorage()) {
 		co_return {};
 	}
-	co_return co_await secretContext().call(
-		&Store::writeSecretChatHead,
+	const auto result = co_await secretContext().call(
+		[](Store &store, SecretChatId id, int64 msgId, QByteArray bytes) {
+			const auto ok = store.writeSecretChatHead(id, msgId, bytes);
+			const auto record = ok
+				? SecretChats::DeserializeHead(bytes)
+				: std::nullopt;
+			return std::pair(ok, record ? record->destroyAt : TimeId());
+		},
 		id,
 		msgId,
 		head);
+	if (result.second) {
+		const auto update = SecretChatDeadline{ id, msgId, result.second };
+		if (_secretChatTransaction) {
+			_pendingDeadlines.push_back(update);
+		} else {
+			_secretChatDeadlines.fire_copy(update);
+		}
+	}
+	co_return result.first;
 }
 
 auto Account::readSecretChatHistoryPayloads(

@@ -12,23 +12,30 @@
 
 namespace SecretChats {
 
-bool RecordAlive(const HistoryRecord &record) {
-	return !ExpiredAt(record.destroyAt, base::unixtime::now());
+bool RecordAlive(
+		const HistoryRecord *cached,
+		const base::flat_map<int64, std::weak_ptr<TimeId>> &deadlines,
+		int64 msgId,
+		TimeId now) {
+	if (cached && ExpiredAt(cached->destroyAt, now)) {
+		return false;
+	}
+	const auto i = deadlines.find(msgId);
+	if (i != deadlines.end()) {
+		if (const auto deadline = i->second.lock()) {
+			return !ExpiredAt(*deadline, now);
+		}
+	}
+	return cached != nullptr;
 }
+
 bool Chat::recordAccessible(MsgId msgId) const {
 	if (hidden(msgId.bare)) {
 		return false;
 	}
-	if (const auto cached = cachedHead(msgId.bare)) {
-		return RecordAlive(*cached);
-	}
-	const auto i = _previewDeadlines.find(msgId.bare);
-	if (i != _previewDeadlines.end()) {
-		if (const auto deadline = i->second.lock()) {
-			return !ExpiredAt(*deadline, base::unixtime::now());
-		}
-	}
-	return false;
+	const auto cached = cachedHead(msgId.bare);
+	const auto now = base::unixtime::now();
+	return RecordAlive(cached, _previewDeadlines, msgId.bare, now);
 }
 
 Task<> Chat::destroyExpiredRecords() {

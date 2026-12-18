@@ -8,7 +8,6 @@
 #include "storage/details/storage_secret_chat_records.h"
 #include "storage/storage_account_secret_chat_database.h"
 #include "storage/storage_account_secret_chat_delete.h"
-#include "storage/storage_account_secret_chat_queries.h"
 #include "storage/storage_account_secret_chats.h"
 #include "storage/storage_encryption.h"
 
@@ -81,7 +80,11 @@ public:
 
 	[[nodiscard]] std::vector<SecretChatId> secretChatsIds() const;
 	[[nodiscard]] bool hasStoredSecretChat(SecretChatId id) const;
-	using DeferredSecretMessage = Storage::DeferredSecretMessage;
+	struct DeferredSecretMessage {
+		SecretChatId chatId;
+		uint64 randomId = 0;
+		QByteArray data;
+	};
 	[[nodiscard]] bool enqueueDeferredSecretMessages(
 		const std::vector<DeferredSecretMessage> &messages,
 		std::optional<int32> qts);

@@ -172,6 +172,7 @@ public:
 		const std::vector<int64> &ids,
 		Fn<void(bool)> done);
 	void invalidateViews();
+	void updatePreviewDeadline(int64 msgId, TimeId deadline);
 	[[nodiscard]] Task<std::optional<FileSecret>> readFileSecret(
 		Storage::details::DeletionTarget target,
 		uint64 remoteId) const;
@@ -523,7 +524,6 @@ private:
 	base::flat_map<int64, int> _deleting;
 	uint64 _viewRevision = 0;
 	void hide(const std::vector<int64> &ids, bool add);
-	void updatePreviewDeadline(int64 msgId, TimeId deadline);
 	bool _scrubbing = false;
 	int64 _historyLoadFirst = 1;
 	bool _historyLoading = false;

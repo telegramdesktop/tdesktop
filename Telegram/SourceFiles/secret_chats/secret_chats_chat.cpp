@@ -1821,7 +1821,6 @@ void Chat::rememberItem(uint64 randomId, int64 msgId) {
 
 void Chat::startDestroyCountdown(HistoryRecord &record, TimeId destroyAt) {
 	record.destroyAt = destroyAt;
-	updatePreviewDeadline(record.msgId, destroyAt);
 	if (record.file.valid()) {
 		const auto localId = Instance::localFileId(
 			id(), { record.msgId, record.randomId });
@@ -2137,7 +2136,6 @@ Task<> Chat::publishDeadlines(
 	const base::flat_map<int64, TimeId> &deadlines) {
 	_owner->applyFileDeadlines(id(), deadlines);
 	for (const auto &[id, deadline] : deadlines) {
-		updatePreviewDeadline(id, deadline);
 		const auto index = recordIndexByMsgId(MsgId(id));
 		if (index < int(
 			_history.size())

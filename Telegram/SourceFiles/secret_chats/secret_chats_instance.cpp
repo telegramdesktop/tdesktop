@@ -109,6 +109,13 @@ Instance::Instance(not_null<Main::Session*> session)
 })
 , _receivedQueueTimer([=] { post([=] { return sendReceivedQueue(); }); })
 , _deletionTimer([=] { post([=] { return retryDeletions(); }); }) {
+	_session->local().secretChatDeadlines(
+	) | rpl::on_next([=](const Storage::Account::SecretChatDeadline &update) {
+		const auto raw = rawIdFromSecretChatId(update.chat);
+		if (const auto chat = chatByRawId(raw)) {
+			chat->updatePreviewDeadline(update.msgId, update.deadline);
+		}
+	}, _lifetime);
 	Core::App().passcodeLockChanges(
 	) | rpl::on_next([=](bool locked) {
 		if (locked) {

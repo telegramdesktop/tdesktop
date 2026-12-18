@@ -44,6 +44,7 @@ void Account::resetSecretChatState(bool logout) {
 	_secretChatDatabaseVersionUnsupported = false;
 	_secretChatsIndexUnreadable = false;
 	_secretChatTransaction = false;
+	_pendingDeadlines.clear();
 	_secretChatRollback = false;
 	_secretChatRefreshIndex = false;
 	_secretChatRefreshDeletions = false;
@@ -194,6 +195,7 @@ Task<bool> Account::secretChatTransaction(
 		co_return false;
 	}
 	_secretChatTransaction = true;
+	_pendingDeadlines.clear();
 	_secretChatRollback = false;
 	_secretChatRefreshIndex = false;
 	_secretChatRefreshDeletions = false;
@@ -202,8 +204,12 @@ Task<bool> Account::secretChatTransaction(
 		&Store::finish,
 		ok && !_secretChatRollback);
 	_secretChatTransaction = false;
+	const auto deadlines = base::take(_pendingDeadlines);
 	if (result.success) {
 		_secretChatsQts = result.qts;
+		for (const auto &update : deadlines) {
+			_secretChatDeadlines.fire_copy(update);
+		}
 		if (_secretChatRefreshIndex || !result.created.empty()) {
 			updateSecretChatIndex(
 				co_await secretContext().call(&Store::index));

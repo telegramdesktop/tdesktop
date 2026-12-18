@@ -2,14 +2,12 @@
 
 #include "data/data_peer_id.h"
 
-#include <QtCore/QByteArray>
-
 namespace Storage {
 
-struct DeferredSecretMessage {
-	SecretChatId chatId;
-	uint64 randomId = 0;
-	QByteArray data;
+struct SecretChatDeadline {
+	SecretChatId chat;
+	int64 msgId = 0;
+	TimeId deadline = 0;
 };
 
 } // namespace Storage
