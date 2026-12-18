@@ -9,12 +9,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_premium.h"
 #include "boxes/gift_market_filter_box.h"
+#include "boxes/gift_market_unlisted_box.h"
 #include "boxes/star_gift_box.h"
 #include "boxes/star_gift_onchain_buy_box.h"
 #include "boxes/star_gift_onchain_sale_box.h"
 #include "boxes/transfer_gift_box.h"
 #include "chat_helpers/compose/compose_show.h"
 #include "core/ui_integration.h"
+#include "data/components/gift_auctions.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
@@ -22,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "info/peer_gifts/info_peer_gifts_common.h"
 #include "lang/lang_keys.h"
+#include "lottie/lottie_icon.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "menu/gift_resale_filter.h"
@@ -38,10 +41,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 
+#include "styles/style_boxes.h"
+#include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_credits.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
+#include "styles/style_settings.h"
 
 #include <QtWidgets/QApplication>
 
@@ -51,12 +57,14 @@ namespace {
 constexpr auto kAttributeTypesCount = 3;
 constexpr auto kResaleBoughtToastDuration = 4 * crl::time(1000);
 constexpr auto kMarketGiftsPerPage = 50;
+constexpr auto kMaxCollectionAlternatives = 10;
 
 using Data::GiftAttributeId;
 using Data::GiftAttributeIdType;
 using Data::ResaleGiftsSort;
 using Data::ResaleGiftsFilter;
 using Data::ResaleGiftsDescriptor;
+using Data::UnlistedGiftsFilter;
 //using Data::MyGiftsDescriptor;
 
 [[nodiscard]] Text::String ResaleTabText(
@@ -87,6 +95,18 @@ struct KnownName {
 	QString name;
 };
 
+[[nodiscard]] QString CollectionName(
+		uint64 id,
+		const std::vector<GiftMarketFilterRow> &collections,
+		const KnownName &known) {
+	const auto i = ranges::find(collections, id, &GiftMarketFilterRow::id);
+	return (i != end(collections))
+		? i->name
+		: (known.id == id)
+		? known.name
+		: QString();
+}
+
 [[nodiscard]] QString CollectionsTabText(
 		const std::vector<uint64> &ids,
 		const std::vector<GiftMarketFilterRow> &collections,
@@ -94,14 +114,9 @@ struct KnownName {
 	if (ids.empty()) {
 		return tr::lng_gift_market_collection(tr::now);
 	} else if (ids.size() == 1) {
-		const auto i = ranges::find(
-			collections,
-			ids.front(),
-			&GiftMarketFilterRow::id);
-		if (i != end(collections)) {
-			return ElidedTabName(i->name);
-		} else if (known.id == ids.front()) {
-			return ElidedTabName(known.name);
+		const auto name = CollectionName(ids.front(), collections, known);
+		if (!name.isEmpty()) {
+			return ElidedTabName(name);
 		}
 	}
 	return tr::lng_gift_market_collections(
@@ -217,8 +232,17 @@ struct GiftMarketState {
 	rpl::variable<std::vector<GiftMarketFilterRow>> *collections = nullptr;
 	std::array<KnownName, kAttributeTypesCount> names;
 	KnownName collection;
+	std::array<
+		std::optional<GiftMarketFilterRow>,
+		kAttributeTypesCount> searched;
 	Fn<void(ResaleGiftsFilter, GiftMarketSearch)> apply;
+	Fn<void(
+		const Data::UniqueGift&,
+		GiftAttributeId,
+		QString)> filterByAttribute;
 	rpl::event_stream<> reloadFinished;
+	rpl::variable<int> unlisted = 0;
+	rpl::lifetime opening;
 };
 
 [[nodiscard]] bool SameGiftIds(
@@ -242,9 +266,8 @@ struct GiftMarketState {
 }
 
 void RemoveAttributes(
-		ResaleGiftsFilter &filter,
+		base::flat_set<GiftAttributeId> &list,
 		std::initializer_list<GiftAttributeIdType> types) {
-	auto &list = filter.attributes;
 	for (auto i = begin(list); i != end(list);) {
 		if (ranges::contains(types, i->type)) {
 			i = list.erase(i);
@@ -252,6 +275,45 @@ void RemoveAttributes(
 			++i;
 		}
 	}
+}
+
+template <typename Attribute>
+[[nodiscard]] GiftMarketFilterRow DocumentAttributeRow(
+		const Attribute &attribute) {
+	return {
+		.id = Data::IdFor(attribute).value,
+		.name = attribute.name,
+		.icon = Data::SingleCustomEmoji(attribute.document),
+		.rarity = attribute.rarityValue,
+	};
+}
+
+[[nodiscard]] GiftMarketFilterRow BackdropRow(
+		const Data::UniqueGiftBackdrop &backdrop) {
+	return {
+		.id = Data::IdFor(backdrop).value,
+		.name = backdrop.name,
+		.centerColor = backdrop.centerColor,
+		.edgeColor = backdrop.edgeColor,
+		.rarity = backdrop.rarityValue,
+	};
+}
+
+[[nodiscard]] GiftMarketFilterRow AttributeRow(
+		const Data::UniqueGift &gift,
+		GiftAttributeIdType type) {
+	switch (type) {
+	case GiftAttributeIdType::Model: {
+		auto result = DocumentAttributeRow(gift.model);
+		result.crafted = gift.crafted;
+		return result;
+	}
+	case GiftAttributeIdType::Pattern:
+		return DocumentAttributeRow(gift.pattern);
+	case GiftAttributeIdType::Backdrop:
+		return BackdropRow(gift.backdrop);
+	}
+	Unexpected("Type in AttributeRow.");
 }
 
 void UpdateMarketCatalogue(
@@ -262,40 +324,287 @@ void UpdateMarketCatalogue(
 	if (market->giftIds.size() == 1) {
 		models.reserve(slice.models.size());
 		for (const auto &entry : slice.models) {
-			models.push_back({
-				.id = Data::IdFor(entry.model).value,
-				.name = entry.model.name,
-				.icon = Data::SingleCustomEmoji(entry.model.document),
-				.rarity = entry.model.rarityValue,
-				.crafted = entry.crafted,
-			});
+			models.push_back(DocumentAttributeRow(entry.model));
+			models.back().crafted = entry.crafted;
 		}
 	}
 	auto backdrops = std::vector<GiftMarketFilterRow>();
 	backdrops.reserve(slice.backdrops.size());
 	for (const auto &entry : slice.backdrops) {
-		backdrops.push_back({
-			.id = Data::IdFor(entry.backdrop).value,
-			.name = entry.backdrop.name,
-			.centerColor = entry.backdrop.centerColor,
-			.edgeColor = entry.backdrop.edgeColor,
-			.rarity = entry.backdrop.rarityValue,
-		});
+		backdrops.push_back(BackdropRow(entry.backdrop));
 	}
 	auto patterns = std::vector<GiftMarketFilterRow>();
 	patterns.reserve(slice.patterns.size());
 	for (const auto &entry : slice.patterns) {
-		patterns.push_back({
-			.id = Data::IdFor(entry.pattern).value,
-			.name = entry.pattern.name,
-			.icon = Data::SingleCustomEmoji(entry.pattern.document),
-			.rarity = entry.pattern.rarityValue,
-		});
+		patterns.push_back(DocumentAttributeRow(entry.pattern));
 	}
 	market->hash = slice.attributesHash;
 	market->rows[int(GiftAttributeIdType::Model)] = std::move(models);
 	market->rows[int(GiftAttributeIdType::Backdrop)] = std::move(backdrops);
 	market->rows[int(GiftAttributeIdType::Pattern)] = std::move(patterns);
+}
+
+[[nodiscard]] auto AttributePickerRows(
+		not_null<const GiftMarketState*> market,
+		const ResaleGiftsFilter &filter,
+		GiftAttributeIdType type)
+-> rpl::producer<std::vector<GiftMarketFilterRow>> {
+	const auto chosen = ChosenAttributes(filter, type);
+	auto searched = market->searched[int(type)];
+	if (searched && !ranges::contains(chosen, searched->id)) {
+		searched = std::nullopt;
+	} else if (searched
+		&& !SameGiftIds(filter.giftIds, { market->collection.id })) {
+		searched->rarity = 0; // it belongs to the collection of that gift
+	}
+	return market->rows[int(type)].value(
+	) | rpl::filter_optional(
+	) | rpl::map([=](std::vector<GiftMarketFilterRow> rows) {
+		if (searched
+			&& !ranges::contains(
+				rows,
+				searched->id,
+				&GiftMarketFilterRow::id)) {
+			rows.push_back(*searched);
+		}
+		return rows;
+	});
+}
+
+struct UnlistedQuery {
+	QStringList words;
+	int number = 0;
+};
+
+[[nodiscard]] std::optional<UnlistedQuery> ParseUnlistedQuery(
+		const QString &query) {
+	const auto isDigit = [](QChar ch) { return ch.isDigit(); };
+	const auto isLetter = [](QChar ch) { return ch.isLetter(); };
+	const auto tokens = query.simplified().split(' ', Qt::SkipEmptyParts);
+	auto result = UnlistedQuery();
+	auto names = QStringList();
+	for (const auto &token : tokens) {
+		if (result.number) {
+			return std::nullopt;
+		} else if (ranges::none_of(token, isDigit)
+			|| ranges::any_of(token, isLetter)) {
+			names.push_back(token);
+			continue;
+		}
+		const auto digits = token.mid(token.startsWith('#') ? 1 : 0);
+		if (ranges::all_of(digits, isDigit)) {
+			result.number = digits.toInt();
+		}
+		if (result.number <= 0) {
+			return std::nullopt;
+		}
+	}
+	result.words = Settings::SearchWords(names.join(' '));
+	result.words.removeDuplicates();
+	if (result.words.isEmpty() && !names.isEmpty()) {
+		return std::nullopt;
+	}
+	return result;
+}
+
+[[nodiscard]] std::vector<uint64> CollectionsWithoutAttributes(
+		not_null<Main::Session*> session,
+		const std::vector<uint64> &ids) {
+	auto result = std::vector<uint64>();
+	for (const auto id : ids) {
+		const auto lists = session->giftAuctions().attributes(id);
+		if (!lists
+			|| (lists->models.empty()
+				&& lists->patterns.empty()
+				&& lists->backdrops.empty())) {
+			result.push_back(id);
+		}
+	}
+	return result;
+}
+
+struct AttributeTerms {
+	GiftAttributeId id;
+	QStringList terms;
+};
+
+[[nodiscard]] std::vector<AttributeTerms> CollectAttributeTerms(
+		const Data::UniqueGiftAttributes &lists) {
+	auto result = std::vector<AttributeTerms>();
+	const auto append = [&](const auto &list) {
+		for (const auto &entry : list) {
+			result.push_back({
+				.id = Data::IdFor(entry),
+				.terms = Settings::SearchWords(entry.name),
+			});
+		}
+	};
+	append(lists.models);
+	append(lists.patterns);
+	append(lists.backdrops);
+	return result;
+}
+
+[[nodiscard]] base::flat_set<GiftAttributeId> MatchedAttributes(
+		const std::vector<AttributeTerms> &attributes,
+		const QString &word) {
+	const auto words = QStringList{ word };
+	auto result = base::flat_set<GiftAttributeId>();
+	for (const auto &entry : attributes) {
+		if (Settings::MatchesWords(entry.terms, words)) {
+			result.emplace(entry.id);
+		}
+	}
+	return result;
+}
+
+[[nodiscard]] std::vector<UnlistedGiftsFilter> NarrowUnlistedFilters(
+		const std::vector<UnlistedGiftsFilter> &filters,
+		const base::flat_set<GiftAttributeId> &matched) {
+	const auto types = {
+		GiftAttributeIdType::Model,
+		GiftAttributeIdType::Pattern,
+		GiftAttributeIdType::Backdrop,
+	};
+	auto result = std::vector<UnlistedGiftsFilter>();
+	for (const auto &filter : filters) {
+		for (const auto type : types) {
+			const auto restricted = ranges::contains(
+				filter.attributes,
+				type,
+				&GiftAttributeId::type);
+			auto narrowed = filter;
+			RemoveAttributes(narrowed.attributes, { type });
+			const auto others = narrowed.attributes.size();
+			for (const auto &id : matched) {
+				if (id.type == type
+					&& (!restricted || filter.attributes.contains(id))) {
+					narrowed.attributes.emplace(id);
+				}
+			}
+			if (narrowed.attributes.size() > others
+				&& !ranges::contains(result, narrowed)) {
+				result.push_back(std::move(narrowed));
+			}
+		}
+	}
+	return result;
+}
+
+[[nodiscard]] std::vector<UnlistedGiftsFilter> UnlistedGiftsFilters(
+		not_null<Main::Session*> session,
+		not_null<const GiftMarketState*> market,
+		const ResaleGiftsFilter &filter,
+		const UnlistedQuery &query) {
+	if (query.words.isEmpty()) {
+		return { UnlistedGiftsFilter{
+			.giftIds = filter.giftIds,
+			.attributes = filter.attributes,
+			.number = query.number,
+		} };
+	}
+	const auto number = QString::number(query.number);
+	auto result = std::vector<UnlistedGiftsFilter>();
+	for (const auto id : filter.giftIds) {
+		const auto attributes = CollectAttributeTerms(
+			*session->giftAuctions().attributes(id));
+		const auto title = Settings::SearchWords(CollectionName(
+			id,
+			market->collections->current(),
+			market->collection));
+		if (query.number
+			&& (Settings::MatchesWords(title, { number })
+				|| !MatchedAttributes(attributes, number).empty())) {
+			return {};
+		}
+		auto narrowed = std::vector<UnlistedGiftsFilter>{ {
+			.giftIds = { id },
+			.attributes = filter.attributes,
+			.number = query.number,
+		} };
+		for (const auto &word : query.words) {
+			const auto matched = MatchedAttributes(attributes, word);
+			if (!matched.empty()) {
+				narrowed = NarrowUnlistedFilters(narrowed, matched);
+			} else if (title.isEmpty()) {
+				return {};
+			} else if (!Settings::MatchesWords(title, { word })) {
+				narrowed.clear();
+			}
+			if (narrowed.empty()) {
+				break;
+			} else if (narrowed.size() > kMaxCollectionAlternatives) {
+				return {};
+			}
+		}
+		for (auto &entry : narrowed) {
+			const auto i = ranges::find(
+				result,
+				entry.attributes,
+				&UnlistedGiftsFilter::attributes);
+			if (i != end(result)) {
+				i->giftIds.push_back(id);
+			} else {
+				result.push_back(std::move(entry));
+			}
+		}
+	}
+	return result;
+}
+
+void OpenUnlistedGifts(
+		not_null<Window::SessionController*> window,
+		not_null<GiftMarketState*> market,
+		ResaleGiftsFilter filter) {
+	struct Pending : base::has_weak_ptr {
+		int count = 0;
+	};
+	market->opening.destroy();
+
+	const auto session = &window->session();
+	const auto unavailable = [=] {
+		window->showToast(
+			tr::lng_gift_market_unlisted_unavailable(tr::now));
+	};
+	const auto query = ParseUnlistedQuery(filter.query);
+	if (!query || filter.giftIds.empty()) {
+		unavailable();
+		return;
+	}
+	const auto missing = [=] {
+		return query->words.isEmpty()
+			? std::vector<uint64>()
+			: CollectionsWithoutAttributes(session, filter.giftIds);
+	};
+	const auto open = crl::guard(window, [=] {
+		if (window->window().locked() || !missing().empty()) {
+			return;
+		}
+		auto filters = UnlistedGiftsFilters(session, market, filter, *query);
+		if (filters.empty()) {
+			unavailable();
+			return;
+		}
+		market->opening = ShowUnlistedGiftsBox(
+			window,
+			std::move(filters),
+			market->filterByAttribute);
+	});
+	const auto ids = missing();
+	if (ids.empty()) {
+		open();
+		return;
+	}
+	const auto pending = market->opening.make_state<Pending>();
+	pending->count = int(ids.size());
+	const auto ready = crl::guard(pending, [=] {
+		if (!--pending->count) {
+			open();
+		}
+	});
+	for (const auto id : ids) {
+		session->giftAuctions().requestAttributes(id, ready);
+	}
 }
 
 [[nodiscard]] object_ptr<RpWidget> MakeResaleTabs(
@@ -385,8 +694,7 @@ void UpdateMarketCatalogue(
 				: backdrop
 				? tr::lng_gift_market_search_backdrops()
 				: tr::lng_gift_market_search_symbols()),
-			.rows = (marketState->rows[int(type)].value()
-				| rpl::filter_optional()),
+			.rows = AttributePickerRows(marketState, current, type),
 			.chosen = ChosenAttributes(current, type),
 			.sortByPrice = model,
 			.floorsGiftId = model ? giftIds.front() : 0,
@@ -395,7 +703,7 @@ void UpdateMarketCatalogue(
 				if (!backdrop && !SameGiftIds(now.giftIds, giftIds)) {
 					return;
 				}
-				RemoveAttributes(now, { type });
+				RemoveAttributes(now.attributes, { type });
 				for (const auto id : ids) {
 					now.attributes.emplace(GiftAttributeId{
 						.value = id,
@@ -565,7 +873,7 @@ void UpdateMarketCatalogue(
 			if (has) {
 				actionWithIcon(tr::lng_gift_resale_filter_all(tr::now), [=] {
 					modify([&](ResaleGiftsFilter &filter) {
-						RemoveAttributes(filter, { type });
+						RemoveAttributes(filter.attributes, { type });
 					});
 				}, &st::menuIconSelect);
 			}
@@ -1016,6 +1324,95 @@ void ShowGiftMarketSentToast(
 		}));
 }
 
+[[nodiscard]] SlideWrap<> *AddMarketEmptyState(
+		not_null<VerticalLayout*> container,
+		rpl::producer<bool> empty) {
+	const auto result = container->add(
+		object_ptr<SlideWrap<VerticalLayout>>(
+			container,
+			object_ptr<VerticalLayout>(container)));
+	const auto inner = result->entity();
+	auto icon = Settings::CreateLottieIcon(
+		inner,
+		{
+			.name = u"noresults"_q,
+			.sizeOverride = st::normalBoxLottieSize,
+		},
+		st::settingsBlockedListIconPadding);
+	inner->add(std::move(icon.widget));
+	inner->add(
+		object_ptr<FlatLabel>(
+			inner,
+			tr::lng_gift_market_no_matches(),
+			st::giftBoxSubtitle),
+		st::giftBoxSubtitleMargin,
+		style::al_top);
+	std::move(
+		empty
+	) | rpl::filter(
+		rpl::mappers::_1
+	) | rpl::on_next([animate = std::move(icon.animate)] {
+		animate(anim::repeat::once);
+	}, result->lifetime());
+	result->hide(anim::type::instant);
+	return result;
+}
+
+[[nodiscard]] rpl::producer<TextWithEntities> MarketUnlistedText(
+		rpl::producer<int> count,
+		rpl::producer<bool> empty) {
+	return rpl::combine(
+		std::move(count),
+		std::move(empty)
+	) | rpl::filter([](int count, bool empty) {
+		return (count > 0);
+	}) | rpl::map([](int count, bool empty) {
+		const auto phrase = empty
+			? tr::lng_gift_market_unlisted
+			: tr::lng_gift_market_unlisted_more;
+		return rpl::combine(
+			phrase(
+				lt_count_decimal,
+				rpl::single(count * 1.),
+				tr::marked),
+			tr::lng_gift_market_unlisted_view(
+				lt_arrow,
+				rpl::single(Ui::Text::IconEmoji(&st::textMoreIconEmoji)),
+				tr::marked));
+	}) | rpl::flatten_latest(
+	) | rpl::map([](TextWithEntities &&text, const TextWithEntities &view) {
+		return text.append(' ').append(tr::link(view));
+	});
+}
+
+void AddMarketUnlistedCaption(
+		not_null<VerticalLayout*> container,
+		not_null<GiftMarketState*> market,
+		rpl::producer<bool> empty,
+		Fn<void()> open) {
+	const auto skip = st::defaultSubsectionTitlePadding.top();
+	const auto wrap = container->add(
+		object_ptr<SlideWrap<FlatLabel>>(
+			container,
+			object_ptr<FlatLabel>(
+				container,
+				MarketUnlistedText(
+					market->unlisted.value(),
+					std::move(empty)),
+				st::giftListAbout),
+			(st::boxRowPadding + QMargins(0, 0, 0, skip))),
+		style::al_top);
+	wrap->entity()->setTryMakeSimilarLines(true);
+	wrap->entity()->overrideLinkClickHandler([=] {
+		if (wrap->toggled()) {
+			open();
+		}
+	});
+	wrap->toggleOn(
+		market->unlisted.value() | rpl::map(rpl::mappers::_1 > 0),
+		anim::type::instant);
+}
+
 void AddResaleList(ResaleListArgs &&args) {
 	const auto window = args.window;
 	const auto peer = args.peer;
@@ -1083,6 +1480,10 @@ void AddResaleList(ResaleListArgs &&args) {
 			Settings::RevealWidget(container);
 		}
 		state->data.offset = QString();
+		if (market) {
+			marketState->opening.destroy();
+			marketState->unlisted = 0;
+		}
 		state->loading = load(
 			value,
 			QString()
@@ -1095,6 +1496,7 @@ void AddResaleList(ResaleListArgs &&args) {
 				clearMarket();
 			}
 			state->loaded = true;
+			const auto unlisted = slice.unlistedCount;
 			if (slice.giftId) {
 				PrepareResaleAttributes(slice, forCraft);
 				state->data = std::move(slice);
@@ -1110,6 +1512,9 @@ void AddResaleList(ResaleListArgs &&args) {
 				countChanged(state->data.count);
 			}
 			state->updated.fire({});
+			if (market) {
+				marketState->unlisted = unlisted;
+			}
 		}, [=] {
 			state->loading.destroy();
 			if (market) {
@@ -1201,23 +1606,14 @@ void AddResaleList(ResaleListArgs &&args) {
 			Expects(v::is<StarGift>(descriptor));
 
 			const auto &gift = v::get<StarGift>(descriptor);
-			const auto giftId = gift.info.unique->initialGiftId;
-			const auto title = gift.info.unique->title;
+			const auto unique = gift.info.unique;
+			const auto filterByAttribute = marketState->filterByAttribute;
 			auto actions = std::make_shared<Actions>();
-			actions->filterByAttribute = crl::guard(container, [=](
+			actions->filterByAttribute = [=](
 					GiftAttributeId id,
 					QString name) {
-				marketState->collection = { .id = giftId, .name = title };
-				marketState->names[int(id.type)] = {
-					.id = id.value,
-					.name = name,
-				};
-				auto now = filter->current();
-				now.giftIds = { giftId };
-				now.attributes = { id };
-				marketState->apply(std::move(now), GiftMarketSearch::Clear);
-			});
-			const auto unique = gift.info.unique;
+				filterByAttribute(*unique, id, name);
+			};
 			actions->sendAsGift = crl::guard(window, [=](
 					Fn<void(not_null<PeerData*>, Fn<void()>)> buy) {
 				ChooseStarGiftRecipient(window, [=](not_null<PeerData*> to) {
@@ -1273,6 +1669,9 @@ void AddResaleList(ResaleListArgs &&args) {
 					std::make_move_iterator(begin(slice.list)),
 					std::make_move_iterator(end(slice.list)));
 				state->updated.fire({});
+				if (market) {
+					marketState->unlisted = slice.unlistedCount;
+				}
 			}, [=] {
 				state->loading.destroy();
 				state->data.offset = QString();
@@ -1289,7 +1688,7 @@ void AddResaleList(ResaleListArgs &&args) {
 	}));
 
 	const auto skip = st::defaultSubsectionTitlePadding.top();
-	const auto wrap = container->add(
+	const auto label = market ? nullptr : container->add(
 		object_ptr<SlideWrap<FlatLabel>>(
 			container,
 			object_ptr<FlatLabel>(
@@ -1300,6 +1699,9 @@ void AddResaleList(ResaleListArgs &&args) {
 				st::craftYourListEmpty),
 			(st::boxRowPadding + QMargins(0, 0, 0, skip))),
 		style::al_top);
+	const auto wrap = market
+		? AddMarketEmptyState(container, state->empty.value())
+		: label;
 	state->empty.value() | rpl::on_next([=](bool empty) {
 		// Scroll doesn't jump up if we show before rows are cleared,
 		// and we hide after rows are added.
@@ -1313,7 +1715,17 @@ void AddResaleList(ResaleListArgs &&args) {
 			});
 		}
 	}, wrap->lifetime());
-	wrap->entity()->setTryMakeSimilarLines(true);
+	if (market) {
+		AddMarketUnlistedCaption(
+			container,
+			marketState,
+			state->empty.value(),
+			[=] {
+				OpenUnlistedGifts(window, marketState, filter->current());
+			});
+	} else {
+		label->entity()->setTryMakeSimilarLines(true);
+	}
 }
 
 } // namespace
@@ -1350,7 +1762,7 @@ ResaleGiftsFilter GiftMarketFilterWithCollections(
 		ResaleGiftsFilter filter,
 		std::vector<uint64> ids) {
 	if (!SameGiftIds(filter.giftIds, ids)) {
-		RemoveAttributes(filter, {
+		RemoveAttributes(filter.attributes, {
 			GiftAttributeIdType::Model,
 			GiftAttributeIdType::Pattern,
 		});
@@ -1392,6 +1804,20 @@ rpl::producer<> AddGiftMarketList(
 	const auto market = container->lifetime().make_state<GiftMarketState>();
 	market->collections = collections;
 	market->apply = std::move(apply);
+	market->filterByAttribute = crl::guard(container, [=](
+			const Data::UniqueGift &gift,
+			GiftAttributeId id,
+			QString name) {
+		const auto giftId = gift.initialGiftId;
+		market->collection = { .id = giftId, .name = gift.title };
+		market->names[int(id.type)] = { .id = id.value, .name = name };
+		market->searched = {};
+		market->searched[int(id.type)] = AttributeRow(gift, id.type);
+		auto now = filter->current();
+		now.giftIds = { giftId };
+		now.attributes = { id };
+		market->apply(std::move(now), GiftMarketSearch::Clear);
+	});
 	AddResaleList({
 		.window = window,
 		.peer = self,

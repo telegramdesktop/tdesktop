@@ -4767,6 +4767,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_gift_market_choose_recipient" = "Choose Recipient";
 "lng_gift_market_sent_title" = "Gift sent";
 "lng_gift_market_sent_text" = "{gift} is on its way to {user}.";
+"lng_gift_market_no_matches" = "No Matching Gifts";
+"lng_gift_market_unlisted#one" = "{count} such gift exists, but it’s not for sale.";
+"lng_gift_market_unlisted#other" = "{count} such gifts exist, but they’re not for sale.";
+"lng_gift_market_unlisted_more#one" = "{count} more such gift exists, but it’s not for sale.";
+"lng_gift_market_unlisted_more#other" = "{count} more such gifts exist, but they’re not for sale.";
+"lng_gift_market_unlisted_view" = "View Anyway {arrow}";
+"lng_gift_market_unlisted_unavailable" = "Can’t show matching gifts for this search.";
+"lng_gift_market_unlisted_title" = "Not for Sale";
+"lng_gift_market_unlisted_offers" = "Available for offers";
+"lng_gift_market_unlisted_no_offers" = "Not available for offers";
 "lng_gift_collection_add" = "Add Collection";
 "lng_gift_collection_new_title" = "Create a New Collection";
 "lng_gift_collection_new_text" = "Choose a name for your collection and start adding your gifts there.";

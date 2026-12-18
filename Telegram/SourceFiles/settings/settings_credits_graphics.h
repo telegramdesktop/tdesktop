@@ -149,6 +149,7 @@ struct UniqueGiftCoverActions {
 	Fn<void(not_null<Ui::GenericBox*>)> aboveButtons;
 	Fn<void(Data::GiftAttributeId, QString)> filterByAttribute;
 	Fn<void(Fn<void(not_null<PeerData*> to, Fn<void()> sent)> buy)> sendAsGift;
+	bool allowOffers = true;
 };
 
 [[nodiscard]] rpl::producer<CreditsAmount> UniqueGiftResalePrice(

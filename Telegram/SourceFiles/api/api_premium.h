@@ -326,5 +326,11 @@ struct MessageMoneyRestriction {
 	QString offset,
 	int limit = 50)
 -> rpl::producer<Data::ResaleGiftsDescriptor>;
+[[nodiscard]] auto UnlistedGiftsSlice(
+	not_null<Main::Session*> session,
+	Data::UnlistedGiftsFilter filter,
+	bool offerable,
+	QString offset)
+-> rpl::producer<Data::ResaleGiftsDescriptor>;
 
 } // namespace Api

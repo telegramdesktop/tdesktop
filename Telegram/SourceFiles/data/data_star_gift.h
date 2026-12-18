@@ -419,6 +419,7 @@ struct ResaleGiftsDescriptor {
 	std::vector<UniqueGiftPatternCount> patterns;
 	std::optional<uint64> attributesHash;
 	int count = 0;
+	int unlistedCount = 0;
 	ResaleGiftsSort sort = ResaleGiftsSort::Date;
 };
 
@@ -436,6 +437,16 @@ struct ResaleGiftsFilter {
 	friend inline bool operator==(
 		const ResaleGiftsFilter &,
 		const ResaleGiftsFilter &) = default;
+};
+
+struct UnlistedGiftsFilter {
+	std::vector<uint64> giftIds;
+	base::flat_set<GiftAttributeId> attributes;
+	int number = 0;
+
+	friend inline bool operator==(
+		const UnlistedGiftsFilter &,
+		const UnlistedGiftsFilter &) = default;
 };
 
 [[nodiscard]] rpl::producer<ResaleGiftsDescriptor> ResaleGiftsSlice(

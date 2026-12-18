@@ -210,6 +210,7 @@ enum class GiftsListMode {
 	Send,
 	Craft,
 	CraftResale,
+	Minimal,
 };
 struct GiftsListArgs {
 	not_null<Window::SessionController*> window;

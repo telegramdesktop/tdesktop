@@ -4855,6 +4855,8 @@ object_ptr<RpWidget> MakeGiftsList(GiftsListArgs &&args) {
 		? GiftButtonMode::Craft
 		: (mode == GiftsListMode::CraftResale)
 		? GiftButtonMode::CraftResale
+		: (mode == GiftsListMode::Minimal)
+		? GiftButtonMode::Minimal
 		: GiftButtonMode::Full;
 	const auto state = raw->lifetime().make_state<State>(State{
 		.delegate = Delegate(session, buttonMode),

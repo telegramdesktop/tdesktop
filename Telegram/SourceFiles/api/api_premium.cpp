@@ -29,6 +29,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Api {
 namespace {
 
+constexpr auto kUnlistedGiftsPerPage = 50;
+
 [[nodiscard]] GiftCode Parse(const MTPDpayments_checkedGiftCode &data) {
 	return {
 		.from = data.vfrom_id() ? peerFromMTP(*data.vfrom_id()) : PeerId(),
@@ -107,6 +109,20 @@ namespace {
 			.type = Type::Pattern,
 		};
 	});
+}
+
+[[nodiscard]] std::vector<Data::StarGift> ParseUniqueGifts(
+		not_null<Main::Session*> session,
+		const QVector<MTPStarGift> &list) {
+	auto result = std::vector<Data::StarGift>();
+	result.reserve(list.size());
+	for (const auto &entry : list) {
+		auto gift = Api::FromTL(session, entry);
+		if (gift && gift->unique) {
+			result.push_back(std::move(*gift));
+		}
+	}
+	return result;
 }
 
 } // namespace
@@ -1230,15 +1246,11 @@ Data::ResaleGiftsDescriptor ParseResaleGifts(
 	auto info = Data::ResaleGiftsDescriptor{
 		.giftId = giftId,
 		.offset = qs(data.vnext_offset().value_or_empty()),
+		.list = ParseUniqueGifts(session, data.vgifts().v),
 		.count = data.vcount().v,
 	};
-	const auto &list = data.vgifts().v;
-	info.list.reserve(list.size());
-	for (const auto &entry : list) {
-		auto gift = FromTL(session, entry);
-		if (gift && gift->unique) {
-			info.list.push_back(std::move(*gift));
-		}
+	if (info.offset.isEmpty()) {
+		info.unlistedCount = data.vunlisted_count().value_or_empty();
 	}
 	if (const auto hash = data.vattributes_hash()) {
 		info.attributesHash = hash->v;
@@ -1315,6 +1327,46 @@ rpl::producer<Data::ResaleGiftsDescriptor> ResaleGiftsMergedSlice(
 				MTP_int(limit)
 			)).done([=](const MTPpayments_ResaleStarGifts &result) {
 			consumer.put_next(ParseResaleGifts(session, 0, result));
+			consumer.put_done();
+		}).fail([=] {
+			consumer.put_done();
+		}).send();
+
+		auto lifetime = rpl::lifetime();
+		lifetime.add([=] { session->api().request(requestId).cancel(); });
+		return lifetime;
+	};
+}
+
+rpl::producer<Data::ResaleGiftsDescriptor> UnlistedGiftsSlice(
+		not_null<Main::Session*> session,
+		Data::UnlistedGiftsFilter filter,
+		bool offerable,
+		QString offset) {
+	return [=](auto consumer) {
+		using Flag = MTPpayments_GetUnlistedStarGifts::Flag;
+		const auto flags = (offerable ? Flag::f_offerable : Flag())
+			| (filter.attributes.empty() ? Flag() : Flag::f_attributes)
+			| ((filter.number > 0) ? Flag::f_gift_num : Flag());
+		const auto requestId = session->api().request(
+			MTPpayments_GetUnlistedStarGifts(
+				MTP_flags(flags),
+				MTP_vector_from_range(filter.giftIds
+					| ranges::views::transform(MTP_long)),
+				MTP_vector_from_range(filter.attributes
+					| ranges::views::transform(AttributeToTL)),
+				MTP_int(filter.number),
+				MTP_string(offset),
+				MTP_int(kUnlistedGiftsPerPage)
+			)).done([=](const MTPpayments_UnlistedStarGifts &result) {
+			const auto &data = result.data();
+			session->data().processUsers(data.vusers());
+			session->data().processChats(data.vchats());
+			consumer.put_next(Data::ResaleGiftsDescriptor{
+				.offset = qs(data.vnext_offset().value_or_empty()),
+				.list = ParseUniqueGifts(session, data.vgifts().v),
+				.count = data.vcount().v,
+			});
 			consumer.put_done();
 		}).fail([=] {
 			consumer.put_done();

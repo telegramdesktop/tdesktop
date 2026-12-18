@@ -1167,7 +1167,8 @@ void FillUniqueGiftMenu(
 		not_null<Ui::PopupMenu*> menu,
 		const Data::CreditsHistoryEntry &e,
 		SavedStarGiftMenuType type,
-		CreditsEntryBoxStyleOverrides st) {
+		CreditsEntryBoxStyleOverrides st,
+		bool allowOffers = true) {
 	const auto session = &show->session();
 	const auto savedId = EntryToSavedStarGiftId(session, e);
 	const auto giftChannel = savedId.chat();
@@ -1314,7 +1315,7 @@ void FillUniqueGiftMenu(
 					Data::SavedStarGiftId());
 			}, st.unlist ? st.unlist : &st::menuIconTagRemove);
 		}
-	} else if (Ui::CanOfferOnchainGift(session, *unique)) {
+	} else if (allowOffers && Ui::CanOfferOnchainGift(session, *unique)) {
 		const auto count = e.limitedCount;
 		const auto left = e.limitedLeft;
 		menu->addAction(tr::lng_gift_offer_button(tr::now), [=] {
@@ -1401,7 +1402,7 @@ void FillUniqueGiftMenu(
 				Ui::ShowOwnGiftUnlistBox(show, unique, savedId);
 			}, st.unlist ? st.unlist : &st::menuIconTagRemove);
 		}
-	} else if (ShowOfferBuyButton(&show->session(), e)) {
+	} else if (allowOffers && ShowOfferBuyButton(&show->session(), e)) {
 		menu->addAction(tr::lng_gift_offer_button(tr::now), [=] {
 			ShowOfferBuyBox(show, unique);
 		}, st.offer ? st.offer : &st::menuIconEarn);
@@ -1846,9 +1847,10 @@ void GenericCreditsEntryBody(
 				Ui::ShowGiftCraftInfoBox(window, unique, savedId);
 			}
 		} : Ui::WalletGiftCraftLauncher(box, show, e.uniqueGift);
+		const auto allowOffers = !actions || actions->allowOffers;
 		AddUniqueCloseMoreButton(box, st, [=](not_null<Ui::PopupMenu*> menu) {
 			const auto type = SavedStarGiftMenuType::View;
-			FillUniqueGiftMenu(show, menu, e, type, st);
+			FillUniqueGiftMenu(show, menu, e, type, st, allowOffers);
 		}, craft);
 
 		if (CanResellGift(session, e)) {

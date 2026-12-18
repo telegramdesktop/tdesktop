@@ -408,6 +408,8 @@ PRIVATE
     boxes/gift_market_filter_box.h
     boxes/gift_market_recent.cpp
     boxes/gift_market_recent.h
+    boxes/gift_market_unlisted_box.cpp
+    boxes/gift_market_unlisted_box.h
     boxes/gift_onchain_offer_box.cpp
     boxes/gift_onchain_offer_box.h
     boxes/gift_premium_box.cpp
