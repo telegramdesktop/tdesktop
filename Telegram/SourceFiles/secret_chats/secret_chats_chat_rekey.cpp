@@ -1,5 +1,6 @@
 #include "secret_chats/secret_chats_chat_rekey.h"
 
+#include "base/bytes.h"
 #include "base/call_delayed.h"
 #include "base/random.h"
 #include "base/unixtime.h"
@@ -12,9 +13,13 @@
 
 namespace SecretChats {
 
-bool ReadyToRekey(const ChatState &state) {
-	return state.state == State::Ready
-		&& state.rekeyState == RekeyState::None;
+bool HasValidDhConfig(const ChatState &state) {
+	return state.dhPrime.size() == kKeySize
+		&& state.dhG >= 2
+		&& state.dhG <= 7
+		&& MTP::IsPrimeAndGood(
+			bytes::make_span(state.dhPrime),
+			state.dhG);
 }
 
 void Chat::maybeRekey() {
@@ -24,9 +29,19 @@ void Chat::maybeRekey() {
 }
 
 void Chat::initiateRekey() {
-	if (!ReadyToRekey(_state)
+	if (_state.state != State::Ready
+		|| _state.rekeyState != RekeyState::None
 		|| _rekeyConfigPending
 		|| _preparedRekey) {
+		return;
+	}
+	if (HasValidDhConfig(_state)) {
+		auto random = bytes::vector(kKeySize);
+		bytes::set_random(random);
+		const auto wipe = gsl::finally([&] {
+			bytes::set_with_const(random, gsl::byte());
+		});
+		prepareRekey(DhConfig{}, random);
 		return;
 	}
 	_rekeyConfigPending = true;
@@ -385,6 +400,15 @@ void Chat::continueRekeyAccept() {
 		_preparedRekey.reset();
 	}
 	if (_rekeyConfigPending) {
+		return;
+	}
+	if (HasValidDhConfig(_state)) {
+		auto random = bytes::vector(kKeySize);
+		bytes::set_random(random);
+		const auto wipe = gsl::finally([&] {
+			bytes::set_with_const(random, gsl::byte());
+		});
+		prepareRekey(DhConfig{}, random);
 		return;
 	}
 	_rekeyConfigPending = true;
