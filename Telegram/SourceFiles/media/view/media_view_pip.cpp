@@ -53,6 +53,10 @@ namespace {
 constexpr auto kPipLoaderPriority = 2;
 constexpr auto kMsInSecond = 1000;
 
+[[nodiscard]] bool HasKnownDuration(const Player::TrackState &state) {
+	return (state.length > 0) && (state.length != kDurationUnavailable);
+}
+
 [[nodiscard]] QRect ScreenFromPosition(QPoint point) {
 	const auto screen = QGuiApplication::screenAt(point);
 	const auto use = screen ? screen : QGuiApplication::primaryScreen();
@@ -992,9 +996,10 @@ auto Pip::systemMediaControlsState(const Player::TrackState &state) const
 -> SystemMediaControlsVideoSink::VideoState {
 	auto result = _smtcMetadata;
 	result.position = std::max(state.position, int64(0));
-	result.duration = (state.length == kDurationUnavailable)
-		? 0
-		: std::max(state.length, int64(0));
+	result.duration = HasKnownDuration(state) ? state.length : 0;
+	if (result.duration > 0) {
+		result.position = std::min(result.position, result.duration);
+	}
 	result.speed = _instance->speed();
 	result.playing = !IsStoppedOrStopping(state.state)
 		&& !IsPausedOrPausing(state.state);
@@ -1031,10 +1036,13 @@ void Pip::smtcPrevious() {
 }
 
 void Pip::smtcSeek(crl::time position) {
-	if (!_lastDurationMs) {
+	const auto &player = _instance->player();
+	if (!_smtcSink || !_lastDurationMs
+		|| !HasKnownDuration(player.prepareLegacyState())) {
 		return;
 	}
-	_startPaused = _instance->player().paused();
+	_startPaused = !_pausedBySeek && player.paused();
+	_seekPositionMs = -1;
 	restartAtSeekPosition(std::clamp(position, crl::time(0), _lastDurationMs));
 	_smtcSink->videoSeeked(this);
 }
@@ -1761,9 +1769,13 @@ void Pip::updatePlaybackState() {
 		_smtcSink->videoUpdate(this, systemMediaControlsState(state));
 	}
 	updatePlayPauseResumeState(state);
+	if (_pausedBySeek) {
+		return;
+	}
 	if (state.position == kTimeUnknown
-		|| state.length == kTimeUnknown
-		|| _pausedBySeek) {
+		|| !HasKnownDuration(state)
+		|| state.frequency <= 0) {
+		_lastDurationMs = 0;
 		return;
 	}
 	_playbackProgress->updateState(state);
