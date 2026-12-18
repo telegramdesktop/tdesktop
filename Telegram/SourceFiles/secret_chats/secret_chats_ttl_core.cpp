@@ -2,6 +2,8 @@
 
 #include "secret_chats/secret_chats_media_tl.h"
 
+#include <limits>
+
 namespace SecretChats::Ttl {
 namespace {
 
@@ -52,7 +54,9 @@ bool ContentReadTarget(const HistoryRecord &record, uint64 id) {
 }
 
 TimeId Deadline(const HistoryRecord &record, TimeId now) {
-	return now + record.ttl;
+	const auto sum = int64(now) + int64(record.ttl);
+	const auto limit = int64(std::numeric_limits<TimeId>::max());
+	return TimeId(std::min(sum, limit));
 }
 
 std::optional<TimeId> ReadDeadline(
