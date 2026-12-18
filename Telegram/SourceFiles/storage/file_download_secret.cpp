@@ -326,9 +326,9 @@ auto SecretFileDownload::Writer::decryptFile(SecretChats::FileSecret &secret)
 		|| size - plain >= 16) {
 		return Failure::OtherFailure;
 	}
-	for (auto left = kWriteWindow; _decrypted < size && left; --left) {
+	if (_decrypted < size) {
 		const auto length = std::min<int64>(
-			kDownloadPartSize,
+			int64(kWriteWindow) * kDownloadPartSize,
 			size - _decrypted);
 		if (_cancelled->load() || !_file->seek(_decrypted)) {
 			return Failure::FileWriteFailure;
