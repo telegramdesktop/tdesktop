@@ -1193,15 +1193,15 @@ void SerializeBlocks(
 		const QString &value,
 		const QString &keepExtension = QString()) {
 	auto result = base::FileNameFromUserString(value.simplified()).trimmed();
-	if (result.size() > kMaxFolderNameLength) {
-		const auto tail = keepExtension.isEmpty()
-			? QString()
-			: base::FileNameFromUserString(keepExtension);
-		result = result.left(kMaxFolderNameLength - tail.size()) + tail;
-	}
+	const auto tail = (result.size() > kMaxFolderNameLength
+		&& !keepExtension.isEmpty())
+		? base::FileNameFromUserString(keepExtension)
+		: QString();
+	result.truncate(kMaxFolderNameLength - tail.size());
 	if (!result.isEmpty() && QChar(result.back()).isHighSurrogate()) {
 		result.chop(1);
 	}
+	result += tail;
 	while (!result.isEmpty()
 		&& (result.endsWith(QChar('.')) || result.endsWith(QChar(' ')))) {
 		result.chop(1);
