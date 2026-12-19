@@ -235,7 +235,16 @@ void ForwardPanel::applyOptions(Data::ForwardOptions options) {
 	if (_data.items.empty()) {
 		return;
 	}
-	options = NormalizeForwardOptions(&_to->session(), _data.items, options);
+	if (_to->peer()->isSecretChat()) {
+		if (options == Data::ForwardOptions::PreserveInfo) {
+			options = Data::ForwardOptions::NoSenderNames;
+		}
+	} else {
+		options = NormalizeForwardOptions(
+			&_to->session(),
+			_data.items,
+			options);
+	}
 	if (_data.options != options) {
 		const auto topicRootId = _to->topicRootId();
 		const auto monoforumPeerId = _to->monoforumPeerId();

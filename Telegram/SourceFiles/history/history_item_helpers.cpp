@@ -50,6 +50,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session_settings.h"
 #include "menu/menu_sponsored.h"
 #include "platform/platform_notifications_manager.h"
+#include "secret_chats/secret_chats_forward.h"
 #include "settings/settings_credits_graphics.h"
 #include "storage/storage_account.h"
 #include "ui/boxes/confirm_box.h"
@@ -202,7 +203,13 @@ Data::SendError GetErrorForSending(
 			return error;
 		}
 	}
-	if (request.forward) {
+	if (request.forward
+		&& !request.forward->empty()
+		&& peer->isSecretChat()) {
+		if (!SecretChats::CanForward(peer, *request.forward)) {
+			return tr::lng_secret_forward_unavailable(tr::now);
+		}
+	} else if (request.forward) {
 		for (const auto &item : *request.forward) {
 			if (const auto error = item->errorTextForForward(thread)) {
 				return error;

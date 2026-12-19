@@ -67,6 +67,23 @@ PaintRoundImageCallback PaintUserpicCallback(
 	auto userpic = Ui::PeerUserpicView();
 	return [=](QPainter &p, int x, int y, int outerWidth, int size) mutable {
 		peer->paintUserpicLeft(p, userpic, x, y, outerWidth, size);
+		if (peer->isSecretChat()) {
+			const auto &icon = st::dialogsSecretChatIcon.icon;
+			const auto side = icon.width() + 2 * st::dialogsChatTypeSkip;
+			const auto left = x + size - side;
+			const auto top = y + size - side;
+			p.save();
+			p.setRenderHint(QPainter::Antialiasing);
+			p.setPen(Qt::NoPen);
+			p.setBrush(st::boxBg);
+			p.drawEllipse(style::rtlrect(left, top, side, side, outerWidth));
+			p.restore();
+			icon.paint(
+				p,
+				left + (side - icon.width()) / 2,
+				top + (side - icon.height()) / 2,
+				outerWidth);
+		}
 	};
 }
 
@@ -965,6 +982,15 @@ int PeerListRow::paintNameIconGetLeadingWidth(
 		|| _isRepliesMessagesChat
 		|| _isVerifyCodesChat) {
 		return 0;
+	}
+	if (peer()->isSecretChat()) {
+		const auto &icon = st::dialogsSecretChatIcon.icon;
+		icon.paint(
+			p,
+			nameLeft,
+			nameTop + (st::semiboldFont->height - icon.height()) / 2,
+			outerWidth);
+		return icon.width() + st::dialogsChatTypeSkip;
 	}
 	const auto info = peer()->botVerifyDetails();
 	if (!info) {

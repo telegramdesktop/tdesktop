@@ -18,6 +18,7 @@
 #include "secret_chats/secret_chats_chat_helpers.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_entities.h"
+#include "secret_chats/secret_chats_forward.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_media.h"
 #include "secret_chats/secret_chats_outbox_revoke.h"
@@ -36,7 +37,8 @@ Task<std::optional<FullMsgId>> Chat::sendFile(
 		const MaterializedMedia &preview,
 		uint64 groupedId,
 		MsgId replyTo,
-		int32 ttlOverride) {
+		int32 ttlOverride,
+		std::shared_ptr<ForwardStep> forward) {
 	Expects(_state.state == State::Ready);
 
 	const auto randomId = allocateRandomId();
@@ -88,6 +90,7 @@ Task<std::optional<FullMsgId>> Chat::sendFile(
 		.entitiesTl = entitiesTl,
 		.groupedId = groupedId,
 		.replyToRandomId = replyToRandomId,
+		.forward = std::move(forward),
 	};
 	co_return FullMsgId{ _peer->id, MsgId(msgId) };
 }
@@ -213,6 +216,10 @@ Task<bool> Chat::enqueueUploadedFile(int64 msgId) {
 	};
 	auto retryable = false;
 	if (co_await commitProtocolState(enqueue, &retryable)) {
+		if (const auto j = _pendingUploads.find(msgId);
+				j != end(_pendingUploads) && j->second.forward) {
+			j->second.forward->accepted = true;
+		}
 		forgetPendingUpload(msgId);
 		co_return true;
 	} else if (retryable || hidden(msgId)) {

@@ -482,6 +482,18 @@ public:
 	std::unique_ptr<Media> clone(not_null<HistoryItem*> parent) override;
 
 	CloudImage *location() const override;
+	[[nodiscard]] const LocationPoint &point() const {
+		return _point;
+	}
+	[[nodiscard]] bool live() const {
+		return _livePeriod != 0;
+	}
+	[[nodiscard]] const QString &title() const {
+		return _title;
+	}
+	[[nodiscard]] const QString &description() const {
+		return _description;
+	}
 	ItemPreview toPreview(ToPreviewOptions options) const override;
 	TextWithEntities notificationText() const override;
 	QString pinnedTextSubstring() const override;

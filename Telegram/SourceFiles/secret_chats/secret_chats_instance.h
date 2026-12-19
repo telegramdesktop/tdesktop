@@ -52,6 +52,8 @@ struct MessagesSlice;
 
 namespace SecretChats {
 
+struct ForwardStep;
+
 class Chat;
 class StickerSets;
 struct ChatState;
@@ -104,7 +106,8 @@ public:
 		const Api::RemoteFileInfo *info = nullptr);
 	void postFile(
 		not_null<SecretChatData*> peer,
-		std::shared_ptr<FilePrepareResult> file);
+		std::shared_ptr<FilePrepareResult> file,
+		std::shared_ptr<ForwardStep> forward = nullptr);
 	[[nodiscard]] bool enqueue(FnMut<Task<>()> action, size_t bytes = 0);
 	[[nodiscard]] bool loading() const {
 		return _loading;
@@ -146,7 +149,8 @@ public:
 		not_null<SecretChatData*> peer,
 		not_null<DocumentData*> document,
 		TextWithTags caption,
-		MsgId replyTo);
+		MsgId replyTo,
+		std::shared_ptr<ForwardStep> forward = nullptr);
 	Task<> sendUploadedFile(
 		FullMsgId localId,
 		const Api::RemoteFileInfo &info);

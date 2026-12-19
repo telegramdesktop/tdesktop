@@ -26,6 +26,7 @@ void FillForwardOptions(
 		bool)> createView,
 	ForwardOptions options,
 	Fn<void(ForwardOptions)> optionsChanged,
-	rpl::lifetime &lifetime);
+	rpl::lifetime &lifetime,
+	bool allowSenderNames = true);
 
 } // namespace Ui

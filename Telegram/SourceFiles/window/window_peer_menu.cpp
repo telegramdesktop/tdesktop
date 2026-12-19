@@ -3315,6 +3315,7 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 				_singleChosen.fire_copy(thread);
 			},
 			.moneyRestrictionError = WriteMoneyRestrictionError,
+			.allowSecretChats = true,
 		})
 		, _suggestedChannel(suggestedChannel) {
 		}
@@ -3749,6 +3750,11 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 
 	const auto sendMenuType = [=] {
 		const auto selected = state->box->collectSelectedRows();
+		if (ranges::any_of(selected, [](const auto peer) {
+				return peer->isSecretChat();
+			})) {
+			return SendMenu::Type::Disabled;
+		}
 		const auto hasPaid = [&] {
 			for (const auto &peer : selected) {
 				if (peer->starsPerMessageChecked()) {
@@ -3773,7 +3779,10 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 		}
 		state->menu.emplace(parent, st::popupMenuWithIcons);
 
-		if (showForwardOptions) {
+		const auto names = ranges::any_of(
+			state->box->collectSelectedRows(),
+			[](const auto peer) { return !peer->isSecretChat(); });
+		if (showForwardOptions && (names || captionsCount)) {
 			auto createView = [&](
 					rpl::producer<QString> &&text,
 					bool checked) {
@@ -3800,9 +3809,12 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 				[=](Ui::ForwardOptions o) {
 					state->box->setForwardOptions(o);
 				},
-				state->menu->lifetime());
+				state->menu->lifetime(),
+				names);
 
-			state->menu->addSeparator();
+			if (sendMenuType() != SendMenu::Type::Disabled) {
+				state->menu->addSeparator();
+			}
 		}
 		state->menu->setForcedVerticalOrigin(
 			Ui::PopupMenu::VerticalOrigin::Bottom);
@@ -3816,7 +3828,7 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 					onstack(options);
 				}
 			})));
-		if (showForwardOptions || !state->menu->empty()) {
+		if (!state->menu->empty()) {
 			state->menu->popup(QCursor::pos());
 		}
 	};

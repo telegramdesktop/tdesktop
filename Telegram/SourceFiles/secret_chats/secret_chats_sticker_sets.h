@@ -21,6 +21,8 @@ class StickersSet;
 
 namespace SecretChats {
 
+struct ForwardStep;
+
 class Chat;
 
 class StickerSets final {
@@ -31,7 +33,8 @@ public:
 		not_null<Chat*> chat,
 		not_null<DocumentData*> document,
 		MsgId replyTo,
-		const MTPDocument &original = MTP_documentEmpty(MTP_long(0)));
+		const MTPDocument &original = MTP_documentEmpty(MTP_long(0)),
+		std::shared_ptr<ForwardStep> forward = nullptr);
 	[[nodiscard]] DocumentData *resolve(
 		const QString &shortName,
 		DocumentId id,

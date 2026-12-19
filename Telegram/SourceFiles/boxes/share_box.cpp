@@ -49,6 +49,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/stories/media_stories_post.h"
 #include "menu/menu_check_item.h"
 #include "menu/menu_send.h"
+#include "secret_chats/secret_chats_forward.h"
 #include "settings/sections/settings_premium.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_account.h"
@@ -660,6 +661,11 @@ void ShareBox::keyPressEvent(QKeyEvent *e) {
 
 SendMenu::Details ShareBox::sendMenuDetails() const {
 	const auto selected = _inner->selected();
+	if (ranges::any_of(selected, [](const auto thread) {
+			return thread->peer()->isSecretChat();
+		})) {
+		return { .type = SendMenu::Type::Disabled };
+	}
 	const auto hasPaid = [&] {
 		for (const auto &thread : selected) {
 			if (thread->peer()->starsPerMessageChecked()) {
@@ -689,7 +695,13 @@ void ShareBox::showMenu(not_null<Ui::RpWidget*> parent) {
 	}
 	_menu.emplace(parent, st::popupMenuWithIcons);
 
-	if (_descriptor.forwardOptions.show) {
+	const auto selected = _inner->selected();
+	const auto names = ranges::any_of(selected, [](const auto thread) {
+		return !thread->peer()->isSecretChat();
+	});
+	const auto showOptions = _descriptor.forwardOptions.show
+		&& (names || _forwardOptions.captionsCount);
+	if (showOptions) {
 		auto createView = [&](rpl::producer<QString> &&text, bool checked) {
 			auto item = base::make_unique_q<Menu::ItemWithCheck>(
 				_menu->menu(),
@@ -712,9 +724,12 @@ void ShareBox::showMenu(not_null<Ui::RpWidget*> parent) {
 			std::move(createView),
 			_forwardOptions,
 			[=](Ui::ForwardOptions value) { _forwardOptions = value; },
-			_menu->lifetime());
+			_menu->lifetime(),
+			names);
 
-		_menu->addSeparator();
+		if (sendMenuDetails().type != SendMenu::Type::Disabled) {
+			_menu->addSeparator();
+		}
 	}
 
 	using namespace SendMenu;
@@ -744,7 +759,7 @@ void ShareBox::showMenu(not_null<Ui::RpWidget*> parent) {
 		sendAction);
 	if (result == SendMenu::FillMenuResult::Prepared) {
 		_menu->popupPrepared();
-	} else if (_descriptor.forwardOptions.show
+	} else if (showOptions
 		&& result != SendMenu::FillMenuResult::Failed) {
 		_menu->popup(QCursor::pos());
 	}
@@ -2190,6 +2205,18 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 		if (existingIds.empty() || result.empty()) {
 			return;
 		}
+		const auto hasSecret = ranges::any_of(result, [](const auto thread) {
+			return thread->peer()->isSecretChat();
+		});
+		if (hasSecret
+			&& (items.size() != msgIds.size()
+				|| options.scheduled
+				|| options.silent.value_or(false)
+				|| options.sendAs
+				|| options.shortcutId)) {
+			show->showToast(tr::lng_secret_forward_unavailable(tr::now));
+			return;
+		}
 		if (HistoryView::Controls::HasRichPage(items)) {
 			forwardOptions = HistoryView::Controls::NormalizeForwardOptions(
 				&history->session(),
@@ -2235,7 +2262,9 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 		const auto showRecentForwardsToSelf = result.size() == 1
 			&& result.front()->peer()->isSelf()
 			&& history->session().premium();
-		state->pending = ranges.size() * result.size();
+		for (const auto &thread : result) {
+			state->pending += thread->peer()->isSecretChat() ? 1 : ranges.size();
+		}
 		const auto finish = [=](bool success) {
 			state->failed |= !success;
 			if (!--state->pending && show->valid()) {
@@ -2250,6 +2279,22 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 		};
 		for (const auto &thread : result) {
 			const auto peer = thread->peer();
+			if (const auto secret = peer->asSecretChat()) {
+				const auto done = [=](SecretChats::ForwardResult result) {
+					const auto sent = result.complete();
+					if (!sent && !state->failed && show->valid()) {
+						show->showToast(
+							tr::lng_secret_forward_failed(tr::now));
+					}
+					finish(sent);
+				};
+				SecretChats::Forward(
+					secret,
+					{ .ids = existingIds, .options = forwardOptions },
+					comment,
+					done);
+				continue;
+			}
 			const auto threadHistory = thread->owningHistory();
 			const auto forum = threadHistory->asForum();
 			const auto needNewTopic = forum
@@ -2492,7 +2537,9 @@ void FastShareMessage(
 	const auto requiresInline = item->requiresSendInlineRight();
 	auto filterCallback = [=](not_null<Data::Thread*> thread) {
 		if (thread->peer()->isSecretChat()) {
-			return false;
+			const auto current = owner->idsToItems(msgIds);
+			return current.size() == msgIds.size()
+				&& SecretChats::CanForward(thread->peer(), current);
 		} else if (const auto user = thread->peer()->asUser()) {
 			if (user->canSendIgnoreMoneyRestrictions()) {
 				return true;

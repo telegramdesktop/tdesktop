@@ -67,6 +67,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/player/media_player_instance.h"
 #include "media/player/media_player_panel.h"
 #include "media/player/media_player_widget.h"
+#include "secret_chats/secret_chats_forward.h"
 #include "settings/sections/settings_premium.h"
 #include "storage/storage_account.h"
 #include "ui/boxes/confirm_box.h"
@@ -91,12 +92,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_top_bar_wrap.h"
 #include "window/window_undo_toast.h"
 
-#include <QtCore/QCoreApplication>
-#include <QtCore/QMimeData>
-
 #include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
 #include "styles/style_window.h"
+
+#include <QtCore/QCoreApplication>
+#include <QtCore/QMimeData>
 
 namespace {
 
@@ -640,6 +641,17 @@ bool MainWidget::setForwardDraft(
 		Data::ForwardDraft &&draft) {
 	const auto history = thread->owningHistory();
 	const auto items = session().data().idsToItems(draft.ids);
+	if (history->peer->isSecretChat()) {
+		if (items.size() != draft.ids.size()
+				|| !SecretChats::CanForward(history->peer, items)) {
+			_controller->showToast(
+				tr::lng_secret_forward_unavailable(tr::now));
+			return false;
+		}
+		if (draft.options == Data::ForwardOptions::PreserveInfo) {
+			draft.options = Data::ForwardOptions::NoSenderNames;
+		}
+	}
 	const auto topicRootId = thread->topicRootId();
 	const auto monoforumPeerId = thread->monoforumPeerId();
 	const auto error = GetErrorForSending(

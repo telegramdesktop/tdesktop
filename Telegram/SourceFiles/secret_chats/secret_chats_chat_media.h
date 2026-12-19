@@ -6,6 +6,8 @@
 
 namespace SecretChats {
 
+struct ForwardStep;
+
 struct PendingUpload {
 	uint64 randomId = 0;
 	uint64 fileId = 0;
@@ -18,6 +20,7 @@ struct PendingUpload {
 	int32 parts = 0;
 	bool big = false;
 	bool failed = false;
+	std::shared_ptr<ForwardStep> forward;
 };
 
 } // namespace SecretChats

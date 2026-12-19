@@ -642,18 +642,18 @@ Task<bool> Chat::sendTextPart(const TextWithEntities &text, MsgId replyTo) {
 	co_return true;
 }
 
-Task<bool> Chat::sendSticker(
-		not_null<DocumentData*> document,
+Task<bool> Chat::sendInlineMedia(
+		DocumentData *document,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		MsgId replyTo) {
 	co_return _state.state == State::Ready
 		&& co_await commitProtocolState([&] {
-			return enqueueSticker(document, media, replyTo);
+			return enqueueInlineMedia(document, media, replyTo);
 		});
 }
 
-Task<bool> Chat::enqueueSticker(
-		not_null<DocumentData*> document,
+Task<bool> Chat::enqueueInlineMedia(
+		DocumentData *document,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		MsgId replyTo) {
 	Expects(_state.state == State::Ready);
@@ -668,7 +668,9 @@ Task<bool> Chat::enqueueSticker(
 		.out = true,
 		.ttl = _state.ttl,
 		.date = date,
-		.mediaTl = SerializeMedia(media, document->fileReference()),
+		.mediaTl = SerializeMedia(
+			media,
+			document ? document->fileReference() : QByteArray()),
 		.replyToRandomId = replyToRandomId,
 	};
 
@@ -699,10 +701,15 @@ Task<bool> Chat::enqueueSticker(
 		},
 		&record,
 		[=](HistoryRecord &stored) {
-		addLocalFileItem(
-			stored,
-			tr::marked(),
-			MaterializedMedia{ .document = document });
+		if (document) {
+			addLocalFileItem(
+				stored,
+				tr::marked(),
+				MaterializedMedia{ .document = document });
+		} else {
+			history()->addNewLocalMessage(
+				createMaterializedMediaItem(stored));
+		}
 		if (arrivalWindowed()) {
 			registerArrivedIndex(int(_history.size()) - 1);
 		}

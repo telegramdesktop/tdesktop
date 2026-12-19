@@ -28,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_dh_utils.h"
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_forward.h"
 #include "secret_chats/secret_chats_media.h"
 #include "secret_chats/secret_chats_sticker_sets.h"
 #include "secret_chats/secret_chats_store.h"
@@ -46,6 +47,7 @@ struct Instance::ExistingDocumentSend {
 	TextWithTags caption;
 	MsgId replyTo;
 	std::shared_ptr<const QString> temporary;
+	std::shared_ptr<ForwardStep> forward;
 };
 
 Instance::Instance(not_null<Main::Session*> session)
@@ -435,13 +437,21 @@ void Instance::sendExistingDocument(
 		not_null<SecretChatData*> peer,
 		not_null<DocumentData*> document,
 		TextWithTags caption,
-		MsgId replyTo) {
+		MsgId replyTo,
+		std::shared_ptr<ForwardStep> forward) {
 	if (const auto sticker
 		= document->sticker(); sticker
 		&& sticker->set
 		&& document->hasRemoteLocation()
 		&& !document->isSecretFile()) {
-		sendSticker(peer, document, replyTo);
+		if (const auto chat = chatByRawId(peer->rawId())) {
+			_stickerSets->send(
+				chat,
+				document,
+				replyTo,
+				MTP_documentEmpty(MTP_long(0)),
+				forward);
+		}
 		return;
 	}
 	const auto chat = chatByRawId(peer->rawId());
@@ -467,8 +477,10 @@ void Instance::sendExistingDocument(
 		}
 		if (!_existingDocumentTracking) {
 			_existingDocumentTracking = true;
-			_session->downloaderTaskFinished(
-			) | rpl::on_next([=] {
+			_session->data().documentLoadProgress(
+			) | rpl::filter([](not_null<DocumentData*> changed) {
+				return !changed->loading();
+			}) | rpl::on_next([=] {
 				checkExistingDocumentSends();
 			}, _lifetime);
 		}
@@ -481,10 +493,13 @@ void Instance::sendExistingDocument(
 					.caption = std::move(caption),
 					.replyTo = replyTo,
 					.temporary = path,
+					.forward = forward,
 				}));
 		if (!media->loaded(false)) {
 			document->save(
-				document->stickerOrGifOrigin(),
+				forward
+					? Data::FileOrigin(forward->source)
+					: document->stickerOrGifOrigin(),
 				path ? *path : QString());
 		}
 		checkExistingDocumentSends();
@@ -520,7 +535,8 @@ void Instance::checkExistingDocumentSends() {
 
 bool Instance::tryFinishExistingDocumentSend(ExistingDocumentSend &send) {
 	const auto document = send.document;
-	if (!document->mediaAccessible()) {
+	if (!document->mediaAccessible()
+		|| (send.forward && !send.forward->valid())) {
 		return true;
 	}
 	auto plain = send.media->bytes();
@@ -540,7 +556,7 @@ bool Instance::tryFinishExistingDocumentSend(ExistingDocumentSend &send) {
 	file->filepath = path;
 	file->temporaryPath = std::move(send.temporary);
 	file->to.replyTo.messageId = FullMsgId(send.peer->id, send.replyTo);
-	postFile(send.peer, std::move(file));
+	postFile(send.peer, std::move(file), send.forward);
 	return true;
 }
 

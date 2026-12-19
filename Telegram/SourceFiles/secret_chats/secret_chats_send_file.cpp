@@ -6,6 +6,7 @@
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_forward.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_media.h"
 #include "secret_chats/secret_chats_send_retry.h"
@@ -57,7 +58,8 @@ Task<> SendPreparedFile(
 		not_null<Chat*> chat,
 		std::shared_ptr<FilePrepareResult> file,
 		uint64 groupedId,
-		const FileSecret &secret) {
+		const FileSecret &secret,
+		std::shared_ptr<ForwardStep> forward) {
 	const auto peer = chat->peer();
 	const auto session = &peer->session();
 	auto caption = TextWithEntities{
@@ -67,8 +69,12 @@ Task<> SendPreparedFile(
 	const auto prepareFlags = Ui::ItemTextOptions(
 		session->data().history(peer),
 		session->user()).flags;
-	TextUtilities::PrepareForSending(caption, prepareFlags);
-	TextUtilities::Trim(caption);
+	if (forward) {
+		caption = forward->caption;
+	} else {
+		TextUtilities::PrepareForSending(caption, prepareFlags);
+		TextUtilities::Trim(caption);
+	}
 	const auto media = BuildOutgoingMedia(*file, secret, caption.text);
 	if (!media) {
 		LOG(("SecretChats Error: could not build media for chat %1."
@@ -102,21 +108,23 @@ Task<> SendPreparedFile(
 			preview,
 			groupedId,
 			replyTo,
-			int32(file->to.options.ttlSeconds));
+			int32(file->to.options.ttlSeconds),
+			forward);
 		if (!itemId) {
 			co_return false;
 		}
 		target->peer()->session().uploader().upload(*itemId, file);
 		co_return true;
 	};
-	if (!co_await start(chat)) {
+	if (!co_await start(chat) && !forward) {
 		OfferFileSendRetry(chat, start);
 	}
 }
 
 void Instance::postFile(
 		not_null<SecretChatData*> peer,
-		std::shared_ptr<FilePrepareResult> file) {
+		std::shared_ptr<FilePrepareResult> file,
+		std::shared_ptr<ForwardStep> forward) {
 	const auto chat = chatByRawId(peer->rawId());
 	if (_closing
 		|| !chat
@@ -125,7 +133,10 @@ void Instance::postFile(
 		return;
 	}
 	std::erase_if(_uploads, [](const auto &item) { return item.expired(); });
-	const auto fail = [] {
+	const auto fail = [=] {
+		if (forward) {
+			return;
+		}
 		Ui::Toast::Show(tr::lng_secret_message_not_saved(tr::now));
 	};
 	if (_uploads.size() >= 32) {
@@ -134,7 +145,9 @@ void Instance::postFile(
 	}
 	const auto source = std::make_shared<Storage::SecretFileUpload>();
 	const auto album = file->album.lock();
-	const auto groupedId = album ? album->groupId : uint64(0);
+	const auto groupedId = forward
+		? forward->groupedId
+		: album ? album->groupId : uint64(0);
 	_uploads.push_back(source);
 	auto &files = _session->local().secretFileQueue();
 	const auto prepare = [
@@ -152,13 +165,16 @@ void Instance::postFile(
 		}
 		file->secretUpload = source;
 		auto &queue = _session->local().secretChatQueue();
-		const auto submit = [weak, file, key, groupedId]() -> Task<> {
-			if (weak && weak->state().state == State::Ready) {
+		const auto submit = [=]() -> Task<> {
+			if (weak
+				&& weak->state().state == State::Ready
+				&& (!forward || forward->valid())) {
 				co_await SendPreparedFile(
 					weak.get(),
 					file,
 					groupedId,
-					key->secret);
+					key->secret,
+					forward);
 			}
 		};
 		if (!key->secret.valid()

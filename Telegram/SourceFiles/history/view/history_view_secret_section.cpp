@@ -39,6 +39,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "menu/menu_send.h"
 #include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_forward.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_view_request.h"
 #include "storage/localimageloader.h"
@@ -337,8 +338,12 @@ void SecretWidget::setupComposeControls() {
 	}, lifetime());
 
 	_composeControls->scrollToMaxRequests(
-	) | rpl::on_next([=] {
-		listScrollTo(_scroll->scrollTopMax());
+	) | rpl::on_next([=](Api::SendOptions options) {
+		if (_composeControls->readyToForward()) {
+			send(options);
+		} else {
+			listScrollTo(_scroll->scrollTopMax());
+		}
 	}, lifetime());
 
 	_composeControls->jumpToItemRequests(
@@ -411,7 +416,8 @@ void SecretWidget::replyToMessage(FullReplyTo id) {
 }
 
 void SecretWidget::send() {
-	if (_composeControls->getTextWithAppliedMarkdown().text.isEmpty()) {
+	if (!_composeControls->readyToForward()
+		&& _composeControls->getTextWithAppliedMarkdown().text.isEmpty()) {
 		return;
 	}
 	send({});
@@ -421,7 +427,10 @@ void SecretWidget::send(Api::SendOptions options) {
 	auto message = Api::MessageToSend(prepareSendAction(options));
 	message.textWithTags = _composeControls->getTextWithAppliedMarkdown();
 
+	const auto draft = _history->forwardDraft(MsgId(), PeerId());
+	const auto forwarding = !draft.ids.empty();
 	auto request = SendingErrorRequest{
+		.forward = forwarding ? &_composeControls->forwardItems() : nullptr,
 		.text = &message.textWithTags,
 	};
 	request.messagesCount = ComputeSendingMessagesCount(
@@ -433,6 +442,46 @@ void SecretWidget::send(Api::SendOptions options) {
 	}
 
 	if (std::exchange(_sendingText, true)) {
+		return;
+	}
+	if (forwarding) {
+		if (options.scheduled
+			|| options.silent.value_or(false)
+			|| !_composeControls->readyToForward()
+			|| draft.ids != session().data().itemsToIds(
+				_composeControls->forwardItems())) {
+			_sendingText = false;
+			_composeControls->updateForwarding();
+			controller()->showToast(
+				tr::lng_secret_forward_unavailable(tr::now));
+			return;
+		}
+		const auto history = _history.get();
+		const auto text = message.textWithTags;
+		const auto reply = message.action.replyTo.messageId;
+		const auto finish = crl::guard(this, [=](bool sent, bool clear) {
+			_sendingText = false;
+			if (!sent) {
+				controller()->showToast(
+					tr::lng_secret_forward_failed(tr::now));
+			}
+			if (clear
+				&& _composeControls->replyingToMessage().messageId == reply
+				&& _composeControls->getTextWithAppliedMarkdown() == text
+				&& !_composeControls->readyToForward()) {
+				_composeControls->clear();
+				finishSending();
+			}
+		});
+		history->setForwardDraft(MsgId(), PeerId(), {});
+		const auto done = [=](SecretChats::ForwardResult result) {
+			finish(result.complete(), result.commentSent);
+			if (!result.complete()
+				&& history->forwardDraft({}, {}).ids.empty()) {
+				history->setForwardDraft({}, {}, std::move(result.remaining));
+			}
+		};
+		SecretChats::Forward(_peer->asSecretChat(), draft, text, done);
 		return;
 	}
 	const auto done = [=, sentText = message.textWithTags,

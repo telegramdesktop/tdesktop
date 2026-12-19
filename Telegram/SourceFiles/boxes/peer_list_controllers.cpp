@@ -894,7 +894,8 @@ ChooseRecipientBoxController::ChooseRecipientBoxController(
 , _session(args.session)
 , _callback(std::move(args.callback))
 , _filter(std::move(args.filter))
-, _moneyRestrictionError(std::move(args.moneyRestrictionError)) {
+, _moneyRestrictionError(std::move(args.moneyRestrictionError))
+, _allowSecretChats(args.allowSecretChats) {
 }
 
 Main::Session &ChooseRecipientBoxController::session() const {
@@ -1046,7 +1047,8 @@ auto ChooseRecipientBoxController::createRow(
 			? !peer->asUser()->canSendIgnoreMoneyRestrictions()
 			: !Data::CanSendAnything(peer);
 	};
-	const auto skip = peer->isSecretChat()
+	const auto skip = (peer->isSecretChat()
+			&& (!_allowSecretChats || !Data::CanSendAnything(peer)))
 		|| (_filter
 			? !_filter(history)
 			: ((peer->isBroadcast()
@@ -1060,7 +1062,9 @@ auto ChooseRecipientBoxController::createRow(
 	auto result = std::make_unique<Row>(
 		history,
 		_moneyRestrictionError ? &computeListSt().item : nullptr);
-	if (const auto info = JoinedCommunityChats(peer)) {
+	if (peer->isSecretChat()) {
+		result->setCustomStatus(tr::lng_secret_forward_chat(tr::now));
+	} else if (const auto info = JoinedCommunityChats(peer)) {
 		result->setCustomStatus(tr::lng_community_chats(
 			tr::now,
 			lt_count,

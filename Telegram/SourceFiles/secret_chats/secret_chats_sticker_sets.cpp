@@ -13,6 +13,7 @@
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_forward.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_media.h"
 #include "storage/download_manager_mtproto.h"
@@ -181,7 +182,8 @@ void StickerSets::send(
 		not_null<Chat*> chat,
 		not_null<DocumentData*> document,
 		MsgId replyTo,
-		const MTPDocument &original) {
+		const MTPDocument &original,
+		std::shared_ptr<ForwardStep> forward) {
 	const auto submit = [=, weak = base::make_weak(chat.get())](
 			const QString &name) {
 		const auto live = weak.get();
@@ -193,12 +195,23 @@ void StickerSets::send(
 			? BuildExternalDocument(original, name)
 			: BuildExternalDocument(document, name);
 		if (media) {
-			const auto fail = [] {
+			const auto fail = [=] {
+				if (forward) {
+					return;
+				}
 				Ui::Toast::Show(tr::lng_secret_message_not_saved(tr::now));
 			};
 			if (!live->post([=]() -> Task<> {
-				if (!co_await live->sendSticker(document, *media, replyTo)) {
+				if (forward && !forward->valid()) {
+					co_return;
+				}
+				if (!co_await live->sendInlineMedia(
+						document,
+						*media,
+						replyTo)) {
 					fail();
+				} else if (forward) {
+					forward->accepted = true;
 				}
 			})) {
 				fail();

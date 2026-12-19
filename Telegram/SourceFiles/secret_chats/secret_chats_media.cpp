@@ -302,7 +302,18 @@ std::optional<MaterializedMedia> MaterializeMedia(
 	if (!media) {
 		return std::nullopt;
 	}
-	if (media->type() == SecretApi::mtpc_decryptedMessageMediaGeoPoint) {
+	if (media->type() == SecretApi::mtpc_decryptedMessageMediaContact) {
+		const auto &data = media->c_decryptedMessageMediaContact();
+		return MaterializedMedia{
+			.location = MTP_messageMediaContact(
+				data.vphone_number(),
+				data.vfirst_name(),
+				data.vlast_name(),
+				MTP_string(),
+				MTP_long(std::max(0, data.vuser_id().v))),
+		};
+	} else if (media->type()
+			== SecretApi::mtpc_decryptedMessageMediaGeoPoint) {
 		const auto &data = media->c_decryptedMessageMediaGeoPoint();
 		const auto point = Data::LocationPoint::FromCoordinates(
 			data.vlat().v,

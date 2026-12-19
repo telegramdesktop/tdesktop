@@ -123,7 +123,8 @@ public:
 		const MaterializedMedia &preview,
 		uint64 groupedId,
 		MsgId replyTo,
-		int32 ttlOverride);
+		int32 ttlOverride,
+		std::shared_ptr<ForwardStep> forward = nullptr);
 	Task<> rememberVerifiedSticker(
 		Storage::details::DeletionTarget target,
 		not_null<DocumentData*> document,
@@ -131,8 +132,8 @@ public:
 	Task<> sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info);
 	Task<> failUploadedFile(int64 msgId);
 	void retainUpload(int64 msgId, const Api::RemoteFileInfo *info);
-	[[nodiscard]] Task<bool> sendSticker(
-		not_null<DocumentData*> document,
+	[[nodiscard]] Task<bool> sendInlineMedia(
+		DocumentData *document,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		MsgId replyTo);
 	Task<Storage::DeletionResult> deleteMessages(
@@ -297,8 +298,8 @@ private:
 	[[nodiscard]] Task<bool> sendTextPart(
 		const TextWithEntities &text,
 		MsgId replyTo);
-	Task<bool> enqueueSticker(
-		not_null<DocumentData*> document,
+	Task<bool> enqueueInlineMedia(
+		DocumentData *document,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		MsgId replyTo);
 	Task<bool> enqueueServiceAction(
