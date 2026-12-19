@@ -3,6 +3,7 @@
 #include "data/data_types.h"
 #include "ui/text/text_entity.h"
 
+class History;
 class SecretChatData;
 
 namespace SecretChats {
@@ -30,6 +31,12 @@ struct ForwardStep {
 [[nodiscard]] bool CanForward(
 	not_null<PeerData*> peer,
 	const HistoryItemsList &items);
+
+void RestoreForwardDraft(
+	not_null<History*> history,
+	ForwardResult result,
+	const TextWithTags &comment,
+	FullMsgId reply);
 
 void Forward(
 	not_null<SecretChatData*> peer,

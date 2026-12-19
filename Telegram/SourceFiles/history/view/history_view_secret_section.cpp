@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/invoke_queued.h"
 #include "boxes/moderate_messages_box.h"
 #include "boxes/send_files_box.h"
+#include "chat_helpers/compose/compose_show.h"
 #include "chat_helpers/tabbed_selector.h"
 #include "core/application.h"
 #include "core/file_utilities.h"
@@ -263,6 +264,13 @@ void SecretWidget::setupComposeControls() {
 		.writeRestriction = std::move(writeRestriction),
 	});
 
+	session().changes().localDraftAdditions(
+	) | rpl::on_next([=](const Data::LocalDraftAddition &addition) {
+		if (addition.thread.get() == _history.get()) {
+			_composeControls->applyLocalDraftAddition(addition);
+		}
+	}, lifetime());
+
 	_composeControls->height(
 	) | rpl::on_next(
 		[=] {
@@ -458,34 +466,23 @@ void SecretWidget::send(Api::SendOptions options) {
 		const auto history = _history.get();
 		const auto text = message.textWithTags;
 		const auto reply = message.action.replyTo.messageId;
-		const auto failed = crl::guard(this, [=](bool restore) {
-			controller()->showToast(tr::lng_secret_forward_failed(tr::now));
-			if (restore
-				&& _composeControls->getTextWithAppliedMarkdown().empty()
-				&& !_composeControls->replyingToMessage()) {
-				_composeControls->restoreText(text);
-				if (reply) {
-					replyToMessage({ .messageId = reply });
-				}
-			}
-		});
+		const auto show = controller()->uiShow();
 		history->setForwardDraft({}, {}, {});
 		if (!text.empty()) {
 			_composeControls->clear();
 		}
 		finishSending();
 		const auto done = [=](SecretChats::ForwardResult result) {
-			if (!result.complete()) {
-				const auto restore = history->forwardDraft(
-					{},
-					{}).ids.empty();
-				if (restore) {
-					history->setForwardDraft(
-						{},
-						{},
-						std::move(result.remaining));
-				}
-				failed(restore && !result.commentSent && !text.empty());
+			if (result.complete()) {
+				return;
+			}
+			SecretChats::RestoreForwardDraft(
+				history,
+				std::move(result),
+				text,
+				reply);
+			if (show->valid()) {
+				show->showToast(tr::lng_secret_forward_failed(tr::now));
 			}
 		};
 		SecretChats::Forward(_peer->asSecretChat(), draft, text, done, reply);

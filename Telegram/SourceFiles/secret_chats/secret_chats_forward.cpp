@@ -4,7 +4,10 @@
 #include "api/api_sending.h"
 #include "base/random.h"
 #include "base/unixtime.h"
+#include "core/application.h"
+#include "data/data_changes.h"
 #include "data/data_document.h"
+#include "data/data_drafts.h"
 #include "data/data_file_origin.h"
 #include "data/data_media_types.h"
 #include "data/data_photo_media.h"
@@ -18,6 +21,7 @@
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_media.h"
 #include "storage/localimageloader.h"
+#include "storage/storage_account.h"
 
 #include <crl/crl_on_main.h>
 
@@ -289,8 +293,9 @@ void Chat::waitForForwardPhoto(
 				|| photo->failed(size)
 				|| !photo->loading(size));
 	}) | rpl::on_next([=] {
+		const auto callback = done;
 		_forwardPhotoLoad.destroy();
-		done();
+		callback();
 	}, _forwardPhotoLoad);
 }
 
@@ -312,6 +317,37 @@ void Chat::finishForward() {
 	if (!_forwards.empty()) {
 		base::take(_forwards.front())();
 	}
+}
+
+void RestoreForwardDraft(
+		not_null<History*> history,
+		ForwardResult result,
+		const TextWithTags &comment,
+		FullMsgId reply) {
+	if (!history->forwardDraft({}, {}).ids.empty()) {
+		return;
+	}
+	history->setForwardDraft({}, {}, std::move(result.remaining));
+	if (result.commentSent || comment.empty()) {
+		return;
+	}
+	Core::App().materializeLocalDrafts();
+	const auto local = history->localDraft({}, {});
+	if (local
+		&& (!Data::DraftIsNull(local) || !local->textWithTags.empty())) {
+		return;
+	}
+	const auto length = int(comment.text.size());
+	auto draft = std::make_unique<Data::Draft>(
+		comment,
+		FullReplyTo{ .messageId = reply },
+		SuggestOptions(),
+		MessageCursor(length, length, Ui::kQFixedMax),
+		Data::WebPageDraft());
+	history->setLocalDraft(std::move(draft));
+	history->session().changes().localDraftAdded(history, [] {});
+	history->session().local().writeDrafts(history);
+	history->session().local().writeDraftCursors(history);
 }
 
 void Forward(
