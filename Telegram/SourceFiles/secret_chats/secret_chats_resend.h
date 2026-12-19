@@ -8,6 +8,8 @@
 
 namespace SecretChats::Resend {
 
+inline constexpr auto kMaxRangeSize = 1000;
+
 struct Range {
 	int32 first = 0;
 	int32 last = 0;

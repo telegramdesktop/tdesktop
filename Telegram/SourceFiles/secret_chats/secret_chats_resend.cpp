@@ -7,7 +7,6 @@ namespace {
 
 constexpr auto kWindow = crl::time(60 * 1000);
 constexpr auto kServedPerWindow = 4096;
-constexpr auto kMaxRangeSize = 1000;
 constexpr auto kMaxRetryDelay = 30;
 
 } // namespace

@@ -9,6 +9,8 @@
 namespace SecretChats {
 namespace {
 
+constexpr auto kMaxPendingBytes = 1024 * 1024;
+
 [[nodiscard]] QByteArray SerializeObject(
 		const SecretApi::MTPDecryptedMessage &message) {
 	auto serialized = mtpBuffer();
@@ -273,6 +275,22 @@ Task<InboundAdmission> Inbound::handleDecrypted(
 
 Task<InboundAdmission> Inbound::queue(PendingInbound &&message) {
 	const auto outRaw = message.seq;
+	const auto distant = (outRaw - _state.inSeqNo > Resend::kMaxRangeSize);
+	auto bytes = message.sealed.size();
+	for (const auto &[seq, pending] : _state.pendingInbound) {
+		if (seq != outRaw) {
+			bytes += pending.sealed.size();
+		}
+	}
+	if (distant || bytes > kMaxPendingBytes) {
+		const auto range = Resend::Missing(
+			_state,
+			distant ? (_state.inSeqNo + 1) : outRaw);
+		if (range && !co_await _effects.requestResend(*range)) {
+			co_return InboundAdmission::RetryStorage;
+		}
+		co_return InboundAdmission::Defer;
+	}
 	if (_state.pendingInbound.size() >= kMaxPendingInbound
 		&& !_state.pendingInbound.contains(outRaw)) {
 		LOG(("SecretChats Info: pending queue full in chat %1, "
