@@ -1649,6 +1649,14 @@ void ComposeControls::setHistory(SetHistoryArgs &&args) {
 		return;
 	}
 	const auto peer = _history->peer;
+	if (peer->isSecretChat()) {
+		session().local().secretDraftFlushRequests(
+		) | rpl::on_next([=] {
+			if (_saveDraftStart && _draftWriter.writes(draftBinding())) {
+				writeDrafts();
+			}
+		}, _historyLifetime);
+	}
 	initSendAsButton(peer, args.videoStream);
 	if (peer->isChat() && peer->asChat()->noParticipantInfo()) {
 		session().api().requestFullPeer(peer);

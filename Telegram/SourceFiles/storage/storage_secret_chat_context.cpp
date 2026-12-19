@@ -88,7 +88,8 @@ void Close(
 } // namespace
 
 SecretChatContext::SecretChatContext(const QString &path)
-: _path(path)
+: _draftRetry([=] { retryDrafts(); })
+, _path(path)
 , _worker(std::make_shared<Worker>()) {
 	auto &stores = Registry();
 	stores.active.emplace(this);
@@ -144,6 +145,45 @@ SecretChats::Task<bool> SecretChatContext::retryLogout() {
 	co_return false;
 }
 
+void SecretChatContext::forgetDraft(SecretChatId id, bool cursor) {
+	if (const auto old = _failedDrafts.take({ id, cursor })) {
+		_draftBytes -= old->size;
+		if (_failedDrafts.empty()) {
+			_draftRetry.cancel();
+			_draftDelay = 1000;
+		}
+	}
+}
+
+bool SecretChatContext::deferDraft(
+		SecretChatId id,
+		bool cursor,
+		size_t size,
+		Fn<void()> retry) {
+	forgetDraft(id, cursor);
+	if (!_worker
+		|| _failedDrafts.size() >= SecretChatQueue::kMaxJobs
+		|| size > SecretChatQueue::kMaxBytes - _draftBytes) {
+		LOG(("SecretChats Error: draft retry queue full or closed."));
+		return false;
+	}
+	_draftBytes += size;
+	_failedDrafts[{ id, cursor }] = { size, std::move(retry) };
+	if (!_draftRetry.isActive()) {
+		_draftRetry.callOnce(_draftDelay);
+		_draftDelay = std::min(crl::time(30000), 2 * _draftDelay);
+	}
+	return true;
+}
+
+void SecretChatContext::retryDrafts() {
+	_draftRetry.cancel();
+	_draftBytes = 0;
+	for (const auto &[key, entry] : base::take(_failedDrafts)) {
+		entry.retry();
+	}
+}
+
 void SecretChatContext::reset(bool logout, FnMut<void(bool)> erased) {
 	if (!_worker) {
 		if (logout) {
@@ -152,6 +192,9 @@ void SecretChatContext::reset(bool logout, FnMut<void(bool)> erased) {
 		return;
 	}
 	Registry().active.remove(this);
+	_draftRetry.cancel();
+	_failedDrafts.clear();
+	_draftBytes = 0;
 	files.cancel();
 	files.finish(nullptr);
 	queue.cancel();
@@ -198,6 +241,8 @@ bool SecretChatContext::PreventExit(Fn<void()> retry) {
 	stores.exit = std::move(retry);
 	const auto active = stores.active;
 	for (const auto context : active) {
+		context->flushDrafts.fire({});
+		context->retryDrafts();
 		context->files.cancel();
 		context->files.finish(nullptr);
 		context->queue.finish([=] { context->reset(false); });

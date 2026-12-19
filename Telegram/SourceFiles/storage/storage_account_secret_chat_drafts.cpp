@@ -21,6 +21,10 @@ struct DraftBytes {
 
 } // namespace
 
+rpl::producer<> Account::secretDraftFlushRequests() {
+	return secretContext().flushDrafts.events();
+}
+
 bool Account::queueSecretDraft(
 		SecretChatId id,
 		DraftPart part,
@@ -42,6 +46,17 @@ bool Account::queueSecretDraft(
 	const auto key = std::pair(id, cursor);
 	const auto bytes = std::make_shared<DraftBytes>();
 	bytes->value = std::move(data);
+	context.forgetDraft(id, cursor);
+	const auto retry = [=] {
+		return hasStoredSecretChat(id)
+			&& secretContext().deferDraft(
+				id,
+				cursor,
+				bytes->value.size(),
+				[=] {
+					(void)queueSecretDraft(id, part, std::move(bytes->value));
+				});
+	};
 	const auto accepted = context.queue.post(
 		[=]() -> SecretTask<> {
 		auto &versions = secretContext().draftVersions;
@@ -68,7 +83,8 @@ bool Account::queueSecretDraft(
 		}
 		versions.remove(key);
 		if (!written) {
-			_draftsNotReadMap.emplace(peer, true);
+			_draftsNotReadMap.remove(peer);
+			retry();
 			LOG(("SecretChats Error: local draft update failed."));
 			co_return;
 		}
@@ -82,10 +98,11 @@ bool Account::queueSecretDraft(
 		SecretChatQueue::Kind::Maintenance);
 	if (accepted) {
 		context.draftVersions[key] = revision;
-	} else if (clearing) {
+	} else {
 		context.draftVersions.remove(key);
+		return retry();
 	}
-	return accepted;
+	return true;
 }
 
 bool Account::writeDraftFile(

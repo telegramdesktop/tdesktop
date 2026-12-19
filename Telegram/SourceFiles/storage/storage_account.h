@@ -287,6 +287,7 @@ public:
 	using SecretTask = SecretChats::Task<T>;
 	[[nodiscard]] SecretChatQueue &secretChatQueue();
 	[[nodiscard]] SecretChatQueue &secretFileQueue();
+	[[nodiscard]] rpl::producer<> secretDraftFlushRequests();
 	[[nodiscard]] auto allowSecretLocalWork() {
 		return secretChatQueue().allowLocalWork(!_secretChatTransaction);
 	}

@@ -346,6 +346,8 @@ Task<bool> Account::removeSecretChat(
 	_draftsMap.remove(peer);
 	_draftCursorsMap.remove(peer);
 	_draftsNotReadMap.remove(peer);
+	secretContext().forgetDraft(id, false);
+	secretContext().forgetDraft(id, true);
 	_secretChatsMap.remove(id);
 	if (revoke) {
 		_secretChatsTombstones[rawIdFromSecretChatId(id)] = *revoke;
