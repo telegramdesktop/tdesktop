@@ -263,11 +263,6 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 
 			const auto filters = &session->data().chatsFilters();
 			const auto &list = filters->list();
-			if (!session->user()->isPremium()) {
-				if (list[0].id() != FilterId()) {
-					filters->moveAllToFront();
-				}
-			}
 			Assert(oldPosition >= 0 && oldPosition < list.size());
 			Assert(newPosition >= 0 && newPosition < list.size());
 
@@ -375,10 +370,18 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 		return list[index];
 	};
 
+	slider->lockedClicked() | rpl::on_next([=] {
+		controller->show(Box(FiltersLimitBox, session, std::nullopt));
+	}, slider->lifetime());
+
 	const auto rebuild = [=] {
 		const auto &list = session->data().chatsFilters().list();
 		if ((list.size() <= 1 && !slider->width()) || state->ignoreRefresh) {
 			return;
+		}
+		const auto reorderAll = session->user()->isPremium();
+		if (!reorderAll) {
+			session->data().chatsFilters().moveAllToFront();
 		}
 		const auto context = Core::TextContext({ .session = session });
 		const auto paused = [=] {
@@ -435,32 +438,28 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 				context,
 				paused);
 		slider->setSectionIcons(std::move(icons));
+		const auto maxLimit = (reorderAll ? 1 : 0)
+			+ Data::PremiumLimits(session).dialogFiltersCurrent();
+		const auto premiumFrom = (reorderAll ? 0 : 1) + maxLimit;
+		slider->setLockedFrom((premiumFrom >= list.size())
+			? 0
+			: premiumFrom);
+		if (state->reorder) {
+			state->reorder->clearPinnedIntervals();
+			if (!reorderAll) {
+				state->reorder->addPinnedInterval(0, 1);
+			}
+			state->reorder->addPinnedInterval(
+				premiumFrom,
+				std::max(1, int(list.size()) - maxLimit));
+		}
 		if (!sectionsChanged) {
 			return;
 		}
 		state->rebuildLifetime.destroy();
 		slider->fitWidthToSections();
-		{
-			const auto reorderAll = session->user()->isPremium();
-			const auto maxLimit = (reorderAll ? 1 : 0)
-				+ Data::PremiumLimits(session).dialogFiltersCurrent();
-			const auto premiumFrom = (reorderAll ? 0 : 1) + maxLimit;
-			slider->setLockedFrom((premiumFrom >= list.size())
-				? 0
-				: premiumFrom);
-			slider->lockedClicked() | rpl::on_next([=] {
-				controller->show(Box(FiltersLimitBox, session, std::nullopt));
-			}, state->rebuildLifetime);
-			if (state->reorder) {
-				state->reorder->cancel();
-				state->reorder->clearPinnedIntervals();
-				if (!reorderAll) {
-					state->reorder->addPinnedInterval(0, 1);
-				}
-				state->reorder->addPinnedInterval(
-					premiumFrom,
-					std::max(1, int(list.size()) - maxLimit));
-			}
+		if (state->reorder) {
+			state->reorder->cancel();
 		}
 		if (trackActiveFilterAndUnreadAndReorder) {
 			reassignUnreadValue();
@@ -544,10 +543,6 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 			state->reorder->start();
 		}
 	};
-	rpl::combine(
-		session->data().chatsFilters().changed(),
-		Data::AmPremiumValue(session) | rpl::to_empty
-	) | rpl::on_next(rebuild, wrap->lifetime());
 	state->titleIconResolved.events(
 	) | rpl::on_next(rebuild, wrap->lifetime());
 	Core::App().settings().chatFiltersTabsModeValue(
@@ -556,7 +551,11 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 		rebuild();
 		scrollToIndex(slider->activeSection(), anim::type::instant);
 	}, wrap->lifetime());
-	rebuild();
+	rpl::combine(
+		rpl::single(rpl::empty) | rpl::then(
+			session->data().chatsFilters().changed()),
+		Data::AmPremiumValue(session) | rpl::to_empty
+	) | rpl::on_next(rebuild, wrap->lifetime());
 
 	session->data().chatsFilters().isChatlistChanged(
 	) | rpl::on_next([=](FilterId id) {

@@ -359,6 +359,9 @@ void FiltersMenu::refresh() {
 	}
 	const auto oldTop = _scroll.scrollTop();
 	const auto reorderAll = premium();
+	if (!reorderAll) {
+		filters->moveAllToFront();
+	}
 	if (!_list) {
 		setupList();
 	}
@@ -836,11 +839,6 @@ void FiltersMenu::applyReorder(
 
 	const auto filters = &_session->session().data().chatsFilters();
 	const auto &list = filters->list();
-	if (!premium()) {
-		if (list[0].id() != FilterId()) {
-			filters->moveAllToFront();
-		}
-	}
 	Assert(oldPosition >= 0 && oldPosition < list.size());
 	Assert(newPosition >= 0 && newPosition < list.size());
 	const auto id = list[oldPosition].id();
