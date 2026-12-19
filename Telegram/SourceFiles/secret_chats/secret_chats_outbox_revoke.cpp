@@ -60,23 +60,57 @@ auto Chat::revokeOutgoing(
 		std::move(replacements),
 		_sendRetries,
 		[&](uint64 id) { return _sendRequests.contains(id); });
-	if (!pending.empty()) {
-		afterProtocolCommit([this, pending = std::move(pending)] {
-			for (const auto &action : pending) {
-				cancelSendRequests(action.randomId);
-				if (!action.send) {
+	if (pending.empty()) {
+		co_return {};
+	}
+	auto dispatch = [this, pending = std::move(pending)]() -> Task<> {
+		auto resend = base::flat_map<int32, uint64>();
+		for (const auto &action : pending) {
+			if (action.send) {
+				resend.emplace(action.seq, action.randomId);
+			}
+		}
+		auto previous = mtpRequestId(0);
+		if (!resend.empty() && _state.state == State::Ready) {
+			const auto first = resend.front().first;
+			for (const auto &op : _state.outbox) {
+				const auto i = _sendRequests.find(op.randomId);
+				if (i == end(_sendRequests)) {
 					continue;
-				}
-				const auto i = ranges::lower_bound(
-					_state.outbox,
-					action.seq,
-					ranges::less(),
-					&OutboxOp::seq);
-				if (i != end(_state.outbox) && i->seq == action.seq) {
-					sendOp(*i);
+				} else if (op.seq < first) {
+					previous = i->second.back();
+				} else if (!op.sent
+					&& !_pendingConfirmations.contains(op.randomId)
+					&& !_pendingSendFailures.contains(op.randomId)
+					&& ranges::all_of(i->second, [&](mtpRequestId id) {
+						return session().mtp().state(id) != MTP::RequestSent;
+					})) {
+					resend.emplace(op.seq, op.randomId);
 				}
 			}
-		});
+			for (auto i = resend.rbegin(); i != resend.rend(); ++i) {
+				cancelSendRequests(i->second);
+			}
+		}
+		for (const auto &action : pending) {
+			if (!resend.contains(action.seq)
+				|| _state.state != State::Ready) {
+				cancelSendRequests(action.randomId);
+			}
+		}
+		if (_state.state == State::Ready && !resend.empty()) {
+			if (!history()->sendRequestId) {
+				history()->sendRequestId = previous;
+			}
+			for (const auto &[seq, randomId] : resend) {
+				co_await sendStoredOp(randomId);
+			}
+		}
+	};
+	if (_protocol.active()) {
+		_protocol.defer(std::move(dispatch));
+	} else {
+		co_await dispatch();
 	}
 	co_return {};
 }
