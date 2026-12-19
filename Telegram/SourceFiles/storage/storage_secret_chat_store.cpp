@@ -81,14 +81,19 @@ bool Store::checkLogoutMarker() {
 	if (!marker.exists() && !marker.isSymLink()) {
 		return true;
 	}
+	auto readError = true;
 	const auto expected = marker.isFile() && !marker.isSymLink()
-		? SecretChatMasterFile::ReadMasterBytes(marker.absoluteFilePath())
+		? SecretChatMasterFile::ReadMasterBytes(
+			marker.absoluteFilePath(),
+			&readError)
 		: QByteArray();
 	const auto current = ReadAnchor(_basePath);
 	if (expected.size() == 32 && !current.isEmpty() && expected != current) {
 		return true;
 	}
-	_interruptedLogout = (expected.size() == 32) ? expected : QByteArray();
+	_interruptedLogout = (expected.size() == 32)
+		? expected
+		: readError ? QByteArray() : current;
 	_secretChatsIndexUnreadable = _existing = true;
 	_secretChatDatabaseVersionUnsupported = !_interruptedLogout->isEmpty();
 	return false;
@@ -147,12 +152,7 @@ Store::EraseResult Store::logout(
 		&& !folder.isSymLink()
 		&& !_logoutAnchor
 		&& !_secretChatWriterLock) {
-		return RemoveSecretChatKeystoreElements(
-			path,
-			{
-				SecretChatKeystoreElement(path),
-			}) ? EraseResult::Done
-			: EraseResult::Failed;
+		return EraseResult::Done;
 	}
 	if (!SafeFolder(path)
 		|| QFileInfo(path + u"secret-chats.db.lock"_q).isSymLink()) {
