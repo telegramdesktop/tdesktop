@@ -184,6 +184,15 @@ constexpr auto kAskedKey = std::string_view("windows_state.asked");
 	return peerIsSecretChat(chat.peer);
 }
 
+void RemoveSecretChats(std::vector<SavedWindow> &windows) {
+	std::erase_if(windows, [](const SavedWindow &window) {
+		return IsSecretChat(window.thread);
+	});
+	for (auto &window : windows) {
+		std::erase_if(window.chats, IsSecretChat);
+	}
+}
+
 [[nodiscard]] bool PrepareSecretRestore(std::vector<SavedWindow> &windows) {
 	const auto hasSecret = ranges::any_of(windows, [](const auto &window) {
 		return IsSecretChat(window.thread)
@@ -194,12 +203,7 @@ constexpr auto kAskedKey = std::string_view("windows_state.asked");
 	}
 	auto marker = QFile(SecretRestoreMarker());
 	if (!marker.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
-		std::erase_if(windows, [](const SavedWindow &window) {
-			return IsSecretChat(window.thread);
-		});
-		for (auto &window : windows) {
-			std::erase_if(window.chats, IsSecretChat);
-		}
+		RemoveSecretChats(windows);
 	}
 	return true;
 }
@@ -313,7 +317,7 @@ struct StoredColumns {
 				<< qint32(window.position.moncrc)
 				<< qint32(window.position.maximized)
 				<< qint32(window.position.scale)
-				<< window.title
+				<< (IsSecretChat(window.thread) ? QString() : window.title)
 				<< qint32(window.chats.size());
 			for (const auto &chat : window.chats) {
 				stream << quint64(chat.peer.value)
@@ -428,7 +432,9 @@ struct StoredColumns {
 			.w = w,
 			.h = h,
 		};
-		window.title = title;
+		if (!IsSecretChat(window.thread)) {
+			window.title = title;
+		}
 		window.chats.reserve(chatsCount);
 		for (auto j = 0; j != chatsCount; ++j) {
 			auto peer = quint64();
@@ -687,6 +693,9 @@ QByteArray SavedWindows::collect() const {
 	}
 	for (const auto &window : _undecided) {
 		appendPending(window);
+	}
+	if (!restoreOnLaunch()) {
+		RemoveSecretChats(list);
 	}
 	if (list.size() > kMaxSavedWindows) {
 		list.resize(kMaxSavedWindows);
