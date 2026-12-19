@@ -392,7 +392,8 @@ auto SecretChatDatabase::Open(
 		vfs);
 	auto result = std::unique_ptr<SecretChatDatabase>(
 		new SecretChatDatabase(handle));
-	if (opened != SQLITE_OK) {
+	if (opened != SQLITE_OK
+		|| tdesktop_sqlite3_db_readonly(handle, "main") != 0) {
 		return nullptr;
 	}
 	if (!Execute(handle, "PRAGMA cipher_memory_security=ON")) {
@@ -454,6 +455,9 @@ auto SecretChatDatabase::Open(
 		LOG(("SecretChats Error: could not attach database "
 			"generation witness for schema %1.")
 			.arg(schema));
+		return nullptr;
+	}
+	if (tdesktop_sqlite3_db_readonly(handle, "witness") != 0) {
 		return nullptr;
 	}
 	for (const auto pragma : {
