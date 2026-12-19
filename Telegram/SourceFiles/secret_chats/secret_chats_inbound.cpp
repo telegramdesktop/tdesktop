@@ -372,6 +372,14 @@ Task<bool> Instance::applyDifferenceDiscard(SecretChatId id, bool revoke) {
 				} else if (!rows->empty()) {
 					_deferredReplayCursor[id] = rows->back().id;
 				}
+				if (!postControl([=]() -> Task<> {
+					if (_inboundStorageRefused
+						&& !_differenceDiscards.empty()) {
+						(void)co_await retryRefusedInbound();
+					}
+				})) {
+					scheduleDeletionRetry();
+				}
 				co_return false;
 			}
 			if (rows->size() == limit) {
