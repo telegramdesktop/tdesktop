@@ -314,8 +314,9 @@ bool SecretFileUpload::Worker::spool(
 		&& _encrypted->size() == _size;
 }
 
-SecretFileUpload::SecretFileUpload()
-: _cancelled(std::make_shared<std::atomic<bool>>(false)) {
+SecretFileUpload::SecretFileUpload(FnMut<void()> released)
+: _released(std::move(released))
+, _cancelled(std::make_shared<std::atomic<bool>>(false)) {
 }
 
 QByteArray SecretFileUpload::takePlaybackBytes() {
@@ -327,6 +328,9 @@ int SecretFileUpload::playbackSize() const {
 }
 
 SecretFileUpload::~SecretFileUpload() {
+	if (_released) {
+		crl::on_main(std::move(_released));
+	}
 	WipeAndClear(_playback);
 	_cancelled->store(true);
 	if (!QThread::isMainThread()) {

@@ -31,6 +31,7 @@ public:
 		Control,
 		Difference,
 		File,
+		FilePreparation,
 		Recovery,
 	};
 

@@ -24,6 +24,8 @@ namespace {
 
 using Queue = Storage::SecretChatQueue;
 
+constexpr auto kMaxActiveUploads = 32;
+
 struct UploadKey {
 	FileSecret secret;
 
@@ -133,23 +135,16 @@ void Instance::postFile(
 		|| Storage::NeedsUploadPreparation(*file)) {
 		return;
 	}
-	std::erase_if(_uploads, [](const auto &item) { return item.expired(); });
 	const auto fail = [=] {
 		if (forward) {
 			return;
 		}
 		Ui::Toast::Show(tr::lng_secret_message_not_saved(tr::now));
 	};
-	if (_uploads.size() >= 32) {
-		fail();
-		return;
-	}
-	const auto source = std::make_shared<Storage::SecretFileUpload>();
 	const auto album = file->album.lock();
 	const auto groupedId = forward
 		? forward->groupedId
 		: album ? album->groupId : uint64(0);
-	_uploads.push_back(source);
 	auto &files = _session->local().secretFileQueue();
 	const auto prepare = [
 		=,
@@ -159,6 +154,31 @@ void Instance::postFile(
 		if (!weak || weak->state().state != State::Ready) {
 			co_return;
 		}
+		const auto available = _uploadReady;
+		while (true) {
+			std::erase_if(_uploads, [](const auto &item) {
+				return item.expired();
+			});
+			if (_uploads.size() < kMaxActiveUploads) {
+				break;
+			}
+			co_await files.wait([&](FnMut<void()> done) {
+				*available = std::move(done);
+			});
+			if (!weak || weak->state().state != State::Ready) {
+				co_return;
+			}
+		}
+		if (forward && !forward->valid()) {
+			co_return;
+		}
+		const auto source = std::make_shared<Storage::SecretFileUpload>(
+			[available] {
+				if (auto resume = std::move(*available)) {
+					resume();
+				}
+			});
+		_uploads.push_back(source);
 		const auto key = std::make_shared<UploadKey>();
 		key->secret = co_await source->prepare(files, *file);
 		if (!weak || weak->state().state != State::Ready) {
@@ -183,7 +203,10 @@ void Instance::postFile(
 			fail();
 		}
 	};
-	if (!files.post(prepare, FileBytes(*file), Queue::Kind::File)) {
+	if (!files.post(
+			prepare,
+			FileBytes(*file),
+			Queue::Kind::FilePreparation)) {
 		fail();
 	}
 }

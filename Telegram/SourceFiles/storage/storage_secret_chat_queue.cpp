@@ -170,12 +170,14 @@ bool SecretChatQueue::post(Job job, size_t bytes, Kind kind) {
 		case Kind::Control: return { 1024, 8 * mb };
 		case Kind::Difference: return { 1, 128 * mb };
 		case Kind::File: return { 32, 128 * mb };
+		case Kind::FilePreparation: return { 128, 128 * mb };
 		case Kind::Recovery: return { 1, 0 };
 		}
 		Unexpected("Storage job type.");
 	}();
 	auto &used = _state->usedBy(kind);
-	const auto singleFile = (kind == Kind::File)
+	const auto singleFile = (kind == Kind::File
+			|| kind == Kind::FilePreparation)
 		&& !used.count
 		&& bytes <= 4000 * mb;
 	if (_state->finishing

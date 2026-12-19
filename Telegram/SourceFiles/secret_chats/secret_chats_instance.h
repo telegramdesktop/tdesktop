@@ -381,6 +381,8 @@ private:
 		ExistingDocumentSend>> _existingDocumentSends;
 	bool _existingDocumentTracking = false;
 	std::vector<std::weak_ptr<Storage::SecretFileUpload>> _uploads;
+	const std::shared_ptr<FnMut<void()>> _uploadReady
+		= std::make_shared<FnMut<void()>>();
 
 	int32 _qts = -1;
 	int32 _ackedQts = -1;

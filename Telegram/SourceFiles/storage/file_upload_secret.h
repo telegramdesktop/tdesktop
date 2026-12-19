@@ -14,7 +14,7 @@ class SecretChatQueue;
 
 class SecretFileUpload final {
 public:
-	SecretFileUpload();
+	explicit SecretFileUpload(FnMut<void()> released = nullptr);
 	~SecretFileUpload();
 
 	[[nodiscard]] static auto Reserve(SecretChatQueue &queue)
@@ -35,6 +35,7 @@ public:
 
 private:
 	class Worker;
+	FnMut<void()> _released;
 	QByteArray _playback;
 	const std::shared_ptr<std::atomic<bool>> _cancelled;
 	crl::object_on_queue<Worker> _worker;
