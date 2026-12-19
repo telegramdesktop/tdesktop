@@ -118,32 +118,30 @@ private:
 	void getChannelDifference(
 		not_null<ChannelData*> channel,
 		ChannelDifferenceRequest from = ChannelDifferenceRequest::Unknown);
-	SecretChats::Task<> differenceDone(const MTPupdates_Difference &result);
-	SecretChats::Task<> processDifference(
+	void stateReceived(const MTPupdates_State &state);
+	void applyCloudState(const MTPupdates_State &state);
+	SecretChats::Task<> finishState(int32 qts);
+	SecretChats::Task<> finishEmptyDifference(int32 qts, uint64 recovery);
+	void processDifference(
 		const MTPupdates_Difference &result,
 		TimeId observed,
 		uint64 recovery);
 	SecretChats::Task<> applySnapshot(
-		MTPupdates_Difference result,
-		TimeId observed,
-		uint64 recovery,
-		base::flat_map<int32, int64> receiptLimits);
-	SecretChats::Task<> finishDifference(
+		QVector<MTPUpdate> encrypted,
 		QVector<MTPEncryptedMessage> messages,
 		base::flat_map<int32, bool> discards,
 		MTPupdates_State state,
 		std::optional<int32> slicePts,
-		uint64 recovery);
-	SecretChats::Task<> emptyDifference(int32 date, int32 seq);
+		TimeId observed,
+		uint64 recovery,
+		base::flat_map<int32, int64> receiptLimits);
 	void differenceFail(const MTP::Error &error);
-	base::flat_map<int32, bool> feedDifference(
+	void feedDifference(
 		const MTPVector<MTPUser> &users,
 		const MTPVector<MTPChat> &chats,
 		const MTPVector<MTPMessage> &msgs,
 		const MTPVector<MTPUpdate> &other,
-		const MTPVector<MTPForumTopic> *topics,
-		QVector<MTPUpdate> &encrypted);
-	SecretChats::Task<> stateDone(MTPupdates_State state);
+		const MTPVector<MTPForumTopic> *topics);
 	void setState(int32 pts, int32 date, int32 qts, int32 seq);
 	void channelDifferenceDone(
 		not_null<ChannelData*> channel,

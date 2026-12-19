@@ -72,6 +72,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_config.h"
 #include "mtproto/mtproto_dc_options.h"
 #include "secret_chats/secret_chats_instance.h"
+#include "secret_chats/secret_chats_jobs.h"
 #include "storage/storage_account.h"
 #include "storage/storage_facade.h"
 #include "storage/storage_shared_media.h"
@@ -540,29 +541,24 @@ void Updates::applyChannelTopMessageHint(
 	}).send();
 }
 
-SecretChats::Task<> Updates::stateDone(MTPupdates_State state) {
-	const auto &d = state.c_updates_state();
-	const auto wasQts = session().secretChats().qts();
-	co_await session().secretChats().seedQts(d.vqts().v);
-	setState(d.vpts().v, d.vdate().v, d.vqts().v, d.vseq().v);
+void Updates::stateReceived(const MTPupdates_State &state) {
+	const auto qts = state.c_updates_state().vqts().v;
+	if (!session().secretChats().postDifference(
+			[=] { return finishState(qts); },
+			sizeof(qts))) {
+		failDifferenceStartTimerFor(nullptr);
+		return;
+	}
+	_applyingSnapshot = true;
+	applyCloudState(state);
+}
 
+void Updates::applyCloudState(const MTPupdates_State &state) {
+	const auto &d = state.c_updates_state();
+	setState(d.vpts().v, d.vdate().v, d.vqts().v, d.vseq().v);
 	_lastUpdateTime = crl::now();
 	_noUpdatesTimer.callOnce(kNoUpdatesTimeout);
-	_applyingSnapshot = false;
 	_ptsWaiter.setRequesting(false);
-
-	if (std::exchange(_updatesAfterSnapshot, false)
-		|| (wasQts >= 0
-			&& wasQts < d.vqts().v
-			&& session().secretChats().updatesAllowed())) {
-		if (session().secretChats().inboundStorageRefused()) {
-			failDifferenceStartTimerFor(nullptr);
-		} else {
-			getDifference();
-		}
-	}
-
-	co_await session().secretChats().finishInitialDifference(d.vqts().v);
 	if (_repeatStartPending && !simRestricted()) {
 		repeatStart();
 	} else {
@@ -590,33 +586,167 @@ SecretChats::Task<> Updates::stateDone(MTPupdates_State state) {
 	updateOnline();
 }
 
-SecretChats::Task<> Updates::emptyDifference(int32 date, int32 seq) {
-	setState(_ptsWaiter.current(), date, _updatesQts, seq);
-	_lastUpdateTime = crl::now();
-	_noUpdatesTimer.callOnce(kNoUpdatesTimeout);
+SecretChats::Task<> Updates::finishState(int32 qts) {
+	auto &chats = session().secretChats();
+	const auto wasQts = chats.qts();
+	co_await chats.seedQts(qts);
+	co_await chats.finishInitialDifference(qts);
 	_applyingSnapshot = false;
-	_ptsWaiter.setRequesting(false);
-	if (std::exchange(_updatesAfterSnapshot, false)) {
-		getDifference();
-	}
-	co_await session().secretChats().finishInitialDifference(_updatesQts);
-	if (_repeatStartPending && !simRestricted()) {
-		repeatStart();
+	if (std::exchange(_updatesAfterSnapshot, false)
+		|| (wasQts >= 0 && wasQts < qts && chats.updatesAllowed())) {
+		if (chats.inboundStorageRefused()) {
+			failDifferenceStartTimerFor(nullptr);
+		} else {
+			getDifference();
+		}
 	}
 }
 
-SecretChats::Task<> Updates::finishDifference(
+SecretChats::Task<> Updates::finishEmptyDifference(
+		int32 qts,
+		uint64 recovery) {
+	auto &chats = session().secretChats();
+	co_await chats.finishRecovery(recovery);
+	co_await chats.finishInitialDifference(qts);
+	_applyingSnapshot = false;
+	if (std::exchange(_updatesAfterSnapshot, false)) {
+		getDifference();
+	}
+}
+
+void Updates::processDifference(
+		const MTPupdates_Difference &result,
+		TimeId observed,
+		uint64 recovery) {
+	if (result.type() == mtpc_updates_differenceTooLong) {
+		failDifferenceStartTimerFor(nullptr);
+		return;
+	}
+	auto &chats = session().secretChats();
+	if (!chats.inboundStorageRefused()) {
+		_failDifferenceTimeout = 1;
+	}
+	if (result.type() == mtpc_updates_differenceEmpty) {
+		const auto &d = result.c_updates_differenceEmpty();
+		const auto qts = _updatesQts;
+		if (!chats.postDifference(
+				[=] { return finishEmptyDifference(qts, recovery); },
+				0)) {
+			failDifferenceStartTimerFor(nullptr);
+			return;
+		}
+		_applyingSnapshot = true;
+		setState(_ptsWaiter.current(), d.vdate().v, qts, d.vseq().v);
+		_lastUpdateTime = crl::now();
+		_noUpdatesTimer.callOnce(kNoUpdatesTimeout);
+		_ptsWaiter.setRequesting(false);
+		if (_repeatStartPending && !simRestricted()) {
+			repeatStart();
+		}
+		return;
+	}
+	const auto apply = [&](const auto &data,
+			const MTPupdates_State &state,
+			std::optional<int32> slicePts) {
+		auto encrypted = QVector<MTPUpdate>();
+		auto discards = base::flat_map<int32, bool>();
+		auto updates = data.vother_updates();
+		auto &list = updates.v;
+		const auto discardUpdate = [&](const MTPUpdate &entry) {
+			if (entry.type() == mtpc_updateNewEncryptedMessage
+				|| entry.type() == mtpc_updateEncryptedChatTyping
+				|| entry.type() == mtpc_updateEncryptedMessagesRead) {
+				encrypted.push_back(entry);
+				return true;
+			} else if (entry.type() != mtpc_updateEncryption) {
+				return false;
+			}
+			const auto &chat = entry.c_updateEncryption().vchat();
+			if (chat.type() != mtpc_encryptedChatDiscarded) {
+				encrypted.push_back(entry);
+				return true;
+			}
+			const auto &discard = chat.c_encryptedChatDiscarded();
+			discards[discard.vid().v] |= discard.is_history_deleted();
+			return true;
+		};
+		list.erase(
+			std::remove_if(list.begin(), list.end(), discardUpdate),
+			list.end());
+		const auto &messages = data.vnew_encrypted_messages().v;
+		auto bytes = size_t(0);
+		for (const auto &message : messages) {
+			bytes += SecretChats::EncryptedMessageBytes(message);
+		}
+		for (const auto &update : encrypted) {
+			if (update.type() == mtpc_updateNewEncryptedMessage) {
+				bytes += SecretChats::EncryptedMessageBytes(
+					update.c_updateNewEncryptedMessage().vmessage());
+			}
+		}
+		auto task = applySnapshot(
+			std::move(encrypted),
+			messages,
+			std::move(discards),
+			state,
+			slicePts,
+			observed,
+			recovery,
+			chats.receiptLimits(result));
+		if (!chats.postDifference(
+				[task = std::move(task)]() mutable {
+					return std::move(task);
+				},
+				bytes)) {
+			failDifferenceStartTimerFor(nullptr);
+			return;
+		}
+		_applyingSnapshot = true;
+		feedDifference(
+			data.vusers(),
+			data.vchats(),
+			data.vnew_messages(),
+			updates,
+			data.vtopics());
+		if (!slicePts) {
+			applyCloudState(state);
+		}
+	};
+	if (result.type() == mtpc_updates_differenceSlice) {
+		const auto &d = result.c_updates_differenceSlice();
+		apply(d, d.vintermediate_state(), _ptsWaiter.current());
+	} else {
+		const auto &d = result.c_updates_difference();
+		apply(d, d.vstate(), std::nullopt);
+	}
+}
+
+SecretChats::Task<> Updates::applySnapshot(
+		QVector<MTPUpdate> encrypted,
 		QVector<MTPEncryptedMessage> messages,
 		base::flat_map<int32, bool> discards,
 		MTPupdates_State state,
 		std::optional<int32> slicePts,
-		uint64 recovery) {
-	const auto &s = state.c_updates_state();
+		TimeId observed,
+		uint64 recovery,
+		base::flat_map<int32, int64> receiptLimits) {
 	auto &chats = session().secretChats();
+	for (const auto &update : encrypted) {
+		auto through = std::optional<int64>();
+		if (update.type() == mtpc_updateEncryptedMessagesRead) {
+			const auto &read = update.c_updateEncryptedMessagesRead();
+			const auto i = receiptLimits.find(read.vchat_id().v);
+			if (i != end(receiptLimits)) {
+				through = i->second;
+			}
+		}
+		co_await chats.processUpdate(update, observed, through);
+	}
+	const auto &s = state.c_updates_state();
 	co_await chats.applyDifference(messages, s.vqts().v, discards);
 	if (!slicePts) {
 		co_await chats.finishRecovery(recovery);
-		co_await stateDone(std::move(state));
+		co_await finishState(s.vqts().v);
 		co_return;
 	}
 	setState(s.vpts().v, s.vdate().v, s.vqts().v, s.vseq().v);
@@ -629,85 +759,6 @@ SecretChats::Task<> Updates::finishDifference(
 		_noUpdatesTimer.callOnce(kNoUpdatesTimeout);
 	} else {
 		getDifference();
-	}
-}
-
-SecretChats::Task<> Updates::differenceDone(
-		const MTPupdates_Difference &result) {
-	return processDifference(
-		result,
-		base::unixtime::now(),
-		session().secretChats().recoveryRevision());
-}
-
-SecretChats::Task<> Updates::processDifference(
-		const MTPupdates_Difference &result,
-		TimeId observed,
-		uint64 recovery) {
-	return applySnapshot(
-		result,
-		observed,
-		recovery,
-		session().secretChats().receiptLimits(result));
-}
-
-SecretChats::Task<> Updates::applySnapshot(
-		MTPupdates_Difference result,
-		TimeId observed,
-		uint64 recovery,
-		base::flat_map<int32, int64> receiptLimits) {
-	if (result.type() == mtpc_updates_differenceTooLong) {
-		_applyingSnapshot = false;
-		failDifferenceStartTimerFor(nullptr);
-		co_return;
-	}
-	if (!session().secretChats().inboundStorageRefused()) {
-		_failDifferenceTimeout = 1;
-	}
-	if (result.type() == mtpc_updates_differenceEmpty) {
-		const auto &d = result.c_updates_differenceEmpty();
-		co_await session().secretChats().finishRecovery(recovery);
-		co_await emptyDifference(d.vdate().v, d.vseq().v);
-		co_return;
-	}
-	const auto apply = [&](const auto &d,
-			const MTPupdates_State &state,
-			std::optional<int32> slicePts) -> SecretChats::Task<> {
-		auto encrypted = QVector<MTPUpdate>();
-		auto discards = feedDifference(
-			d.vusers(),
-			d.vchats(),
-			d.vnew_messages(),
-			d.vother_updates(),
-			d.vtopics(),
-			encrypted);
-		for (const auto &update : encrypted) {
-			auto through = std::optional<int64>();
-			if (update.type() == mtpc_updateEncryptedMessagesRead) {
-				const auto &read = update.c_updateEncryptedMessagesRead();
-				const auto i = receiptLimits.find(read.vchat_id().v);
-				if (i != end(receiptLimits)) {
-					through = i->second;
-				}
-			}
-			co_await session().secretChats().processUpdate(
-				update,
-				observed,
-				through);
-		}
-		co_await finishDifference(
-			d.vnew_encrypted_messages().v,
-			std::move(discards),
-			state,
-			slicePts,
-			recovery);
-	};
-	if (result.type() == mtpc_updates_differenceSlice) {
-		const auto &d = result.c_updates_differenceSlice();
-		co_await apply(d, d.vintermediate_state(), _ptsWaiter.current());
-	} else {
-		const auto &d = result.c_updates_difference();
-		co_await apply(d, d.vstate(), std::nullopt);
 	}
 }
 
@@ -796,13 +847,12 @@ bool Updates::updateAndApply(int32 pts, int32 ptsCount) {
 	return _ptsWaiter.updateAndApply(nullptr, pts, ptsCount);
 }
 
-base::flat_map<int32, bool> Updates::feedDifference(
+void Updates::feedDifference(
 		const MTPVector<MTPUser> &users,
 		const MTPVector<MTPChat> &chats,
 		const MTPVector<MTPMessage> &msgs,
 		const MTPVector<MTPUpdate> &other,
-		const MTPVector<MTPForumTopic> *topics,
-		QVector<MTPUpdate> &encrypted) {
+		const MTPVector<MTPForumTopic> *topics) {
 	Core::App().checkAutoLock();
 	session().data().processUsers(users);
 	session().data().processChats(chats);
@@ -810,35 +860,11 @@ base::flat_map<int32, bool> Updates::feedDifference(
 	applyConvertToScheduledOnSend(other);
 	feedMessageIds(other);
 	session().data().processMessages(msgs, NewMessageType::Unread);
-	auto discards = base::flat_map<int32, bool>();
-	auto updates = other;
-	auto &list = updates.v;
-	const auto discardUpdate = [&](const MTPUpdate &entry) {
-		if (entry.type() == mtpc_updateNewEncryptedMessage
-			|| entry.type() == mtpc_updateEncryptedChatTyping
-			|| entry.type() == mtpc_updateEncryptedMessagesRead) {
-			encrypted.push_back(entry);
-			return true;
-		} else if (entry.type() != mtpc_updateEncryption) {
-			return false;
-		}
-		const auto &chat = entry.c_updateEncryption().vchat();
-		if (chat.type() != mtpc_encryptedChatDiscarded) {
-			encrypted.push_back(entry);
-			return true;
-		}
-		const auto &discard = chat.c_encryptedChatDiscarded();
-		discards[discard.vid().v] |= discard.is_history_deleted();
-		return true;
-	};
-	list.erase(std::remove_if(
-		list.begin(), list.end(), discardUpdate), list.end());
-	feedUpdateVector(updates, SkipUpdatePolicy::SkipMessageIds);
+	feedUpdateVector(other, SkipUpdatePolicy::SkipMessageIds);
 	// WHY: applying before the messages spares them a topic request, but
 	// older service edits and other_updates then overwrite the entries,
 	// which hold the current state, so they are applied again on top.
 	Data::ApplyResponseTopics(&session().data(), topics, msgs.v);
-	return discards;
 }
 
 void Updates::differenceFail(const MTP::Error &error) {
@@ -911,6 +937,9 @@ void Updates::getDifference() {
 
 	if (requestingDifference()) {
 		return;
+	} else if (_applyingSnapshot) {
+		_updatesAfterSnapshot = true;
+		return;
 	}
 
 	_bySeqUpdates.clear();
@@ -933,30 +962,7 @@ void Updates::getDifference() {
 		MTP_int((secretChatsQts >= 0) ? secretChatsQts : _updatesQts),
 		MTPint() // qts_limit
 	)).done([=](const MTPupdates_Difference &result) {
-		auto bytes = size_t(0);
-		const auto measure = [&](const auto &d) {
-			for (const auto &message : d.vnew_encrypted_messages().v) {
-				bytes += message.match([](const auto &data) {
-					return size_t(data.vbytes().v.size()) + 128;
-				});
-			}
-		};
-		if (result.type() == mtpc_updates_differenceSlice) {
-			measure(result.c_updates_differenceSlice());
-		} else if (result.type() == mtpc_updates_difference) {
-			measure(result.c_updates_difference());
-		}
-		const auto observed = base::unixtime::now();
-		auto task = processDifference(result, observed, recovery);
-		if (!session().secretChats().postDifference(
-				[task = std::move(task)]() mutable {
-					return std::move(task);
-				},
-				bytes)) {
-			failDifferenceStartTimerFor(nullptr);
-		} else {
-			_applyingSnapshot = true;
-		}
+		processDifference(result, base::unixtime::now(), recovery);
 	}).fail([=](const MTP::Error &error) {
 		differenceFail(error);
 	}).send();
@@ -1143,13 +1149,7 @@ void Updates::requestState() {
 	const auto repeated = base::take(_stateRefused);
 	api().request(MTPupdates_GetState(
 	)).done([=](const MTPupdates_State &result) {
-		if (!session().secretChats().postDifference(
-				[=] { return stateDone(result); },
-				sizeof(result))) {
-			failDifferenceStartTimerFor(nullptr);
-		} else {
-			_applyingSnapshot = true;
-		}
+		stateReceived(result);
 	}).fail([=] {
 		_stateRefused = true;
 		if (!repeated && _repeatStartPending && !simRestricted()) {
