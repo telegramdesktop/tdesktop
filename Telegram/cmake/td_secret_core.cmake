@@ -35,6 +35,7 @@ set(td_secret_core_sources
     secret_chats/secret_chats_seq_no.h
     secret_chats/secret_chats_store.cpp
     secret_chats/secret_chats_store.h
+    secret_chats/secret_chats_task.h
     secret_chats/secret_chats_tl_view.h
     secret_chats/secret_chats_ttl_core.cpp
     secret_chats/secret_chats_ttl_core.h
