@@ -212,7 +212,6 @@ SecretChats::Task<bool> SecretChatCaches::open(
 			slot->path,
 			create);
 		if (ready == Files::Result::Failed || slot->invalid) {
-			slot->present = false;
 			co_return false;
 		}
 		auto settings = Database::Settings();
@@ -243,7 +242,7 @@ SecretChats::Task<bool> SecretChatCaches::open(
 				done = std::move(done)
 			](Error error) mutable {
 				*opened = (error.type == Error::Type::None);
-				if (!marker.isEmpty()) {
+				if (*opened && !marker.isEmpty()) {
 					QFile::remove(marker);
 				}
 				done();
@@ -252,7 +251,6 @@ SecretChats::Task<bool> SecretChatCaches::open(
 		if (!*opened) {
 			slot->lifetime.destroy();
 			slot->database.reset();
-			slot->present = false;
 			co_return false;
 		}
 		slot->present = true;
