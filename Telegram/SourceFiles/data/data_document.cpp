@@ -1580,7 +1580,10 @@ void DocumentData::handleLoaderUpdates() {
 		[=] { _owner->documentLoadProgress(this); },
 		[=](FileLoader::Error error) {
 		using FailureReason = FileLoader::FailureReason;
-		if (error.started && _loader && mediaAccessible()) {
+		const auto background = isSecretFile()
+			&& _loader
+			&& _loader->autoLoading();
+		if (!background && error.started && _loader && mediaAccessible()) {
 			const auto origin = _loader->fileOrigin();
 			const auto failedFileName = _loader->fileName();
 			const auto retry = [=] {
@@ -1593,7 +1596,8 @@ void DocumentData::handleLoaderUpdates() {
 				tr::lng_download_finish_failed(),
 				crl::guard(&session(), retry)
 			}));
-		} else if (error.failureReason == FailureReason::FileWriteFailure) {
+		} else if (!background
+			&& error.failureReason == FailureReason::FileWriteFailure) {
 			if (!Core::App().settings().downloadPath().isEmpty()) {
 				InvokeQueued(qApp, [] {
 					static auto box = base::weak_qptr<Ui::GenericBox>();
