@@ -555,16 +555,20 @@ void Updates::stateDone(const MTPupdates_State &state) {
 
 	session().api().requestDialogs();
 
-	// A dropped message that the state covers is never fetched again.
+	// A dropped message would wait for a later gap or never be fetched again.
 	if (const auto dropped = base::take(_droppedBeforeState)) {
 		const auto owner = &session().data();
 		for (const auto &[peerId, pts] : *dropped) {
-			const auto history = (pts <= d.vpts().v)
-				? owner->historyLoaded(peerId)
-				: nullptr;
-			if (history
-				&& history->inChatList()
-				&& history->peer->isLoaded()) {
+			const auto history = owner->historyLoaded(peerId);
+			if (!history
+				|| !history->inChatList()
+				|| !history->peer->isLoaded()) {
+				continue;
+			} else if (const auto channel = history->peer->asChannel()) {
+				if (channel->pts() < pts) {
+					getChannelDifference(channel);
+				}
+			} else if (pts <= d.vpts().v) {
 				owner->histories().requestDialogEntry(history);
 			}
 		}
@@ -1091,12 +1095,15 @@ void Updates::rememberDroppedMessages(const MTPUpdates &updates) {
 	}, [](const auto &) {
 	});
 	ForEachUpdate(updates, [&](const MTPUpdate &update) {
-		update.match([&](const MTPDupdateNewMessage &data) {
-			const auto &message = data.vmessage();
-			if (message.type() != mtpc_messageEmpty) {
-				remember(PeerFromMessage(message), data.vpts());
+		update.match([&](const auto &data) {
+			using Data = decltype(data);
+			if constexpr (MTPDupdateNewMessage::Is<Data>()
+				|| MTPDupdateNewChannelMessage::Is<Data>()) {
+				const auto &message = data.vmessage();
+				if (message.type() != mtpc_messageEmpty) {
+					remember(PeerFromMessage(message), data.vpts());
+				}
 			}
-		}, [](const auto &) {
 		});
 	});
 }
