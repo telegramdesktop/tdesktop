@@ -80,7 +80,8 @@ public:
 
 	void showPreview(
 		std::shared_ptr<Ui::DynamicImage> silent,
-		std::shared_ptr<Ui::DynamicImage> sounded);
+		std::shared_ptr<Ui::DynamicImage> sounded,
+		Fn<float64()> progress);
 
 	using Update = Media::Capture::Update;
 	using Error = Media::Capture::Error;
@@ -90,6 +91,7 @@ private:
 	class Private;
 	struct PreviewFrame {
 		QImage image;
+		float64 progress = 0.;
 		bool silent = false;
 	};
 
@@ -119,6 +121,7 @@ private:
 
 	std::shared_ptr<Ui::DynamicImage> _silentPreview;
 	std::shared_ptr<Ui::DynamicImage> _soundedPreview;
+	Fn<float64()> _previewProgress;
 	Ui::Animations::Simple _fadePreviewAnimation;
 	PreviewFrame _cachedPreviewFrame;
 

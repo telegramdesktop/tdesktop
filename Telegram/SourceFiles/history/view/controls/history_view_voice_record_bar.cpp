@@ -799,6 +799,7 @@ public:
 
 	void playPause();
 	[[nodiscard]] std::shared_ptr<Ui::DynamicImage> videoPreview();
+	[[nodiscard]] Fn<float64()> videoProgress() const;
 
 	[[nodiscard]] rpl::lifetime &lifetime();
 
@@ -1391,13 +1392,18 @@ void ListenWrap::initPlayProgress() {
 
 	instance()->updatedNotifier(
 	) | rpl::on_next([=](const State &state) {
-		if (*trimPlaybackSeekInProgress || _trimPreview->frozen) {
-			return;
-		}
-		if (!isInPlayer(state)) {
+		if (*trimPlaybackSeekInProgress || !isInPlayer(state)) {
 			return;
 		} else if (!_isShowAnimation && (_showProgress.current() < 1.)) {
 			return;
+		} else if (_trimPreview->frozen) {
+			if (!ShowPauseIcon(state.state)) {
+				return;
+			}
+			_trimLoopTimer.cancel();
+			_trimPreview->frozen = false;
+			_trimPreview->frame = {};
+			_videoRepaints.fire({});
 		}
 		const auto [leftBoundary, rightBoundary] = selectedTrimBoundaries();
 		const auto playbackTrimmed = canTrim()
@@ -1522,6 +1528,8 @@ void ListenWrap::initPlayProgress() {
 					instance()->finishSeeking(voice, progress);
 					*dragMode = DragMode::None;
 					updateCursor(pos);
+				} else if (_video) {
+					_videoRepaints.fire({});
 				}
 			}
 			return;
@@ -1902,7 +1910,6 @@ bool ListenWrap::applyTrimBeforeSend() {
 			_waveformFgRect = computeWaveformRect(_waveformBgFinalCenterRect);
 			updateTrimGeometry();
 			updateControlGeometry();
-			_playProgress = anim::value();
 			_parent->update();
 		}
 		return true;
@@ -2020,12 +2027,6 @@ void ListenWrap::startSendAnimation() {
 }
 
 void ListenWrap::playPause() {
-	if (_video) {
-		_trimLoopTimer.cancel();
-		_trimPreview->frozen = false;
-		_trimPreview->frame = {};
-		_videoRepaints.fire({});
-	}
 	::Media::Player::instance()->playPause({ _document, FullMsgId() });
 }
 
@@ -2067,6 +2068,19 @@ std::shared_ptr<Ui::DynamicImage> ListenWrap::videoPreview() {
 		_document,
 		_videoRepaints.events(),
 		_trimPreview);
+}
+
+Fn<float64()> ListenWrap::videoProgress() const {
+	return crl::guard(this, [=] {
+		if (_trimPreview->frozen) {
+			return 0.;
+		}
+		const auto [left, right] = selectedTrimBoundaries();
+		return std::clamp(
+			(_playProgress.to() - left) / (right - left),
+			0.,
+			1.);
+	});
 }
 
 rpl::lifetime &ListenWrap::lifetime() {
@@ -3547,7 +3561,8 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 						std::make_shared<SilentPreview>(
 							_data.content,
 							recorder->previewSize()),
-						_listen->videoPreview());
+						_listen->videoPreview(),
+						_listen->videoProgress());
 				});
 			});
 			instance()->pause(true);

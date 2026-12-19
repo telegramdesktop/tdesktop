@@ -49,6 +49,8 @@ constexpr auto kOverlayOpacity = 0.1;
 constexpr auto kOverlayOpaque = 1. - kOverlayOpacity;
 constexpr auto kOverlayUVOpaque = 128 * kOverlayOpaque;
 constexpr auto kTextOpaque = 100;
+constexpr auto kPreviewProgressSpan = arc::kFullLength / 10;
+constexpr auto kPreviewProgressTrackOpacity = 0.2;
 
 using namespace FFmpeg;
 
@@ -167,6 +169,22 @@ using PrecomputedLogo = std::array<std::array<float, kLogoSize>, kLogoSize>;
 		}
 	}
 	return precomputedLogos;
+}
+
+void PaintProgressArc(
+		QPainter &p,
+		QRect inner,
+		int stroke,
+		int from,
+		int length) {
+	auto hq = PainterHighQualityEnabler(p);
+	p.setPen(QPen(Qt::white, stroke, Qt::SolidLine, Qt::RoundCap));
+	p.setBrush(Qt::NoBrush);
+	const auto add = stroke * 3 / 2.;
+	p.drawArc(
+		QRectF(inner).marginsAdded({ add, add, add, add }),
+		from,
+		length);
 }
 
 [[nodiscard]] RoundVideoResult CutRoundVideo(
@@ -1435,19 +1453,13 @@ void RoundVideoRecorder::setup() {
 			}
 			p.drawImage(inner, _framePrepared);
 
-			auto hq = PainterHighQualityEnabler(p);
-			p.setPen(QPen(
-				Qt::white,
-				_progressStroke,
-				Qt::SolidLine,
-				Qt::RoundCap));
-			p.setBrush(Qt::NoBrush);
-			const auto add = _progressStroke * 3 / 2.;
 			const auto full = arc::kFullLength;
 			const auto length = int(base::SafeRound(
 				_progressShown.current() * full));
-			p.drawArc(
-				QRectF(inner).marginsAdded({ add, add, add, add }),
+			PaintProgressArc(
+				p,
+				inner,
+				_progressStroke,
 				(full / 4) - length,
 				length);
 		}
@@ -1473,6 +1485,15 @@ void RoundVideoRecorder::setup() {
 				auto hq = PainterHighQualityEnabler(p);
 				p.drawEllipse(iconRect);
 				st::historyVideoMessageMute.paintInCenter(p, iconRect);
+			}
+			const auto span = kPreviewProgressSpan;
+			const auto from = 3 * arc::kQuarterLength - span / 2;
+			p.setOpacity(preview * kPreviewProgressTrackOpacity);
+			PaintProgressArc(p, inner, _progressStroke, from, span);
+			const auto filled = int(base::SafeRound(frame.progress * span));
+			if (filled > 0) {
+				p.setOpacity(preview);
+				PaintProgressArc(p, inner, _progressStroke, from, filled);
 			}
 		}
 	}, raw->lifetime());
@@ -1530,8 +1551,10 @@ auto RoundVideoRecorder::lookupPreviewFrame() const -> PreviewFrame {
 		? _soundedPreview->image(_side)
 		: QImage();
 	const auto silent = (_silentPreview && sounded.isNull());
+	const auto progress = sounded.isNull() ? 0. : _previewProgress();
 	return {
 		.image = silent ? _silentPreview->image(_side) : std::move(sounded),
+		.progress = progress,
 		.silent = silent,
 	};
 }
@@ -1568,9 +1591,11 @@ void RoundVideoRecorder::cut(
 
 void RoundVideoRecorder::showPreview(
 		std::shared_ptr<Ui::DynamicImage> silent,
-		std::shared_ptr<Ui::DynamicImage> sounded) {
+		std::shared_ptr<Ui::DynamicImage> sounded,
+		Fn<float64()> progress) {
 	_silentPreview = std::move(silent);
 	_soundedPreview = std::move(sounded);
+	_previewProgress = std::move(progress);
 	_silentPreview->subscribeToUpdates(updater());
 	_soundedPreview->subscribeToUpdates(updater());
 	_fadePreviewAnimation.start(updater(), 0., 1., kFadeDuration);
@@ -1586,6 +1611,7 @@ void RoundVideoRecorder::resume(RoundVideoPartial partial) {
 	});
 	_paused = false;
 	_cachedPreviewFrame = lookupPreviewFrame();
+	_previewProgress = nullptr;
 	if (const auto preview = base::take(_silentPreview)) {
 		preview->subscribeToUpdates(nullptr);
 	}
