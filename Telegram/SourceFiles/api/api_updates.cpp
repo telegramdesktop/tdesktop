@@ -1663,7 +1663,13 @@ void Updates::applyUpdates(
 		session().data().processChats(d.vchats());
 		feedUpdateVector(d.vupdates());
 
-		setState(0, d.vdate().v, _updatesQts, d.vseq().v);
+		// Only updates with seq move the date getDifference continues from.
+		if (const auto seq = d.vseq().v) {
+			const auto date = requestingDifference()
+				? _updatesDate
+				: d.vdate().v;
+			setState(0, date, _updatesQts, seq);
+		}
 	} break;
 
 	case mtpc_updatesCombined: {
@@ -1683,14 +1689,17 @@ void Updates::applyUpdates(
 		session().data().processChats(d.vchats());
 		feedUpdateVector(d.vupdates());
 
-		setState(0, d.vdate().v, _updatesQts, d.vseq().v);
+		if (const auto seq = d.vseq().v) {
+			const auto date = requestingDifference()
+				? _updatesDate
+				: d.vdate().v;
+			setState(0, date, _updatesQts, seq);
+		}
 	} break;
 
 	case mtpc_updateShort: {
 		const auto &d = updates.c_updateShort();
 		feedUpdate(d.vupdate());
-
-		setState(0, d.vdate().v, _updatesQts, _updatesSeq);
 	} break;
 
 	case mtpc_updateShortMessage: {
@@ -1702,10 +1711,7 @@ void Updates::applyUpdates(
 			return getDifference();
 		}
 		_session->data().fillMessagePeers(d);
-		if (updateAndApply(d.vpts().v, d.vpts_count().v, updates)) {
-			// Update date as well.
-			setState(0, d.vdate().v, _updatesQts, _updatesSeq);
-		}
+		updateAndApply(d.vpts().v, d.vpts_count().v, updates);
 	} break;
 
 	case mtpc_updateShortChatMessage: {
@@ -1717,10 +1723,7 @@ void Updates::applyUpdates(
 			return getDifference();
 		}
 		_session->data().fillMessagePeers(d);
-		if (updateAndApply(d.vpts().v, d.vpts_count().v, updates)) {
-			// Update date as well.
-			setState(0, d.vdate().v, _updatesQts, _updatesSeq);
-		}
+		updateAndApply(d.vpts().v, d.vpts_count().v, updates);
 	} break;
 
 	case mtpc_updateShortSentMessage: {
@@ -1751,10 +1754,7 @@ void Updates::applyUpdates(
 			}
 		}
 
-		if (updateAndApply(d.vpts().v, d.vpts_count().v, updates)) {
-			// Update date as well.
-			setState(0, d.vdate().v, _updatesQts, _updatesSeq);
-		}
+		updateAndApply(d.vpts().v, d.vpts_count().v, updates);
 	} break;
 
 	case mtpc_updatesTooLong: {
