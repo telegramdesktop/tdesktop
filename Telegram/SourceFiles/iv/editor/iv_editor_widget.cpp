@@ -3595,6 +3595,14 @@ void Widget::editButtonFromToolbar() {
 	auto request = ButtonEditRequest();
 	request.allowSeparateLine
 		= _state->activeSurfaceAllowsSeparateLineFormula();
+	if (hasFieldTextSpanSelection()) {
+		const auto cursor = _field->textCursor();
+		auto selected = _field->getTextWithTagsPart(
+			cursor.selectionStart(),
+			cursor.selectionEnd());
+		request.data.label = Markdown::NormalizeRichButtonLabel(
+			ConvertEditorTagsToRichText(std::move(selected)));
+	}
 	showButtonEditBox(std::move(request));
 }
 
