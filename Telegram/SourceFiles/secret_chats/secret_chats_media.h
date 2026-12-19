@@ -32,6 +32,7 @@ struct HistoryRecord;
 	bool progressive);
 
 struct MaterializedMedia {
+	std::optional<MTPMessageMedia> location;
 	PhotoData *photo = nullptr;
 	DocumentData *document = nullptr;
 	QString caption;

@@ -23,6 +23,8 @@ class DynamicImage;
 
 namespace HistoryView {
 
+class LocationPlaceholder;
+
 class Location : public Media {
 public:
 	Location(
@@ -42,6 +44,9 @@ public:
 
 	void draw(QPainter &p, const PaintContext &context) const override;
 	TextState textState(QPoint point, StateRequest request) const override;
+	void clickHandlerPressedChanged(
+		const ClickHandlerPtr &handler,
+		bool pressed) override;
 
 	[[nodiscard]] TextSelection adjustSelection(
 		TextSelection selection,
@@ -131,6 +136,9 @@ private:
 	int _thumbnailHeight = 0;
 	mutable QImage _imageCache;
 	mutable Ui::BubbleRounding _imageCacheRounding;
+	std::unique_ptr<LocationPlaceholder> _placeholder;
+	mutable QPoint _lastPoint;
+	rpl::lifetime _previewLifetime;
 
 };
 

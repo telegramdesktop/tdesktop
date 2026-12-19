@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "history/history_location_manager.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "settings/settings_builder.h"
@@ -52,6 +53,21 @@ void BuildSecretChatsOptions(SectionBuilder &builder) {
 			authorizations->toggleSecretChatsDisabledHere(!value);
 		}, acceptSecretChats->lifetime());
 	}
+	builder.addButton({
+		.id = u"secret_chats/map_previews"_q,
+		.title = tr::lng_settings_secret_map_previews(),
+		.st = &st::settingsButtonNoIcon,
+		.label = Core::App().settings().secretMapPreviewsValue(
+		) | rpl::map([](bool enabled) {
+			return enabled
+				? tr::lng_settings_cloud_password_on(tr::now)
+				: tr::lng_settings_cloud_password_off(tr::now);
+		}),
+		.onClick = [controller = builder.controller()] {
+			ChooseSecretMapPreviews(controller);
+		},
+		.keywords = { u"secret"_q, u"map"_q, u"location"_q },
+	});
 	const auto linkPreviews = builder.addButton(
 		{
 			.id = u"secret_chats/link_previews"_q,

@@ -952,6 +952,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_settings_accept_secret_chats" = "Accept secret chats on this device";
 "lng_settings_accept_secret_chats_failed" = "Couldn’t update the setting for incoming secret chats. Please try again.";
 "lng_settings_secret_chats" = "Secret chats";
+"lng_settings_secret_map_previews" = "Map previews";
+"lng_secret_map_ask" = "Show map previews in secret chats? Telegram will receive the coordinates of locations shown in all your secret chats on this device.";
+"lng_secret_map_open" = "Open in Maps";
 "lng_settings_secret_link_previews" = "Link previews";
 "lng_secret_history_deletion_failed" = "Telegram couldn’t delete this history. Please try again.";
 "lng_secret_deletion_not_saved" = "Deletion could not be saved yet. Keep Telegram open to retry.";

@@ -318,6 +318,12 @@ HistoryItem *Chat::createMaterializedMediaItem(const HistoryRecord &record) {
 		captionText,
 		RecordEntities(&session(), record, captionText),
 	};
+	if (materialized && materialized->location) {
+		return history->makeMessage(
+			std::move(fields),
+			caption,
+			*materialized->location).get();
+	}
 	const auto missing = !materialized
 		|| (!materialized->document && !materialized->photo);
 	return missing

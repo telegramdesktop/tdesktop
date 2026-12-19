@@ -9,6 +9,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/data_location.h"
 
+namespace Window {
+class SessionController;
+} // namespace Window
+
+void ChooseSecretMapPreviews(not_null<Window::SessionController*> controller);
+
 class LocationClickHandler : public ClickHandler {
 public:
 	LocationClickHandler(const Data::LocationPoint &point)

@@ -1353,6 +1353,8 @@ PRIVATE
     history/view/media/history_view_large_emoji.h
     history/view/media/history_view_location.cpp
     history/view/media/history_view_location.h
+    history/view/media/history_view_location_placeholder.cpp
+    history/view/media/history_view_location_placeholder.h
     history/view/media/history_view_media.cpp
     history/view/media/history_view_media.h
     history/view/media/history_view_media_common.cpp

@@ -8,9 +8,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_location.h"
 
 #include "base/unixtime.h"
+#include "core/application.h"
+#include "core/core_settings.h"
 #include "data/data_cloud_file.h"
 #include "data/data_file_origin.h"
 #include "data/data_session.h"
+#include "history/view/media/history_view_location_placeholder.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_element.h"
 #include "history/view/history_view_message.h"
@@ -142,6 +145,24 @@ Location::Location(
 , _title(st::msgMinWidth)
 , _description(st::msgMinWidth)
 , _link(std::make_shared<LocationClickHandler>(point)) {
+	if (peerIsSecretChat(parent->data()->fullId().peer)) {
+		if (!Core::App().settings().secretMapPreviews()) {
+			_placeholder = std::make_unique<LocationPlaceholder>(parent);
+		}
+		Core::App().settings().secretMapPreviewsValue(
+		) | rpl::skip(1) | rpl::on_next([=](bool enabled) {
+			if (enabled) {
+				_placeholder = nullptr;
+			} else {
+				_placeholder = std::make_unique<LocationPlaceholder>(_parent);
+				_media = nullptr;
+				_imageCache = QImage();
+				_parent->checkHeavyPart();
+			}
+			history()->owner().requestViewResize(_parent);
+			_parent->repaint();
+		}, _previewLifetime);
+	}
 	if (!title.isEmpty()) {
 		_title.setText(
 			st::webPageTitleStyle,
@@ -358,6 +379,9 @@ QSize Location::countCurrentSize(int newWidth) {
 			std::min(newWidth, st::maxMediaSize));
 	accumulate_max(newWidth, minWidth);
 	accumulate_max(newHeight, st::minPhotoSize);
+	if (_placeholder) {
+		accumulate_max(newHeight, _placeholder->minHeight(hasTextForCopy()));
+	}
 	_thumbnailHeight = newHeight;
 	if (_live) {
 		_live->thumbnailHeight = newHeight;
@@ -464,8 +488,10 @@ void Location::draw(QPainter &p, const PaintContext &context) const {
 		fillImageShadow(p, rthumb, rounding, context);
 	}
 
-	ensureMediaCreated();
-	validateImageCache(rthumb.size(), rounding);
+	if (!_placeholder) {
+		ensureMediaCreated();
+		validateImageCache(rthumb.size(), rounding);
+	}
 	const auto mediaEditor = (_parent->context() == Context::MediaEditor);
 	const auto paintPrevious = !mediaEditor
 		&& _live
@@ -480,7 +506,9 @@ void Location::draw(QPainter &p, const PaintContext &context) const {
 			}
 		}
 	}
-	if (!_imageCache.isNull() && opacity > 0.) {
+	if (_placeholder) {
+		_placeholder->paint(p, rthumb, rounding, *st, hasText);
+	} else if (!_imageCache.isNull() && opacity > 0.) {
 		p.drawImage(rthumb.topLeft(), _imageCache);
 		if (opacity < 1.) {
 			p.setOpacity(1.);
@@ -563,7 +591,7 @@ void Location::draw(QPainter &p, const PaintContext &context) const {
 				userpicSize,
 				userpicSize),
 			userpicImage);
-	} else {
+	} else if (!_placeholder) {
 		const auto paintMarker = [&](const style::icon &icon) {
 			icon.paint(
 				p,
@@ -724,7 +752,16 @@ void Location::validateImageCache(
 	cacheRounding = rounding;
 }
 
+void Location::clickHandlerPressedChanged(
+		const ClickHandlerPtr &handler,
+		bool pressed) {
+	if (_placeholder && handler == _link) {
+		_placeholder->pressedChanged(_lastPoint, pressed);
+	}
+}
+
 TextState Location::textState(QPoint point, StateRequest request) const {
+	_lastPoint = point;
 	auto result = TextState(_parent);
 	auto symbolAdd = 0;
 

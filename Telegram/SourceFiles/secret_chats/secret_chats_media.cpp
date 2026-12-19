@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/stickers/data_stickers_set.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
+#include "data/data_location.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
 #include "main/main_session.h"
@@ -300,6 +301,35 @@ std::optional<MaterializedMedia> MaterializeMedia(
 	const auto media = ParseMedia(record.mediaTl, &reference);
 	if (!media) {
 		return std::nullopt;
+	}
+	if (media->type() == SecretApi::mtpc_decryptedMessageMediaGeoPoint) {
+		const auto &data = media->c_decryptedMessageMediaGeoPoint();
+		const auto point = Data::LocationPoint::FromCoordinates(
+			data.vlat().v,
+			data.vlong().v);
+		if (!point) {
+			return std::nullopt;
+		}
+		return MaterializedMedia{
+			.location = MTP_messageMediaGeo(point->toMTP()),
+		};
+	} else if (media->type() == SecretApi::mtpc_decryptedMessageMediaVenue) {
+		const auto &data = media->c_decryptedMessageMediaVenue();
+		const auto point = Data::LocationPoint::FromCoordinates(
+			data.vlat().v,
+			data.vlong().v);
+		if (!point) {
+			return std::nullopt;
+		}
+		return MaterializedMedia{
+			.location = MTP_messageMediaVenue(
+				point->toMTP(),
+				data.vtitle(),
+				data.vaddress(),
+				data.vprovider(),
+				data.vvenue_id(),
+				MTP_string()),
+		};
 	}
 	const auto fields = ReadFileFields(*media);
 	if (!fields) {
