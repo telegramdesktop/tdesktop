@@ -960,6 +960,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_secret_deletion_not_saved" = "Deletion could not be saved yet. Keep Telegram open to retry.";
 "lng_secret_forward_chat" = "Secret Chat";
 "lng_secret_forward_unavailable" = "Some of these messages can’t be forwarded to a secret chat.";
+"lng_secret_forward_started" = "Forwarding messages…";
 "lng_secret_forward_failed" = "Couldn’t send all messages to the secret chat. Check the chat before retrying.";
 "lng_secret_message_not_saved" = "This message couldn’t be saved on this device. Try sending it again.";
 "lng_secret_send_retry" = "Try Again";

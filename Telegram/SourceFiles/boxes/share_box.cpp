@@ -2259,6 +2259,13 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 		const auto donePhraseArgs = CreateForwardedMessagePhraseArgs(
 			result,
 			msgIds);
+		const auto background = hasSecret
+			&& ranges::any_of(items, [](not_null<HistoryItem*> item) {
+				const auto media = item->media();
+				return media
+					&& !media->webpage()
+					&& (media->photo() || media->document());
+			});
 		const auto showRecentForwardsToSelf = result.size() == 1
 			&& result.front()->peer()->isSelf()
 			&& history->session().premium();
@@ -2272,7 +2279,7 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 				if (!hasSecret) {
 					show->hideLayer();
 				}
-				if (!state->failed) {
+				if (!state->failed && !background) {
 					ShowForwardedMessageToast(
 						show,
 						&history->session(),
@@ -2447,6 +2454,9 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 		}
 		if (hasSecret && show->valid()) {
 			show->hideLayer();
+			if (background && !state->failed) {
+				show->showToast(tr::lng_secret_forward_started(tr::now));
+			}
 		}
 		finish(true);
 	};
