@@ -6535,14 +6535,13 @@ void ListWidget::refreshAttachmentsAtIndex(int index) {
 	const auto from = [&] {
 		if (_bubblelessIncoming) {
 			return refreshPlainRunStart(index);
-		} else if (index > 0) {
-			for (auto i = index - 1; i != 0; --i) {
-				if (!_items[i]->isHidden()) {
-					return i;
-				}
+		}
+		for (auto i = index; i != 0;) {
+			if (!_items[--i]->isHidden()) {
+				return i;
 			}
 		}
-		return index;
+		return refreshFirstShown();
 	}();
 	const auto till = [&] {
 		const auto count = int(_items.size());
