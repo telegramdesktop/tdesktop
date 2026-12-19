@@ -110,27 +110,13 @@ void Retry(not_null<Window::SessionController*> controller) {
 
 void ShowLockedBox(not_null<Window::SessionController*> controller) {
 	const auto &local = controller->session().local();
-	if (local.secretChatDatabaseVersionUnsupported()) {
-		const auto weak = base::make_weak(controller);
-		controller->show(
-			Ui::MakeConfirmBox({
-				.text = tr::lng_secret_chats_locked_version(),
-				.confirmed = [weak](Fn<void()> close) {
-					close();
-					if (const auto strong = weak.get()) {
-						ConfirmReset(strong);
-					}
-				},
-				.confirmText = tr::lng_secret_chats_reset(),
-				.cancelText = tr::lng_close(),
-				.title = tr::lng_secret_chats_locked_title(),
-			}));
-		return;
-	}
+	const auto canReset = local.secretChatDatabaseVersionUnsupported();
 	const auto weak = base::make_weak(controller);
 	const auto box = controller->show(
 		Ui::MakeConfirmBox({
-			.text = tr::lng_secret_chats_locked_about(),
+			.text = canReset
+				? tr::lng_secret_chats_locked_version()
+				: tr::lng_secret_chats_locked_about(),
 			.confirmed = [weak](Fn<void()> close) {
 				close();
 				if (const auto strong = weak.get()) {
@@ -141,6 +127,19 @@ void ShowLockedBox(not_null<Window::SessionController*> controller) {
 			.cancelText = tr::lng_close(),
 			.title = tr::lng_secret_chats_locked_title(),
 		}));
+	if (canReset && box) {
+		box->addLeftButton(
+			tr::lng_secret_chats_reset(),
+			[=] {
+			if (box && weak) {
+				box->closeBox();
+				if (weak) {
+					ConfirmReset(weak.get());
+				}
+			}
+		},
+			st::attentionBoxButton);
+	}
 	if (box) {
 		controller->session().secretChats().unlocked(
 		) | rpl::on_next([=] {
