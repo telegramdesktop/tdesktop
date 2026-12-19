@@ -114,14 +114,17 @@ void RecentPeers::refreshStatuses() {
 QByteArray RecentPeers::serialize() const {
 	_session->local().readSearchSuggestions();
 
-	if (_list.empty()) {
-		return {};
-	}
-	auto size = 2 * sizeof(quint32); // AppVersion, count
-	const auto count = std::min(int(_list.size()), kLimit);
-	auto &&list = _list | ranges::views::take(count);
+	auto list = _list | ranges::views::filter([](const auto &peer) {
+		return !peer->isSecretChat();
+	}) | ranges::views::take(kLimit);
+	auto size = 2 * sizeof(quint32);
+	auto count = 0;
 	for (const auto &peer : list) {
 		size += Serialize::peerSize(peer);
+		++count;
+	}
+	if (!count) {
+		return {};
 	}
 	auto stream = Serialize::ByteArrayWriter(size);
 	stream
@@ -154,11 +157,15 @@ void RecentPeers::applyLocal(QByteArray serialized) {
 	_list.reserve(count);
 	for (auto i = 0; i != int(count); ++i) {
 		const auto streamPosition = stream.underlying().device()->pos();
+		auto skipped = false;
 		const auto peer = Serialize::readPeer(
 			_session,
 			streamAppVersion,
-			stream);
-		if (stream.ok() && peer) {
+			stream,
+			&skipped);
+		if (stream.ok() && skipped) {
+			continue;
+		} else if (stream.ok() && peer) {
 			_list.push_back(peer);
 		} else {
 			_list.clear();

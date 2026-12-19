@@ -521,10 +521,15 @@ void ApiWrap::savePinnedOrder(Data::Folder *folder) {
 	};
 	auto peers = QVector<MTPInputDialogPeer>();
 	peers.reserve(order.size());
-	ranges::transform(
-		order,
-		ranges::back_inserter(peers),
-		input);
+	for (const auto &key : order) {
+		const auto history = key.history();
+		if (!history || !history->peer->isSecretChat()) {
+			peers.push_back(input(key));
+		}
+	}
+	if (peers.empty() && !order.empty()) {
+		return;
+	}
 	request(MTPmessages_ReorderPinnedDialogs(
 		MTP_flags(MTPmessages_ReorderPinnedDialogs::Flag::f_force),
 		MTP_int(folder ? folder->id() : 0),
@@ -805,6 +810,12 @@ void ApiWrap::requestMessageData(
 		PeerData *peer,
 		MsgId msgId,
 		Fn<void()> done) {
+	if (peer && peer->isSecretChat()) {
+		if (done) {
+			crl::on_main(_session, std::move(done));
+		}
+		return;
+	}
 	auto &requests = (peer && peer->isChannel())
 		? _channelMessageDataRequests[peer->asChannel()][msgId]
 		: _messageDataRequests[msgId];

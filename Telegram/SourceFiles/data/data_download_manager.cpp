@@ -842,7 +842,9 @@ void DownloadManager::resolve(
 		if (!info.exists() || info.size() != id.size) {
 			// Mark as deleted.
 			id.path = QString();
-		} else if (!owner.message(id.itemId) && IsServerMsgId(msgId)) {
+		} else if (!peerIsSecretChat(id.itemId.peer)
+			&& !owner.message(id.itemId)
+			&& IsServerMsgId(msgId)) {
 			const auto groupByPeer = peerIsChannel(id.itemId.peer)
 				? id.itemId.peer
 				: session->userPeerId();

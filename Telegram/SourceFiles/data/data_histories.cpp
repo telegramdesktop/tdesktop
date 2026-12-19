@@ -576,6 +576,9 @@ void Histories::changeDialogUnreadMark(
 		return;
 	}
 	history->setUnreadMark(unread);
+	if (history->peer->isSecretChat()) {
+		return;
+	}
 
 	using Flag = MTPmessages_MarkDialogUnread::Flag;
 	session().api().request(MTPmessages_MarkDialogUnread(

@@ -178,7 +178,8 @@ void writePeer(QDataStream &stream, not_null<PeerData*> peer) {
 PeerData *readPeer(
 		not_null<Main::Session*> session,
 		int streamAppVersion,
-		QDataStream &stream) {
+		QDataStream &stream,
+		bool *skippedSecret) {
 	quint64 peerIdSerialized = 0, versionTag = 0, photoId = 0;
 	qint32 version = 0, photoHasVideo = 0;
 	stream >> peerIdSerialized >> versionTag;
@@ -199,6 +200,13 @@ PeerData *readPeer(
 	}
 	if (version > 0) {
 		stream >> photoHasVideo;
+	}
+
+	if (peerIsSecretChat(peerId)) {
+		if (skippedSecret) {
+			*skippedSecret = true;
+		}
+		return nullptr;
 	}
 
 	const auto selfId = session->userPeerId();
