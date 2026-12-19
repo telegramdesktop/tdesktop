@@ -52,6 +52,7 @@ struct State final {
 	rpl::lifetime rebuildLifetime;
 	rpl::lifetime titleIconsLifetime;
 	rpl::lifetime reorderLifetime;
+	std::vector<FilterId> unreadFilterIds;
 	rpl::event_stream<> titleIconResolved;
 	base::unique_qptr<Ui::PopupMenu> menu;
 
@@ -232,10 +233,14 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 	const auto reassignUnreadValue = [=] {
 		state->reorderLifetime.destroy();
 		const auto &list = session->data().chatsFilters().list();
+		state->unreadFilterIds.clear();
+		state->unreadFilterIds.reserve(list.size());
 		auto includeMuted = Data::IncludeMutedCounterFoldersValue();
 		for (auto i = 0; i < list.size(); i++) {
+			const auto id = list[i].id();
+			state->unreadFilterIds.push_back(id);
 			rpl::combine(
-				Data::UnreadStateValue(session, list[i].id()),
+				Data::UnreadStateValue(session, id),
 				rpl::duplicate(includeMuted)
 			) | rpl::on_next([=](
 					const Dialogs::UnreadState &state,
@@ -453,7 +458,13 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 				premiumFrom,
 				std::max(1, int(list.size()) - maxLimit));
 		}
-		if (!sectionsChanged) {
+		const auto orderChanged = trackActiveFilterAndUnreadAndReorder
+			&& !ranges::equal(
+				list,
+				state->unreadFilterIds,
+				ranges::equal_to(),
+				&Data::ChatFilter::id);
+		if (!sectionsChanged && !orderChanged) {
 			return;
 		}
 		state->rebuildLifetime.destroy();
