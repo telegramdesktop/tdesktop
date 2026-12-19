@@ -137,6 +137,7 @@ private:
 	std::unique_ptr<StickerPlayer> _player;
 	mutable std::shared_ptr<Data::DocumentMedia> _dataMedia;
 	ClickHandlerPtr _link;
+	ClickHandlerPtr _download;
 	QSize _size;
 	QImage _lastFrameCached;
 	QString _diceEmoji;

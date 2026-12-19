@@ -298,6 +298,23 @@ void Sticker::paintSensitiveTag(
 }
 
 ClickHandlerPtr Sticker::link() {
+	if (!_sensitiveBlurred
+		&& _data->isSecretFile()
+		&& _data->sticker()
+		&& !_data->sticker()->isAnimated()
+		&& _dataMedia
+		&& !_dataMedia->loaded()) {
+		if (!_download) {
+			const auto weak = base::make_weak(this);
+			_download = std::make_shared<LambdaClickHandler>([weak] {
+				if (const auto that = weak.get()
+					; that && !that->_sensitiveBlurred) {
+					that->_data->save(that->_parent->data()->fullId(), {});
+				}
+			});
+		}
+		return _download;
+	}
 	return _link;
 }
 

@@ -373,7 +373,7 @@ bool Should(
 		not_null<PeerData*> peer,
 		not_null<DocumentData*> document) {
 	if (document->sticker()) {
-		return true;
+		return Should(data, document);
 	}
 	const auto override = data.peerOverride(peer->id);
 	if (override == Override::ForceDeny) {
@@ -399,8 +399,19 @@ bool Should(
 bool Should(
 		const Full &data,
 		not_null<DocumentData*> document) {
-	if (document->sticker()) {
-		return true;
+	if (const auto sticker = document->sticker()) {
+		if (!document->isSecretFile() || sticker->isAnimated()) {
+			return true;
+		}
+		const auto peer = peerFromSecretChat(document->secretChatId());
+		const auto override = data.peerOverride(peer);
+		if (override == Override::ForceDeny) {
+			return false;
+		}
+		const auto size = document->size;
+		return (override == Override::ForceAllow)
+			? ForceAllowed(data, Source::User, Type::Photo, size)
+			: data.shouldDownload(Source::User, Type::Photo, size);
 	}
 	return Should(data, Source::User, document)
 		|| Should(data, Source::Group, document)
