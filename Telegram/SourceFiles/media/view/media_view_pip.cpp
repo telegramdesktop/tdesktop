@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_file_origin.h"
 #include "data/data_media_rotation.h"
 #include "data/data_session.h"
+#include "history/history_item.h"
 #include "main/main_account.h"
 #include "main/main_session.h"
 #include "media/audio/media_audio.h"
@@ -39,8 +40,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_widgets.h"
 #include "styles/style_window.h"
 
-#include <QtGui/QWindow>
 #include <QtGui/QScreen>
+#include <QtGui/QWindow>
 #include <QtWidgets/QApplication>
 
 namespace Media {
@@ -968,7 +969,10 @@ std::shared_ptr<Streaming::Document> Pip::shared() const {
 
 void Pip::setupPanel(bool screenshotProtected) {
 	_panel.init();
-	if (screenshotProtected) {
+	const auto secret = _data->isSecretFile()
+		|| (_context && peerIsSecretChat(_context->fullId().peer));
+	if (screenshotProtected
+		|| (secret && Platform::AmbientScreenshotProtectionSupported())) {
 		_panel.rp()->winIdValue(
 		) | rpl::on_next([=](WId) {
 			Platform::SetWindowScreenshotProtection(_panel.widget(), true);
