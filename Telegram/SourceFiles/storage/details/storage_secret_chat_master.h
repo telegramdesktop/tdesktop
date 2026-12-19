@@ -30,6 +30,11 @@ public:
 	[[nodiscard]] virtual bool confirmsAbsent(
 		const QByteArray &element) = 0;
 
+	[[nodiscard]] virtual bool permanentlyUnavailable(
+			const QByteArray &element) {
+		return confirmsAbsent(element);
+	}
+
 	[[nodiscard]] virtual bool remove(const QByteArray &element) = 0;
 
 };

@@ -462,7 +462,7 @@ bool SecretChatMasterKey::loadOrCreate(const QByteArray &profileSecret) {
 			if (RecordType(record) != kSystem || element.isEmpty()) {
 				return true;
 			}
-			return _keystore && _keystore->confirmsAbsent(element);
+			return _keystore && _keystore->permanentlyUnavailable(element);
 		};
 		if ((firstLoaded || recordPermanent(first, firstElement))
 			&& (first == second

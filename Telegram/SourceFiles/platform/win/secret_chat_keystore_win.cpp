@@ -100,6 +100,7 @@ public:
 			BeforeCreate beforeCreate) override;
 
 	bool confirmsAbsent(const QByteArray &element) override;
+	bool permanentlyUnavailable(const QByteArray &element) override;
 
 	bool remove(const QByteArray &element) override;
 
@@ -204,6 +205,17 @@ inline std::optional<QByteArray> DpapiKeystore::loadOrCreate(
 inline bool DpapiKeystore::confirmsAbsent(const QByteArray &element) {
 	(void)element;
 	return !PathIsReparse(_path) && !QFile::exists(_path);
+}
+
+inline bool DpapiKeystore::permanentlyUnavailable(const QByteArray &element) {
+	if (confirmsAbsent(element)) {
+		return true;
+	}
+	auto check = unprotect(element);
+	if (check.secret) {
+		SecretChats::WipeAndClear(*check.secret);
+	}
+	return check.corrupt;
 }
 
 inline bool DpapiKeystore::remove(const QByteArray &element) {
