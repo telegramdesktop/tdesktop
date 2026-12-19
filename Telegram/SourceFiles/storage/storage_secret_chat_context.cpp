@@ -198,9 +198,9 @@ bool SecretChatContext::PreventExit(Fn<void()> retry) {
 	stores.exit = std::move(retry);
 	const auto active = stores.active;
 	for (const auto context : active) {
-		context->files.finish([=] {
-			context->queue.finish([=] { context->reset(false); });
-		});
+		context->files.cancel();
+		context->files.finish(nullptr);
+		context->queue.finish([=] { context->reset(false); });
 	}
 	return true;
 }

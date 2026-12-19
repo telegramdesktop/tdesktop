@@ -104,6 +104,7 @@ public:
 	void uploadFinished(
 		FullMsgId id,
 		const Api::RemoteFileInfo *info = nullptr);
+	void stopUploads();
 	void postFile(
 		not_null<SecretChatData*> peer,
 		std::shared_ptr<FilePrepareResult> file,

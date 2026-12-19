@@ -462,6 +462,19 @@ void Instance::sendSticker(
 	_stickerSets->send(chat, document, replyTo);
 }
 
+void Instance::stopUploads() {
+	if (_closing) {
+		return;
+	}
+	for (const auto &weak : base::take(_uploads)) {
+		if (const auto upload = weak.lock()) {
+			upload->cancel();
+		}
+	}
+	_session->local().secretFileQueue().cancel();
+	_existingDocumentSends.clear();
+}
+
 void Instance::sendExistingDocument(
 		not_null<SecretChatData*> peer,
 		not_null<DocumentData*> document,

@@ -645,6 +645,7 @@ void Session::uploadsStopWithConfirmation(Fn<void()> done) {
 }
 
 void Session::uploadsStop() {
+	_secretChats->stopUploads();
 	_uploader->cancelAll();
 }
 

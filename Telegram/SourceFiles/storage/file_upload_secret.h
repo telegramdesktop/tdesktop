@@ -26,6 +26,12 @@ public:
 	[[nodiscard]] SecretChats::Task<SecretChats::FileSecret> prepare(
 		SecretChatQueue &queue,
 		FilePrepareResult &file);
+	void cancel() {
+		_cancelled->store(true);
+	}
+	[[nodiscard]] bool cancelled() const {
+		return _cancelled->load();
+	}
 	[[nodiscard]] QByteArray takePlaybackBytes();
 	[[nodiscard]] int playbackSize() const;
 	void readPart(

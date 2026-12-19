@@ -103,6 +103,9 @@ Task<> SendPreparedFile(
 		: MsgId();
 	const auto fingerprint = FileFingerprint(secret);
 	const auto start = [=](not_null<Chat*> target) -> Task<bool> {
+		if (file->secretUpload->cancelled()) {
+			co_return false;
+		}
 		const auto itemId = co_await target->sendFile(
 			file->id,
 			fingerprint,
@@ -116,10 +119,16 @@ Task<> SendPreparedFile(
 		if (!itemId) {
 			co_return false;
 		}
+		if (file->secretUpload->cancelled()) {
+			co_await target->failUploadedFile(itemId->msg.bare);
+			co_return false;
+		}
 		target->peer()->session().uploader().upload(*itemId, file);
 		co_return true;
 	};
-	if (!co_await start(chat) && !forward) {
+	if (!co_await start(chat)
+		&& !forward
+		&& !file->secretUpload->cancelled()) {
 		OfferFileSendRetry(chat, start);
 	}
 }
@@ -188,6 +197,7 @@ void Instance::postFile(
 		auto &queue = _session->local().secretChatQueue();
 		const auto submit = [=]() -> Task<> {
 			if (weak
+				&& !source->cancelled()
 				&& weak->state().state == State::Ready
 				&& (!forward || forward->valid())) {
 				co_await SendPreparedFile(
