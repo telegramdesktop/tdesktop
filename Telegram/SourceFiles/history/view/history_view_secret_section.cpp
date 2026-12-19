@@ -441,7 +441,7 @@ void SecretWidget::send(Api::SendOptions options) {
 		return;
 	}
 
-	if (std::exchange(_sendingText, true)) {
+	if (_sendingText) {
 		return;
 	}
 	if (forwarding) {
@@ -450,7 +450,6 @@ void SecretWidget::send(Api::SendOptions options) {
 			|| !_composeControls->readyToForward()
 			|| draft.ids != session().data().itemsToIds(
 				_composeControls->forwardItems())) {
-			_sendingText = false;
 			_composeControls->updateForwarding();
 			controller()->showToast(
 				tr::lng_secret_forward_unavailable(tr::now));
@@ -459,31 +458,40 @@ void SecretWidget::send(Api::SendOptions options) {
 		const auto history = _history.get();
 		const auto text = message.textWithTags;
 		const auto reply = message.action.replyTo.messageId;
-		const auto finish = crl::guard(this, [=](bool sent, bool clear) {
-			_sendingText = false;
-			if (!sent) {
-				controller()->showToast(
-					tr::lng_secret_forward_failed(tr::now));
-			}
-			if (clear
-				&& _composeControls->replyingToMessage().messageId == reply
-				&& _composeControls->getTextWithAppliedMarkdown() == text
-				&& !_composeControls->readyToForward()) {
-				_composeControls->clear();
-				finishSending();
+		const auto failed = crl::guard(this, [=](bool restore) {
+			controller()->showToast(tr::lng_secret_forward_failed(tr::now));
+			if (restore
+				&& _composeControls->getTextWithAppliedMarkdown().empty()
+				&& !_composeControls->replyingToMessage()) {
+				_composeControls->restoreText(text);
+				if (reply) {
+					replyToMessage({ .messageId = reply });
+				}
 			}
 		});
-		history->setForwardDraft(MsgId(), PeerId(), {});
+		history->setForwardDraft({}, {}, {});
+		if (!text.empty()) {
+			_composeControls->clear();
+		}
+		finishSending();
 		const auto done = [=](SecretChats::ForwardResult result) {
-			finish(result.complete(), result.commentSent);
-			if (!result.complete()
-				&& history->forwardDraft({}, {}).ids.empty()) {
-				history->setForwardDraft({}, {}, std::move(result.remaining));
+			if (!result.complete()) {
+				const auto restore = history->forwardDraft(
+					{},
+					{}).ids.empty();
+				if (restore) {
+					history->setForwardDraft(
+						{},
+						{},
+						std::move(result.remaining));
+				}
+				failed(restore && !result.commentSent && !text.empty());
 			}
 		};
-		SecretChats::Forward(_peer->asSecretChat(), draft, text, done);
+		SecretChats::Forward(_peer->asSecretChat(), draft, text, done, reply);
 		return;
 	}
+	_sendingText = true;
 	const auto done = [=, sentText = message.textWithTags,
 			reply = message.action.replyTo.messageId](bool sent) {
 		_sendingText = false;

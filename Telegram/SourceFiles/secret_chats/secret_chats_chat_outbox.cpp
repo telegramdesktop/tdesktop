@@ -187,9 +187,13 @@ void Chat::publishSent(int64 msgId, uint64 randomId, bool file) {
 	if (const auto item = data.message(_peer->id, MsgId(msgId))) {
 		item->markSent();
 		if (const auto media = item->media(); file && media) {
+			auto preview = std::shared_ptr<Data::DocumentMedia>();
 			if (const auto photo = media->photo()) {
 				photo->uploadingData = nullptr;
 			} else if (const auto document = media->document()) {
+				if (document->uploadingData) {
+					preview = document->uploadingData->playbackPreview;
+				}
 				document->status = FileReady;
 				document->uploadingData = nullptr;
 			}
@@ -209,6 +213,16 @@ void Chat::publishSent(int64 msgId, uint64 randomId, bool file) {
 							.spoiler = media->hasSpoiler(),
 						}));
 			} else if (materialized && materialized->document) {
+				const auto stored = materialized->document;
+				if (preview
+					&& stored->isSecretFile()
+					&& _owner->fileAccessible(stored->id)) {
+					const auto view = stored->activeMediaView();
+					const auto bytes = view ? view->bytes() : QByteArray();
+					if (!bytes.isEmpty()) {
+						stored->setDataAndCache(bytes);
+					}
+				}
 				item->overrideMedia(
 					std::make_unique<Data::MediaFile>(
 						item,
@@ -218,7 +232,12 @@ void Chat::publishSent(int64 msgId, uint64 randomId, bool file) {
 							.spoiler = media->hasSpoiler(),
 						}));
 			}
-			data.groups().refreshMessage(item, true);
+			if (const auto group = data.groups().find(item)) {
+				const auto leader = group->items.front();
+				if (leader != item) {
+					data.requestItemViewRefresh(leader);
+				}
+			}
 			data.requestItemViewRefresh(item);
 		}
 	}

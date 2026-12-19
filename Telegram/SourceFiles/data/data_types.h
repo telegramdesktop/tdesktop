@@ -40,6 +40,8 @@ namespace Data {
 struct FileOrigin;
 struct EmojiStatusCollectible;
 
+class DocumentMedia;
+
 struct UploadState {
 	explicit UploadState(int64 size) : size(size) {
 	}
@@ -48,6 +50,7 @@ struct UploadState {
 	bool waitingForAlbum = false;
 	bool preparing = false;
 	float64 prepareProgress = 0.;
+	std::shared_ptr<DocumentMedia> playbackPreview;
 };
 
 Storage::Cache::Key DocumentCacheKey(int32 dcId, uint64 id);

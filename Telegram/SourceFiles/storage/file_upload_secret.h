@@ -26,6 +26,8 @@ public:
 	[[nodiscard]] SecretChats::Task<SecretChats::FileSecret> prepare(
 		SecretChatQueue &queue,
 		FilePrepareResult &file);
+	[[nodiscard]] QByteArray takePlaybackBytes();
+	[[nodiscard]] int playbackSize() const;
 	void readPart(
 		int64 offset,
 		int size,
@@ -33,6 +35,7 @@ public:
 
 private:
 	class Worker;
+	QByteArray _playback;
 	const std::shared_ptr<std::atomic<bool>> _cancelled;
 	crl::object_on_queue<Worker> _worker;
 

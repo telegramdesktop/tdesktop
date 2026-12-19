@@ -107,6 +107,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "menu/menu_ttl_validator.h"
 #include "mtproto/mtproto_config.h"
 #include "secret_chats/secret_chats_box.h"
+#include "secret_chats/secret_chats_forward.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "settings/sections/settings_advanced.h"
 #include "settings/sections/settings_premium.h"
@@ -3308,14 +3309,19 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 
 		Controller(
 			not_null<Main::Session*> session,
-			ChannelData *suggestedChannel)
+			ChannelData *suggestedChannel,
+			const MessageIdsList &ids)
 		: ChooseRecipientBoxController({
 			.session = session,
 			.callback = [=](Chosen thread) {
 				_singleChosen.fire_copy(thread);
 			},
 			.moneyRestrictionError = WriteMoneyRestrictionError,
-			.allowSecretChats = true,
+			.secretChatFilter = [=](not_null<PeerData*> peer) {
+				const auto items = peer->owner().idsToItems(ids);
+				return items.size() == ids.size()
+					&& SecretChats::CanForward(peer, items);
+			},
 		})
 		, _suggestedChannel(suggestedChannel) {
 		}
@@ -3549,7 +3555,8 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 	const auto state = [&] {
 		auto controller = std::make_unique<Controller>(
 			session,
-			suggestedChannel);
+			suggestedChannel,
+			msgIds);
 		const auto controllerRaw = controller.get();
 		auto init = [=](not_null<ListBox*> box) {
 			controllerRaw->setSearchNoResultsText(
@@ -3743,7 +3750,7 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 			std::move(comment),
 			options,
 			forwardOptions);
-		if (!state->submit && successCallback) {
+		if ((!weak || !state->submit) && successCallback) {
 			successCallback();
 		}
 	};

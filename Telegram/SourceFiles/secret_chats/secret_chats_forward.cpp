@@ -2,7 +2,6 @@
 
 #include "api/api_common.h"
 #include "api/api_sending.h"
-#include "base/call_delayed.h"
 #include "base/random.h"
 #include "base/unixtime.h"
 #include "data/data_document.h"
@@ -89,8 +88,8 @@ namespace {
 		lon,
 		MTP_string(location->title()),
 		MTP_string(location->description()),
-		MTP_string(),
-		MTP_string());
+		MTP_string(location->provider()),
+		MTP_string(location->venueId()));
 }
 
 void PostPhoto(
@@ -134,14 +133,11 @@ void PreparePhoto(
 		return;
 	}
 	constexpr auto size = Data::PhotoSize::Large;
-	if (!view->loaded()) {
-		if (view->owner()->loading(size)) {
-			const auto retry = [=] { PreparePhoto(peer, view, step); };
-			base::call_delayed(100, &peer->session(), retry);
-		}
+	const auto loaded = view->image(size);
+	if (!loaded) {
 		return;
 	}
-	const auto image = view->image(size)->original();
+	const auto image = loaded->original();
 	const auto bytes = view->imageBytes(size);
 	if (!bytes.isEmpty()) {
 		PostPhoto(peer, step, image, bytes);
@@ -214,8 +210,16 @@ void Next(const std::shared_ptr<Batch> &batch) {
 		}
 		if (photo) {
 			const auto view = photo->createMediaView();
-			view->wanted(Data::PhotoSize::Large, id);
-			PreparePhoto(peer, view, step);
+			constexpr auto size = Data::PhotoSize::Large;
+			view->wanted(size, id);
+			if (view->image(size) || !photo->loading(size)) {
+				PreparePhoto(peer, view, step);
+				return;
+			}
+			if (const auto chat = chats.chatByRawId(peer->rawId())) {
+				const auto ready = [=] { PreparePhoto(peer, view, step); };
+				chat->waitForForwardPhoto(photo, ready);
+			}
 		} else {
 			chats.sendExistingDocument(peer, doc, {}, MsgId(), step);
 		}
@@ -272,11 +276,50 @@ bool CanForward(
 		});
 }
 
+void Chat::waitForForwardPhoto(
+		not_null<PhotoData*> photo,
+		Fn<void()> done) {
+	constexpr auto size = Data::PhotoSize::Large;
+	const auto view = photo->createMediaView();
+	session().data().photoLoadProgress(
+	) | rpl::filter([=](not_null<PhotoData*> changed) {
+		return changed == photo
+			&& (view->image(size)
+				|| photo->cancelled()
+				|| photo->failed(size)
+				|| !photo->loading(size));
+	}) | rpl::on_next([=] {
+		_forwardPhotoLoad.destroy();
+		done();
+	}, _forwardPhotoLoad);
+}
+
+bool Chat::queueForward(Fn<void()> start) {
+	constexpr auto kMaxForwards = 32;
+	if (_forwards.size() >= kMaxForwards) {
+		return false;
+	}
+	_forwards.push_back(std::move(start));
+	if (_forwards.size() == 1) {
+		base::take(_forwards.front())();
+	}
+	return true;
+}
+
+void Chat::finishForward() {
+	Expects(!_forwards.empty());
+	_forwards.pop_front();
+	if (!_forwards.empty()) {
+		base::take(_forwards.front())();
+	}
+}
+
 void Forward(
 		not_null<SecretChatData*> peer,
 		Data::ForwardDraft draft,
 		const TextWithTags &comment,
-		Fn<void(ForwardResult)> done) {
+		Fn<void(ForwardResult)> done,
+		FullMsgId commentReply) {
 	const auto items = peer->owner().idsToItems(draft.ids);
 	if (items.size() != draft.ids.size() || !CanForward(peer, items)) {
 		done({ std::move(draft) });
@@ -303,22 +346,44 @@ void Forward(
 			.groups = std::move(groups),
 			.done = std::move(done),
 		});
-	if (comment.empty()) {
-		Next(batch);
-		return;
-	}
-	const auto history = peer->owner().history(peer);
-	auto message = Api::MessageToSend(Api::SendAction(history));
-	message.textWithTags = comment;
-	message.action.clearDraft = false;
-	const auto finish = crl::guard(&peer->session(), [=](bool sent) {
-		if (sent) {
+	const auto chat = peer->session().secretChats().chatByRawId(
+		peer->rawId());
+	const auto weak = base::make_weak(chat);
+	const auto start = [=] {
+		const auto finish = base::take(batch->done);
+		batch->done = [=](ForwardResult result) {
+			crl::on_main([weak] {
+				if (weak) {
+					weak->finishForward();
+				}
+			});
+			finish(std::move(result));
+		};
+		const auto current = peer->owner().idsToItems(batch->draft.ids);
+		if (current.size() != batch->draft.ids.size()
+			|| !CanForward(peer, current)) {
+			batch->finish(false);
+		} else if (comment.empty()) {
 			Next(batch);
 		} else {
-			batch->finish(false);
+			const auto history = peer->owner().history(peer);
+			auto message = Api::MessageToSend(Api::SendAction(history));
+			message.textWithTags = comment;
+			message.action.clearDraft = false;
+			message.action.replyTo.messageId = commentReply;
+			const auto sent = crl::guard(&peer->session(), [=](bool ok) {
+				if (ok) {
+					Next(batch);
+				} else {
+					batch->finish(false);
+				}
+			});
+			Api::SendSecretText(message, sent);
 		}
-	});
-	Api::SendSecretText(message, finish);
+	};
+	if (!chat->queueForward(start)) {
+		batch->finish(false);
+	}
 }
 
 } // namespace SecretChats

@@ -44,6 +44,7 @@ class History;
 class HistoryItem;
 class UserData;
 class DocumentData;
+class PhotoData;
 class SecretChatData;
 struct TextWithEntities;
 
@@ -93,6 +94,9 @@ public:
 
 	Task<> initialize();
 	bool post(FnMut<Task<>()> action, size_t bytes = 0);
+	[[nodiscard]] bool queueForward(Fn<void()> start);
+	void finishForward();
+	void waitForForwardPhoto(not_null<PhotoData*> photo, Fn<void()> done);
 	Task<> resume();
 	Task<bool> retryStorageOperations();
 	void showInChatList();
@@ -603,6 +607,8 @@ private:
 	base::flat_set<int64> _retainedUnreadableHidden;
 
 
+	std::deque<Fn<void()>> _forwards;
+	rpl::lifetime _forwardPhotoLoad;
 	base::flat_map<int64, PendingUpload> _pendingUploads;
 	base::flat_map<int64, uint64> _hiddenSentFiles;
 

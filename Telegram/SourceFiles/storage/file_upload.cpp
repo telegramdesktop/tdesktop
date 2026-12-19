@@ -365,6 +365,13 @@ void Uploader::upload(
 				secretChatId);
 		document->uploadingData = std::make_unique<Data::UploadState>(
 			document->size);
+		if (secret
+			&& file->secretUpload
+			&& file->secretUpload->playbackSize()) {
+			auto view = document->createMediaView();
+			view->setBytes(file->secretUpload->takePlaybackBytes());
+			document->uploadingData->playbackPreview = std::move(view);
+		}
 		preparing = NeedsUploadPreparation(*file);
 		if (preparing) {
 			document->uploadingData->preparing = true;
@@ -671,6 +678,7 @@ void Uploader::notifyFailed(const Entry &entry) {
 			: session().data().document(entry.file->id);
 		if (document->uploading()) {
 			document->uploadingData->preparing = false;
+			document->uploadingData->playbackPreview = nullptr;
 			document->status = FileUploadFailed;
 		}
 		_documentFailed.fire_copy(entry.itemId);

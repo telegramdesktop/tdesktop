@@ -667,12 +667,7 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 
 	_smallGroupPart = false;
 
-	ensureDataMediaCreated();
-	if (_data->isVideoMessage()
-		&& !_data->supportsStreaming()
-		&& _data->saveToCache()) {
-		_dataMedia->automaticLoad(_realParent->fullId(), _realParent);
-	}
+	ensureMediaForPaint();
 	const auto item = _parent->data();
 	const auto loaded = dataLoaded();
 	const auto displayLoading = (item->isSending() || _data->displayLoading());
@@ -2030,7 +2025,7 @@ void Gif::drawGrouped(
 		float64 highlightOpacity,
 		not_null<uint64*> cacheKey,
 		not_null<QPixmap*> cache) const {
-	ensureDataMediaCreated();
+	ensureMediaForPaint();
 	const auto item = _parent->data();
 	const auto mediaEditor = (_parent->context() == Context::MediaEditor);
 	const auto loaded = dataLoaded();
@@ -2337,6 +2332,21 @@ bool Gif::ttlRoundDownload() const {
 		&& !_data->uploading()
 		&& !_data->canBeStreamed()
 		&& _data->saveToCache();
+}
+
+void Gif::ensureMediaForPaint() const {
+	ensureDataMediaCreated();
+	const auto round = _data->isVideoMessage();
+	const auto secretPlayback = !round
+		&& _data->isSecretFile()
+		&& (_data->isAnimation() || _data->isVideoFile())
+		&& !_secretCover
+		&& !_realParent->isSending()
+		&& !_realParent->hasFailed();
+	if ((secretPlayback || (round && !_data->supportsStreaming()))
+		&& _data->saveToCache()) {
+		_dataMedia->automaticLoad(_realParent->fullId(), _realParent);
+	}
 }
 
 void Gif::ensureDataMediaCreated() const {

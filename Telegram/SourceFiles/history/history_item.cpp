@@ -429,7 +429,9 @@ std::unique_ptr<Data::Media> HistoryItem::CreateMedia(
 			item,
 			*point,
 			qs(media.vtitle()),
-			qs(media.vaddress()));
+			qs(media.vaddress()),
+			qs(media.vprovider()),
+			qs(media.vvenue_id()));
 	}, [&](const MTPDmessageMediaPhoto &media) -> Result {
 		const auto photo = media.vphoto();
 		if (!photo) {

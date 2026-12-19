@@ -12,6 +12,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_cloud_file.h"
 #include "data/data_types.h"
 
+namespace Core::SecretChatsSelftests {
+struct DownloadAccess;
+} // namespace Core::SecretChatsSelftests
+
 namespace Main {
 class Session;
 } // namespace Main
@@ -181,6 +185,8 @@ public:
 	std::unique_ptr<Data::UploadState> uploadingData;
 
 private:
+	friend struct Core::SecretChatsSelftests::DownloadAccess;
+
 	[[nodiscard]] Data::CloudFile &videoFile(Data::PhotoSize size);
 	[[nodiscard]] const Data::CloudFile &videoFile(
 		Data::PhotoSize size) const;

@@ -35,6 +35,7 @@ struct UploadKey {
 
 [[nodiscard]] size_t FileBytes(const FilePrepareResult &file) {
 	auto size = size_t(file.content.size())
+		+ (file.secretUpload ? file.secretUpload->playbackSize() : 0)
 		+ size_t(file.thumbbytes.size())
 		+ size_t(file.thumb.sizeInBytes())
 		+ size_t(file.goodThumbnail.sizeInBytes())

@@ -1,11 +1,13 @@
 #include "storage/file_upload_secret.h"
 
 #include "base/random.h"
+#include "media/clip/media_clip_reader.h"
 #include "platform/platform_file_utilities.h"
 #include "storage/details/storage_secret_chat_keystore.h"
 #include "storage/file_download.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_secret_chat_context.h"
+#include "ui/chat/attach/attach_prepare.h"
 
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
@@ -21,6 +23,7 @@ using SecretChats::WipeAndClear;
 
 const auto kPrefix = u"tdesktop_secret_send_"_q;
 const auto kLockSuffix = u".lock"_q;
+constexpr auto kPlaybackThumbSide = 320;
 constexpr auto kBlockSize = int64(256 * 1024);
 
 struct TemporaryFile {
@@ -90,6 +93,8 @@ struct Source {
 	std::shared_ptr<const QString> lifetime;
 	int64 size = 0;
 	bool photo = false;
+	bool playback = false;
+	bool needsThumb = false;
 
 	~Source() {
 		if (content.isDetached()) {
@@ -104,6 +109,8 @@ struct Source {
 };
 
 struct Encrypted {
+	QByteArray playback;
+	QImage thumbnail;
 	FileSecret secret;
 	QByteArray content;
 	std::vector<QByteArray> parts;
@@ -111,6 +118,7 @@ struct Encrypted {
 	int64 size = 0;
 
 	~Encrypted() {
+		WipeAndClear(playback);
 		WipeAndClear(secret.key);
 		WipeAndClear(secret.iv);
 	}
@@ -186,6 +194,21 @@ auto SecretFileUpload::Worker::prepare(
 	}
 	auto result = std::make_unique<Encrypted>();
 	result->secret = SecretChats::GenerateFileSecret(size);
+	if (input->needsThumb) {
+		auto info = ::Media::Clip::PrepareForSending(input->path, content);
+		using Video = Ui::PreparedFileInformation::Video;
+		if (const auto video = std::get_if<Video>(&info.media)) {
+			const auto &image = video->thumbnail;
+			result->thumbnail = (image.width() > kPlaybackThumbSide
+					|| image.height() > kPlaybackThumbSide)
+				? image.scaled(
+					kPlaybackThumbSide,
+					kPlaybackThumbSide,
+					Qt::KeepAspectRatio,
+					Qt::SmoothTransformation)
+				: image;
+		}
+	}
 	if (!input->photo && size > kMaxFileInMemory) {
 		if (!spool(disk, content, result->secret, *cancelled)) {
 			return nullptr;
@@ -203,6 +226,9 @@ auto SecretFileUpload::Worker::prepare(
 	}
 	if (cancelled->load()) {
 		return nullptr;
+	}
+	if (input->playback) {
+		result->playback = content;
 	}
 	SecretChats::EncryptFileContentsInPlace(result->secret, content);
 	result->size = content.size();
@@ -292,7 +318,16 @@ SecretFileUpload::SecretFileUpload()
 : _cancelled(std::make_shared<std::atomic<bool>>(false)) {
 }
 
+QByteArray SecretFileUpload::takePlaybackBytes() {
+	return base::take(_playback);
+}
+
+int SecretFileUpload::playbackSize() const {
+	return _playback.size();
+}
+
 SecretFileUpload::~SecretFileUpload() {
+	WipeAndClear(_playback);
 	_cancelled->store(true);
 	if (!QThread::isMainThread()) {
 		return;
@@ -353,6 +388,16 @@ Task<FileSecret> SecretFileUpload::prepare(
 	input->parts = std::move(file.fileparts);
 	input->photo = file.type == SendMediaType::Photo;
 	input->size = file.filesize;
+	if (file.document.type() == mtpc_document) {
+		const auto &data = file.document.c_document();
+		input->playback = ranges::any_of(
+			data.vattributes().v,
+			[](const MTPDocumentAttribute &attribute) {
+				return attribute.type() == mtpc_documentAttributeAnimated
+					|| attribute.type() == mtpc_documentAttributeVideo;
+			});
+		input->needsThumb = input->playback && file.thumb.isNull();
+	}
 	input->lifetime = file.temporaryPath;
 	auto sealed = co_await queue.call(
 		_worker,
@@ -364,6 +409,10 @@ Task<FileSecret> SecretFileUpload::prepare(
 	}
 	file.filepath.clear();
 	file.temporaryPath.reset();
+	_playback = std::move(sealed->playback);
+	if (!sealed->thumbnail.isNull()) {
+		file.thumb = std::move(sealed->thumbnail);
+	}
 	file.content = std::move(sealed->content);
 	file.filesize = sealed->size;
 	file.bigFileThresholdOverride = kMaxFileInMemory;

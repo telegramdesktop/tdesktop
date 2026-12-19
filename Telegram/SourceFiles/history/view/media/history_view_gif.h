@@ -164,6 +164,7 @@ private:
 	bool dataFinished() const override;
 	bool dataLoaded() const override;
 
+	void ensureMediaForPaint() const;
 	void ensureDataMediaCreated() const;
 	void dataMediaCreated() const;
 

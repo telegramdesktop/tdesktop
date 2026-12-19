@@ -1824,15 +1824,25 @@ MediaLocation::MediaLocation(
 	not_null<HistoryItem*> parent,
 	const LocationPoint &point,
 	TimeId livePeriod)
-: MediaLocation({}, parent, point, livePeriod, QString(), QString()) {
+: MediaLocation({}, parent, point, livePeriod, {}, {}, {}, {}) {
 }
 
 MediaLocation::MediaLocation(
 	not_null<HistoryItem*> parent,
 	const LocationPoint &point,
 	const QString &title,
-	const QString &description)
-: MediaLocation({}, parent, point, TimeId(), title, description) {
+	const QString &description,
+	const QString &provider,
+	const QString &venueId)
+: MediaLocation(
+	{},
+	parent,
+	point,
+	TimeId(),
+	title,
+	description,
+	provider,
+	venueId) {
 }
 
 MediaLocation::MediaLocation(
@@ -1841,13 +1851,17 @@ MediaLocation::MediaLocation(
 	const LocationPoint &point,
 	TimeId livePeriod,
 	const QString &title,
-	const QString &description)
+	const QString &description,
+	const QString &provider,
+	const QString &venueId)
 : Media(parent)
 , _point(point)
 , _location(parent->history()->owner().location(point))
 , _livePeriod(livePeriod)
 , _title(title)
-, _description(description) {
+, _description(description)
+, _provider(provider)
+, _venueId(venueId) {
 }
 
 std::unique_ptr<Media> MediaLocation::clone(not_null<HistoryItem*> parent) {
@@ -1857,7 +1871,9 @@ std::unique_ptr<Media> MediaLocation::clone(not_null<HistoryItem*> parent) {
 		_point,
 		_livePeriod,
 		_title,
-		_description);
+		_description,
+		_provider,
+		_venueId);
 }
 
 CloudImage *MediaLocation::location() const {

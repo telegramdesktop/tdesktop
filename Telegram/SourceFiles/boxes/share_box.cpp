@@ -2262,13 +2262,16 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 		const auto showRecentForwardsToSelf = result.size() == 1
 			&& result.front()->peer()->isSelf()
 			&& history->session().premium();
+		state->pending = 1;
 		for (const auto &thread : result) {
 			state->pending += thread->peer()->isSecretChat() ? 1 : ranges.size();
 		}
 		const auto finish = [=](bool success) {
 			state->failed |= !success;
 			if (!--state->pending && show->valid()) {
-				show->hideLayer();
+				if (!hasSecret) {
+					show->hideLayer();
+				}
 				if (!state->failed) {
 					ShowForwardedMessageToast(
 						show,
@@ -2442,6 +2445,10 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 					requestFail);
 			}
 		}
+		if (hasSecret && show->valid()) {
+			show->hideLayer();
+		}
+		finish(true);
 	};
 }
 

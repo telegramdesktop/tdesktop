@@ -204,6 +204,7 @@ bool PhotoData::displayLoading() const {
 void PhotoData::cancel() {
 	if (loading()) {
 		_images[PhotoSizeIndex(PhotoSize::Large)].loader->cancel();
+		_owner->photoLoadProgress(this);
 	}
 }
 

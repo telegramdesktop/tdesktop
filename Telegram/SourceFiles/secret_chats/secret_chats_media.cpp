@@ -515,7 +515,7 @@ struct InlineThumb {
 			name)));
 	}
 	const auto duration = int32(document->duration() / 1000);
-	if (document->isAnimation()) {
+	if (document->isAnimation() && !document->isVideoMessage()) {
 		if (duration > 0
 			&& document->mimeString() == u"video/mp4"_q
 			&& !dimensions.isEmpty()) {

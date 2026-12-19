@@ -895,7 +895,7 @@ ChooseRecipientBoxController::ChooseRecipientBoxController(
 , _callback(std::move(args.callback))
 , _filter(std::move(args.filter))
 , _moneyRestrictionError(std::move(args.moneyRestrictionError))
-, _allowSecretChats(args.allowSecretChats) {
+, _secretChatFilter(std::move(args.secretChatFilter)) {
 }
 
 Main::Session &ChooseRecipientBoxController::session() const {
@@ -1048,7 +1048,7 @@ auto ChooseRecipientBoxController::createRow(
 			: !Data::CanSendAnything(peer);
 	};
 	const auto skip = (peer->isSecretChat()
-			&& (!_allowSecretChats || !Data::CanSendAnything(peer)))
+			&& (!_secretChatFilter || !_secretChatFilter(peer)))
 		|| (_filter
 			? !_filter(history)
 			: ((peer->isBroadcast()

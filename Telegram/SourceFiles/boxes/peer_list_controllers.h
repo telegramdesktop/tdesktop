@@ -322,7 +322,7 @@ struct ChooseRecipientArgs {
 
 	using MoneyRestrictionError = RecipientMoneyRestrictionError;
 	Fn<MoneyRestrictionError(not_null<UserData*>)> moneyRestrictionError;
-	bool allowSecretChats = false;
+	Fn<bool(not_null<PeerData*>)> secretChatFilter;
 };
 
 class ChooseRecipientBoxController
@@ -352,7 +352,7 @@ private:
 	Fn<bool(not_null<Data::Thread*>)> _filter;
 	Fn<RecipientMoneyRestrictionError(
 		not_null<UserData*>)> _moneyRestrictionError;
-	const bool _allowSecretChats;
+	Fn<bool(not_null<PeerData*>)> _secretChatFilter;
 
 };
 

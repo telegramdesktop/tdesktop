@@ -35,6 +35,7 @@ void Forward(
 	not_null<SecretChatData*> peer,
 	Data::ForwardDraft draft,
 	const TextWithTags &comment,
-	Fn<void(ForwardResult)> done);
+	Fn<void(ForwardResult)> done,
+	FullMsgId commentReply = {});
 
 } // namespace SecretChats
