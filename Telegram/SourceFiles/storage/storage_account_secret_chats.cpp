@@ -62,6 +62,7 @@ void Account::resetSecretChatState(bool logout) {
 	_secretChatsDhVerified.clear();
 	_secretChatsQts = -1;
 	_secretChatDatabaseVersionUnsupported = false;
+	_retrySecretChatOpening = false;
 	_secretChatsIndexUnreadable = false;
 	_secretChatTransaction = false;
 	_pendingDeadlines.clear();
@@ -107,6 +108,7 @@ Task<> Account::applySecretChatOpening(SecretChatOpening result) {
 	_secretChatInitialized = true;
 	_secretChatExisting = result.existing;
 	_secretChatDatabaseVersionUnsupported = result.incompatible;
+	_retrySecretChatOpening = result.retryOpening;
 	_secretChatsIndexUnreadable = result.unreadable;
 	_secretChatProtection = result.protection;
 	if (result.unreadable) {

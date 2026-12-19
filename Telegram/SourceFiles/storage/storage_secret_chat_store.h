@@ -48,6 +48,7 @@ struct SecretChatOpening {
 	bool existing = false;
 	bool unreadable = false;
 	bool incompatible = false;
+	bool retryOpening = false;
 	std::optional<QByteArray> interruptedLogout;
 };
 

@@ -128,7 +128,7 @@ void ShowLockedBox(not_null<Window::SessionController*> controller) {
 		return;
 	}
 	const auto weak = base::make_weak(controller);
-	controller->show(
+	const auto box = controller->show(
 		Ui::MakeConfirmBox({
 			.text = tr::lng_secret_chats_locked_about(),
 			.confirmed = [weak](Fn<void()> close) {
@@ -141,6 +141,14 @@ void ShowLockedBox(not_null<Window::SessionController*> controller) {
 			.cancelText = tr::lng_close(),
 			.title = tr::lng_secret_chats_locked_title(),
 		}));
+	if (box) {
+		controller->session().secretChats().unlocked(
+		) | rpl::on_next([=] {
+			if (box) {
+				box->closeBox();
+			}
+		}, box->lifetime());
+	}
 }
 
 } // namespace SecretChats

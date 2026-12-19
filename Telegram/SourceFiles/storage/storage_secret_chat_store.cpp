@@ -255,6 +255,11 @@ SecretChatOpening Store::opening() {
 		.existing = _existing,
 		.unreadable = _secretChatsIndexUnreadable,
 		.incompatible = _secretChatDatabaseVersionUnsupported,
+		.retryOpening = _existing
+			&& _secretChatsIndexUnreadable
+			&& !_secretChatDatabaseVersionUnsupported
+			&& !_interruptedLogout
+			&& (!_secretChatWriterLock || _secretChatMaster),
 		.interruptedLogout = _interruptedLogout,
 	};
 }

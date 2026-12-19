@@ -319,6 +319,9 @@ public:
 	[[nodiscard]] SecretChatsProtection secretChatsProtection();
 	[[nodiscard]] SecretTask<> retrySecretChatMaster();
 	[[nodiscard]] SecretTask<bool> resetIncompatibleSecretChats();
+	[[nodiscard]] bool shouldRetrySecretChatOpening() const {
+		return _retrySecretChatOpening;
+	}
 	[[nodiscard]] bool secretChatDatabaseVersionUnsupported() const {
 		return _secretChatDatabaseVersionUnsupported;
 	}
@@ -677,6 +680,7 @@ private:
 	base::flat_map<QString, FileKey> _walletEngineStoragesMap;
 	bool _secretChatsIndexUnreadable = false;
 	bool _secretChatDatabaseVersionUnsupported = false;
+	bool _retrySecretChatOpening = false;
 
 	int32 _secretChatsQts = -1;
 

@@ -30,6 +30,7 @@ void Instance::shutdown() {
 		_qtsGapTimer.cancel();
 		_resyncTimer.cancel();
 		_deletionTimer.cancel();
+		_openRetryTimer.cancel();
 		_session->local().cancelSecretChatJobs();
 		_acceptances.clear();
 		_pendingDhConfig.reset();

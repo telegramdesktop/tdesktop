@@ -73,6 +73,22 @@ Instance::Instance(not_null<Main::Session*> session)
 	}
 }) {
 	_resyncTimer.setCallback([=] { recoverUpdates(); });
+	_openRetryTimer.setCallback([=] {
+		if (!postControl([=]() -> Task<> {
+			auto &local = _session->local();
+			if (!_locked || !local.shouldRetrySecretChatOpening()) {
+				co_return;
+			}
+			if (Core::App().passcodeLocked()) {
+				scheduleOpenRetry();
+				co_return;
+			}
+			co_await local.retrySecretChatMaster();
+			(void)co_await retryLocked();
+		})) {
+			scheduleOpenRetry();
+		}
+	});
 	_session->local().secretChatDeadlines(
 	) | rpl::on_next([=](const Storage::Account::SecretChatDeadline &update) {
 		const auto raw = rawIdFromSecretChatId(update.chat);
@@ -112,6 +128,15 @@ void Instance::restore() {
 	});
 }
 
+void Instance::scheduleOpenRetry() {
+	if (!_closing
+		&& _locked
+		&& _session->local().shouldRetrySecretChatOpening()) {
+		_openRetryTimer.callOnce(_openRetryDelay);
+		_openRetryDelay = std::min(2 * _openRetryDelay, crl::time(30000));
+	}
+}
+
 Task<> Instance::start() {
 	if (_started) {
 		co_return;
@@ -122,6 +147,7 @@ Task<> Instance::start() {
 	auto &local = _session->local();
 	if (!co_await local.activateSecretChats()) {
 		_locked = true;
+		scheduleOpenRetry();
 		LOG(("SecretChats Error: local storage unavailable, secret chats are "
 			"not "
 			"loaded this session."));
@@ -185,12 +211,15 @@ Task<bool> Instance::retryLocked() {
 	if (!_locked && updatesAllowed()) {
 		co_return true;
 	}
+	_openRetryTimer.cancel();
 	_started = false;
 	_lockedUpdatesLogged = false;
 	co_await start();
 	if (_locked) {
 		co_return false;
 	}
+	_openRetryDelay = 2000;
+	_unlocked.fire({});
 	_session->updates().getDifference();
 	co_return true;
 }

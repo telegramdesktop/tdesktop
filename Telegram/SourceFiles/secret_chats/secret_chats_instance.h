@@ -114,6 +114,9 @@ public:
 	}
 	[[nodiscard]] Task<bool> retryLocked();
 	[[nodiscard]] bool takeQuarantinePrompt();
+	[[nodiscard]] rpl::producer<> unlocked() const {
+		return _unlocked.events();
+	}
 
 	Task<> startChat(
 		not_null<UserData*> user,
@@ -394,6 +397,10 @@ private:
 	void recoverUpdates();
 	void retainUpdate(const MTPDupdateNewEncryptedMessage &data);
 	base::Timer _resyncTimer;
+	void scheduleOpenRetry();
+	base::Timer _openRetryTimer;
+	crl::time _openRetryDelay = 2000;
+	rpl::event_stream<> _unlocked;
 	bool _locked = false;
 	bool _lockedUpdatesLogged = false;
 	bool _quarantinePrompted = false;
