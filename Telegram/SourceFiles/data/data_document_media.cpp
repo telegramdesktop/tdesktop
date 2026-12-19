@@ -110,14 +110,18 @@ enum class FileType {
 
 [[nodiscard]] std::optional<QImage> ReadStickerImage(
 		const QByteArray &bytes,
-		const Core::FileLocation &location) {
+		const Core::FileLocation &location,
+		bool secret) {
+	const auto limit = secret
+		? QSize(kStickerSideSize, kStickerSideSize)
+		: QSize();
 	if (!bytes.isEmpty()) {
-		return Images::Read({ .content = bytes }).image;
+		return Images::Read({ .content = bytes, .maxSize = limit }).image;
 	} else if (!location.accessEnable()) {
 		return std::nullopt;
 	}
 	const auto guard = gsl::finally([&] { location.accessDisable(); });
-	return Images::Read({ .path = location.name() }).image;
+	return Images::Read({ .path = location.name(), .maxSize = limit }).image;
 }
 
 } // namespace
@@ -320,13 +324,14 @@ void DocumentMedia::checkStickerLarge() {
 	_stickerLoading = true;
 	const auto weak = std::weak_ptr<DocumentMedia>(active);
 	const auto guard = base::make_weak(&_owner->session());
+	const auto secret = _owner->isSecretFile();
 	crl::async([=, bytes = _bytes] {
 		if (weak.expired()) {
 			return;
 		}
 		auto image = (bytes.isEmpty() && !location.check())
 			? std::optional<QImage>()
-			: ReadStickerImage(bytes, location);
+			: ReadStickerImage(bytes, location, secret);
 		crl::on_main(guard, [=, image = std::move(image)]() mutable {
 			const auto strong = weak.lock();
 			if (!strong) {
@@ -353,7 +358,7 @@ Image *DocumentMedia::getStickerLargeNow() {
 	auto location = _bytes.isEmpty()
 		? _owner->location(true)
 		: Core::FileLocation();
-	auto image = ReadStickerImage(_bytes, location);
+	auto image = ReadStickerImage(_bytes, location, _owner->isSecretFile());
 	if (image) {
 		_sticker = std::make_unique<Image>(std::move(*image));
 	} else if (!loaded()) {

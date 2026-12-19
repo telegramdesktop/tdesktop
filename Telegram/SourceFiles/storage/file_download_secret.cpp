@@ -3,6 +3,9 @@
 #include "base/algorithm.h"
 #include "core/application.h"
 #include "core/file_location.h"
+#include "data/data_document.h"
+#include "data/data_photo.h"
+#include "data/data_session.h"
 #include "main/main_account.h"
 #include "main/main_session.h"
 #include "platform/platform_file_utilities.h"
@@ -72,7 +75,7 @@ struct SecretFileDownload::Options {
 	SecretChats::FileSecret secret;
 	std::unique_ptr<Content> cached;
 	QString path;
-	bool decode = false;
+	QSize imageLimit;
 
 	~Options() {
 		SecretChats::WipeAndClear(secret.key);
@@ -186,8 +189,11 @@ auto SecretFileDownload::Writer::prepare(std::unique_ptr<Options> input)
 			result->bytes = std::move(_data);
 		}
 	}
-	if (options.decode && !result->bytes.isEmpty()) {
-		auto read = Images::Read({ .content = result->bytes });
+	if (!options.imageLimit.isEmpty() && !result->bytes.isEmpty()) {
+		auto read = Images::Read({
+			.content = result->bytes,
+			.maxSize = options.imageLimit,
+		});
 		result->image = std::move(read.image);
 		result->format = std::move(read.format);
 	}
@@ -633,9 +639,17 @@ void SecretFileDownload::prepareWithKey(SecretChats::FileSecret key) {
 	}
 	options->cached = std::move(_cached);
 	options->path = _loader->_filename;
-	options->decode = _loader->_decodeImageInBackground
-		|| _loader->_locationType == UnknownFileLocation
-		|| (options->cached && _loader->_locationType != AudioFileLocation);
+	if (_loader->_decodeImageInBackground
+		|| _loader->_locationType == UnknownFileLocation) {
+		const auto side = PhotoData::SideLimit();
+		options->imageLimit = QSize(side, side);
+	} else if (const auto document = _loader->session().data()
+			.secretDocumentIfExists(_fileId)
+		; document
+		&& document->sticker()
+		&& !document->sticker()->isAnimated()) {
+		options->imageLimit = QSize(kStickerSideSize, kStickerSideSize);
+	}
 	if (!_writer) {
 		_writer = std::make_unique<crl::object_on_queue<Writer>>(
 			base::duplicate(_cancelled),
