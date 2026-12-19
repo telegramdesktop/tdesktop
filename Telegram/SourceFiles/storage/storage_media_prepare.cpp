@@ -675,7 +675,7 @@ bool ApplyModifications(PreparedList &list, bool composeAnimated) {
 			image->modifications);
 		if (file.animationJob) {
 			auto &ids = file.animationJob->attachedStickerIds;
-			for (const auto document : ExtractStickersFromScene(*scene)) {
+			for (const auto &document : ExtractStickersFromScene(*scene)) {
 				ids.push_back(document->id);
 			}
 			image->modifications = Editor::PhotoModifications();
