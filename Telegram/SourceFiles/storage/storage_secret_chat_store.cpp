@@ -1,5 +1,6 @@
 #include "storage/storage_secret_chat_store.h"
 
+#include "base/platform/base_platform_info.h"
 #include "base/openssl_help.h"
 #include "mtproto/mtproto_auth_key.h"
 #include "secret_chats/secret_chats_encryption.h"
@@ -259,7 +260,9 @@ SecretChatOpening Store::opening() {
 			&& _secretChatsIndexUnreadable
 			&& !_secretChatDatabaseVersionUnsupported
 			&& !_interruptedLogout
-			&& (!_secretChatWriterLock || _secretChatMaster),
+			&& (!_secretChatWriterLock
+				|| _secretChatMaster
+				|| Platform::IsWindows()),
 		.interruptedLogout = _interruptedLogout,
 	};
 }

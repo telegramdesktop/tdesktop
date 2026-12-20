@@ -107,7 +107,7 @@ public:
 private:
 	struct UnprotectOutcome {
 		std::optional<QByteArray> secret;
-		bool corrupt = false;
+		DWORD error = ERROR_SUCCESS;
 	};
 
 	[[nodiscard]] UnprotectOutcome unprotect(
@@ -130,7 +130,7 @@ inline std::optional<QByteArray> DpapiKeystore::loadOrCreate(
 		auto outcome = unprotect(element);
 		if (outcome.secret) {
 			return outcome.secret;
-		} else if (!allowCreate || !outcome.corrupt) {
+		} else if (!allowCreate || outcome.error != ERROR_INVALID_DATA) {
 			return std::nullopt;
 		}
 	} else if (!allowCreate) {
@@ -215,7 +215,11 @@ inline bool DpapiKeystore::permanentlyUnavailable(const QByteArray &element) {
 	if (check.secret) {
 		SecretChats::WipeAndClear(*check.secret);
 	}
-	return check.corrupt;
+	return (check.error == ERROR_INVALID_DATA)
+		|| (check.error == ERROR_INVALID_PARAMETER)
+		|| (check.error == DWORD(NTE_BAD_DATA))
+		|| (check.error == DWORD(NTE_BAD_KEY_STATE))
+		|| (check.error == DWORD(NTE_BAD_KEYSET));
 }
 
 inline bool DpapiKeystore::remove(const QByteArray &element) {
@@ -267,7 +271,7 @@ inline DpapiKeystore::UnprotectOutcome DpapiKeystore::unprotect(
 		CloseHandle(handle);
 		LOG(("SecretChats Error: DPAPI secret has a bad "
 			"size."));
-		return { std::nullopt, true };
+		return { std::nullopt, ERROR_INVALID_DATA };
 	}
 	auto wrapped = QByteArray(int(size), Qt::Uninitialized);
 	auto offset = DWORD(0);
@@ -312,21 +316,21 @@ inline DpapiKeystore::UnprotectOutcome DpapiKeystore::unprotect(
 			&out)) {
 		const auto error = GetLastError();
 		LOG(("SecretChats Error: DPAPI unprotect failed."));
-		return { std::nullopt, error == ERROR_INVALID_DATA };
+		return { std::nullopt, error };
 	}
 	if (out.cbData != DWORD(kKeystoreSecretSize)) {
 		SecureZeroMemory(out.pbData, out.cbData);
 		LocalFree(out.pbData);
 		LOG(("SecretChats Error: DPAPI secret has a bad "
 			"size."));
-		return { std::nullopt, true };
+		return { std::nullopt, ERROR_INVALID_DATA };
 	}
 	auto result = QByteArray(
 		reinterpret_cast<const char*>(out.pbData),
 		int(out.cbData));
 	SecureZeroMemory(out.pbData, out.cbData);
 	LocalFree(out.pbData);
-	return { result, false };
+	return { result };
 }
 
 std::unique_ptr<SecretChatKeystore> CreateOsKeystore(
