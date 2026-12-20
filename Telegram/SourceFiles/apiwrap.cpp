@@ -4607,7 +4607,7 @@ void ApiWrap::sendVoiceMessage(
 		VoiceWaveform waveform,
 		crl::time duration,
 		bool video,
-		std::shared_ptr<Media::Encode::VideoSource> videoSource,
+		Api::RoundVideoSource videoSource,
 		const SendAction &action) {
 	const auto caption = TextWithTags();
 	const auto to = FileLoadTaskOptions(action);

@@ -24,10 +24,6 @@ namespace Main {
 class Session;
 } // namespace Main
 
-namespace Media::Encode {
-struct VideoSource;
-} // namespace Media::Encode
-
 namespace Iv {
 struct RichPage;
 } // namespace Iv
@@ -70,6 +66,7 @@ class Show;
 
 namespace Api {
 
+struct RoundVideoSource;
 struct SearchResult;
 struct GlobalMediaResult;
 
@@ -425,7 +422,7 @@ public:
 		VoiceWaveform waveform,
 		crl::time duration,
 		bool video,
-		std::shared_ptr<Media::Encode::VideoSource> videoSource,
+		Api::RoundVideoSource videoSource,
 		const SendAction &action);
 	void sendFiles(
 		Ui::PreparedList &&list,

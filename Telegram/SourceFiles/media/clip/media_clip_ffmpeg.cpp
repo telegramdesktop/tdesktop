@@ -129,7 +129,8 @@ void FFMpegReaderImplementation::processReadFrame() {
 	_currentFrameDelay = _nextFrameDelay;
 	if (_frameMs + _currentFrameDelay < frameMs) {
 		_currentFrameDelay = int32(frameMs - _frameMs);
-	} else if (frameMs < _frameMs + _currentFrameDelay) {
+	} else if ((frameMs < _frameMs + _currentFrameDelay)
+		&& (_hadFrame || frameMs < 0)) {
 		frameMs = _frameMs + _currentFrameDelay;
 	}
 

@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "api/api_common.h"
+#include "api/api_media.h"
 #include "base/weak_ptr.h"
 #include "ui/text/text_entity.h"
 
@@ -15,10 +16,6 @@ namespace Api {
 enum class SendProgressType;
 struct SendAction;
 } // namespace Api
-
-namespace Media::Encode {
-struct VideoSource;
-} // namespace Media::Encode
 
 namespace Data {
 class GroupCall;
@@ -50,7 +47,7 @@ struct VoiceToSend {
 	crl::time duration = 0;
 	Api::SendOptions options;
 	bool video = false;
-	std::shared_ptr<::Media::Encode::VideoSource> videoSource;
+	Api::RoundVideoSource videoSource;
 	Fn<bool()> outdated;
 	base::weak_ptr<ListenWrap> preview;
 };

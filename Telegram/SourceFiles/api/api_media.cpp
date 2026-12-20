@@ -40,6 +40,13 @@ MTPVector<MTPDocumentAttribute> ComposeSendingDocumentAttributes(
 			if (startTs > 0) {
 				flags |= VideoFlag::f_video_start_ts;
 			}
+			const auto round = document->round();
+			const auto metadata = round
+				? Data::SerializeVideoMessageShapes(round->events)
+				: std::nullopt;
+			if (metadata) {
+				flags |= VideoFlag::f_display_metadata;
+			}
 			attributes.push_back(MTP_documentAttributeVideo(
 				MTP_flags(flags),
 				MTP_double(document->duration() / 1000.),
@@ -48,7 +55,7 @@ MTPVector<MTPDocumentAttribute> ComposeSendingDocumentAttributes(
 				MTPint(), // preload_prefix_size
 				MTP_double(startTs / 1000.), // video_start_ts
 				MTPstring(), // video_codec
-				MTPVideoMessageDisplayMetadata())); // display_metadata
+				metadata.value_or(MTPVideoMessageDisplayMetadata())));
 		} else {
 			attributes.push_back(MTP_documentAttributeImageSize(
 				MTP_int(dimensions.width()),

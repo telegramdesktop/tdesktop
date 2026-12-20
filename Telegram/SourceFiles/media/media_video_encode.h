@@ -172,6 +172,8 @@ struct TranscodeResult {
 	const VideoSource &source,
 	Fn<bool(float64)> progress = nullptr);
 
+inline constexpr auto kRoundVideoTimescale = 90'000;
+
 void SetupRoundVideoEncoder(not_null<AVCodecContext*> encoder);
 
 [[nodiscard]] SourceInfo ProbeSource(const QString &path);

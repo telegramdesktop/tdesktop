@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "history/view/media/history_view_video_message_outline.h"
+
 class DocumentData;
 struct RoundData;
 
@@ -16,8 +18,6 @@ struct FrameRequest;
 } // namespace Media::Streaming
 
 namespace HistoryView {
-
-using VideoMessageWeights = std::array<float64, 4>;
 
 struct VideoMessageFrameInfo {
 	QSize size;
@@ -45,20 +45,6 @@ struct VideoMessageDrawn {
 	QSize frame,
 	int side);
 
-[[nodiscard]] QPainterPath VideoMessageOutline(
-	const VideoMessageWeights &weights,
-	const QRectF &box,
-	float64 inset = 0.,
-	float64 turns = 1.);
-[[nodiscard]] float64 VideoMessageOutlineRadius(
-	const VideoMessageWeights &weights,
-	const QRectF &box,
-	float64 angle);
-[[nodiscard]] QPointF VideoMessageOutlinePoint(
-	const VideoMessageWeights &weights,
-	const QRectF &box,
-	float64 inset,
-	float64 angle);
 [[nodiscard]] QPainterPath VideoMessageDrawnPath(
 	const VideoMessageDrawn &drawn,
 	const QRectF &box,

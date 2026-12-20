@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "api/api_common.h"
+#include "api/api_media.h"
 #include "base/variant.h"
 
 #include <memory>
@@ -283,7 +284,7 @@ public:
 		crl::time duration = 0;
 		VoiceWaveform waveform;
 		bool video = false;
-		std::shared_ptr<Media::Encode::VideoSource> videoSource;
+		Api::RoundVideoSource videoSource;
 		FileLoadTo to;
 		TextWithTags caption;
 	};
@@ -345,6 +346,7 @@ private:
 	VoiceWaveform _waveform;
 	SendMediaType _type;
 	std::shared_ptr<Media::Encode::VideoSource> _videoSource;
+	std::vector<Data::VideoMessageShapeChange> _shapes;
 	TextWithTags _caption;
 	bool _spoiler = false;
 	bool _forceFile = false;

@@ -71,3 +71,7 @@ historyRecordLiveChevron: IconEmoji {
 	icon: icon {{ "info/edit/expand_arrow_small-flip_vertical", historyComposeAreaFg }};
 	padding: margins(-2px, -1px, 0px, 0px);
 }
+historyRecordShapesHeight: 40px;
+historyRecordShapesPadding: 4px;
+historyRecordShapeIconSize: 20px;
+historyRecordShapeIconStroke: 2px;

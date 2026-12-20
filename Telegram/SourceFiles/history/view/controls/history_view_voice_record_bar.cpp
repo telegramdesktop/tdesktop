@@ -27,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/controls/history_view_voice_record_button.h"
 #include "history/view/controls/history_view_voice_record_cut.h"
 #include "history/view/controls/history_view_voice_record_keys.h"
+#include "history/view/controls/history_view_voice_record_shapes.h"
 #include "history/history_item_components.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
@@ -39,7 +40,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_instance.h"
 #include "media/streaming/media_streaming_round_preview.h"
 #include "media/media_video_encode.h"
-#include "media/media_video_frames.h"
 #include "settings/sections/settings_dictation.h"
 #include "speech/speech_catalog.h"
 #include "speech/speech_recognizer.h"
@@ -96,36 +96,6 @@ enum class FilterType {
 	Cancel,
 };
 
-struct RoundTrimPreview {
-	bool frozen = false;
-	bool trimmed = false;
-	QImage frame;
-	bool extracting = false;
-	crl::time position = 0;
-};
-
-void ExtractTrimPreviewFrame(
-		std::shared_ptr<RoundTrimPreview> preview,
-		base::weak_ptr<base::has_weak_ptr> weak,
-		not_null<rpl::event_stream<>*> repaints,
-		QByteArray content) {
-	const auto position = preview->position;
-	preview->extracting = true;
-	crl::async([=] {
-		auto frame = ::Media::Video::ExtractFrame({}, content, position, {});
-		crl::on_main(weak, [=, frame = std::move(frame)]() mutable {
-			preview->extracting = false;
-			if (!frame.isNull()) {
-				preview->frame = std::move(frame);
-				repaints->fire({});
-			}
-			if (preview->position != position) {
-				ExtractTrimPreviewFrame(preview, weak, repaints, content);
-			}
-		});
-	});
-}
-
 class SoundedPreview final : public Ui::DynamicImage {
 public:
 	SoundedPreview(
@@ -172,15 +142,15 @@ QImage SoundedPreview::image(int size) {
 		? nullptr
 		: player->roundVideoPreview(_document);
 	if (!streamed) {
-		if (!_trimPreview->frozen && !_trimPreview->trimmed) {
+		if (!_trimPreview->frozen && !_trimPreview->keptTill) {
 			return {};
 		}
-		if (_trimPreview->frame.isNull()) {
+		if (_trimPreview->frame.image.isNull()) {
 			auto result = QImage(full, QImage::Format_ARGB32_Premultiplied);
 			result.fill(Qt::transparent);
 			return result;
 		}
-		auto result = _trimPreview->frame.scaled(
+		auto result = _trimPreview->frame.image.scaled(
 			full,
 			Qt::KeepAspectRatioByExpanding,
 			Qt::SmoothTransformation);
@@ -191,6 +161,9 @@ QImage SoundedPreview::image(int size) {
 				full.width(),
 				full.height()));
 		}
+		if (const auto &shaper = _trimPreview->frame.shaper) {
+			return shaper(result, _trimPreview->frame.time);
+		}
 		auto p = QPainter(&result);
 		p.setCompositionMode(QPainter::CompositionMode_DestinationIn);
 		p.drawImage(QRect(QPoint(), full), _roundingMask);
@@ -199,9 +172,9 @@ QImage SoundedPreview::image(int size) {
 	const auto frame = streamed->frameWithInfo({
 		.resize = full,
 		.outer = full,
-		.mask = _roundingMask,
+		.mask = (_trimPreview->shaper ? QImage() : _roundingMask),
 	});
-	return frame.image;
+	return ShapeRoundFrame(_trimPreview->shaper, frame);
 }
 
 void SoundedPreview::subscribeToUpdates(Fn<void()> callback) {
@@ -654,6 +627,7 @@ TTLButton::TTLButton(
 			isActive ? 0. : 1.,
 			isActive ? 1. : 0.,
 			st::universalDuration);
+		Core::App().settings().setTtlVoiceClickTooltipHidden(true);
 	});
 
 	rpl::combine(
@@ -704,10 +678,6 @@ TTLButton::TTLButton(
 		}, _tooltip->lifetime());
 		_tooltip->show();
 		if (!Core::App().settings().ttlVoiceClickTooltipHidden()) {
-			clicks(
-			) | rpl::take(1) | rpl::on_next([=] {
-				Core::App().settings().setTtlVoiceClickTooltipHidden(true);
-			}, lifetime());
 			_tooltip->toggleAnimated(true);
 		} else {
 			_tooltip->toggleFast(false);
@@ -1345,6 +1315,7 @@ void ListenWrap::initPlayProgress() {
 		}
 		_trimPreview->frozen = true;
 		_trimPreview->frame = {};
+		++_trimPreview->generation;
 		updateTrimPreviewFrame(crl::time(base::SafeRound(
 			_originalDuration * selectedTrimBoundaries().left)));
 	};
@@ -1364,6 +1335,7 @@ void ListenWrap::initPlayProgress() {
 		const auto started = crl::now();
 		_trimPreview->frozen = true;
 		_trimPreview->frame = {};
+		++_trimPreview->generation;
 		updateTrimPreviewFrame(left);
 		_trimLoopTimer.setCallback([=] {
 			updateTrimPreviewFrame(left + ((crl::now() - started) % length));
@@ -1409,7 +1381,6 @@ void ListenWrap::initPlayProgress() {
 			}
 			_trimLoopTimer.cancel();
 			_trimPreview->frozen = false;
-			_trimPreview->frame = {};
 			_videoRepaints.fire({});
 		}
 		const auto [leftBoundary, rightBoundary] = selectedTrimBoundaries();
@@ -1569,7 +1540,7 @@ void ListenWrap::initPlayProgress() {
 				updateControlGeometry();
 				_playProgress = anim::value(handleProgress, handleProgress);
 				_parent->update();
-				if (_video) {
+				if (_video && !isRelease) {
 					updateTrimPreviewFrame(crl::time(base::SafeRound(
 						_originalDuration * handleProgress)));
 				}
@@ -1849,7 +1820,11 @@ float64 ListenWrap::controlTextOpacity(const QRect &rect) const {
 }
 
 void ListenWrap::updateTrimGeometry() {
-	_trimPreview->trimmed = selectedTrimRange().has_value();
+	const auto preview = gsl::finally([&] {
+		const auto [from, till] = selectedTrimRange().value_or(TrimRange());
+		_trimPreview->keptTill = till;
+		_trimPreview->shaper = MakeRoundFrameShaper(_data->shapes, from, till);
+	});
 	if (!canTrim() || _waveformBgFinalCenterRect.isEmpty()) {
 		_trimFrameRect = QRect();
 		_trimLeftHandleRect = QRect();
@@ -2832,6 +2807,10 @@ void VoiceRecordBar::init() {
 					_st,
 					_recordingVideo);
 			}
+			if (_videoRecorder) {
+				static_cast<TTLButton*>(_ttlButton.get())->setTooltipCovered(
+					_videoRecorder->shapesShownValue());
+			}
 			_ttlButton->show();
 		}
 		updateTTLGeometry(TTLAnimationType::RightTopStatic, 0);
@@ -3637,7 +3616,8 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 					recorder->showPreview(
 						std::make_shared<SilentPreview>(
 							_data.content,
-							recorder->previewSize()),
+							recorder->previewSize(),
+							MakeRoundFrameShaper(_data.shapes)),
 						_listen->videoPreview(),
 						_listen->videoProgress());
 				});
@@ -3713,6 +3693,7 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 							.duration = data.duration,
 							.options = options,
 							.video = true,
+							.videoSource = { .shapes = std::move(data.shapes) },
 							.outdated = outdated,
 						});
 					}
@@ -3861,7 +3842,7 @@ void VoiceRecordBar::requestToSendWithOptions(Api::SendOptions options) {
 			.duration = _data.duration,
 			.options = options,
 			.video = _recordingVideo,
-			.videoSource = _data.videoSource,
+			.videoSource = { _data.videoSource, _data.shapes },
 			.outdated = [=] { return *deleted || *outdated; },
 			.preview = base::make_weak(_listen),
 		});
@@ -4169,7 +4150,15 @@ bool VoiceRecordBar::createVideoRecorder() {
 			.capturer = std::move(capturer),
 			.track = std::move(track),
 			.placeholder = _show->session().local().readRoundPlaceholder(),
+			.shapesLocked = !_show->session().premium(),
+			.lockedShapeChosen = [show = _show] {
+				ShowRoundShapesPremiumToast(show);
+			},
 		});
+	if (_ttlButton) {
+		static_cast<TTLButton*>(_ttlButton.get())->setTooltipCovered(
+			_videoRecorder->shapesShownValue());
+	}
 	_videoRecorder->placeholderUpdates(
 	) | rpl::on_next([=](QImage &&placeholder) {
 		_show->session().local().writeRoundPlaceholder(placeholder);

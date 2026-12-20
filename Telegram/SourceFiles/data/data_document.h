@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/flags.h"
 #include "core/file_location.h"
 #include "data/data_cloud_file.h"
+#include "data/data_document_shapes.h"
 #include "data/data_types.h"
 
 class HistoryItem;
@@ -107,13 +108,6 @@ struct VideoData : public DocumentAdditionalData {
 
 namespace Data {
 
-enum class VideoMessageShape : uchar {
-	Circle,
-	Heart,
-	Hexagon,
-	Squircle,
-};
-
 struct VideoMessageTrackMap {
 	QRectF primary;
 	QRectF secondary;
@@ -139,6 +133,13 @@ struct VideoMessageEvent {
 		VideoMessagePipCorner> change;
 	bool instant = false;
 };
+
+[[nodiscard]] std::vector<VideoMessageEvent> VideoMessageShapeEvents(
+	const std::vector<VideoMessageShapeChange> &changes,
+	int64 ticksPerMs);
+[[nodiscard]] auto SerializeVideoMessageShapes(
+	const std::vector<VideoMessageEvent> &events)
+-> std::optional<MTPVideoMessageDisplayMetadata>;
 
 } // namespace Data
 

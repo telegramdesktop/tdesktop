@@ -542,7 +542,8 @@ FileLoadTask::FileLoadTask(VoiceArgs &&args)
 , _duration(args.duration)
 , _waveform(std::move(args.waveform))
 , _type(args.video ? SendMediaType::Round : SendMediaType::Audio)
-, _videoSource(std::move(args.videoSource))
+, _videoSource(std::move(args.videoSource.trim))
+, _shapes(std::move(args.videoSource.shapes))
 , _caption(std::move(args.caption)) {
 }
 
@@ -1004,6 +1005,19 @@ void FileLoadTask::process(ProcessArgs &&args) {
 					}
 				}
 			}
+			const auto shapes = _videoSource
+				? Data::CutVideoMessageShapes(
+					_shapes,
+					_videoSource->from,
+					_videoSource->till)
+				: _shapes;
+			const auto metadata = Data::SerializeVideoMessageShapes(
+				Data::VideoMessageShapeEvents(
+					shapes,
+					Media::Encode::kRoundVideoTimescale / 1000));
+			if (metadata) {
+				flags |= MTPDdocumentAttributeVideo::Flag::f_display_metadata;
+			}
 			const auto realSeconds = video->duration / 1000.;
 			attributes.push_back(MTP_documentAttributeVideo(
 				MTP_flags(flags),
@@ -1013,7 +1027,7 @@ void FileLoadTask::process(ProcessArgs &&args) {
 				MTPint(), // preload_prefix_size
 				MTPdouble(), // video_start_ts
 				MTPstring(), // video_codec
-				MTPVideoMessageDisplayMetadata())); // display_metadata
+				metadata.value_or(MTPVideoMessageDisplayMetadata())));
 
 			if (args.generateGoodThumbnail) {
 				goodThumbnail = video->thumbnail;

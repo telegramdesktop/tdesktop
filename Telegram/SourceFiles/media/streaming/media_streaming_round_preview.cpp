@@ -9,8 +9,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Media::Streaming {
 
-RoundPreview::RoundPreview(const QByteArray &bytes, int size)
+RoundPreview::RoundPreview(
+	const QByteArray &bytes,
+	int size,
+	RoundFrameShaper shaper)
 : _bytes(bytes)
+, _shaper(std::move(shaper))
 , _reader(
 	Clip::MakeReader(_bytes, [=](Clip::Notification update) {
 		clipCallback(update);
@@ -26,11 +30,17 @@ QImage RoundPreview::image(int size) {
 	if (!_reader || !_reader->started()) {
 		return QImage();
 	}
-	return _reader->current({
+	const auto position = _reader->getPositionMs();
+	auto result = _reader->current({
 		.frame = QSize(_size, _size),
 		.factor = style::DevicePixelRatio(),
-		.radius = ImageRoundRadius::Ellipse,
+		.radius = radius(),
 	}, crl::now());
+	return _shaper ? _shaper(result, position) : result;
+}
+
+ImageRoundRadius RoundPreview::radius() const {
+	return _shaper ? ImageRoundRadius::None : ImageRoundRadius::Ellipse;
 }
 
 void RoundPreview::subscribeToUpdates(Fn<void()> callback) {
@@ -46,7 +56,7 @@ void RoundPreview::clipCallback(Clip::Notification notification) {
 			_reader->start({
 				.frame = QSize(_size, _size),
 				.factor = style::DevicePixelRatio(),
-				.radius = ImageRoundRadius::Ellipse,
+				.radius = radius(),
 			});
 		}
 	} break;

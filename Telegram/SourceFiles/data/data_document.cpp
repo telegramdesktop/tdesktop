@@ -53,7 +53,6 @@ constexpr auto kDefaultCoverThumbnailSize = 100;
 constexpr auto kMaxAllowedPreloadPrefix = 6 * 1024 * 1024;
 constexpr auto kDefaultWebmEmojiSize = 100;
 constexpr auto kDefaultWebmStickerLargerSize = kStickerSideSize;
-constexpr auto kMaxVideoMessageEvents = 1024;
 
 const auto kLottieStickerDimensions = QSize(
 	kStickerSideSize,
@@ -141,6 +140,18 @@ void CancelWaveformCount(const VoiceWaveform &waveform) {
 	});
 }
 
+[[nodiscard]] MTPVideoMessageShape SerializeVideoMessageShape(
+		Data::VideoMessageShape shape) {
+	using Shape = Data::VideoMessageShape;
+	switch (shape) {
+	case Shape::Circle: return MTP_videoMessageShapeCircle();
+	case Shape::Heart: return MTP_videoMessageShapeHeart();
+	case Shape::Hexagon: return MTP_videoMessageShapeHexagon();
+	case Shape::Squircle: return MTP_videoMessageShapeSquircle();
+	}
+	Unexpected("Shape in SerializeVideoMessageShape.");
+}
+
 [[nodiscard]] QRectF ParseVideoMessageRect(
 		const MTPVideoMessageMappedTrack &track) {
 	const auto &rect = track.data().vrect().data();
@@ -161,7 +172,9 @@ void CancelWaveformCount(const VoiceWaveform &waveform) {
 		return result;
 	}
 	const auto &events = metadata->data().vevents().v;
-	const auto count = std::min(int(events.size()), kMaxVideoMessageEvents);
+	const auto count = std::min(
+		int(events.size()),
+		Data::kMaxVideoMessageEvents);
 	auto dual = false;
 	for (auto i = 0; i != count; ++i) {
 		const auto &event = events[i].data();
@@ -214,6 +227,50 @@ void CancelWaveformCount(const VoiceWaveform &waveform) {
 }
 
 } // namespace
+
+namespace Data {
+
+std::vector<VideoMessageEvent> VideoMessageShapeEvents(
+		const std::vector<VideoMessageShapeChange> &changes,
+		int64 ticksPerMs) {
+	auto result = std::vector<VideoMessageEvent>();
+	result.reserve(changes.size());
+	for (const auto &change : changes) {
+		result.push_back({
+			.pts = change.position * ticksPerMs,
+			.change = change.shape,
+			.instant = !change.position,
+		});
+	}
+	return result;
+}
+
+auto SerializeVideoMessageShapes(
+		const std::vector<VideoMessageEvent> &events)
+-> std::optional<MTPVideoMessageDisplayMetadata> {
+	const auto isShape = [](const VideoMessageEvent &event) {
+		return v::is<VideoMessageShape>(event.change);
+	};
+	if (events.empty() || !ranges::all_of(events, isShape)) {
+		return std::nullopt;
+	}
+	using Flag = MTPDvideoMessageTrackEvent::Flag;
+	const auto count = std::min(int(events.size()), kMaxVideoMessageEvents);
+	auto result = QVector<MTPVideoMessageTrackEvent>();
+	result.reserve(count);
+	for (const auto &event : events | ranges::views::take(count)) {
+		const auto shape = v::get<VideoMessageShape>(event.change);
+		result.push_back(MTP_videoMessageTrackEvent(
+			MTP_flags(event.instant ? Flag::f_instant : Flag()),
+			MTP_long(event.pts),
+			MTP_videoMessageTrackEventDataShape(
+				SerializeVideoMessageShape(shape))));
+	}
+	return MTP_videoMessageDisplayMetadata(
+		MTP_vector<MTPVideoMessageTrackEvent>(std::move(result)));
+}
+
+} // namespace Data
 
 QString FileNameUnsafe(
 		not_null<Main::Session*> session,

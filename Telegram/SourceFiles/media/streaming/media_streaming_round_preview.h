@@ -12,9 +12,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Media::Streaming {
 
+using RoundFrameShaper = Fn<QImage(const QImage &frame, crl::time ms)>;
+
 class RoundPreview final : public Ui::DynamicImage {
 public:
-	RoundPreview(const QByteArray &bytes, int size);
+	RoundPreview(const QByteArray &bytes, int size, RoundFrameShaper shaper);
 
 	std::shared_ptr<DynamicImage> clone() override;
 
@@ -23,8 +25,10 @@ public:
 
 private:
 	void clipCallback(Clip::Notification notification);
+	[[nodiscard]] ImageRoundRadius radius() const;
 
 	const QByteArray _bytes;
+	const RoundFrameShaper _shaper;
 	Clip::ReaderPointer _reader;
 	Fn<void()> _repaint;
 	int _size = 0;

@@ -2277,6 +2277,7 @@ struct TranscodeAttempt {
 			|| (videoCodecId == AV_CODEC_ID_HEVC));
 
 	const auto roundSend = (source.mode == VideoSource::Mode::RoundVideoSend);
+	const auto roundTimeBase = roundVideo || roundSend;
 
 	auto decoder = CodecPointer();
 	if (!copyVideo) {
@@ -2371,8 +2372,8 @@ struct TranscodeAttempt {
 		}
 		outVideoStream = video.stream;
 		encoder = std::move(video.codec);
-		if (roundVideo) {
-			// Recorder takes are appended to it as packets in this time base.
+		if (roundTimeBase) {
+			// Takes are appended and shapes are timed in this time base.
 			outVideoStream->time_base = inVideoStream->time_base;
 		}
 		if (!webm) {
@@ -2652,6 +2653,10 @@ struct TranscodeAttempt {
 					inVideoStream->time_base,
 					encoder->time_base)
 				: (lastVideoPts + 1);
+			if (roundTimeBase && !emitted && outPosition >= 0) {
+				// MP4 edit lists store the first delay in whole milliseconds.
+				pts = TimeToPts(outPosition, encoder->time_base);
+			}
 			if (pts <= lastVideoPts) {
 				pts = lastVideoPts + 1;
 			}

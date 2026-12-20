@@ -8,6 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/weak_ptr.h"
+#include "data/data_document_shapes.h"
+#include "history/view/media/history_view_video_message_outline.h"
 #include "ui/effects/animations.h"
 #include "ui/effects/path_shift_gradient.h"
 
@@ -44,6 +46,8 @@ struct RoundVideoRecorderDescriptor {
 	std::shared_ptr<tgcalls::VideoCaptureInterface> capturer;
 	std::shared_ptr<Webrtc::VideoTrack> track;
 	QImage placeholder;
+	bool shapesLocked = false;
+	Fn<void()> lockedShapeChosen;
 };
 
 struct RoundVideoResult {
@@ -54,6 +58,7 @@ struct RoundVideoResult {
 	std::vector<crl::time> minithumbTimes;
 	int minithumbSize = 0;
 	std::shared_ptr<Media::Encode::VideoSource> videoSource;
+	std::vector<Data::VideoMessageShapeChange> shapes;
 };
 
 struct RoundVideoPartial {
@@ -72,6 +77,7 @@ public:
 	[[nodiscard]] int previewSize() const;
 	[[nodiscard]] Fn<void(Media::Capture::Chunk)> audioChunkProcessor();
 	[[nodiscard]] rpl::producer<QImage> placeholderUpdates() const;
+	[[nodiscard]] rpl::producer<bool> shapesShownValue() const;
 
 	void pause(Fn<void(RoundVideoResult)> done = nullptr);
 	void cut(RoundVideoPartial partial, Fn<void(RoundVideoResult)> done);
@@ -102,7 +108,11 @@ private:
 	void progressTo(float64 progress);
 	bool progressAnimationCallback(crl::time now);
 	void fade(bool visible);
+	void setupShapes();
+	void chooseShape(Data::VideoMessageShape shape);
 
+	[[nodiscard]] HistoryView::VideoMessageWeights shapeWeights() const;
+	[[nodiscard]] float64 fadeOpacity() const;
 	[[nodiscard]] Fn<void()> updater() const;
 	[[nodiscard]] PreviewFrame lookupPreviewFrame() const;
 
@@ -117,6 +127,7 @@ private:
 	Ui::Animations::Basic _progressAnimation;
 	Ui::Animations::Simple _fadeAnimation;
 	Ui::Animations::Simple _fadeContentAnimation;
+	Ui::Animations::Simple _shapeAnimation;
 	rpl::event_stream<QImage> _placeholderUpdates;
 
 	std::shared_ptr<Ui::DynamicImage> _silentPreview;
@@ -136,9 +147,15 @@ private:
 	int _progressStroke = 0;
 	int _extent = 0;
 	int _skipFrames = 0;
+	Data::VideoMessageShape _shape = Data::VideoMessageShape::Circle;
+	HistoryView::VideoMessageWeights _shapeFrom = { 1. };
+	HistoryView::VideoMessageWeights _shapeTo = { 1. };
+	int _shapeChanges = 0;
 	bool _progressReceived = false;
 	bool _visible = false;
 	bool _paused = false;
+
+	std::unique_ptr<RpWidget> _shapeChooser;
 
 };
 

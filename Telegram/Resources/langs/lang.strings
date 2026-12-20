@@ -5280,6 +5280,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_record_once_first_tooltip" = "Click to set this message to **Play Once**.";
 "lng_record_once_active_tooltip" = "The recipient will be able to listen only once.";
 "lng_record_once_active_video" = "The recipient will be able to watch only once.";
+"lng_record_shape_circle" = "Circle";
+"lng_record_shape_heart" = "Heart";
+"lng_record_shape_hexagon" = "Hexagon";
+"lng_record_shape_squircle" = "Squircle";
+"lng_record_shape_premium" = "Subscribe to {link} to record video messages in other shapes.";
+"lng_record_shape_premium_link" = "Telegram Premium";
 "lng_will_be_notified" = "Subscribers will be notified when you post.";
 "lng_wont_be_notified" = "Subscribers will receive a silent notification.";
 "lng_willbe_history" = "Select a chat to start messaging";
