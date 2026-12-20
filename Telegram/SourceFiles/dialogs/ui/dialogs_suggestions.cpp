@@ -1023,6 +1023,7 @@ void RecentsController::prepare() {
 	setCount(_recent.list.size());
 
 	subscribeToEvents();
+	session().recentPeers().refreshStatuses();
 }
 
 Fn<void()> RecentsController::removeAllCallback() {
