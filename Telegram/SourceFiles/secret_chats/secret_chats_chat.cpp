@@ -2272,11 +2272,7 @@ Task<> Chat::readUpToDate(TimeId maxDate, MsgId tillId, TimeId observed) {
 	}
 	if (maxDate > _readTillDate) {
 		_readTillDate = maxDate;
-		_api.request(
-			MTPmessages_ReadEncryptedHistory(
-				inputChat(),
-				MTP_int(maxDate)
-			)).send();
+		sendReadReceipt(maxDate);
 	}
 }
 

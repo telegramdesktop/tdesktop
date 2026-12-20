@@ -519,6 +519,7 @@ private:
 		TimeId> &deadlines);
 	Task<> publishDeadlines(const base::flat_map<int64, TimeId> &deadlines);
 	Task<> drainReadMarks();
+	void sendReadReceipt(TimeId date, int attempt = 0);
 	Task<> retryReceipts();
 	[[nodiscard]] Task<bool> writeReceipt(Ttl::Receipt receipt);
 	Task<> readUpToDate(TimeId maxDate, MsgId tillId, TimeId observed = 0);

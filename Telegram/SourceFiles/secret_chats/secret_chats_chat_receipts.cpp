@@ -1,5 +1,6 @@
 #include "secret_chats/secret_chats_chat_receipts.h"
 
+#include "base/call_delayed.h"
 #include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "history/history.h"
@@ -9,6 +10,40 @@
 #include "storage/storage_account.h"
 
 namespace SecretChats {
+
+void Chat::sendReadReceipt(TimeId date, int attempt) {
+	constexpr auto kMaxRetries = 3;
+	const auto retry = [weak = base::make_weak(this), date, attempt] {
+		if (attempt >= kMaxRetries || !weak) {
+			return;
+		}
+		base::call_delayed(1000 << attempt, [=] {
+			if (weak) {
+				weak->post([=]() -> Task<> {
+					if (weak->_readTillDate == date
+						&& weak->_state.state == State::Ready
+						&& weak->_owner->updatesAllowed()) {
+						weak->sendReadReceipt(date, attempt + 1);
+					}
+					co_return;
+				});
+			}
+		});
+	};
+	_api.request(
+		MTPmessages_ReadEncryptedHistory(
+			inputChat(),
+			MTP_int(date)
+		)).done([=](const MTPBool &result) {
+		if (!mtpIsTrue(result)) {
+			retry();
+		}
+	}).fail([=](const MTP::Error &error) {
+		if (error.code() < 0 || error.code() >= 500) {
+			retry();
+		}
+	}).send();
+}
 
 void Chat::requestReadTill(
 		std::optional<TimeId> date,
