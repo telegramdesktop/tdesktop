@@ -82,6 +82,12 @@ bool RemoveSecretChatStoreFiles(const QString &path) {
 				return false;
 			}
 		} else if (!QFile::remove(entry.absoluteFilePath())) {
+#ifdef Q_OS_WIN
+			if (entry.fileName() == u"keysecret_scmk"_q
+				&& entryInfo.isFile()) {
+				continue;
+			}
+#endif
 			return false;
 		}
 	}
