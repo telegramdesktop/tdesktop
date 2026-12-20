@@ -1061,7 +1061,7 @@ void Chat::sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper) {
 }
 
 Task<> Chat::applySent(uint64 randomId, TimeId date) {
-	co_await finishSent(randomId, std::nullopt);
+	co_await finishSent(randomId, date, std::nullopt);
 }
 
 void Chat::forgetPendingUpload(int64 msgId) {

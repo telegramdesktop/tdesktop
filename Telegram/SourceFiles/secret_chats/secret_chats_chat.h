@@ -340,10 +340,12 @@ private:
 	struct Confirmation {
 		int32 seq = 0;
 		bool service = false;
+		TimeId date = 0;
 		std::optional<EnvelopeFile> file;
 	};
 	void deferConfirmation(
 		const OutboxOp &op,
+		TimeId date,
 		std::optional<EnvelopeFile> file);
 	void retainConfirmation(
 		uint64 randomId,
@@ -352,10 +354,14 @@ private:
 	[[nodiscard]] Task<bool> saveConfirmationsBeforeClose();
 	[[nodiscard]] Task<bool> storeSentChange(
 		const OutboxOp &op,
+		TimeId date,
 		std::optional<EnvelopeFile> file,
 		SentChange &change);
 	Task<> publishSentChange(SentChange &change);
-	Task<> finishSent(uint64 randomId, std::optional<EnvelopeFile> file);
+	Task<> finishSent(
+		uint64 randomId,
+		TimeId date,
+		std::optional<EnvelopeFile> file);
 	void publishSent(int64 msgId, uint64 randomId, bool file);
 	void refreshSentFiles();
 	Task<> applySentFile(

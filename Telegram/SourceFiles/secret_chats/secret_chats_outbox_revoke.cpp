@@ -141,7 +141,7 @@ Task<> Chat::failOutgoing(uint64 randomId) {
 	if (!op || op->service || op->sent) {
 		co_return;
 	} else if (op->seq < _state.hisInSeqNo) {
-		co_await finishSent(randomId, std::nullopt);
+		co_await finishSent(randomId, 0, std::nullopt);
 		co_return;
 	}
 	const auto msgId = op->msgId;

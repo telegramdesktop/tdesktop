@@ -30,17 +30,19 @@ Task<> Chat::applySentFile(
 		uint64 randomId,
 		TimeId date,
 		const MTPEncryptedFile &file) {
-	co_await finishSent(randomId, ReadEnvelope(file));
+	co_await finishSent(randomId, date, ReadEnvelope(file));
 }
 
 void Chat::deferConfirmation(
 		const OutboxOp &op,
+		TimeId date,
 		std::optional<EnvelopeFile> file) {
 	_pendingConfirmations.try_emplace(
 		op.randomId,
 		Confirmation{
 			.seq = op.seq,
 			.service = op.service,
+			.date = date,
 			.file = file,
 		});
 	_owner->scheduleChatStorageRetry(id());
@@ -56,10 +58,10 @@ void Chat::retainConfirmation(
 	}
 	result.match([&](const MTPDmessages_sentEncryptedFile &data) {
 		if (!i->service) {
-			deferConfirmation(*i, ReadEnvelope(data.vfile()));
+			deferConfirmation(*i, data.vdate().v, ReadEnvelope(data.vfile()));
 		}
-	}, [&](const MTPDmessages_sentEncryptedMessage &) {
-		deferConfirmation(*i, std::nullopt);
+	}, [&](const MTPDmessages_sentEncryptedMessage &data) {
+		deferConfirmation(*i, data.vdate().v, std::nullopt);
 	});
 }
 
@@ -88,7 +90,7 @@ Task<bool> Chat::retryConfirmations() {
 			|| op->service != pending->service) {
 			continue;
 		}
-		co_await finishSent(randomId, pending->file);
+		co_await finishSent(randomId, pending->date, pending->file);
 		advanced |= !_pendingConfirmations.contains(randomId);
 	}
 	if (!_pendingConfirmations.empty()) {
@@ -101,6 +103,7 @@ Task<bool> Chat::retryConfirmations() {
 
 Task<bool> Chat::storeSentChange(
 		const OutboxOp &op,
+		TimeId date,
 		std::optional<EnvelopeFile> file,
 		SentChange &change) {
 	const auto msgId = op.msgId;
@@ -109,7 +112,8 @@ Task<bool> Chat::storeSentChange(
 	change.randomId = randomId;
 	change.file = file.has_value();
 	change.rejected = file && !file->id;
-	if (file) {
+	const auto dated = !op.service && msgId > 0 && date > 0;
+	if (file || dated) {
 		const auto index = co_await ensureHead(msgId);
 		if (index < 0
 			&& co_await session().local().retryableSecretChatReadError()) {
@@ -124,15 +128,25 @@ Task<bool> Chat::storeSentChange(
 			co_return false;
 		}
 		if (matched
+			&& (file || _history[index].date != date)
 			&& !ExpiredAt(_history[index].destroyAt, base::unixtime::now())) {
-			co_await ensurePayloadAt(index);
-			if (!_history[index].payloadLoaded
-				|| _history[index].payloadUnreadable) {
-				co_return false;
+			if (file) {
+				co_await ensurePayloadAt(index);
+				if (!_history[index].payloadLoaded
+					|| _history[index].payloadUnreadable) {
+					co_return false;
+				}
 			}
 			change.record = _history[index];
-			change.record->file = *file;
-			if (!co_await writeRecord(*change.record, true)) {
+			if (dated) {
+				change.record->date = date;
+			}
+			if (file) {
+				change.record->file = *file;
+				if (!co_await writeRecord(*change.record, true)) {
+					co_return false;
+				}
+			} else if (!co_await writeHead(*change.record)) {
 				co_return false;
 			}
 		}
@@ -185,7 +199,12 @@ Task<bool> Chat::saveConfirmationsBeforeClose() {
 			continue;
 		}
 		const auto change = std::make_shared<SentChange>();
-		if (!co_await storeSentChange(op, i->second.file, *change)) {
+		const auto &pending = i->second;
+		if (!co_await storeSentChange(
+				op,
+				pending.date,
+				pending.file,
+				*change)) {
 			co_return false;
 		}
 		_protocol.defer([=] { return publishSentChange(*change); });
@@ -193,7 +212,10 @@ Task<bool> Chat::saveConfirmationsBeforeClose() {
 	co_return true;
 }
 
-Task<> Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
+Task<> Chat::finishSent(
+		uint64 randomId,
+		TimeId date,
+		std::optional<EnvelopeFile> file) {
 	const auto op = opByRandomId(randomId);
 	if (!Outbox::CanFinish(op, file)) {
 		co_return;
@@ -206,7 +228,7 @@ Task<> Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 		&& op->seq >= state.hisInSeqNo) {
 		wrapper = co_await readOutboxWrapper(*op);
 		if (!wrapper && wrapper.error() == OutboxError::StorageUnavailable) {
-			deferConfirmation(*op, file);
+			deferConfirmation(*op, date, file);
 			co_return;
 		}
 	}
@@ -216,7 +238,7 @@ Task<> Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 		file,
 		[&](const auto &) { return std::move(wrapper); });
 	if (!staged) {
-		deferConfirmation(*op, file);
+		deferConfirmation(*op, date, file);
 		co_await failAndDiscard(u"Cannot load a sent outbox op."_q);
 		co_return;
 	}
@@ -224,13 +246,13 @@ Task<> Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 	auto change = SentChange();
 	const auto committed = co_await session().local().secretChatTransaction(
 		[&]() -> Task<bool> {
-			co_return co_await storeSentChange(*op, file, change)
+			co_return co_await storeSentChange(*op, date, file, change)
 				&& (retire ? co_await outboxLogRemove(randomId)
 					: co_await outboxLogUpdate(**staged))
 				&& co_await _owner->saveState(state);
 		});
 	if (!committed) {
-		deferConfirmation(*op, file);
+		deferConfirmation(*op, date, file);
 		co_return;
 	}
 	std::swap(_state, state);

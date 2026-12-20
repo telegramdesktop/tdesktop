@@ -4637,7 +4637,7 @@ void HistoryItem::updateDate(TimeId newDate) {
 }
 
 bool HistoryItem::canUpdateDate() const {
-	return isScheduled();
+	return isScheduled() || (isSending() && _history->peer->isSecretChat());
 }
 
 void HistoryItem::applyTTL(TimeId destroyAt) {

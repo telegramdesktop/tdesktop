@@ -185,6 +185,10 @@ void Chat::publishSent(int64 msgId, uint64 randomId, bool file) {
 	}
 	auto &data = session().data();
 	if (const auto item = data.message(_peer->id, MsgId(msgId))) {
+		if (const auto head = cachedHead(msgId)
+			; head && head->randomId == randomId && head->date > 0) {
+			item->updateDate(head->date);
+		}
 		item->markSent();
 		if (const auto media = item->media(); file && media) {
 			auto preview = std::shared_ptr<Data::DocumentMedia>();
