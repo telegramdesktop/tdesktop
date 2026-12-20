@@ -107,7 +107,8 @@ int BirthdayAge(Birthday date) {
 		return 0;
 	}
 	auto age = now.year() - date.year();
-	if (now < QDate(date.year() + age, date.month(), date.day())) {
+	if (std::pair(now.month(), now.day())
+		< std::pair(date.month(), date.day())) {
 		--age;
 	}
 	return age;
