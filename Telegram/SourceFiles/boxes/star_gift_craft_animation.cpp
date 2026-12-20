@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/star_gift_craft_animation.h"
 
-#include "base/call_delayed.h"
 #include "base/unixtime.h"
 #include "boxes/star_gift_box.h"
 #include "boxes/star_gift_cover_box.h"
@@ -41,9 +40,7 @@ using namespace Info::PeerGifts;
 
 constexpr auto kFrameDuration = 1000. / 60.;
 constexpr auto kFlightDuration = crl::time(400);
-constexpr auto kLoadingFadeInDuration = crl::time(150);
-constexpr auto kLoadingFadeOutDuration = crl::time(300);
-constexpr auto kLoadingMinDuration = crl::time(600);
+constexpr auto kSpinDuration = crl::time(1600);
 constexpr auto kFailureFadeDuration = crl::time(400);
 constexpr auto kSuccessFadeInDuration = crl::time(300);
 constexpr auto kSuccessExpandDuration = crl::time(400);
@@ -67,15 +64,36 @@ struct Rotation {
 	}
 };
 
-using RotationFn = Fn<Rotation(Rotation initial, crl::time t)>;
+using RotationFn = Fn<Rotation(
+	Rotation initial,
+	crl::time t,
+	crl::time turn)>;
 
 [[nodiscard]] int Slowing() {
 	return anim::SlowMultiplier();
 }
 
+[[nodiscard]] Rotation SpinRotation(
+		Rotation position,
+		Rotation velocity,
+		crl::time turn) {
+	const auto weight = anim::sineInOut(1., turn / float64(kSpinDuration));
+	const auto shift = (turn - kSpinDuration * weight) / 1000.;
+	const auto sign = [](float64 value) {
+		return (value < 0.) ? -1. : 1.;
+	};
+	const auto full = 2. * M_PI;
+	return position
+		+ velocity * shift
+		+ Rotation{
+			sign(velocity.x) * full * weight * (2. - weight),
+			sign(velocity.y) * full * weight * weight,
+		};
+}
+
 [[nodiscard]] RotationFn DecayingRotation(Rotation impulse, float64 decay) {
 	const auto lambda = -std::log(decay) / kFrameDuration;
-	return [=](Rotation initial, crl::time t) {
+	return [=](Rotation initial, crl::time t, crl::time) {
 		const auto factor = (1. - std::exp(-lambda * t)) / lambda / 1000.;
 		return initial + impulse * factor;
 	};
@@ -88,15 +106,19 @@ using RotationFn = Fn<Rotation(Rotation initial, crl::time t)>;
 		crl::time duration) {
 	const auto lambda = -std::log(decay) / kFrameDuration;
 	target = target * M_PI;
-	return [=](Rotation initial, crl::time t) {
-		const auto factor = (1. - std::exp(-lambda * t)) / lambda / 1000.;
-		const auto result = initial + impulse * factor;
+	return [=](Rotation initial, crl::time t, crl::time turn) {
+		const auto speed = std::exp(-lambda * t);
+		const auto factor = (1. - speed) / lambda / 1000.;
+		const auto result = SpinRotation(
+			initial + impulse * factor,
+			impulse * speed,
+			turn);
 		if (t <= duration - 200) {
 			return result;
 		} else if (t >= duration) {
 			return target;
 		}
-		const auto progress = (duration - t) / 200.;
+		const auto progress = anim::sineInOut(1., (duration - t) / 200.);
 		return result * progress + target * (1. - progress);
 	};
 }
@@ -423,8 +445,7 @@ void PaintCubeFace(
 void PaintCubeFirstFlight(
 		QPainter &p,
 		not_null<const CraftAnimationState*> state,
-		float64 progress,
-		bool skipForgeIcon = false) {
+		float64 progress) {
 	const auto shared = state->shared.get();
 
 	const auto overlayBg = shared->forgeBgOverlay;
@@ -440,9 +461,7 @@ void PaintCubeFirstFlight(
 	p.setBrush(sideBg);
 	p.drawRoundedRect(forge, radius, radius);
 
-	if (!skipForgeIcon) {
-		st::craftForge.paintInCenter(p, forge, st::white->c);
-	}
+	st::craftForge.paintInCenter(p, forge, st::white->c);
 }
 
 std::unique_ptr<CraftFailAnimation> SetupFailureAnimation(
@@ -601,15 +620,6 @@ void PaintCube(
 	const auto finishingFailure = (finalCoverIndex >= 0)
 		? shared->covers[finalCoverIndex].shownAnimation.value(1.)
 		: 0.;
-
-	if (!state->nextFaceRevealed
-		&& state->currentPhaseIndex >= 0) {
-		const auto &config = kGiftAnimations[state->currentPhaseIndex];
-		const auto elapsed = (crl::now() - state->animationStartTime);
-		if (elapsed >= config.revealTime * Slowing()) {
-			state->nextFaceRevealed = true;
-		}
-	}
 
 	const auto faces = GetVisibleCubeFaces(
 		state->rotationX,
@@ -1098,7 +1108,7 @@ void StartGiftFlightToFace(
 			state->initialRotationX,
 			state->initialRotationY,
 		};
-		const auto endRotation = config.rotation(initial, config.duration);
+		const auto endRotation = config.rotation(initial, config.duration, 0);
 
 		const auto cubeSize = float64(shared->forgeRect.width());
 		const auto cubeCenter = QPointF(shared->forgeRect.topLeft())
@@ -1155,49 +1165,45 @@ void LandCurrentGift(not_null<CraftAnimationState*> state, crl::time now) {
 	state->animationDuration = config.duration;
 	state->nextFaceIndex = config.targetFaceIndex;
 	state->nextFaceRotation = config.targetFaceRotation;
-	state->nextFaceRevealed = false;
+	state->nextFaceRevealed = !isLastGift && !config.revealTime;
 }
 
-void PaintLoadingAnimation(
-		QPainter &p,
-		not_null<CraftAnimationState*> state) {
-	const auto &loading = state->loadingAnimation;
-	if (!loading || !state->loadingStartedTime) {
+void UpdatePhaseRotation(
+		not_null<CraftAnimationState*> state,
+		crl::time now) {
+	if (state->currentPhaseIndex < 0) {
 		return;
 	}
-
-	const auto loadingShown = state->loadingShownAnimation.value(
-		state->loadingFadingOut ? 0. : 1.);
-	if (loadingShown <= 0.) {
-		return;
-	}
-
-	const auto shared = state->shared.get();
-	const auto forge = shared->forgeRect;
-	const auto inner = forge.marginsRemoved({
-		st::craftForgePadding,
-		st::craftForgePadding,
-		st::craftForgePadding,
-		st::craftForgePadding,
-	});
-
-	const auto radial = loading->computeState();
-	const auto adjustedState = RadialState{
-		.shown = radial.shown * loadingShown,
-		.arcFrom = radial.arcFrom,
-		.arcLength = radial.arcLength,
+	const auto &config = kGiftAnimations[state->currentPhaseIndex];
+	const auto initial = Rotation{
+		state->initialRotationX,
+		state->initialRotationY,
 	};
-
-	auto pen = QPen(st::white->c);
-	pen.setCapStyle(Qt::RoundCap);
-	InfiniteRadialAnimation::Draw(
-		p,
-		adjustedState,
-		inner.topLeft(),
-		inner.size(),
-		inner.width(),
-		pen,
-		st::craftForgeLoading.thickness);
+	const auto apply = [&](crl::time t, crl::time turn) {
+		const auto rotation = config.rotation(initial, t, turn);
+		state->rotationX = rotation.x;
+		state->rotationY = rotation.y;
+	};
+	auto elapsed = state->currentPhaseFinished
+		? state->animationDuration
+		: ((now - state->animationStartTime) / Slowing());
+	if (state->allGiftsLanded && elapsed >= config.revealTime) {
+		const auto passed = elapsed - config.revealTime;
+		if (!state->craftResult) {
+			state->animationDuration = config.duration
+				+ (passed / kSpinDuration + 1) * kSpinDuration;
+		}
+		const auto extended = state->animationDuration - config.duration;
+		if (passed < extended) {
+			apply(config.revealTime, passed % kSpinDuration);
+			return;
+		}
+		elapsed -= extended;
+	}
+	if (elapsed >= config.revealTime) {
+		state->nextFaceRevealed = true;
+	}
+	apply(elapsed, 0);
 }
 
 } // namespace
@@ -1623,10 +1629,6 @@ void StartCraftAnimation(
 		}
 	}
 
-	state->loadingAnimation = std::make_unique<InfiniteRadialAnimation>(
-		[=] { raw->update(); },
-		st::craftForgeLoading);
-
 	SetupProgressControls(state, raw);
 	SetupFailureControls(state, raw);
 
@@ -1722,15 +1724,8 @@ void StartCraftAnimation(
 				: state->giftsLanded
 				? 1.
 				: 0.;
-			const auto loadingShown = state->loadingStartedTime
-				&& !state->loadingFadingOut;
 			if (firstFlyProgress < 1.) {
-				const auto skipForgeIcon = loadingShown && anim::Disabled();
-				PaintCubeFirstFlight(
-					p,
-					state,
-					firstFlyProgress,
-					skipForgeIcon);
+				PaintCubeFirstFlight(p, state, firstFlyProgress);
 			} else {
 				PaintCube(p, state, raw, cubeCenter, cubeSize);
 			}
@@ -1765,8 +1760,6 @@ void StartCraftAnimation(
 				}
 			}
 
-			PaintLoadingAnimation(p, state);
-
 			if (const auto opacity = state->failureOpacity.current()) {
 				PaintFailureThumbnails(
 					p,
@@ -1782,53 +1775,12 @@ void StartCraftAnimation(
 			state->failureShown.current() ? 1. : 0.);
 	});
 
-	const auto startFlying = [=] {
-		if (state->loadingStartedTime > 0) {
-			state->loadingFadingOut = true;
-			state->loadingShownAnimation.start(
-				[=] { raw->update(); },
-				1.,
-				0.,
-				kLoadingFadeOutDuration);
-			state->loadingShownAnimation.setFinishedCallback([=] {
-				state->loadingAnimation->stop(anim::type::instant);
-			});
-		}
-		StartGiftFlight(state, raw, 0);
-	};
-
 	const auto tryStartFlying = [=] {
-		const auto slideFinished = !state->slideOutAnimation.animating();
-		const auto resultArrived = state->craftResult.has_value();
-		const auto notYetFlying = (state->currentlyFlying < 0)
-			&& (state->giftsLanded == 0);
-		if (!slideFinished || !notYetFlying) {
-			return;
-		}
-		if (!resultArrived) {
-			if (!state->loadingStartedTime) {
-				state->loadingStartedTime = crl::now();
-				state->loadingAnimation->start();
-				state->loadingShownAnimation.start(
-					[=] { raw->update(); },
-					0.,
-					1.,
-					kLoadingFadeInDuration);
-			}
-			return;
-		}
-		if (!state->loadingStartedTime) {
-			startFlying();
-			return;
-		}
-		const auto elapsed = crl::now() - state->loadingStartedTime;
-		if (elapsed >= kLoadingMinDuration) {
-			startFlying();
-		} else {
-			base::call_delayed(
-				kLoadingMinDuration - elapsed,
-				raw,
-				startFlying);
+		if (!state->slideOutAnimation.animating()
+			&& (state->currentlyFlying < 0)
+			&& (state->giftsLanded == 0)
+			&& (state->craftResult.has_value() || !anim::Disabled())) {
+			StartGiftFlight(state, raw, 0);
 		}
 	};
 
@@ -1836,27 +1788,11 @@ void StartCraftAnimation(
 
 	state->slideOutAnimation.start([=] {
 		raw->update();
-
-		const auto progress = state->slideOutAnimation.value(1.);
-		if (progress >= 1.) {
-			tryStartFlying();
-		}
+		tryStartFlying();
 	}, 0., 1., crl::time(300), anim::easeOutCubic);
 
 	state->continuousAnimation.init([=](crl::time now) {
-		if (state->currentPhaseIndex >= 0) {
-			const auto &config = kGiftAnimations[state->currentPhaseIndex];
-			const auto elapsed = state->currentPhaseFinished
-				? (config.duration * Slowing())
-				: (now - state->animationStartTime);
-			const auto initial = Rotation{
-				state->initialRotationX,
-				state->initialRotationY,
-			};
-			const auto r = config.rotation(initial, elapsed / Slowing());
-			state->rotationX = r.x;
-			state->rotationY = r.y;
-		}
+		UpdatePhaseRotation(state, now);
 
 		raw->update();
 
@@ -1878,12 +1814,9 @@ void StartCraftAnimation(
 		}
 
 		const auto success = state->successAnimation.get();
-		if (!state->currentPhaseFinished
-			&& !state->flightAnimation.animating()
-			&& state->currentlyFlying < 0
-			&& state->giftsLanded >= state->totalGifts
-			&& state->totalGifts > 0
-			&& state->currentPhaseIndex >= 0) {
+		if (state->allGiftsLanded
+			&& state->nextFaceRevealed
+			&& !state->currentPhaseFinished) {
 			const auto elapsed = now - state->animationStartTime;
 			if (elapsed >= state->animationDuration * Slowing()) {
 				state->currentPhaseFinished = true;

@@ -12,7 +12,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_star_gift.h"
 #include "lottie/lottie_icon.h"
 #include "ui/effects/animations.h"
-#include "ui/effects/radial_animation.h"
 #include "ui/text/text_custom_emoji.h"
 
 namespace ChatHelpers {
@@ -194,10 +193,6 @@ struct CraftAnimationState {
 	std::optional<std::array<QPointF, 4>> flightTargetCorners;
 
 	std::optional<std::shared_ptr<Data::GiftUpgradeResult>> craftResult;
-	std::unique_ptr<InfiniteRadialAnimation> loadingAnimation;
-	Animations::Simple loadingShownAnimation;
-	crl::time loadingStartedTime = 0;
-	bool loadingFadingOut = false;
 
 	std::unique_ptr<CraftDoneAnimation> successAnimation;
 	std::unique_ptr<CraftFailAnimation> failureAnimation;
