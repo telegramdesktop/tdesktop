@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/basic_types.h"
+
 #include <QtCore/QByteArray>
 #include <QtCore/QFile>
 #include <QtCore/QString>
@@ -55,5 +57,11 @@ struct FileReadResult {
 	const QString &target);
 
 [[nodiscard]] bool SyncDirectoryToDisk(const QString &path);
+
+#ifdef Q_OS_WIN
+[[nodiscard]] bool WithDirectorySync(
+	const QString &path,
+	const Fn<bool()> &operation);
+#endif
 
 } // namespace Storage::details

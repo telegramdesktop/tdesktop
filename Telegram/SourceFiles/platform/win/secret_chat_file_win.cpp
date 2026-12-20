@@ -34,6 +34,10 @@ bool ReplaceFileAtomic(const QString &temp, const QString &target) {
 }
 
 bool SyncDirectoryToDisk(const QString &path) {
+	return WithDirectorySync(path, [] { return true; });
+}
+
+bool WithDirectorySync(const QString &path, const Fn<bool()> &operation) {
 	const auto directory = QDir::toNativeSeparators(
 		QFileInfo(path).absolutePath());
 	const auto handle = CreateFileW(
@@ -50,12 +54,11 @@ bool SyncDirectoryToDisk(const QString &path) {
 			|| (code == ERROR_NOT_SUPPORTED);
 	};
 	if (handle == INVALID_HANDLE_VALUE) {
-		return unsupported(GetLastError());
+		return unsupported(GetLastError()) && operation();
 	}
-	const auto result = FlushFileBuffers(handle) != 0;
-	const auto err = result ? ERROR_SUCCESS : GetLastError();
-	CloseHandle(handle);
-	return result || unsupported(err);
+	const auto close = gsl::finally([&] { CloseHandle(handle); });
+	return operation()
+		&& (FlushFileBuffers(handle) != 0 || unsupported(GetLastError()));
 }
 
 } // namespace Storage::details

@@ -1,6 +1,7 @@
 #include "storage/details/storage_secret_chat_database_vfs.h"
 
 #include "storage/details/storage_secret_chat_database_sql.h"
+#include "storage/details/storage_secret_chat_file.h"
 
 #include <string_view>
 
@@ -35,6 +36,17 @@ int DeleteZeroingJournal(
 			|| (exists && !sql::ZeroJournal(path))) {
 			return SQLITE_IOERR_DELETE;
 		}
+#ifdef Q_OS_WIN
+	} else if (syncDirectory) {
+		auto result = SQLITE_OK;
+		const auto synced = WithDirectorySync(QString::fromUtf8(path), [&] {
+			result = PlatformVfs->xDelete(PlatformVfs, path, syncDirectory);
+			return result == SQLITE_OK;
+		});
+		return (result == SQLITE_OK && !synced)
+			? SQLITE_IOERR_DIR_FSYNC
+			: result;
+#endif
 	}
 	return PlatformVfs->xDelete(PlatformVfs, path, syncDirectory);
 }
