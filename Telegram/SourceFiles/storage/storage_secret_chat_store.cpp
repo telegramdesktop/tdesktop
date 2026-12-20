@@ -256,13 +256,12 @@ SecretChatOpening Store::opening() {
 		.existing = _existing,
 		.unreadable = _secretChatsIndexUnreadable,
 		.incompatible = _secretChatDatabaseVersionUnsupported,
-		.retryOpening = _existing
-			&& _secretChatsIndexUnreadable
+		.retryOpening = _secretChatsIndexUnreadable
 			&& !_secretChatDatabaseVersionUnsupported
 			&& !_interruptedLogout
 			&& (!_secretChatWriterLock
 				|| _secretChatMaster
-				|| Platform::IsWindows()),
+				|| (_existing && Platform::IsWindows())),
 		.interruptedLogout = _interruptedLogout,
 	};
 }
