@@ -164,6 +164,11 @@ void Instance::postFile(
 			co_return;
 		}
 		const auto available = _uploadReady;
+		const auto wake = [available] {
+			if (auto resume = base::take(*available)) {
+				resume();
+			}
+		};
 		while (true) {
 			std::erase_if(_uploads, [](const auto &item) {
 				return item.expired();
@@ -171,6 +176,9 @@ void Instance::postFile(
 			if (_uploads.size() < kMaxActiveUploads) {
 				break;
 			}
+			auto lifetime = rpl::lifetime();
+			weak->peer()->flagsValue(
+			) | rpl::skip(1) | rpl::on_next(wake, lifetime);
 			co_await files.wait([&](FnMut<void()> done) {
 				*available = std::move(done);
 			});
@@ -181,12 +189,7 @@ void Instance::postFile(
 		if (forward && !forward->valid()) {
 			co_return;
 		}
-		const auto source = std::make_shared<Storage::SecretFileUpload>(
-			[available] {
-				if (auto resume = std::move(*available)) {
-					resume();
-				}
-			});
+		const auto source = std::make_shared<Storage::SecretFileUpload>(wake);
 		_uploads.push_back(source);
 		const auto key = std::make_shared<UploadKey>();
 		key->secret = co_await source->prepare(files, *file);
