@@ -122,6 +122,36 @@ void Chat::retainUpload(int64 msgId, const Api::RemoteFileInfo *info) {
 	}
 }
 
+void Chat::markUploadCancelled(int64 msgId) {
+	if (const auto i = _pendingUploads.find(msgId)
+		; i != end(_pendingUploads)) {
+		i->second.cancelled = true;
+		i->second.failed = true;
+		i->second.parts = 0;
+		_owner->scheduleChatStorageRetry(id());
+	}
+}
+
+Task<> Chat::failUploadedFile(int64 msgId) {
+	const auto i = _pendingUploads.find(msgId);
+	if (i == end(_pendingUploads)) {
+		co_return;
+	}
+	const auto cancelled = i->second.cancelled;
+	forgetPendingUpload(msgId);
+	co_await dropSendingMedia(msgId);
+	if (cancelled) {
+		auto &data = session().data();
+		if (const auto item = data.message(_peer->id, MsgId(msgId))
+			; item && item->hasFailed()) {
+			const auto history = item->history();
+			data.destroyMessageWithCacheCleanup(item);
+			history->requestChatListMessage();
+			data.sendHistoryChangeNotifications();
+		}
+	}
+}
+
 Task<> Chat::sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info) {
 	if (!prepareUpload(msgId, &info)) {
 		co_return;

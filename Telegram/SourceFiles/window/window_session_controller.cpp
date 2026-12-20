@@ -3634,22 +3634,7 @@ void SessionController::cancelUploadLayer(not_null<HistoryItem*> item) {
 		auto &data = session().data();
 		if (const auto item = data.message(itemId)) {
 			if (peerIsSecretChat(itemId.peer) && !item->isEditingMedia()) {
-				const auto owner = &session();
-				owner->uploader().cancel(itemId);
-				owner->secretChats().postUserAction([
-					owner,
-					itemId
-				]() -> SecretChats::Task<> {
-					co_await owner->secretChats().failUploadedFile(itemId);
-					auto &data = owner->data();
-					if (const auto failed = data.message(itemId)
-						; failed && failed->hasFailed()) {
-						const auto history = failed->history();
-						data.destroyMessageWithCacheCleanup(failed);
-						history->requestChatListMessage();
-						data.sendHistoryChangeNotifications();
-					}
-				});
+				session().secretChats().cancelUpload(itemId);
 			} else if (!item->isEditingMedia()) {
 				const auto history = item->history();
 				data.destroyMessageWithCacheCleanup(item);

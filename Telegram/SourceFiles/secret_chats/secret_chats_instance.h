@@ -159,7 +159,7 @@ public:
 	Task<> sendUploadedFile(
 		FullMsgId localId,
 		const Api::RemoteFileInfo &info);
-	Task<> failUploadedFile(FullMsgId localId);
+	void cancelUpload(FullMsgId localId);
 	void requestDeletion(
 		not_null<SecretChatData*> peer,
 		const std::vector<int64> &ids,

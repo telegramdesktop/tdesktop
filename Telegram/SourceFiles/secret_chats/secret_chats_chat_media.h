@@ -20,6 +20,7 @@ struct PendingUpload {
 	int32 parts = 0;
 	bool big = false;
 	bool failed = false;
+	bool cancelled = false;
 	std::shared_ptr<ForwardStep> forward;
 };
 

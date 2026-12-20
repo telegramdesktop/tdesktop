@@ -1060,13 +1060,6 @@ Task<> Chat::applySent(uint64 randomId, TimeId date) {
 	co_await finishSent(randomId, std::nullopt);
 }
 
-Task<> Chat::failUploadedFile(int64 msgId) {
-	if (_pendingUploads.contains(msgId)) {
-		forgetPendingUpload(msgId);
-		co_await dropSendingMedia(msgId);
-	}
-}
-
 void Chat::forgetPendingUpload(int64 msgId) {
 	if (const auto i = _pendingUploads.find(msgId)
 		; i != end(_pendingUploads)) {

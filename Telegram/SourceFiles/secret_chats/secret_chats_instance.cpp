@@ -628,13 +628,12 @@ Task<> Instance::sendUploadedFile(
 	}
 }
 
-Task<> Instance::failUploadedFile(FullMsgId localId) {
-	const auto rawId = rawIdFromSecretChatId(
-		peerToSecretChat(
-		localId.peer));
+void Instance::cancelUpload(FullMsgId localId) {
+	const auto rawId = rawIdFromSecretChatId(peerToSecretChat(localId.peer));
 	if (const auto chat = chatByRawId(rawId)) {
-		co_await chat->failUploadedFile(localId.msg.bare);
+		chat->markUploadCancelled(localId.msg.bare);
 	}
+	_session->uploader().cancel(localId);
 }
 
 bool Instance::updatesAllowed() {

@@ -135,6 +135,7 @@ public:
 		const QString &shortName);
 	Task<> sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info);
 	Task<> failUploadedFile(int64 msgId);
+	void markUploadCancelled(int64 msgId);
 	void retainUpload(int64 msgId, const Api::RemoteFileInfo *info);
 	[[nodiscard]] Task<bool> sendInlineMedia(
 		DocumentData *document,
