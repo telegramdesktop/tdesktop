@@ -302,34 +302,35 @@ struct ColorDescription {
 		});
 }
 
-[[nodiscard]] QString MoveMoovToFront(const QString &sourcePath) {
-	if (sourcePath.isEmpty()) {
+[[nodiscard]] QByteArray MoveMoovToFront(
+		const QByteArray &mp4,
+		const Fn<QString()> &reserveOutput) {
+	if (mp4.isEmpty()) {
 		return {};
 	}
-	auto inWrap = ReadFileWrap();
-	inWrap.file.setFileName(sourcePath);
-	if (!inWrap.file.open(QIODevice::ReadOnly)) {
-		return {};
-	}
+	auto inWrap = ReadBytesWrap{
+		.size = int64(mp4.size()),
+		.data = reinterpret_cast<const uchar*>(mp4.constData()),
+	};
 	auto input = MakeFormatPointer(
 		&inWrap,
-		&ReadFileWrap::Read,
+		&ReadBytesWrap::Read,
 		nullptr,
-		&ReadFileWrap::Seek);
+		&ReadBytesWrap::Seek);
 	if (!input
 		|| AvErrorWrap(avformat_find_stream_info(input.get(), nullptr))) {
 		return {};
 	}
 
-	const auto fileTemplate = TempFileTemplate();
-	if (fileTemplate.isEmpty()) {
-		return {};
-	}
+	const auto fileTemplate = reserveOutput ? QString() : TempFileTemplate();
 	auto temp = QTemporaryFile(fileTemplate);
-	if (!temp.open()) {
+	if (!reserveOutput && (fileTemplate.isEmpty() || !temp.open())) {
 		return {};
 	}
-	const auto path = temp.fileName();
+	const auto path = reserveOutput ? reserveOutput() : temp.fileName();
+	if (path.isEmpty()) {
+		return {};
+	}
 	temp.close();
 	const auto pathUtf8 = path.toUtf8();
 
@@ -403,36 +404,17 @@ struct ColorDescription {
 	if (AvErrorWrap(av_write_trailer(output))) {
 		return {};
 	}
-	avio_closep(&output->pb);
-
-	temp.setAutoRemove(false);
-	return path;
-}
-
-[[nodiscard]] QByteArray MoveMoovToFrontBytes(const QByteArray &mp4) {
-	if (mp4.isEmpty()) {
+	if (AvErrorWrap(avio_closep(&output->pb))) {
 		return {};
 	}
-	const auto fileTemplate = TempFileTemplate();
-	if (fileTemplate.isEmpty()) {
+	auto file = QFile(path);
+	if (!file.open(QIODevice::ReadOnly)) {
 		return {};
 	}
-	auto temp = QTemporaryFile(fileTemplate);
-	if (!temp.open() || temp.write(mp4) != mp4.size()) {
-		return {};
-	}
-	temp.close();
-	const auto produced = MoveMoovToFront(temp.fileName());
-	if (produced.isEmpty()) {
-		return {};
-	}
-	auto file = QFile(produced);
-	auto result = file.open(QIODevice::ReadOnly)
-		? file.readAll()
+	auto result = file.readAll();
+	return (file.error() == QFileDevice::NoError)
+		? std::move(result)
 		: QByteArray();
-	file.close();
-	QFile::remove(produced);
-	return result;
 }
 
 [[nodiscard]] bool EncodeAndWrite(
@@ -1438,7 +1420,8 @@ private:
 		StillSource &&still,
 		std::vector<Layer> &&overlay,
 		int bitrate,
-		Fn<bool(float64)> progress) {
+		Fn<bool(float64)> progress,
+		const Fn<QString()> &reserveOutput) {
 	if (still.base.isNull() || still.duration <= 0) {
 		return {};
 	}
@@ -1633,7 +1616,7 @@ private:
 		return {};
 	}
 	auto produced = std::move(result.content);
-	auto faststart = MoveMoovToFrontBytes(produced);
+	auto faststart = MoveMoovToFront(produced, reserveOutput);
 	return {
 		.bytes = (faststart.isEmpty()
 			? std::move(produced)
@@ -3042,7 +3025,8 @@ Result Run(
 			std::move(data),
 			std::move(job.overlay),
 			job.bitrate,
-			std::move(progress));
+			std::move(progress),
+			reserveOutput);
 	});
 }
 
