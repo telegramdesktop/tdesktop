@@ -105,7 +105,27 @@ struct VideoData : public DocumentAdditionalData {
 	crl::time startTs = 0;
 };
 
-using RoundData = VoiceData;
+namespace Data {
+
+enum class VideoMessageShape : uchar {
+	Circle,
+	Heart,
+	Hexagon,
+	Squircle,
+};
+
+struct VideoMessageEvent {
+	int64 pts = 0;
+	std::variant<QRectF, VideoMessageShape> change;
+	bool instant = false;
+};
+
+} // namespace Data
+
+struct RoundData : public VoiceData {
+	std::vector<Data::VideoMessageEvent> events;
+	bool noncircle = false;
+};
 
 namespace Serialize {
 class Document;

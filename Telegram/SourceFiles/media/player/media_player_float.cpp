@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document.h"
 #include "data/data_session.h"
 #include "history/view/media/history_view_media.h"
+#include "history/view/media/history_view_video_message_shape.h"
 #include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -35,6 +36,31 @@ namespace Player {
 
 using DoubleClickedCallback = Fn<void(not_null<const HistoryItem*>)>;
 
+namespace {
+
+[[nodiscard]] const RoundData *LookupShapes(not_null<HistoryItem*> item) {
+	const auto media = item->media();
+	const auto document = media ? media->document() : nullptr;
+	return document
+		? HistoryView::LookupVideoMessageShapes(document)
+		: nullptr;
+}
+
+[[nodiscard]] std::optional<std::array<int, 4>> ShadowKey(
+		const std::optional<HistoryView::VideoMessageWeights> &outline,
+		float64 pixelScale) {
+	if (!outline) {
+		return std::nullopt;
+	}
+	auto result = std::array<int, 4>();
+	for (auto i = 0; i != int(result.size()); ++i) {
+		result[i] = int(base::SafeRound((*outline)[i] * pixelScale));
+	}
+	return result;
+}
+
+} // namespace
+
 RoundPainter::RoundPainter(not_null<HistoryItem*> item)
 : _item(item) {
 }
@@ -51,7 +77,32 @@ bool RoundPainter::fillFrame(const QSize &size) {
 	auto frameInner = [&] {
 		return QRect(QPoint(), _frame.size() / ratio);
 	};
-	if (const auto streamed = instance()->roundVideoStreamed(_item)) {
+	const auto streamed = instance()->roundVideoStreamed(_item);
+	const auto shapes = streamed ? LookupShapes(_item) : nullptr;
+	if (shapes) {
+		const auto original = HistoryView::VideoMessageFrameSize(*streamed);
+		const auto frame = streamed->frameWithInfo(
+			HistoryView::VideoMessageFrameRequest(
+				*shapes,
+				original,
+				_frame.width()));
+		if (!frame.image.isNull()) {
+			_frame.fill(Qt::transparent);
+
+			auto p = QPainter(&_frame);
+			_outline = HistoryView::PaintVideoMessageFrame(
+				p,
+				frameInner(),
+				*shapes,
+				frame.image,
+				{
+					.size = original,
+					.pts = frame.pts,
+					.secondsPerTick = frame.secondsPerTick,
+				});
+			return true;
+		}
+	} else if (streamed) {
 		auto request = Streaming::FrameRequest::NonStrict();
 		request.outer = request.resize = _frame.size();
 		if (_roundingMask.size() != request.outer) {
@@ -65,6 +116,7 @@ bool RoundPainter::fillFrame(const QSize &size) {
 			auto p = QPainter(&_frame);
 			auto hq = PainterHighQualityEnabler(p);
 			p.drawImage(frameInner(), frame);
+			_outline = std::nullopt;
 			return true;
 		}
 	}
@@ -82,6 +134,10 @@ bool RoundPainter::fillFrame(const QSize &size) {
 
 const QImage &RoundPainter::frame() const {
 	return _frame;
+}
+
+std::optional<HistoryView::VideoMessageWeights> RoundPainter::outline() const {
+	return _outline;
 }
 
 Float::Float(
@@ -107,7 +163,7 @@ Float::Float(
 	resize(size, size);
 
 	_roundPainter = std::make_unique<RoundPainter>(item);
-	prepareShadow();
+	prepareShadow(std::nullopt);
 
 	document->session().data().itemRepaintRequest(
 	) | rpl::on_next([this](auto item) {
@@ -203,6 +259,9 @@ void Float::pauseResume() {
 void Float::detach() {
 	if (_item) {
 		_item = nullptr;
+		if (_roundPainter->outline()) {
+			prepareShadow(std::nullopt);
+		}
 		_roundPainter = nullptr;
 		if (_toggleCallback) {
 			_toggleCallback(false);
@@ -210,7 +269,8 @@ void Float::detach() {
 	}
 }
 
-void Float::prepareShadow() {
+void Float::prepareShadow(
+		const std::optional<HistoryView::VideoMessageWeights> &outline) {
 	const auto ratio = style::DevicePixelRatio();
 	auto shadow = QImage(
 		size() * ratio,
@@ -223,7 +283,14 @@ void Float::prepareShadow() {
 		p.setPen(Qt::NoPen);
 		p.setBrush(st::shadowFg);
 		auto extend = 2 * st::lineWidth;
-		p.drawEllipse(getInnerRect().marginsAdded(QMargins(extend, extend, extend, extend)));
+		if (outline) {
+			p.drawPath(HistoryView::VideoMessageOutline(
+				*outline,
+				getInnerRect(),
+				-extend));
+		} else {
+			p.drawEllipse(getInnerRect().marginsAdded(QMargins(extend, extend, extend, extend)));
+		}
 	}
 	_shadow = Ui::PixmapFromImage(Images::Blur(std::move(shadow)));
 }
@@ -234,16 +301,25 @@ QRect Float::getInnerRect() const {
 }
 
 void Float::paintEvent(QPaintEvent *e) {
+	using Outline = std::optional<HistoryView::VideoMessageWeights>;
 	auto p = QPainter(this);
 
-	p.setOpacity(_opacity);
-	p.drawPixmap(0, 0, _shadow);
-
 	const auto inner = getInnerRect();
+	const auto wasOutline = _roundPainter
+		? _roundPainter->outline()
+		: Outline();
 	if (!(_roundPainter && _roundPainter->fillFrame(inner.size()))
 		&& _toggleCallback) {
 		_toggleCallback(false);
 	}
+	const auto outline = _roundPainter ? _roundPainter->outline() : Outline();
+	const auto pixelScale = inner.width() * style::DevicePixelRatio() / 2.;
+	if (ShadowKey(outline, pixelScale) != ShadowKey(wasOutline, pixelScale)) {
+		prepareShadow(outline);
+	}
+
+	p.setOpacity(_opacity);
+	p.drawPixmap(0, 0, _shadow);
 
 	if (_roundPainter) {
 		p.drawImage(inner.topLeft(), _roundPainter->frame());
@@ -264,7 +340,17 @@ void Float::paintEvent(QPaintEvent *e) {
 		auto stepInside = st::radialLine / 2;
 		{
 			auto hq = PainterHighQualityEnabler(p);
-			p.drawArc(inner.marginsRemoved(QMargins(stepInside, stepInside, stepInside, stepInside)), from, len);
+			if (outline) {
+				p.strokePath(
+					HistoryView::VideoMessageOutline(
+						*outline,
+						inner,
+						stepInside,
+						-progress),
+					pen);
+			} else {
+				p.drawArc(inner.marginsRemoved(QMargins(stepInside, stepInside, stepInside, stepInside)), from, len);
+			}
 		}
 
 		//p.setPen(was);

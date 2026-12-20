@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/object_ptr.h"
+#include "history/view/media/history_view_video_message_shape.h"
 #include "ui/effects/animations.h"
 #include "ui/rect_part.h"
 #include "ui/rp_widget.h"
@@ -38,12 +39,14 @@ public:
 
 	bool fillFrame(const QSize &size);
 	const QImage &frame() const;
+	[[nodiscard]] std::optional<HistoryView::VideoMessageWeights> outline() const;
 
 private:
 	const not_null<HistoryItem*> _item;
 
 	QImage _roundingMask;
 	QImage _frame;
+	std::optional<HistoryView::VideoMessageWeights> _outline;
 
 };
 
@@ -97,7 +100,8 @@ private:
 	[[nodiscard]] Streaming::Instance *getStreamed() const;
 	[[nodiscard]] View::PlaybackProgress *getPlayback() const;
 	void repaintItem();
-	void prepareShadow();
+	void prepareShadow(
+		const std::optional<HistoryView::VideoMessageWeights> &outline);
 	bool hasFrame() const;
 	[[nodiscard]] QRect getInnerRect() const;
 	void finishDrag(bool closed);

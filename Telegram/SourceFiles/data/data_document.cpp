@@ -53,6 +53,7 @@ constexpr auto kDefaultCoverThumbnailSize = 100;
 constexpr auto kMaxAllowedPreloadPrefix = 6 * 1024 * 1024;
 constexpr auto kDefaultWebmEmojiSize = 100;
 constexpr auto kDefaultWebmStickerLargerSize = kStickerSideSize;
+constexpr auto kMaxVideoMessageEvents = 1024;
 
 const auto kLottieStickerDimensions = QSize(
 	kStickerSideSize,
@@ -124,6 +125,59 @@ void CancelWaveformCount(const VoiceWaveform &waveform) {
 		memcpy(&taskId, waveform.constData() + 1, sizeof(taskId));
 		Local::cancelTask(taskId);
 	}
+}
+
+[[nodiscard]] Data::VideoMessageShape ParseVideoMessageShape(
+		const MTPVideoMessageShape &shape) {
+	using Shape = Data::VideoMessageShape;
+	return shape.match([](const MTPDvideoMessageShapeCircle &) {
+		return Shape::Circle;
+	}, [](const MTPDvideoMessageShapeHeart &) {
+		return Shape::Heart;
+	}, [](const MTPDvideoMessageShapeHexagon &) {
+		return Shape::Hexagon;
+	}, [](const MTPDvideoMessageShapeSquircle &) {
+		return Shape::Squircle;
+	});
+}
+
+[[nodiscard]] std::vector<Data::VideoMessageEvent> ParseVideoMessageEvents(
+		const MTPVideoMessageDisplayMetadata *metadata) {
+	auto result = std::vector<Data::VideoMessageEvent>();
+	if (!metadata) {
+		return result;
+	}
+	const auto &events = metadata->data().vevents().v;
+	const auto count = std::min(int(events.size()), kMaxVideoMessageEvents);
+	for (auto i = 0; i != count; ++i) {
+		const auto &event = events[i].data();
+		const auto pts = int64(event.vpts().v);
+		const auto instant = event.is_instant();
+		event.vdata().match([&](
+				const MTPDvideoMessageTrackEventDataTrackMap &data) {
+			const auto &rect = data.vprimary().data().vrect().data();
+			if (rect.vw().v > 0 && rect.vh().v > 0) {
+				result.push_back({
+					.pts = pts,
+					.change = QRectF(
+						rect.vx().v / 10.,
+						rect.vy().v / 10.,
+						rect.vw().v / 10.,
+						rect.vh().v / 10.),
+					.instant = instant,
+				});
+			}
+		}, [&](const MTPDvideoMessageTrackEventDataShape &data) {
+			result.push_back({
+				.pts = pts,
+				.change = ParseVideoMessageShape(data.vshape()),
+				.instant = instant,
+			});
+		}, [](const auto &) {
+		});
+	}
+	ranges::stable_sort(result, ranges::less(), &Data::VideoMessageEvent::pts);
+	return result;
 }
 
 } // namespace
@@ -370,6 +424,7 @@ void DocumentData::setattributes(
 	validateLottieSticker();
 
 	auto wasVideoData = isVideoFile() ? std::move(_additional) : nullptr;
+	auto displayMetadata = (const MTPVideoMessageDisplayMetadata*)nullptr;
 
 	_videoPreloadPrefix = 0;
 	for (const auto &attribute : attributes) {
@@ -444,6 +499,9 @@ void DocumentData::setattributes(
 				_additional = std::move(wasVideoData);
 			} else if (const auto info = sticker()) {
 				info->type = StickerType::Webm;
+			}
+			if (data.is_round_message()) {
+				displayMetadata = data.vdisplay_metadata();
 			}
 			_duration = MillisecondsFromSeconds(data.vduration().v);
 			setMaybeSupportsStreaming(data.is_supports_streaming());
@@ -554,6 +612,15 @@ void DocumentData::setattributes(
 			_thumbnail.clear();
 			_videoThumbnail.clear();
 		}
+	}
+
+	if (const auto data = round()) {
+		using Shape = Data::VideoMessageShape;
+		data->events = ParseVideoMessageEvents(displayMetadata);
+		data->noncircle = ranges::any_of(data->events, [](const auto &event) {
+			const auto shape = std::get_if<Shape>(&event.change);
+			return shape && (*shape != Shape::Circle);
+		});
 	}
 
 	if (isAudioFile()

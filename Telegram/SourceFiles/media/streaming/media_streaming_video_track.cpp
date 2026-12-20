@@ -740,6 +740,7 @@ bool VideoTrackObject::tryReadFirstFrame(FFmpeg::Packet &&packet) {
 }
 
 bool VideoTrackObject::processFirstFrame() {
+	const auto pts = FramePts(_stream);
 	const auto decodedFrame = _stream.decodedFrame.get();
 	const auto valid = ValidFrameSize(
 		decodedFrame->width,
@@ -784,7 +785,7 @@ bool VideoTrackObject::processFirstFrame() {
 		std::move(frame),
 		alpha,
 		_syncTimePoint.trackTime,
-		FramePts(_stream));
+		pts);
 	callReady();
 	queueReadFrames();
 	return true;
@@ -1291,6 +1292,8 @@ FrameWithInfo VideoTrack::frameWithInfo(
 		.image = frameImage(data.frame, request, instance),
 		.format = FrameFormat::ARGB32,
 		.index = data.index,
+		.pts = data.frame->pts,
+		.secondsPerTick = av_q2d(_streamTimeBase),
 	};
 }
 
@@ -1312,6 +1315,8 @@ FrameWithInfo VideoTrack::frameWithInfo(const Instance *instance) {
 		.format = data.frame->format,
 		.index = data.index,
 		.alpha = data.frame->alpha,
+		.pts = data.frame->pts,
+		.secondsPerTick = av_q2d(_streamTimeBase),
 	};
 }
 
@@ -1330,6 +1335,9 @@ QImage VideoTrack::frameImage(
 		_wrapped.with([=](Implementation &unwrapped) {
 			unwrapped.updateFrameRequest(instance, useRequest);
 		});
+		if (!none) {
+			i->second.request = useRequest;
+		}
 	}
 	if (frame->original.isNull()) {
 		if (frame->format == FrameFormat::YUV420
@@ -1351,9 +1359,6 @@ QImage VideoTrack::frameImage(
 		const auto j = none
 			? frame->prepared.emplace(instance, useRequest).first
 			: i;
-		if (changed && !none) {
-			i->second.request = useRequest;
-		}
 		if (frame->prepared.size() > 1) {
 			for (auto &[alreadyInstance, prepared] : frame->prepared) {
 				if (alreadyInstance != instance

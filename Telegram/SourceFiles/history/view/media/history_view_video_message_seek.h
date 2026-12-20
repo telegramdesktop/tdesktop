@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "history/view/media/history_view_video_message_shape.h"
 #include "ui/effects/animations.h"
 
 class QPainter;
@@ -35,9 +36,13 @@ public:
 		bool shown,
 		bool seeking,
 		float64 playback,
-		bool inTTLViewer);
+		bool inTTLViewer,
+		const VideoMessageWeights *outline);
 
-	[[nodiscard]] bool grabPoint(QRect rthumb, QPoint point) const;
+	[[nodiscard]] bool grabPoint(
+		QRect rthumb,
+		QPoint point,
+		const VideoMessageWeights *outline) const;
 
 	void unloadHeavyPart();
 

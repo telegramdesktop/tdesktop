@@ -1299,6 +1299,8 @@ PRIVATE
     history/view/media/history_view_userpic_suggestion.h
     history/view/media/history_view_video_message_seek.cpp
     history/view/media/history_view_video_message_seek.h
+    history/view/media/history_view_video_message_shape.cpp
+    history/view/media/history_view_video_message_shape.h
     history/view/media/history_view_video_status.cpp
     history/view/media/history_view_video_status.h
     history/view/media/history_view_web_page.cpp

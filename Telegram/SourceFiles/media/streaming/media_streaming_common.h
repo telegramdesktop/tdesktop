@@ -214,6 +214,8 @@ struct FrameWithInfo {
 	FrameFormat format = FrameFormat::None;
 	int index = -1;
 	bool alpha = false;
+	int64 pts = kTimeUnknown;
+	float64 secondsPerTick = 0.;
 };
 
 } // namespace Streaming

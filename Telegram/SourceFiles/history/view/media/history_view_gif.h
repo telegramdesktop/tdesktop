@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "history/view/media/history_view_file.h"
+#include "history/view/media/history_view_video_message_shape.h"
 #include "media/streaming/media_streaming_common.h"
 
 class Image;
@@ -149,6 +150,7 @@ private:
 	};
 
 	struct Streamed;
+	struct Shaped;
 
 	void validateVideoThumbnail() const;
 	[[nodiscard]] QSize countThumbSize(int &inOutWidthMax) const;
@@ -181,6 +183,9 @@ private:
 	[[nodiscard]] bool isRoundSeekable() const;
 	[[nodiscard]] bool roundSeekShown() const;
 	[[nodiscard]] QRect roundThumbRect() const;
+	[[nodiscard]] const RoundData *videoMessageShapes() const;
+	const RoundData *validateVideoMessageShapes() const;
+	[[nodiscard]] const VideoMessageWeights *roundSeekOutline() const;
 	void captureRoundSeekFrame() const;
 	void startRoundSeeking();
 	void updateRoundSeeking(QRect rthumb, QPoint point);
@@ -209,7 +214,8 @@ private:
 		QPainter &p,
 		const PaintContext &context,
 		QRect rthumb,
-		bool inTTLViewer) const;
+		bool inTTLViewer,
+		const VideoMessageWeights *outline) const;
 
 	[[nodiscard]] bool needInfoDisplay() const;
 	[[nodiscard]] bool needCornerStatusDisplay() const;
@@ -266,6 +272,7 @@ private:
 	PhotoData *_videoCover = nullptr;
 	const FullStoryId _storyId;
 	std::unique_ptr<Streamed> _streamed;
+	mutable std::unique_ptr<Shaped> _shaped;
 	std::shared_ptr<::Media::Streaming::Document> _failedStream;
 	const std::unique_ptr<MediaSpoiler> _spoiler;
 	mutable std::unique_ptr<MediaSpoilerTag> _spoilerTag;
