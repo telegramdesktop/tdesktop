@@ -148,8 +148,12 @@ Task<> Instance::applyClosedRpcError(not_null<Chat*> chat) {
 	} else if (_initialDifferenceComplete) {
 		co_await chat->applyDiscarded(false);
 	} else {
-		_earlyClosedChats.emplace(chat->rawId());
+		_earlyClosedChats.try_emplace(chat->rawId(), false);
 	}
+}
+
+void Instance::beginDifference() {
+	_waitingForDifference = true;
 }
 
 Task<> Instance::finishInitialDifference(int32 serverQts) {
@@ -159,23 +163,17 @@ Task<> Instance::finishInitialDifference(int32 serverQts) {
 			serverQts);
 		co_return;
 	}
-	if ((_initialDifferenceComplete
-			&& _differenceDiscards.empty()
-			&& _earlyClosedChats.empty())
-		|| _resyncNeeded
+	if (_resyncNeeded
 		|| !updatesAllowed()
 		|| (serverQts > 0 && qts() < serverQts)) {
 		co_return;
 	}
 	_pendingInitialDifferenceQts = -1;
+	_waitingForDifference = false;
 	_initialDifferenceComplete = true;
-	for (const auto rawId : base::take(_earlyClosedChats)) {
-		if (_differenceDiscards.try_emplace(rawId, false).second) {
-			_deferredReplayCursor.remove(secretChatIdFromRawId(rawId));
-		}
-	}
-	if (!_differenceDiscards.empty()) {
-		co_await applyDifference({}, std::max(qts(), 0));
+	if (!_differenceDiscards.empty() || !_earlyClosedChats.empty()) {
+		const auto delayed = base::take(_earlyClosedChats);
+		co_await applyDifference({}, std::max(qts(), 0), delayed);
 		if (_inboundStorageRefused) {
 			_pendingInitialDifferenceQts = std::max(
 				_pendingInitialDifferenceQts,

@@ -684,31 +684,47 @@ void Updates::processDifference(
 					update.c_updateNewEncryptedMessage().vmessage());
 			}
 		}
-		auto task = applySnapshot(
-			std::move(encrypted),
-			messages,
-			std::move(discards),
-			state,
-			slicePts,
-			observed,
-			recovery,
-			chats.receiptLimits(result));
-		if (!chats.postDifference(
-				[task = std::move(task)]() mutable {
-					return std::move(task);
-				},
-				bytes)) {
-			failDifferenceStartTimerFor(nullptr);
-			return;
+		const auto &s = state.c_updates_state();
+		const auto cloudOnly = slicePts
+			&& s.vpts().v > *slicePts
+			&& s.vqts().v == chats.qts()
+			&& messages.empty()
+			&& encrypted.empty()
+			&& discards.empty()
+			&& !chats.inboundStorageRefused();
+		if (!cloudOnly) {
+			auto task = applySnapshot(
+				std::move(encrypted),
+				messages,
+				std::move(discards),
+				state,
+				slicePts,
+				observed,
+				recovery,
+				chats.receiptLimits(result));
+			if (!chats.postDifference(
+					[task = std::move(task)]() mutable {
+						return std::move(task);
+					},
+					bytes)) {
+				failDifferenceStartTimerFor(nullptr);
+				return;
+			}
+			_applyingSnapshot = true;
 		}
-		_applyingSnapshot = true;
 		feedDifference(
 			data.vusers(),
 			data.vchats(),
 			data.vnew_messages(),
 			updates,
 			data.vtopics());
-		if (!slicePts) {
+		if (slicePts) {
+			setState(s.vpts().v, s.vdate().v, s.vqts().v, s.vseq().v);
+			_ptsWaiter.setRequesting(false);
+			if (cloudOnly) {
+				getDifference();
+			}
+		} else {
 			applyCloudState(state);
 		}
 	};
@@ -749,9 +765,7 @@ SecretChats::Task<> Updates::applySnapshot(
 		co_await finishState(s.vqts().v);
 		co_return;
 	}
-	setState(s.vpts().v, s.vdate().v, s.vqts().v, s.vseq().v);
 	_applyingSnapshot = false;
-	_ptsWaiter.setRequesting(false);
 	if (s.vpts().v <= *slicePts && chats.inboundStorageRefused()) {
 		failDifferenceStartTimerFor(nullptr);
 	} else if (s.vpts().v <= *slicePts && !chats.updatesAllowed()) {
@@ -951,6 +965,7 @@ void Updates::getDifference() {
 	_ptsWaiter.setRequesting(true);
 
 	_updatesAfterSnapshot = false;
+	session().secretChats().beginDifference();
 	const auto recovery = session().secretChats().recoveryRevision();
 	const auto secretChatsQts = session().secretChats().qts();
 	api().request(MTPupdates_GetDifference(

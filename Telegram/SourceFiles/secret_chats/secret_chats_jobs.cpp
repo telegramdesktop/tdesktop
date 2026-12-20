@@ -255,6 +255,10 @@ bool Instance::delayDiscard(int32 raw, bool revoke) {
 		&& !_inboundStorageRefused
 		&& _pendingMessages.empty()
 		&& !_refusedDifferenceDropped) {
+		if (_waitingForDifference) {
+			_earlyClosedChats[raw] |= revoke;
+			return true;
+		}
 		return false;
 	}
 	_recoveryDiscards[raw] |= revoke;
