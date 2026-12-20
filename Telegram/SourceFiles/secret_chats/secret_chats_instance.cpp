@@ -38,6 +38,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/file_upload_secret.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_account.h"
+#include "ui/toast/toast.h"
 
 namespace SecretChats {
 struct Instance::ExistingDocumentSend {
@@ -505,7 +506,16 @@ void Instance::sendExistingDocument(
 		return;
 	}
 
-	if (_closing || _existingDocumentSends.size() >= 32) {
+	if (_closing) {
+		return;
+	}
+	const auto failed = [=] {
+		if (!forward) {
+			Ui::Toast::Show(tr::lng_secret_message_not_saved(tr::now));
+		}
+	};
+	if (_existingDocumentSends.size() >= 32) {
+		failed();
 		return;
 	}
 	const auto media = document->createMediaView();
@@ -552,14 +562,17 @@ void Instance::sendExistingDocument(
 	}
 	auto &files = _session->local().secretFileQueue();
 	if (!files.post(
-		[begin, &files]() mutable -> Task<> {
+		[begin, failed, &files]() mutable -> Task<> {
 		auto path = co_await Storage::SecretFileUpload::Reserve(files);
 		if (path) {
 			begin(std::move(path));
+		} else {
+			failed();
 		}
 	},
 		0,
 		Storage::SecretChatQueue::Kind::File)) {
+		failed();
 		LOG(("SecretChats Error: too many pending file preparations."));
 	}
 }
@@ -586,6 +599,9 @@ bool Instance::tryFinishExistingDocumentSend(ExistingDocumentSend &send) {
 	if (plain.isEmpty() && path.isEmpty()) {
 		if (document->loading()) {
 			return false;
+		}
+		if (!send.forward) {
+			Ui::Toast::Show(tr::lng_secret_message_not_saved(tr::now));
 		}
 		LOG(("SecretChats Error: could not load document %1 to send."
 			).arg(document->id));

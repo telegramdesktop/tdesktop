@@ -88,6 +88,7 @@ public:
 	void restore();
 	void shutdown();
 	void post(FnMut<Task<>()> action, size_t bytes = 0);
+	void postUserAction(FnMut<Task<>()> action);
 	[[nodiscard]] bool postControl(FnMut<Task<>()> action, size_t bytes = 0);
 	[[nodiscard]] bool postView(FnMut<Task<>()> action, size_t bytes);
 	[[nodiscard]] bool postDifference(FnMut<Task<>()> action, size_t bytes);

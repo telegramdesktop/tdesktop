@@ -34,7 +34,10 @@ void ConfirmReset(not_null<Window::SessionController*> controller) {
 				close();
 				if (const auto strong = weak.get()) {
 					auto &session = strong->session();
-					session.secretChats().post([weak, &session]() -> Task<> {
+					session.secretChats().postUserAction([
+						weak,
+						&session
+					]() -> Task<> {
 						const auto ok = co_await session.local()
 							.resetIncompatibleSecretChats()
 							&& co_await session.secretChats().retryLocked();
@@ -62,7 +65,7 @@ void FinishRetry(
 		bool retry) {
 	auto &session = controller->session();
 	const auto weak = base::make_weak(controller);
-	session.secretChats().post([weak, retry, &session]() -> Task<> {
+	session.secretChats().postUserAction([weak, retry, &session]() -> Task<> {
 		auto &local = session.local();
 		if (retry && !session.secretChats().updatesAllowed()) {
 			co_await local.retrySecretChatMaster();

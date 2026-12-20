@@ -5,10 +5,12 @@
 #include "base/unixtime.h"
 #include "core/application.h"
 #include "data/data_secret_chat.h"
+#include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "storage/storage_account.h"
+#include "ui/toast/toast.h"
 
 namespace SecretChats {
 namespace {
@@ -70,6 +72,12 @@ bool Instance::postDifference(Queue::Job action, size_t bytes) {
 void Instance::post(Queue::Job action, size_t bytes) {
 	if (!_closing && !postControl(std::move(action), bytes)) {
 		LOG(("SecretChats Error: storage command queue is full."));
+	}
+}
+
+void Instance::postUserAction(Queue::Job action) {
+	if (!_closing && !postControl(std::move(action))) {
+		Ui::Toast::Show(tr::lng_secret_action_busy(tr::now));
 	}
 }
 

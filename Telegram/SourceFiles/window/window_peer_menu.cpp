@@ -1232,7 +1232,7 @@ void Filler::addStartSecretChat() {
 					controller->showToast(error);
 				}
 			};
-			user->session().secretChats().post([
+			user->session().secretChats().postUserAction([
 				user,
 				done = crl::guard(controller, opened),
 				fail = crl::guard(controller, failed)
