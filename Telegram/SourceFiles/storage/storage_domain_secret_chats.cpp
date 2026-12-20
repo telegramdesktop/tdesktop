@@ -20,7 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Storage {
 
-bool RemoveSecretChatStoreFiles(const QString &path, bool keepMaster) {
+bool RemoveSecretChatStoreFiles(const QString &path) {
 	const auto dir = QDir(path);
 	const auto accountFolderSafe = [&]() {
 		const auto folder = QFileInfo(QDir(path).absolutePath());
@@ -29,10 +29,8 @@ bool RemoveSecretChatStoreFiles(const QString &path, bool keepMaster) {
 			&& !folder.isSymLink();
 	};
 	if (!accountFolderSafe()
-		|| (!keepMaster && !details::RemoveSecretChatMasterFiles(path))) {
-		return false;
-	}
-	if (!accountFolderSafe()) {
+		|| !details::RemoveSecretChatMasterFiles(path)
+		|| !accountFolderSafe()) {
 		return false;
 	}
 	const auto entries = dir.entryInfoList(
@@ -75,11 +73,6 @@ bool RemoveSecretChatStoreFiles(const QString &path, bool keepMaster) {
 		return accountFolderSafe() && QDir().rmdir(directory);
 	};
 	for (const auto &entry : entries) {
-		if (keepMaster
-			&& (entry.fileName().startsWith(u"scmk"_q)
-				|| entry.fileName().startsWith(u"keysecret_scmk"_q))) {
-			continue;
-		}
 		const auto entryInfo = QFileInfo(entry.absoluteFilePath());
 		if (entryInfo.isSymLink() || !accountFolderSafe()) {
 			return false;
@@ -96,9 +89,6 @@ bool RemoveSecretChatStoreFiles(const QString &path, bool keepMaster) {
 		|| !details::SyncDirectoryToDisk(path + u"scmk"_q)) {
 		return false;
 	}
-	if (keepMaster) {
-		return true;
-	}
 	const auto marker = QFileInfo(path + u"secret-chats.db.logout"_q);
 	return !marker.isSymLink()
 		&& (!marker.exists()
@@ -111,24 +101,19 @@ bool RemoveSecretChatStoreFiles(const QString &path, bool keepMaster) {
 bool SecretChatStore::eraseLocked() {
 	Expects(_secretChatWriterLock != nullptr);
 
-	auto hasMaster = false;
 	for (const auto &name : { u"scmk"_q, u"scmkb"_q, u"scmkc"_q,
 			u"scmkg"_q, u"keysecret_scmk"_q }) {
 		const auto info = QFileInfo(_basePath + name);
 		if (info.isSymLink() || (info.exists() && !info.isFile())) {
 			return false;
 		}
-		hasMaster |= info.exists();
 	}
 	const auto elements = details::ReadSecretChatKeystoreElements(_basePath);
-	const auto removed = details::RemoveSecretChatKeystoreElements(
-		_basePath,
-		elements);
-	if (!removed) {
+	const auto erased = RemoveSecretChatStoreFiles(_basePath);
+	if (!details::RemoveSecretChatKeystoreElements(_basePath, elements)) {
 		LOG(("SecretChats Warning: keystore cleanup incomplete."));
 	}
-	const auto keepMaster = !removed && hasMaster;
-	return RemoveSecretChatStoreFiles(_basePath, keepMaster) && !keepMaster;
+	return erased;
 }
 
 void Domain::eraseSecretChatStores(Fn<void(bool)> done) {
