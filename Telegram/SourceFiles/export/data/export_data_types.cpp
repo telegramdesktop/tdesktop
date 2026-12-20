@@ -3584,7 +3584,7 @@ Utf8String FormatDateTime(
 	const auto value = QDateTime::fromSecsSinceEpoch(date);
 	const auto timeZoneOffset = hasTimeZone
 		? separator + value.timeZone().displayName(
-			QTimeZone::StandardTime,
+			value,
 			QTimeZone::OffsetName)
 		: QString();
 	return (QString("%1") + dateSeparator + "%2" + dateSeparator + "%3"
