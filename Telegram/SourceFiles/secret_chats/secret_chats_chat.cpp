@@ -949,9 +949,17 @@ Task<bool> Chat::enqueueAndSend(
 	const auto committed = co_await session().local().secretChatTransaction(
 		[&]()
 		-> Task<bool> {
-		co_return (!storeChanges || co_await storeChanges())
-			&& (!record || co_await logAppend(*record))
-			&& co_await outboxLogAppend(_state.outbox.back());
+		if (storeChanges) {
+			if (!co_await storeChanges()) {
+				co_return false;
+			}
+		}
+		if (record) {
+			if (!co_await logAppend(*record)) {
+				co_return false;
+			}
+		}
+		co_return co_await outboxLogAppend(_state.outbox.back());
 	});
 	if (!committed) {
 		if (record) {
@@ -1505,16 +1513,22 @@ Task<bool> Chat::commitInbound(
 	const auto committed = co_await session().local().commitSecretChatInbound(
 		message.liveQts,
 		[&]() -> Task<bool> {
-		if (storeChanges && !co_await storeChanges()) {
-			co_return false;
+		if (storeChanges) {
+			if (!co_await storeChanges()) {
+				co_return false;
+			}
 		}
 		for (const auto randomId : acknowledged) {
 			if (!co_await outboxLogRemove(randomId)) {
 				co_return false;
 			}
 		}
-		co_return (!record || co_await logAppend(*record))
-			&& co_await _owner->saveState(state);
+		if (record) {
+			if (!co_await logAppend(*record)) {
+				co_return false;
+			}
+		}
+		co_return co_await _owner->saveState(state);
 	});
 	if (!committed) {
 		if (record) {

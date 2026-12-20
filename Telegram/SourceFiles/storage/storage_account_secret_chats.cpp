@@ -309,8 +309,12 @@ Task<bool> Account::commitSecretChatInbound(
 		std::optional<int32> qts,
 		Fn<Task<bool>()> write) {
 	co_return co_await secretChatTransaction([&]() -> Task<bool> {
-		co_return co_await write()
-			&& (!qts || co_await writeSecretChatsQts(*qts));
+		if (!co_await write()) {
+			co_return false;
+		} else if (!qts) {
+			co_return true;
+		}
+		co_return co_await writeSecretChatsQts(*qts);
 	});
 }
 

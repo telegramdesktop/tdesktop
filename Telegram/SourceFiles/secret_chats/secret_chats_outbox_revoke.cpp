@@ -236,8 +236,10 @@ Task<Storage::DeletionResult> Chat::beginDeletion(
 			committed = true;
 			if (cleanup) {
 				rewrite = [&, write = std::move(rewrite)]() -> Task<bool> {
-					if (write && !co_await write()) {
-						co_return false;
+					if (write) {
+						if (!co_await write()) {
+							co_return false;
+						}
 					}
 					co_return co_await session().local()
 						.deferSecretCacheRemovals(id(), std::move(removals));
@@ -267,9 +269,12 @@ Task<bool> Chat::clearHistory(OutboxCommit commit) {
 		[](const OutboxOp &) { return true; },
 		[&](Fn<Task<bool>()> rewrite) -> Task<bool> {
 		co_return co_await commit([&]() -> Task<bool> {
-			co_return (!rewrite
-				|| co_await rewrite())
-				&& co_await _owner->clearHistory(id());
+			if (rewrite) {
+				if (!co_await rewrite()) {
+					co_return false;
+				}
+			}
+			co_return co_await _owner->clearHistory(id());
 		});
 	});
 	if (cleared) {
