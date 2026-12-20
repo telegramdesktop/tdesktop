@@ -29,6 +29,7 @@ public:
 		PendingDeletion = 12,
 		Draft,
 		PendingDeadline = 14,
+		PendingCacheRemoval = 15,
 	};
 	struct Record {
 		qint64 id = 0;

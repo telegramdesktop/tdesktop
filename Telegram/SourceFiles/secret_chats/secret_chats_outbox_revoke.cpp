@@ -226,12 +226,23 @@ Task<> Chat::failOutgoing(uint64 randomId) {
 Task<Storage::DeletionResult> Chat::beginDeletion(
 		Storage::details::PendingDeletion request) {
 	const auto notifyPeer = Deletion::NotifyPeer(request, _state.state);
+	auto removals = cacheRemovals(request);
+	const auto cleanup = !removals.empty();
 	auto result = Storage::DeletionResult();
 	auto committed = false;
 	const auto revoked = co_await revokeOutgoing(
 		[&](const OutboxOp &op) { return Deletion::Matches(request, op); },
 		[&](Fn<Task<bool>()> rewrite) -> Task<bool> {
 			committed = true;
+			if (cleanup) {
+				rewrite = [&, write = std::move(rewrite)]() -> Task<bool> {
+					if (write && !co_await write()) {
+						co_return false;
+					}
+					co_return co_await session().local()
+						.deferSecretCacheRemovals(id(), std::move(removals));
+				};
+			}
 			result = co_await session().local().beginSecretChatDeletion(
 				std::move(request),
 				notifyPeer,
@@ -244,6 +255,9 @@ Task<Storage::DeletionResult> Chat::beginDeletion(
 		LOG(("SecretChats Error: unrecoverable deletion in chat %1."
 			).arg(rawId()));
 		result.progress = Storage::DeletionProgress::Invalid;
+	}
+	if (cleanup && result.accepted()) {
+		scheduleCacheCleanup();
 	}
 	co_return result;
 }

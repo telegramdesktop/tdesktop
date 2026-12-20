@@ -44,7 +44,7 @@ public:
 		Done done = nullptr);
 	void putIfEmpty(Cache::Key key, Cache::details::TaggedValue value);
 	void copyIfEmpty(Cache::Key from, Cache::Key to);
-	void remove(Cache::Key key);
+	void remove(Cache::Key key, Done done = nullptr);
 
 private:
 	Dispatch _dispatch;

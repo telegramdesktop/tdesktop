@@ -438,11 +438,60 @@ bool Store::prepareMediaCache(SecretChatId id) {
 	})) {
 		return {};
 	}
+	const auto path = _basePath
+		+ SecretChatMediaCacheFolder()
+		+ ToFilePart(cacheId);
+	const auto pending = db->list(id.bare, Kind::PendingCacheRemoval, 1);
+	if (!pending) {
+		return false;
+	}
 	i->second.mediaCache = cacheId;
-	i->second.cachePresent = SecretChatCacheFiles::Recover(
-		_basePath + SecretChatMediaCacheFolder() + ToFilePart(cacheId));
+	i->second.cachePresent = SecretChatCacheFiles::Recover(path);
+	i->second.cacheCleanupPending = !pending->empty();
+	if (i->second.cacheCleanupPending
+		&& !i->second.cachePresent
+		&& !QFileInfo::exists(path)
+		&& db->clear(id.bare, Kind::PendingCacheRemoval)) {
+		i->second.cacheCleanupPending = false;
+	}
 	i->second.key = std::move(value);
 	return true;
+}
+
+bool Store::deferCacheRemovals(
+		SecretChatId id,
+		const CacheRemovals &removals) {
+	Expects(_secretChatChanges.has_value());
+	const auto db = _secretChatDatabase.get();
+	return db
+		&& currentSecretChatExists(id)
+		&& ranges::all_of(removals, [&](const auto &entry) {
+			return db->put(
+				id.bare,
+				Collection::PendingCacheRemoval,
+				entry.id,
+				entry.value);
+		});
+}
+
+std::optional<Store::CacheRemovals> Store::nextCacheRemovals(
+		SecretChatId id,
+		const std::vector<int64> &completed) {
+	constexpr auto kPageSize = 16;
+	const auto db = secretChatDatabase();
+	const auto kind = Collection::PendingCacheRemoval;
+	if (!db || !currentSecretChatExists(id)) {
+		return std::nullopt;
+	}
+	if (!completed.empty()
+		&& !db->transaction([&] {
+		return ranges::all_of(completed, [&](int64 msgId) {
+			return db->erase(id.bare, kind, msgId);
+		});
+	})) {
+		return std::nullopt;
+	}
+	return db->list(id.bare, kind, kPageSize);
 }
 
 bool Store::removeSecretChat(SecretChatId id, std::optional<bool> revoke) {

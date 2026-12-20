@@ -459,6 +459,14 @@ public:
 	[[nodiscard]] QString secretChatMediaCachePath(SecretChatId id);
 	[[nodiscard]] QByteArray secretChatMediaCacheKey(SecretChatId id) const;
 	[[nodiscard]] bool secretChatMediaCachePresent(SecretChatId id) const;
+	[[nodiscard]] bool secretCacheCleanupPending(SecretChatId id) const;
+	[[nodiscard]] SecretTask<bool> deferSecretCacheRemovals(
+		SecretChatId id,
+		SecretChatStore::CacheRemovals removals);
+	[[nodiscard]] auto nextSecretCacheRemovals(
+		SecretChatId id,
+		std::vector<int64> completed)
+	-> SecretTask<std::optional<SecretChatStore::CacheRemovals>>;
 	void setSecretChatMediaDrain(FnMut<void(FnMut<void()>)> drain);
 
 	[[nodiscard]] auto secretChatTombstones() const

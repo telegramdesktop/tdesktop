@@ -323,6 +323,10 @@ private:
 		OutboxCommit commit);
 	Task<Storage::DeletionResult> beginDeletion(
 		Storage::details::PendingDeletion request);
+	[[nodiscard]] auto cacheRemovals(
+		const Storage::details::PendingDeletion &request) const
+	-> std::vector<Storage::details::SecretChatDatabase::Record>;
+	void scheduleCacheCleanup(std::vector<int64> completed = {});
 	Task<bool> clearHistory(OutboxCommit commit);
 	Task<base::expected<QByteArray, OutboxError>> readOutboxWrapper(
 		const OutboxOp &op) const;
@@ -594,6 +598,8 @@ private:
 	base::Timer _ttlTimer;
 	Ttl::Scheduler _ttlScheduler;
 	bool _scrubScheduled = false;
+	bool _cacheCleanupScheduled = false;
+	bool _retryCacheCleanup = false;
 	std::deque<PendingScrub> _pendingScrub;
 	std::unordered_set<int64> _scrubbingIds;
 	[[nodiscard]] bool deletionRequested(int64 msgId) const;

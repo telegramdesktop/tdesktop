@@ -70,8 +70,12 @@ void MediaCache::copyIfEmpty(Cache::Key from, Cache::Key to) {
 	_dispatch({ .type = Request::Type::CopyIfEmpty, .key = from, .to = to });
 }
 
-void MediaCache::remove(Cache::Key key) {
-	_dispatch({ .type = Request::Type::Remove, .key = key });
+void MediaCache::remove(Cache::Key key, Done done) {
+	_dispatch({
+		.type = Request::Type::Remove,
+		.key = key,
+		.done = std::move(done),
+	});
 }
 
 void MediaCache::Request::run(

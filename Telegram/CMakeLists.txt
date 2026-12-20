@@ -2376,6 +2376,8 @@ PRIVATE
     secret_chats/secret_chats_instance.h
     secret_chats/secret_chats_media.cpp
     secret_chats/secret_chats_media.h
+    secret_chats/secret_chats_media_cleanup.cpp
+    secret_chats/secret_chats_media_cleanup.h
     secret_chats/secret_chats_send_file.cpp
     secret_chats/secret_chats_send_file.h
     secret_chats/secret_chats_send_retry.cpp

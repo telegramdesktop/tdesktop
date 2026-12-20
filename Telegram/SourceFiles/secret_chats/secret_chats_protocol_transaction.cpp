@@ -37,6 +37,9 @@ void Chat::afterProtocolCommit(Fn<void()> effect) {
 }
 
 Task<bool> Chat::retryStorageOperations() {
+	if (_retryCacheCleanup) {
+		scheduleCacheCleanup();
+	}
 	if (std::exchange(_retryResume, false)) {
 		if (!_metadataChanges.empty()) {
 			co_await saveMetadata();

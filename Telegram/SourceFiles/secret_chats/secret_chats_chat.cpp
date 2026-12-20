@@ -41,6 +41,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_lifetime.h"
 #include "secret_chats/secret_chats_media.h"
+#include "secret_chats/secret_chats_media_cleanup.h"
 #include "secret_chats/secret_chats_outbox_revoke.h"
 #include "secret_chats/secret_chats_search_text.h"
 #include "secret_scheme.h"
@@ -196,6 +197,9 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 }
 
 Task<> Chat::initialize() {
+	if (session().local().secretCacheCleanupPending(id())) {
+		scheduleCacheCleanup();
+	}
 	co_await loadHistoryRecords();
 	co_await materializeStartupItems();
 	co_await scheduleTtlCheck();
@@ -1945,25 +1949,8 @@ void Chat::scrubRecordMedia(const HistoryRecord &record) {
 		: nullptr;
 
 	if (cache && record.file.valid()) {
-		cache->remove(StorageFileLocation::Encrypted(
-			record.file.dcId, record.file.id, record.file.accessHash, localId
-		).cacheKey());
-		const auto location = StorageFileLocation(
-			record.file.dcId,
-			session().userId(),
-			MTP_inputEncryptedFileLocation(
-				MTP_long(record.file.id),
-				MTP_long(record.file.accessHash)));
-		cache->remove(
-			Data::DocumentCacheKey(
-				record.file.dcId,
-				record.file.id));
-		cache->remove(
-			Data::DocumentThumbCacheKey(
-				record.file.dcId,
-				record.file.id));
-		cache->remove(Data::DocumentThumbCacheKey(record.file.dcId, localId));
-		if (const auto key = location.cacheKey()) {
+		const auto keys = MediaCacheKeys(id(), record);
+		for (const auto key : keys) {
 			cache->remove(key);
 		}
 	}

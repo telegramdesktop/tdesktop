@@ -450,6 +450,7 @@ bool Store::clearSecretChatHistory(SecretChatId id) {
 		&& db->transaction([&] {
 		return db->erase(id.bare, Collection::Account, 3)
 			&& db->erase(id.bare, Collection::Account, 1)
+			&& db->clear(id.bare, Collection::PendingCacheRemoval)
 			&& db->clear(id.bare, Collection::PendingDeadline)
 			&& db->clear(id.bare, Collection::RecordKey)
 			&& db->clear(id.bare, Collection::Head)

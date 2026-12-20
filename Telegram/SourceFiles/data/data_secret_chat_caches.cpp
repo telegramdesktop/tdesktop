@@ -182,8 +182,12 @@ auto SecretChatCaches::execute(const Slot &slot, Request &request) -> Task {
 	}
 	auto failed = std::make_shared<bool>(false);
 	if (request.type == Type::Remove) {
-		request.done = [=](Error error) {
+		request.done = [failed, done = std::move(request.done)](
+				Error error) mutable {
 			*failed = (error.type != Error::Type::None);
+			if (done) {
+				done(std::move(error));
+			}
 		};
 	}
 	co_await _queue.wait([&](FnMut<void()> done) {

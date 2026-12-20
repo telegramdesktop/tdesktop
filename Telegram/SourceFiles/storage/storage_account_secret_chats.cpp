@@ -429,6 +429,11 @@ bool Account::secretChatMediaCachePresent(SecretChatId id) const {
 	return i != _secretChatsMap.end() && i->second.cachePresent;
 }
 
+bool Account::secretCacheCleanupPending(SecretChatId id) const {
+	const auto i = _secretChatsMap.find(id);
+	return i != end(_secretChatsMap) && i->second.cacheCleanupPending;
+}
+
 void Account::setSecretChatMediaDrain(FnMut<void(FnMut<void()>)> drain) {
 	secretContext().drainMedia = std::move(drain);
 }

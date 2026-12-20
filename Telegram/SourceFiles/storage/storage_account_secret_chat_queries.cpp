@@ -61,6 +61,29 @@ Task<bool> Account::clearDeferredSecretMessages(SecretChatId id) {
 		id);
 }
 
+Task<bool> Account::deferSecretCacheRemovals(
+		SecretChatId id,
+		SecretChatStore::CacheRemovals removals) {
+	Expects(_secretChatTransaction);
+	co_return co_await secretContext().call(
+		&Store::deferCacheRemovals,
+		id,
+		std::move(removals));
+}
+
+auto Account::nextSecretCacheRemovals(
+		SecretChatId id,
+		std::vector<int64> completed)
+-> Task<std::optional<SecretChatStore::CacheRemovals>> {
+	if (!co_await ensureSecretChatStorage()) {
+		co_return std::nullopt;
+	}
+	co_return co_await secretContext().call(
+		&Store::nextCacheRemovals,
+		id,
+		std::move(completed));
+}
+
 Task<std::optional<TimeId>> Account::nextSecretChatDeadline(
 		SecretChatId id,
 		TimeId after) {

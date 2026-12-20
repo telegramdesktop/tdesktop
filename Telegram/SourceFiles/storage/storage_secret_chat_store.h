@@ -25,6 +25,7 @@ namespace Storage {
 struct SecretChatStorage {
 	quint64 mediaCache = 0;
 	bool cachePresent = false;
+	bool cacheCleanupPending = false;
 	QByteArray key;
 	QByteArray draft;
 	QByteArray cursor;
@@ -234,6 +235,13 @@ public:
 		std::optional<bool> revoke = {});
 
 	[[nodiscard]] bool prepareMediaCache(SecretChatId id);
+	using CacheRemovals = std::vector<details::SecretChatDatabase::Record>;
+	[[nodiscard]] bool deferCacheRemovals(
+		SecretChatId id,
+		const CacheRemovals &removals);
+	[[nodiscard]] std::optional<CacheRemovals> nextCacheRemovals(
+		SecretChatId id,
+		const std::vector<int64> &completed);
 
 	[[nodiscard]] auto secretChatTombstones() const
 		-> const base::flat_map<int32, bool> & {
