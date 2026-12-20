@@ -1262,6 +1262,7 @@ void Gif::validateThumbCache(
 		: Images::Round(std::move(cache), MediaRoundingMask(rounding));
 	_thumbCacheRounding = rounding;
 	_thumbCacheBlurred = blurred;
+	_thumbIsEllipse = isEllipse;
 }
 
 QImage Gif::prepareThumbCache(QSize outer) const {
