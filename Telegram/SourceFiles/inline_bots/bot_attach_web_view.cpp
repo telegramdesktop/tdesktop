@@ -1685,6 +1685,7 @@ bool WebViewInstance::botHandleLocalUri(QString uri, bool keepOpen) {
 	const auto open = crl::guard(this, [=] {
 		const auto bot = _bot;
 		const auto context = std::make_shared<WebViewContext>(_context);
+		const auto show = keepOpen ? uiShow() : nullptr;
 		if (!keepOpen) {
 			botClose();
 		}
@@ -1699,6 +1700,7 @@ bool WebViewInstance::botHandleLocalUri(QString uri, bool keepOpen) {
 			const auto variant = QVariant::fromValue(ClickHandlerContext{
 				.sessionWindow = window,
 				.botWebviewContext = context,
+				.show = show,
 			});
 			UrlClickHandler::Open(local, variant);
 		});

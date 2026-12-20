@@ -17,6 +17,7 @@ class SessionShow;
 
 namespace Ui {
 class SeparatePanel;
+class Show;
 } // namespace Ui
 
 namespace Window {
@@ -69,7 +70,8 @@ void OpenSendMoney(
 
 void OpenTonConnectLink(
 	not_null<Window::SessionController*> controller,
-	const TonConnectLink &link);
+	const TonConnectLink &link,
+	std::shared_ptr<Ui::Show> show);
 
 void OpenTonConnectRequest(
 	not_null<Window::SessionController*> controller,

@@ -589,9 +589,17 @@ std::optional<TimeId> VideoTimestampParam(
 
 bool OpenTonConnectQuery(
 		not_null<Window::SessionController*> controller,
-		const QString &query) {
+		const QString &query,
+		const QVariant &context) {
 	if (const auto link = Wallet::ParseTonConnectLink(query)) {
-		Wallet::OpenTonConnectLink(controller, *link);
+		const auto my = context.value<ClickHandlerContext>();
+		const auto show = my.botWebviewContext ? my.show : nullptr;
+		if (show
+			&& link->kind == Wallet::TonConnectLinkKind::Connect
+			&& !my.sessionWindow) {
+			return true;
+		}
+		Wallet::OpenTonConnectLink(controller, *link, show);
 	} else {
 		controller->showToast(tr::lng_wallet_send_link_invalid(tr::now));
 	}
@@ -640,7 +648,7 @@ bool ResolveUsernameOrPhone(
 		const auto query = Wallet::TonConnectStartParamQuery(
 			params.value(u"startapp"_q));
 		if (query) {
-			return OpenTonConnectQuery(controller, *query);
+			return OpenTonConnectQuery(controller, *query, context);
 		}
 	}
 
@@ -1817,7 +1825,7 @@ bool ResolveSendGrams(
 	const auto query = Wallet::TonConnectStartParamQuery(
 		params.value(u"startapp"_q));
 	if (query) {
-		return OpenTonConnectQuery(controller, *query);
+		return OpenTonConnectQuery(controller, *query, context);
 	}
 	Wallet::OpenSendGramsLink(
 		controller,
