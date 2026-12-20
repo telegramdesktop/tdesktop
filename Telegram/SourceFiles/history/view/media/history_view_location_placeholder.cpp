@@ -22,15 +22,19 @@ namespace {
 	struct Cache {
 		QImage image;
 		Ui::BubbleRounding rounding;
+		bool dark = false;
 	};
-	static Cache lightCache, darkCache;
-	auto &cache = dark ? darkCache : lightCache;
+	static auto entries = std::array<Cache, 4>();
 	const auto ratio = style::DevicePixelRatio();
 	const auto pixels = size * ratio;
-	if (cache.image.size() == pixels
-		&& cache.image.devicePixelRatio() == ratio
-		&& cache.rounding == rounding) {
-		return cache.image;
+	for (auto i = begin(entries); i != end(entries); ++i) {
+		if (i->dark == dark
+			&& i->image.size() == pixels
+			&& i->image.devicePixelRatio() == ratio
+			&& i->rounding == rounding) {
+			std::rotate(begin(entries), i, i + 1);
+			return entries.front().image;
+		}
 	}
 
 	auto image = QImage(pixels, QImage::Format_ARGB32_Premultiplied);
@@ -93,11 +97,14 @@ namespace {
 			p.drawLine(x, 0, x, 178);
 		}
 	}
+	std::rotate(begin(entries), end(entries) - 1, end(entries));
+	auto &cache = entries.front();
 	cache.image = Images::Round(
 		std::move(image),
 		MediaRoundingMask(rounding));
 	cache.image.setDevicePixelRatio(ratio);
 	cache.rounding = rounding;
+	cache.dark = dark;
 	return cache.image;
 }
 
