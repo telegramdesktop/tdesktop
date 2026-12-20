@@ -208,8 +208,12 @@ void SoundedPreview::subscribeToUpdates(Fn<void()> callback) {
 	_repaint = std::move(callback);
 }
 
-[[nodiscard]] auto Progress(int low, int high) {
+[[nodiscard]] auto Progress(int64 low, int high) {
 	return std::clamp(float64(low) / high, 0., 1.);
+}
+
+[[nodiscard]] bool TrimPlaybackEnded(float64 progress, float64 right) {
+	return (progress >= (right - kTrimPlaybackEpsilon));
 }
 
 [[nodiscard]] auto FormatVoiceDuration(int samples) {
@@ -823,6 +827,7 @@ private:
 	void init();
 	void initPlayButton();
 	void initPlayProgress();
+	void seekToTrimStart(float64 left);
 	void updateControlGeometry();
 	void placePlayButton();
 	[[nodiscard]] QRect shownControlRect() const;
@@ -897,6 +902,7 @@ private:
 	QImage _sendAnimationCache;
 	bool _useSendAnimationCache = false;
 	bool _playPauseHiddenForSendAnimation = false;
+	bool _trimPlaybackSeekInProgress = false;
 
 	rpl::lifetime _lifetime;
 
@@ -1299,7 +1305,6 @@ void ListenWrap::initPlayProgress() {
 
 	const auto animation = _lifetime.make_state<Ui::Animations::Basic>();
 	const auto dragMode = _lifetime.make_state<DragMode>(DragMode::None);
-	const auto trimPlaybackSeekInProgress = _lifetime.make_state<bool>(false);
 	const auto &voice = AudioMsgId::Type::Voice;
 	const auto stopPlayingPreviewOnTrim = [=] {
 		_trimLoopTimer.cancel();
@@ -1392,7 +1397,7 @@ void ListenWrap::initPlayProgress() {
 
 	instance()->updatedNotifier(
 	) | rpl::on_next([=](const State &state) {
-		if (*trimPlaybackSeekInProgress || !isInPlayer(state)) {
+		if (_trimPlaybackSeekInProgress || !isInPlayer(state)) {
 			return;
 		} else if (!_isShowAnimation && (_showProgress.current() < 1.)) {
 			return;
@@ -1411,24 +1416,16 @@ void ListenWrap::initPlayProgress() {
 				|| (rightBoundary < (1. - kTrimPlaybackEpsilon)));
 		const auto length = int(state.length);
 		const auto position = std::min(state.position, int64(length));
-		auto progress = length
-			? Progress(position, length)
-			: 0.;
-		const auto ended = playbackTrimmed
-			&& (length > 0)
-			&& (Progress(position, length)
-				>= (rightBoundary - kTrimPlaybackEpsilon));
+		auto progress = length ? Progress(position, length) : 0.;
+		const auto ended = playbackTrimmed && (length > 0)
+			&& TrimPlaybackEnded(progress, rightBoundary);
 		if (playbackTrimmed && length > 0) {
 			if (ShowPauseIcon(state.state)
 				&& (progress < (leftBoundary - kTrimPlaybackEpsilon))) {
-				*trimPlaybackSeekInProgress = true;
-				instance()->startSeeking(voice);
-				instance()->finishSeeking(voice, leftBoundary);
-				*trimPlaybackSeekInProgress = false;
+				seekToTrimStart(leftBoundary);
 				return;
 			}
-			if (ShowPauseIcon(state.state)
-				&& (progress >= (rightBoundary - kTrimPlaybackEpsilon))) {
+			if (ShowPauseIcon(state.state) && ended) {
 				startTrimPreviewLoop();
 				instance()->stop(voice, true);
 				_playProgress = anim::value(leftBoundary, leftBoundary);
@@ -2026,8 +2023,30 @@ void ListenWrap::startSendAnimation() {
 	_parent->update();
 }
 
+void ListenWrap::seekToTrimStart(float64 left) {
+	using namespace ::Media::Player;
+	const auto voice = AudioMsgId::Type::Voice;
+	_trimPlaybackSeekInProgress = true;
+	instance()->startSeeking(voice);
+	instance()->finishSeeking(voice, left);
+	_trimPlaybackSeekInProgress = false;
+}
+
 void ListenWrap::playPause() {
-	::Media::Player::instance()->playPause({ _document, FullMsgId() });
+	using namespace ::Media::Player;
+	const auto state = instance()->getState(AudioMsgId::Type::Voice);
+	const auto length = int(state.length);
+	if (isInPlayer(state) && IsPaused(state.state) && (length > 0)) {
+		const auto [left, right] = selectedTrimBoundaries();
+		if ((right < (1. - kTrimPlaybackEpsilon))
+			&& TrimPlaybackEnded(Progress(state.position, length), right)) {
+			_playProgress = anim::value(left, left);
+			_parent->update(_waveformFgRect);
+			seekToTrimStart(left);
+			return;
+		}
+	}
+	instance()->playPause({ _document, FullMsgId() });
 }
 
 QRect ListenWrap::computeWaveformRect(const QRect &centerRect) const {
