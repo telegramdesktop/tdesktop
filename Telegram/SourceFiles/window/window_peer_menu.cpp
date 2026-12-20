@@ -1916,6 +1916,7 @@ void Filler::fillChatsListActions() {
 	addNewMembers();
 	addBoostChat();
 	addVideoChat();
+	addExportChat();
 	_addAction(PeerMenuCallback::Args{ .isSeparator = true });
 	addReport();
 	if (_peer->asChannel()->amIn()) {
@@ -2059,6 +2060,9 @@ void Filler::fillRepliesActions() {
 	addBoostChat();
 	addCreatePoll();
 	addCreateTodoList();
+	if (_topic) {
+		addExportChat();
+	}
 	addToggleTopicClosed();
 	addDeleteTopic();
 }

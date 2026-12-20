@@ -802,6 +802,8 @@ bool PeerData::canExportChatHistory(const Data::ForumTopic *topic) const {
 	} else if (const auto channel = asChannel()) {
 		if (!channel->amParticipant() && channel->invitePeekExpires()) {
 			return false;
+		} else if (!topic && channel->isForum()) {
+			return true;
 		}
 	}
 	if (topic) {
