@@ -25,6 +25,17 @@ struct VideoMessageFrameInfo {
 	float64 secondsPerTick = 0.;
 };
 
+struct VideoMessagePicture {
+	QPointF center;
+	float64 size = 0.;
+	VideoMessageWeights weights = {};
+};
+
+struct VideoMessageDrawn {
+	VideoMessageWeights outline = {};
+	std::array<VideoMessagePicture, 2> pictures;
+};
+
 [[nodiscard]] const RoundData *LookupVideoMessageShapes(
 	not_null<const DocumentData*> document);
 [[nodiscard]] QSize VideoMessageFrameSize(
@@ -36,20 +47,24 @@ struct VideoMessageFrameInfo {
 
 [[nodiscard]] QPainterPath VideoMessageOutline(
 	const VideoMessageWeights &weights,
-	QRect box,
+	const QRectF &box,
 	float64 inset = 0.,
 	float64 turns = 1.);
 [[nodiscard]] float64 VideoMessageOutlineRadius(
 	const VideoMessageWeights &weights,
-	QRect box,
+	const QRectF &box,
 	float64 angle);
 [[nodiscard]] QPointF VideoMessageOutlinePoint(
 	const VideoMessageWeights &weights,
-	QRect box,
+	const QRectF &box,
 	float64 inset,
 	float64 angle);
+[[nodiscard]] QPainterPath VideoMessageDrawnPath(
+	const VideoMessageDrawn &drawn,
+	const QRectF &box,
+	float64 extend = 0.);
 
-VideoMessageWeights PaintVideoMessageFrame(
+VideoMessageDrawn PaintVideoMessageFrame(
 	QPainter &p,
 	QRect box,
 	const RoundData &round,

@@ -114,9 +114,29 @@ enum class VideoMessageShape : uchar {
 	Squircle,
 };
 
+struct VideoMessageTrackMap {
+	QRectF primary;
+	QRectF secondary;
+};
+
+struct VideoMessageLayout {
+	bool swapped = false;
+	bool pip = false;
+};
+
+struct VideoMessagePipCorner {
+	bool left = false;
+	bool bottom = false;
+};
+
 struct VideoMessageEvent {
 	int64 pts = 0;
-	std::variant<QRectF, VideoMessageShape> change;
+	std::variant<
+		VideoMessageTrackMap,
+		VideoMessageShape,
+		VideoMessageLayout,
+		QPointF,
+		VideoMessagePipCorner> change;
 	bool instant = false;
 };
 

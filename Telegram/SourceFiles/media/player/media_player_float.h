@@ -39,14 +39,14 @@ public:
 
 	bool fillFrame(const QSize &size);
 	const QImage &frame() const;
-	[[nodiscard]] std::optional<HistoryView::VideoMessageWeights> outline() const;
+	[[nodiscard]] std::optional<HistoryView::VideoMessageDrawn> drawn() const;
 
 private:
 	const not_null<HistoryItem*> _item;
 
 	QImage _roundingMask;
 	QImage _frame;
-	std::optional<HistoryView::VideoMessageWeights> _outline;
+	std::optional<HistoryView::VideoMessageDrawn> _drawn;
 
 };
 
@@ -101,7 +101,7 @@ private:
 	[[nodiscard]] View::PlaybackProgress *getPlayback() const;
 	void repaintItem();
 	void prepareShadow(
-		const std::optional<HistoryView::VideoMessageWeights> &outline);
+		const std::optional<HistoryView::VideoMessageDrawn> &drawn);
 	bool hasFrame() const;
 	[[nodiscard]] QRect getInnerRect() const;
 	void finishDrag(bool closed);

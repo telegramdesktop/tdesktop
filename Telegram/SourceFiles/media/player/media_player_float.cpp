@@ -46,15 +46,26 @@ namespace {
 		: nullptr;
 }
 
-[[nodiscard]] std::optional<std::array<int, 4>> ShadowKey(
-		const std::optional<HistoryView::VideoMessageWeights> &outline,
+[[nodiscard]] std::optional<std::array<int, 14>> ShadowKey(
+		const std::optional<HistoryView::VideoMessageDrawn> &drawn,
 		float64 pixelScale) {
-	if (!outline) {
+	if (!drawn) {
 		return std::nullopt;
 	}
-	auto result = std::array<int, 4>();
-	for (auto i = 0; i != int(result.size()); ++i) {
-		result[i] = int(base::SafeRound((*outline)[i] * pixelScale));
+	auto result = std::array<int, 14>();
+	auto index = 0;
+	const auto add = [&](float64 value) {
+		result[index++] = int(base::SafeRound(value * pixelScale));
+	};
+	for (const auto &picture : drawn->pictures) {
+		if (picture.size > 0.) {
+			add(picture.center.x());
+			add(picture.center.y());
+			add(picture.size);
+			for (const auto weight : picture.weights) {
+				add(weight);
+			}
+		}
 	}
 	return result;
 }
@@ -90,7 +101,7 @@ bool RoundPainter::fillFrame(const QSize &size) {
 			_frame.fill(Qt::transparent);
 
 			auto p = QPainter(&_frame);
-			_outline = HistoryView::PaintVideoMessageFrame(
+			_drawn = HistoryView::PaintVideoMessageFrame(
 				p,
 				frameInner(),
 				*shapes,
@@ -116,7 +127,7 @@ bool RoundPainter::fillFrame(const QSize &size) {
 			auto p = QPainter(&_frame);
 			auto hq = PainterHighQualityEnabler(p);
 			p.drawImage(frameInner(), frame);
-			_outline = std::nullopt;
+			_drawn = std::nullopt;
 			return true;
 		}
 	}
@@ -136,8 +147,8 @@ const QImage &RoundPainter::frame() const {
 	return _frame;
 }
 
-std::optional<HistoryView::VideoMessageWeights> RoundPainter::outline() const {
-	return _outline;
+std::optional<HistoryView::VideoMessageDrawn> RoundPainter::drawn() const {
+	return _drawn;
 }
 
 Float::Float(
@@ -259,7 +270,7 @@ void Float::pauseResume() {
 void Float::detach() {
 	if (_item) {
 		_item = nullptr;
-		if (_roundPainter->outline()) {
+		if (_roundPainter->drawn()) {
 			prepareShadow(std::nullopt);
 		}
 		_roundPainter = nullptr;
@@ -270,7 +281,7 @@ void Float::detach() {
 }
 
 void Float::prepareShadow(
-		const std::optional<HistoryView::VideoMessageWeights> &outline) {
+		const std::optional<HistoryView::VideoMessageDrawn> &drawn) {
 	const auto ratio = style::DevicePixelRatio();
 	auto shadow = QImage(
 		size() * ratio,
@@ -283,11 +294,11 @@ void Float::prepareShadow(
 		p.setPen(Qt::NoPen);
 		p.setBrush(st::shadowFg);
 		auto extend = 2 * st::lineWidth;
-		if (outline) {
-			p.drawPath(HistoryView::VideoMessageOutline(
-				*outline,
+		if (drawn) {
+			p.drawPath(HistoryView::VideoMessageDrawnPath(
+				*drawn,
 				getInnerRect(),
-				-extend));
+				extend));
 		} else {
 			p.drawEllipse(getInnerRect().marginsAdded(QMargins(extend, extend, extend, extend)));
 		}
@@ -301,21 +312,19 @@ QRect Float::getInnerRect() const {
 }
 
 void Float::paintEvent(QPaintEvent *e) {
-	using Outline = std::optional<HistoryView::VideoMessageWeights>;
+	using Drawn = std::optional<HistoryView::VideoMessageDrawn>;
 	auto p = QPainter(this);
 
 	const auto inner = getInnerRect();
-	const auto wasOutline = _roundPainter
-		? _roundPainter->outline()
-		: Outline();
+	const auto wasDrawn = _roundPainter ? _roundPainter->drawn() : Drawn();
 	if (!(_roundPainter && _roundPainter->fillFrame(inner.size()))
 		&& _toggleCallback) {
 		_toggleCallback(false);
 	}
-	const auto outline = _roundPainter ? _roundPainter->outline() : Outline();
+	const auto drawn = _roundPainter ? _roundPainter->drawn() : Drawn();
 	const auto pixelScale = inner.width() * style::DevicePixelRatio() / 2.;
-	if (ShadowKey(outline, pixelScale) != ShadowKey(wasOutline, pixelScale)) {
-		prepareShadow(outline);
+	if (ShadowKey(drawn, pixelScale) != ShadowKey(wasDrawn, pixelScale)) {
+		prepareShadow(drawn);
 	}
 
 	p.setOpacity(_opacity);
@@ -340,10 +349,10 @@ void Float::paintEvent(QPaintEvent *e) {
 		auto stepInside = st::radialLine / 2;
 		{
 			auto hq = PainterHighQualityEnabler(p);
-			if (outline) {
+			if (drawn) {
 				p.strokePath(
 					HistoryView::VideoMessageOutline(
-						*outline,
+						drawn->outline,
 						inner,
 						stepInside,
 						-progress),

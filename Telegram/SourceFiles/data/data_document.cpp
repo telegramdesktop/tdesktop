@@ -141,39 +141,72 @@ void CancelWaveformCount(const VoiceWaveform &waveform) {
 	});
 }
 
+[[nodiscard]] QRectF ParseVideoMessageRect(
+		const MTPVideoMessageMappedTrack &track) {
+	const auto &rect = track.data().vrect().data();
+	return (rect.vw().v > 0 && rect.vh().v > 0)
+		? QRectF(
+			rect.vx().v / 10.,
+			rect.vy().v / 10.,
+			rect.vw().v / 10.,
+			rect.vh().v / 10.)
+		: QRectF();
+}
+
 [[nodiscard]] std::vector<Data::VideoMessageEvent> ParseVideoMessageEvents(
 		const MTPVideoMessageDisplayMetadata *metadata) {
+	using Change = decltype(Data::VideoMessageEvent::change);
 	auto result = std::vector<Data::VideoMessageEvent>();
 	if (!metadata) {
 		return result;
 	}
 	const auto &events = metadata->data().vevents().v;
 	const auto count = std::min(int(events.size()), kMaxVideoMessageEvents);
+	auto dual = false;
 	for (auto i = 0; i != count; ++i) {
 		const auto &event = events[i].data();
-		const auto pts = int64(event.vpts().v);
-		const auto instant = event.is_instant();
+		const auto push = [&](Change change) {
+			result.push_back({
+				.pts = int64(event.vpts().v),
+				.change = change,
+				.instant = event.is_instant(),
+			});
+		};
 		event.vdata().match([&](
 				const MTPDvideoMessageTrackEventDataTrackMap &data) {
-			const auto &rect = data.vprimary().data().vrect().data();
-			if (rect.vw().v > 0 && rect.vh().v > 0) {
-				result.push_back({
-					.pts = pts,
-					.change = QRectF(
-						rect.vx().v / 10.,
-						rect.vy().v / 10.,
-						rect.vw().v / 10.,
-						rect.vh().v / 10.),
-					.instant = instant,
-				});
+			const auto primary = ParseVideoMessageRect(data.vprimary());
+			if (primary.isEmpty()) {
+				return;
 			}
-		}, [&](const MTPDvideoMessageTrackEventDataShape &data) {
-			result.push_back({
-				.pts = pts,
-				.change = ParseVideoMessageShape(data.vshape()),
-				.instant = instant,
+			const auto secondary = data.vsecondary();
+			const auto map = Data::VideoMessageTrackMap{
+				.primary = primary,
+				.secondary = (secondary
+					? ParseVideoMessageRect(*secondary)
+					: QRectF()),
+			};
+			dual = dual || !map.secondary.isEmpty();
+			push(map);
+		}, [&](const MTPDvideoMessageTrackEventDataLayout &data) {
+			push(Data::VideoMessageLayout{
+				.swapped = data.is_swapped(),
+				.pip = data.is_pip(),
 			});
-		}, [](const auto &) {
+		}, [&](const MTPDvideoMessageTrackEventDataShape &data) {
+			push(ParseVideoMessageShape(data.vshape()));
+		}, [&](const MTPDvideoMessageTrackEventDataPipMove &data) {
+			push(QPointF(data.vx().v / 10., data.vy().v / 10.));
+		}, [&](const MTPDvideoMessageTrackEventDataPipCorner &data) {
+			push(Data::VideoMessagePipCorner{
+				.left = data.is_left(),
+				.bottom = data.is_bottom(),
+			});
+		});
+	}
+	if (!dual) {
+		std::erase_if(result, [](const Data::VideoMessageEvent &event) {
+			return !v::is<Data::VideoMessageTrackMap>(event.change)
+				&& !v::is<Data::VideoMessageShape>(event.change);
 		});
 	}
 	ranges::stable_sort(result, ranges::less(), &Data::VideoMessageEvent::pts);

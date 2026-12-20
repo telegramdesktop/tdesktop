@@ -688,7 +688,7 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 
 	QRect rthumb(style::rtlrect(usex + paintx, painty, usew, painth, width()));
 	const auto rshaped = shapes ? ShapedBox(rthumb) : rthumb;
-	auto outline = std::optional<VideoMessageWeights>();
+	auto drawn = std::optional<VideoMessageDrawn>();
 
 	const auto inTTLViewer = _parent->delegate()->elementContext()
 		== Context::TTLViewer;
@@ -795,7 +795,7 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 				freeze();
 			}
 			if (shapes) {
-				outline = PaintVideoMessageFrame(
+				drawn = PaintVideoMessageFrame(
 					p,
 					rshaped,
 					*shapes,
@@ -816,7 +816,7 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 				? TakeShapedFrame(*streamed, request, info)
 				: streamed->frameWithInfo(request).image;
 			if (shapes) {
-				outline = PaintVideoMessageFrame(
+				drawn = PaintVideoMessageFrame(
 					p,
 					rshaped,
 					*shapes,
@@ -839,7 +839,7 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 			&& !skipDrawingContent
 			&& !fullHiddenBySpoiler) {
 		if (shapes) {
-			outline = PaintVideoMessageFrame(
+			drawn = PaintVideoMessageFrame(
 				p,
 				rshaped,
 				*shapes,
@@ -857,7 +857,7 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 					? _thumbCache.size()
 					: _data->dimensions),
 			};
-			outline = PaintVideoMessageFrame(
+			drawn = PaintVideoMessageFrame(
 				p,
 				rshaped,
 				*shapes,
@@ -868,15 +868,17 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 		}
 	}
 	if (_shaped) {
-		_shaped->outline = outline;
+		_shaped->outline = drawn
+			? std::make_optional(drawn->outline)
+			: std::nullopt;
 	}
 	if (isRound && !mediaEditor) {
 		paintRoundPlaybackProgress(
 			p,
 			context,
-			outline ? rshaped : rthumb,
+			drawn ? rshaped : rthumb,
 			inTTLViewer,
-			outline ? &*outline : nullptr);
+			drawn ? &drawn->outline : nullptr);
 	}
 	if (!isRound && !mediaEditor) {
 		paintTimestampMark(p, rthumb, rounding);
@@ -898,10 +900,10 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 		p.setOpacity(1.);
 	}
 	if (context.selected()) {
-		if (outline) {
+		if (drawn) {
 			auto hq = PainterHighQualityEnabler(p);
 			p.fillPath(
-				VideoMessageOutline(*outline, rshaped),
+				VideoMessageDrawnPath(*drawn, rshaped),
 				st->msgSelectOverlay());
 		} else if (isRound) {
 			Ui::FillComplexEllipse(p, st, rthumb);
