@@ -46,22 +46,22 @@ QByteArray ReadMasterBytes(const QString &path, bool *readError) {
 [[nodiscard]] bool WriteMasterFile(
 		const QString &target,
 		const QByteArray &data) {
-	auto file = QTemporaryFile(TempFileName(target) + u"XXXXXX"_q);
-	file.setAutoRemove(false);
-	if (!file.open()) {
-		LOG(("SecretChats Error: could not open the master "
-			"key file."));
-		return false;
-	}
-	const auto temp = file.fileName();
-	const auto written = (file.write(data) == data.size())
-		&& SyncOpenFileToDisk(file);
-	file.close();
-	if (!written || file.error() != QFileDevice::NoError) {
-		QFile::remove(temp);
-		LOG(("SecretChats Error: could not write the master "
-			"key file."));
-		return false;
+	auto temp = QString();
+	{
+		auto file = QTemporaryFile(TempFileName(target) + u"XXXXXX"_q);
+		if (!file.open()) {
+			LOG(("SecretChats Error: could not open the master key file."));
+			return false;
+		}
+		temp = file.fileName();
+		const auto written = (file.write(data) == data.size())
+			&& SyncOpenFileToDisk(file);
+		file.close();
+		if (!written || file.error() != QFileDevice::NoError) {
+			LOG(("SecretChats Error: could not write the master key file."));
+			return false;
+		}
+		file.setAutoRemove(false);
 	}
 	if (!ReplaceFileAtomic(temp, target)) {
 		QFile::remove(temp);
