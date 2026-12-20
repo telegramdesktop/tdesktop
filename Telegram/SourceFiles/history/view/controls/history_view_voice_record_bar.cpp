@@ -1421,7 +1421,10 @@ void ListenWrap::initPlayProgress() {
 			&& TrimPlaybackEnded(progress, rightBoundary);
 		if (playbackTrimmed && length > 0) {
 			if (ShowPauseIcon(state.state)
-				&& (progress < (leftBoundary - kTrimPlaybackEpsilon))) {
+				&& (progress < (leftBoundary - kTrimPlaybackEpsilon))
+				&& (_video
+					|| (position < crl::time(base::SafeRound(
+						leftBoundary * length))))) {
 				seekToTrimStart(leftBoundary);
 				return;
 			}
