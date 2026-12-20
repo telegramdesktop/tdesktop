@@ -4,13 +4,11 @@
 
 namespace Storage::details {
 
-[[nodiscard]] bool PromptSecretChatUnlock(
+[[nodiscard]] QString SecretChatUnlockPrompt(
 	const QString &basePath,
-	bool creating,
-	Fn<void(bool)> done);
+	bool creating);
 
 void ShowSecretChatPrompt(
-	const QString &service,
 	const QString &path,
 	Fn<void(bool)> done);
 

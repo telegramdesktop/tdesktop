@@ -105,11 +105,10 @@ void UnlockPrompt::finish(bool unlocked) {
 } // namespace
 
 void ShowSecretChatPrompt(
-		const QString &service,
 		const QString &path,
 		Fn<void(bool)> done) {
 	std::make_unique<UnlockPrompt>(
-		service,
+		u"org.freedesktop.secrets"_q,
 		path,
 		std::move(done)).release()->start();
 }

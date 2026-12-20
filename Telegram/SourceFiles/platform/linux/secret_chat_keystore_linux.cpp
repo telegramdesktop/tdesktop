@@ -145,7 +145,7 @@ struct SecretServiceItems final {
 		u"SearchItems"_q,
 		{ QVariant::fromValue(attributes) });
 	if (reply.type() != QDBusMessage::ReplyMessage
-		|| reply.arguments().size() < 2) {
+		|| reply.signature() != u"aoao"_q) {
 		return std::nullopt;
 	}
 	auto result = SecretServiceItems();
@@ -209,6 +209,24 @@ struct SecretServiceItems final {
 		return {};
 	}
 	return qdbus_cast<QDBusObjectPath>(reply.arguments().front()).path();
+}
+
+[[nodiscard]] std::optional<bool> CollectionLocked(const QString &path) {
+	const auto reply = SecretServiceCall(
+		path,
+		u"org.freedesktop.DBus.Properties"_q,
+		u"Get"_q,
+		{ QString::fromLatin1(kCollectionInterface), u"Locked"_q });
+	if (reply.type() != QDBusMessage::ReplyMessage
+		|| reply.signature() != u"v"_q) {
+		return std::nullopt;
+	}
+	const auto value = qdbus_cast<QDBusVariant>(
+		reply.arguments().front()).variant();
+	if (value.typeId() != QMetaType::Bool) {
+		return std::nullopt;
+	}
+	return value.toBool();
 }
 
 [[nodiscard]] bool CreateSecretServiceItem(
@@ -391,9 +409,13 @@ inline bool SecretServiceKeystore::confirmsAbsent(const QByteArray &element) {
 	}
 	const auto found = SearchSecretServiceItems(
 		SecretServiceAttributes(element));
-	return found
-		&& found->unlocked.isEmpty()
-		&& found->locked.isEmpty();
+	if (!found || !found->unlocked.isEmpty() || !found->locked.isEmpty()) {
+		return false;
+	}
+	const auto collection = CollectionPath(ReadDefaultCollection());
+	return !collection.isEmpty()
+		&& collection != u"/"_q
+		&& CollectionLocked(collection) == false;
 }
 
 inline bool SecretServiceKeystore::remove(const QByteArray &element) {
@@ -445,27 +467,32 @@ inline bool SecretServiceKeystore::remove(const QByteArray &element) {
 	return removed;
 }
 
-bool PromptSecretChatUnlock(
+QString SecretChatUnlockPrompt(
 		const QString &basePath,
-		bool creating,
-		Fn<void(bool)> done) {
+		bool creating) {
 	RegisterSecretServiceTypes();
 	auto targets = QList<QDBusObjectPath>();
+	auto checkCollection = creating;
 	for (const auto &element : ReadSecretChatKeystoreElements(basePath)) {
 		const auto found = SearchSecretServiceItems(
 			SecretServiceAttributes(element));
-		if (found && found->unlocked.isEmpty()) {
+		if (!found) {
+			checkCollection = true;
+		} else if (found->unlocked.isEmpty()) {
 			targets += found->locked;
+			checkCollection |= found->locked.isEmpty();
 		}
 	}
-	if (targets.isEmpty() && creating) {
+	if (targets.isEmpty() && checkCollection) {
 		const auto collection = CollectionPath(ReadDefaultCollection());
-		if (!collection.isEmpty() && collection != u"/"_q) {
+		if (!collection.isEmpty()
+			&& collection != u"/"_q
+			&& (creating || CollectionLocked(collection) != false)) {
 			targets.push_back(QDBusObjectPath(collection));
 		}
 	}
 	if (targets.isEmpty()) {
-		return false;
+		return {};
 	}
 	const auto reply = SecretServiceCall(
 		QString::fromLatin1(kSecretServicePath),
@@ -474,18 +501,14 @@ bool PromptSecretChatUnlock(
 		{ QVariant::fromValue(targets) });
 	if (reply.type() != QDBusMessage::ReplyMessage
 		|| reply.signature() != u"aoo"_q) {
-		return false;
+		return {};
 	}
 	const auto path = qdbus_cast<QDBusObjectPath>(
 		reply.arguments()[1]).path();
 	if (path.isEmpty() || path == u"/"_q) {
-		return false;
+		return {};
 	}
-	ShowSecretChatPrompt(
-		QString::fromLatin1(kSecretService),
-		path,
-		std::move(done));
-	return true;
+	return path;
 }
 
 std::unique_ptr<SecretChatKeystore> CreateOsKeystore(

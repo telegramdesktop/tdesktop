@@ -93,16 +93,30 @@ void Retry(not_null<Window::SessionController*> controller) {
 #if defined Q_OS_LINUX && defined QT_DBUS_LIB
 	auto &session = controller->session();
 	auto &local = session.local();
-	const auto weak = base::make_weak(controller);
-	if (!session.secretChats().updatesAllowed()
-		&& Storage::details::PromptSecretChatUnlock(
-			local.basePath(),
-			!local.hasSecretChatDatabase(),
-			[=](bool unlocked) {
-				if (const auto strong = weak.get()) {
-					FinishRetry(strong, unlocked);
+	if (!session.secretChats().updatesAllowed()) {
+		const auto weak = base::make_weak(controller);
+		const auto path = local.basePath();
+		const auto creating = !local.hasSecretChatDatabase();
+		crl::async([=] {
+			const auto prompt = Storage::details::SecretChatUnlockPrompt(
+				path,
+				creating);
+			crl::on_main([=] {
+				if (!weak) {
+					return;
 				}
-			})) {
+				const auto done = [=](bool unlocked) {
+					if (const auto strong = weak.get()) {
+						FinishRetry(strong, unlocked);
+					}
+				};
+				if (prompt.isEmpty()) {
+					done(true);
+				} else {
+					Storage::details::ShowSecretChatPrompt(prompt, done);
+				}
+			});
+		});
 		return;
 	}
 #endif
