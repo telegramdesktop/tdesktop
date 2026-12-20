@@ -14,6 +14,7 @@ void SetClosedState(
 	state.state = State::Closed;
 	state.discardPending = notifyServer;
 	state.discardWithHistory = deleteHistory;
+	state.discardAfterReplay = false;
 }
 
 Task<bool> Chat::commitProtocolState(
@@ -109,6 +110,18 @@ bool Chat::mergePendingDiscard(bool deleteHistory, bool notifyServer) {
 	return true;
 }
 
+Task<bool> Chat::deferDiscard(bool deleteHistory) {
+	if (_state.discardAfterReplay
+		&& (!deleteHistory || _state.discardWithHistory)) {
+		co_return true;
+	}
+	co_return co_await commitProtocolState([&]() -> Task<bool> {
+		_state.discardAfterReplay = true;
+		_state.discardWithHistory |= deleteHistory;
+		co_return true;
+	});
+}
+
 Task<> Chat::discard(bool deleteHistory) {
 	if (mergePendingDiscard(deleteHistory, true)) {
 		co_return;
@@ -129,6 +142,9 @@ Task<bool> Chat::closeChat(
 		bool notifyServer,
 		bool deleteHistory,
 		bool *retryable) {
+	if (_state.discardAfterReplay) {
+		deleteHistory |= _state.discardWithHistory;
+	}
 	if (_state.state == State::Closed) {
 		co_return co_await commitProtocolState(
 			[&]() -> Task<bool> {

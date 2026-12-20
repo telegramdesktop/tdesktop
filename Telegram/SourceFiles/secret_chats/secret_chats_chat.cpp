@@ -376,6 +376,10 @@ Task<> Chat::resume() {
 	case State::Waiting: break;
 	case State::Accepting: co_await sendAccept(); break;
 	case State::Ready:
+		if (_state.discardAfterReplay) {
+			co_await inbound().drain();
+			co_return;
+		}
 		if (_state.rekeyState == RekeyState::Committing) {
 			if (!co_await commitProtocolState([&]() -> Task<bool> {
 				finishRekeyCommit();

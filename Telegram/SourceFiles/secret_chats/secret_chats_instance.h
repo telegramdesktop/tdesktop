@@ -338,6 +338,10 @@ private:
 	void endReplayPass();
 	[[nodiscard]] Task<bool> applyDifferenceDiscard(
 		SecretChatId id,
+		bool revoke,
+		int &budget);
+	[[nodiscard]] Task<bool> deferDifferenceDiscard(
+		not_null<Chat*> chat,
 		bool revoke);
 	Task<> replayDeferredInbound(SecretChatId id);
 	Task<> replayDeferredInbound(
@@ -419,6 +423,7 @@ private:
 	base::flat_map<SecretChatId, int64> _deferredReplayCursor;
 	int _replayPassDepth = 0;
 	int _replayPassBudget = 0;
+	bool _discardReplayPosted = false;
 	base::Timer _qtsGapTimer;
 	base::Timer _receivedQueueTimer;
 	base::Timer _deletionTimer;

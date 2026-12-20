@@ -143,7 +143,8 @@ Task<> Instance::drainPendingMessages() {
 }
 
 Task<> Instance::applyClosedRpcError(not_null<Chat*> chat) {
-	if (delayDiscard(chat->rawId(), false)) {
+	if (chat->state().discardAfterReplay
+		|| delayDiscard(chat->rawId(), false)) {
 		co_return;
 	} else if (_initialDifferenceComplete) {
 		co_await chat->applyDiscarded(false);
@@ -257,7 +258,10 @@ Task<> Instance::applyDifference(
 			for (auto i = _differenceDiscards.begin();
 					i != _differenceDiscards.end();) {
 				const auto id = secretChatIdFromRawId(i->first);
-				if (!co_await applyDifferenceDiscard(id, i->second)) {
+				if (!co_await applyDifferenceDiscard(
+						id,
+						i->second,
+						_replayPassBudget)) {
 					_inboundStorageRefused = true;
 					++i;
 				} else {
@@ -292,7 +296,28 @@ Task<> Instance::applyDifference(
 	co_await drainPendingMessages();
 }
 
-Task<bool> Instance::applyDifferenceDiscard(SecretChatId id, bool revoke) {
+Task<bool> Instance::deferDifferenceDiscard(
+		not_null<Chat*> chat,
+		bool revoke) {
+	if (!co_await chat->deferDiscard(revoke)) {
+		co_return false;
+	}
+	scheduleDeferredInboundReplay(chat->id());
+	if (!_discardReplayPosted) {
+		_discardReplayPosted = postControl([=]() -> Task<> {
+			_discardReplayPosted = false;
+			if (updatesAllowed() && !co_await retryDeferredInbound()) {
+				scheduleDeletionRetry();
+			}
+		});
+	}
+	co_return true;
+}
+
+Task<bool> Instance::applyDifferenceDiscard(
+		SecretChatId id,
+		bool revoke,
+		int &budget) {
 	const auto raw = rawIdFromSecretChatId(id);
 	if (_acceptances.contains(raw)) {
 		co_return co_await saveAcceptance(raw);
@@ -315,10 +340,9 @@ Task<bool> Instance::applyDifferenceDiscard(SecretChatId id, bool revoke) {
 		auto delivered = std::vector<std::pair<int64, uint64>>();
 		auto deferred = (afterId != 0);
 		auto initialSeq = chat->state().inSeqNo;
-		auto &budget = _replayPassBudget;
 		if (!budget) {
 			_deferredReplayCursor[id] = afterId;
-			co_return false;
+			co_return co_await deferDifferenceDiscard(chat, revoke);
 		}
 		while (chat->state().state == State::Ready && budget > 0) {
 			const auto limit = std::min(budget, kDeferredReplayBatch);
@@ -370,15 +394,7 @@ Task<bool> Instance::applyDifferenceDiscard(SecretChatId id, bool revoke) {
 				} else if (!rows->empty()) {
 					_deferredReplayCursor[id] = rows->back().id;
 				}
-				if (!postControl([=]() -> Task<> {
-					if (_inboundStorageRefused
-						&& !_differenceDiscards.empty()) {
-						(void)co_await retryRefusedInbound();
-					}
-				})) {
-					scheduleDeletionRetry();
-				}
-				co_return false;
+				co_return co_await deferDifferenceDiscard(chat, revoke);
 			}
 			if (rows->size() == limit) {
 				afterId = rows->back().id;
@@ -629,11 +645,24 @@ Task<> Instance::replayDeferredInbound(
 		SecretChatId id,
 		int &budget,
 		bool &advanced) {
-	if (_differenceDiscards.contains(rawIdFromSecretChatId(id))) {
+	const auto raw = rawIdFromSecretChatId(id);
+	if (_differenceDiscards.contains(raw)) {
 		co_return;
 	}
 	if (budget <= 0) {
 		scheduleDeferredInboundReplay(id);
+		co_return;
+	}
+	if (const auto chat = chatByRawId(raw)
+		; chat && chat->state().discardAfterReplay) {
+		if (co_await applyDifferenceDiscard(
+				id,
+				chat->state().discardWithHistory,
+				budget)) {
+			advanced = true;
+		} else {
+			scheduleDeferredInboundReplay(id);
+		}
 		co_return;
 	}
 	if (!_replayingDeferred.insert(id).second) {

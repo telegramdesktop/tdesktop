@@ -110,6 +110,7 @@ struct ChatState {
 	bool out = false;
 	bool discardPending = false;
 	bool discardWithHistory = false;
+	bool discardAfterReplay = false;
 	TimeId date = 0;
 	int32 folderId = 0;
 	bool pinned = false;

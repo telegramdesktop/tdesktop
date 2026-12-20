@@ -114,6 +114,7 @@ public:
 	Task<> sendAccept();
 	Task<> apply(const MTPEncryptedChat &chat);
 	Task<bool> applyDiscarded(bool deleteHistory, bool notifyServer = false);
+	[[nodiscard]] Task<bool> deferDiscard(bool deleteHistory);
 	bool mergePendingDiscard(bool deleteHistory, bool notifyServer);
 	Task<> discard(bool deleteHistory);
 	[[nodiscard]] std::optional<bool> discardOnRemoval(bool revoke) const;

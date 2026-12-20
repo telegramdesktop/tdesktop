@@ -38,6 +38,7 @@ enum class StateFlag : qint32 {
 	DiscardPending = (1 << 1),
 	DiscardWithHistory = (1 << 3),
 	InboxReadKnown = (1 << 4),
+	DiscardAfterReplay = (1 << 5),
 };
 
 enum class HeadFlag : qint32 {
@@ -451,6 +452,9 @@ QByteArray SerializeState(const ChatState &state) {
 			| (state.discardWithHistory
 				? qint32(StateFlag::DiscardWithHistory)
 				: 0)
+			| (state.discardAfterReplay
+				? qint32(StateFlag::DiscardAfterReplay)
+				: 0)
 			| (state.inboxReadKnown
 				? qint32(StateFlag::InboxReadKnown)
 				: 0);
@@ -711,6 +715,8 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 		StateFlag::DiscardPending)) != 0;
 	result.discardWithHistory
 		= (flags & qint32(StateFlag::DiscardWithHistory)) != 0;
+	result.discardAfterReplay
+		= (flags & qint32(StateFlag::DiscardAfterReplay)) != 0;
 	result.inboxReadKnown = (flags & qint32(
 		StateFlag::InboxReadKnown)) != 0;
 	result.inboxReadTillId = inboxReadTillId;
