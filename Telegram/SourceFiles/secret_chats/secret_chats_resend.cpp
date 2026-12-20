@@ -12,14 +12,19 @@ constexpr auto kMaxRetryDelay = 30;
 } // namespace
 
 std::optional<Range> Missing(const ChatState &state, int32 seq) {
-	const auto last = seq - 1;
-	if (seq <= state.inSeqNo || last <= state.resendRequestedTill) {
+	if (seq <= state.inSeqNo || seq - 1 <= state.resendRequestedTill) {
 		return std::nullopt;
 	}
-	return Range{
-		std::max(state.inSeqNo, state.resendRequestedTill + 1),
-		last,
-	};
+	auto first = std::max(state.inSeqNo, state.resendRequestedTill + 1);
+	while (first > state.inSeqNo
+		&& first < seq
+		&& state.pendingInbound.contains(first)) {
+		++first;
+	}
+	if (first == seq) {
+		return std::nullopt;
+	}
+	return Range{ first, seq - 1 };
 }
 
 Range ToWire(const ChatState &state, Range range) {
