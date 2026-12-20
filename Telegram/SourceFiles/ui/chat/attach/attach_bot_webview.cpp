@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/style/style_core_palette.h"
 #include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
+#include "ui/toast/toast.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
@@ -3810,11 +3811,14 @@ void Panel::showBox(
 }
 
 void Panel::showToast(TextWithEntities &&text) {
-	_widget->showToast(std::move(text));
+	Toast::Show(toastParent(), { .text = std::move(text) });
 }
 
 not_null<QWidget*> Panel::toastParent() const {
-	return _widget->uiShow()->toastParent();
+	if (_externalLayer) {
+		return _externalLayer->toastParent();
+	}
+	return _widget.get();
 }
 
 void Panel::hideLayer(anim::type animated) {

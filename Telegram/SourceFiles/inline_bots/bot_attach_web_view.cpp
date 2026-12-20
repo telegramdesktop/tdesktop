@@ -59,6 +59,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/editor/iv_editor_session.h"
 #include "iv/iv_instance.h"
 #include "lang/lang_keys.h"
+#include "main/main_account.h"
 #include "main/main_app_config.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
@@ -1683,18 +1684,21 @@ bool WebViewInstance::botHandleLocalUri(QString uri, bool keepOpen) {
 		return false;
 	}
 	const auto open = crl::guard(this, [=] {
-		const auto bot = _bot;
+		const auto session = _session.get();
 		const auto context = std::make_shared<WebViewContext>(_context);
 		const auto show = keepOpen ? uiShow() : nullptr;
 		if (!keepOpen) {
 			botClose();
 		}
-		crl::on_main([=] {
-			if (bot->session().windows().empty()) {
-				Core::App().domain().activate(&bot->session().account());
+		crl::on_main(session, [=] {
+			if (session->account().maybeSession() != session) {
+				return;
 			}
-			const auto window = !bot->session().windows().empty()
-				? bot->session().windows().front().get()
+			if (session->windows().empty()) {
+				Core::App().domain().activate(&session->account());
+			}
+			const auto window = !session->windows().empty()
+				? session->windows().front().get()
 				: nullptr;
 			context->controller = window;
 			const auto variant = QVariant::fromValue(ClickHandlerContext{
