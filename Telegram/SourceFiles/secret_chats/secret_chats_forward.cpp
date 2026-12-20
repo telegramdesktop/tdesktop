@@ -4,6 +4,7 @@
 #include "api/api_sending.h"
 #include "base/random.h"
 #include "base/unixtime.h"
+#include "chat_helpers/message_field.h"
 #include "core/application.h"
 #include "data/data_changes.h"
 #include "data/data_document.h"
@@ -35,6 +36,7 @@ namespace {
 		|| item->history()->peer->isSecretChat()
 		|| !item->isRegular()
 		|| item->isSending()
+		|| item->awaitingVideoProcessing()
 		|| item->isEphemeral()
 		|| item->isSavedMusicItem()
 		|| item->richPage()
@@ -54,9 +56,14 @@ namespace {
 	} else if (const auto contact = media->sharedContact()) {
 		return !contact->phoneNumber.isEmpty() && contact->vcard.isEmpty();
 	} else if (const auto photo = dynamic_cast<Data::MediaPhoto*>(media)) {
-		return photo->photo()
-			&& !photo->photo()->isSecret()
-			&& photo->photo()->mediaAccessible();
+		const auto data = photo->photo();
+		if (!data || data->isSecret() || !data->mediaAccessible()) {
+			return false;
+		} else if (!data->isNull()) {
+			return true;
+		}
+		const auto view = data->activeMediaView();
+		return view && view->loaded();
 	} else if (const auto file = dynamic_cast<Data::MediaFile*>(media)) {
 		const auto doc = file->document();
 		if (!doc || !doc->mediaAccessible() || doc->isSecretFile()) {
@@ -163,9 +170,20 @@ struct Batch {
 	Fn<void(ForwardResult)> done;
 	int index = 0;
 
+	~Batch() {
+		if (done) {
+			crl::on_main([
+				callback = std::move(done),
+				remaining = std::move(draft)
+			]() mutable {
+				callback({ std::move(remaining) });
+			});
+		}
+	}
+
 	void finish(bool commentSent = true) {
 		draft.ids.erase(draft.ids.begin(), draft.ids.begin() + index);
-		done({ std::move(draft), commentSent });
+		base::take(done)({ std::move(draft), commentSent });
 	}
 
 };
@@ -215,6 +233,7 @@ void Next(const std::shared_ptr<Batch> &batch) {
 		if (photo) {
 			const auto view = photo->createMediaView();
 			constexpr auto size = Data::PhotoSize::Large;
+			photo->clearFailed(size);
 			view->wanted(size, id);
 			if (view->image(size) || !photo->loading(size)) {
 				PreparePhoto(peer, view, step);
@@ -324,11 +343,14 @@ void RestoreForwardDraft(
 		ForwardResult result,
 		const TextWithTags &comment,
 		FullMsgId reply) {
-	if (!history->forwardDraft({}, {}).ids.empty()) {
+	const auto peer = history->peer->asSecretChat();
+	if (!peer
+		|| !history->session().secretChats().chatByRawId(peer->rawId())
+		|| !history->forwardDraft({}, {}).ids.empty()) {
 		return;
 	}
 	history->setForwardDraft({}, {}, std::move(result.remaining));
-	if (result.commentSent || comment.empty()) {
+	if (result.commentSent || !HasSendText(comment.text)) {
 		return;
 	}
 	Core::App().materializeLocalDrafts();
@@ -376,12 +398,10 @@ void Forward(
 		}
 	}
 	const auto batch = std::make_shared<Batch>(
-		Batch{
-			.peer = peer,
-			.draft = std::move(draft),
-			.groups = std::move(groups),
-			.done = std::move(done),
-		});
+		peer,
+		std::move(draft),
+		std::move(groups),
+		crl::guard(&peer->session(), std::move(done)));
 	const auto chat = peer->session().secretChats().chatByRawId(
 		peer->rawId());
 	const auto weak = base::make_weak(chat);
@@ -399,7 +419,7 @@ void Forward(
 		if (current.size() != batch->draft.ids.size()
 			|| !CanForward(peer, current)) {
 			batch->finish(false);
-		} else if (comment.empty()) {
+		} else if (!HasSendText(comment.text)) {
 			Next(batch);
 		} else {
 			const auto history = peer->owner().history(peer);
