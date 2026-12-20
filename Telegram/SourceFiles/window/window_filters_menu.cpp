@@ -178,15 +178,26 @@ void FiltersMenu::setup() {
 			_activeFilterId = id;
 			return;
 		}
+		const auto activeRemoved = _reordering
+			&& !ranges::contains(
+				filters->list(),
+				_activeFilterId,
+				&Data::ChatFilter::id);
 		const auto i = _filters.find(_activeFilterId);
 		if (i != end(_filters)) {
 			i->second->setActive(false);
+			if (activeRemoved) {
+				i->second->clearState();
+			}
 		}
 		_activeFilterId = id;
 		const auto j = _filters.find(_activeFilterId);
 		if (j != end(_filters)) {
 			j->second->setActive(true);
 			scrollToButton(j->second);
+		}
+		if (activeRemoved) {
+			_reorder->cancel();
 		}
 		_reorder->finishReordering();
 	}, _outer.lifetime());

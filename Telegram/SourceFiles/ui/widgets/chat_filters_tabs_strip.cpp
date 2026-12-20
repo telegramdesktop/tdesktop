@@ -458,13 +458,16 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 				premiumFrom,
 				std::max(1, int(list.size()) - maxLimit));
 		}
-		const auto orderChanged = trackActiveFilterAndUnreadAndReorder
-			&& !ranges::equal(
-				list,
-				state->unreadFilterIds,
-				ranges::equal_to(),
-				&Data::ChatFilter::id);
-		if (!sectionsChanged && !orderChanged) {
+		const auto orderChanged = [=](
+				const std::vector<Data::ChatFilter> &list) {
+			return trackActiveFilterAndUnreadAndReorder
+				&& !ranges::equal(
+					list,
+					state->unreadFilterIds,
+					ranges::equal_to(),
+					&Data::ChatFilter::id);
+		};
+		if (!sectionsChanged && !orderChanged(list)) {
 			return;
 		}
 		state->rebuildLifetime.destroy();
@@ -516,6 +519,11 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 						scrollToIndex(i, anim::type::normal);
 						break;
 					}
+				}
+				if (slider->reordering() && orderChanged(list)) {
+					state->lastFilterId = id;
+					slider->selectSection(-1);
+					state->reorder->cancel();
 				}
 				state->reorder->finishReordering();
 			}, state->rebuildLifetime);
