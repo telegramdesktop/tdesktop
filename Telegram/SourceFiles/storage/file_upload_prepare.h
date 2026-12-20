@@ -17,7 +17,8 @@ struct PreparedUploadContent {
 [[nodiscard]] PreparedUploadContent PrepareUploadContent(
 	FilePrepareResult &file,
 	int64 limit,
-	Fn<bool(float64)> progress);
+	Fn<bool(float64)> progress,
+	Fn<QString()> reserveOutput = nullptr);
 
 void PrepareSecretUploadContent(FilePrepareResult &file);
 

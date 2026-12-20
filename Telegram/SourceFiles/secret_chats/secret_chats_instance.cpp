@@ -116,7 +116,6 @@ Instance::~Instance() {
 }
 
 void Instance::restore() {
-	crl::async([] { Storage::SecretFileUpload::CleanStale(); });
 	_session->api().authorizations().reload();
 	post([=]() -> Task<> {
 		auto &local = _session->local();

@@ -2210,7 +2210,8 @@ struct TranscodeAttempt {
 
 [[nodiscard]] TranscodeAttempt TranscodeVideoAttempt(
 		const ReadPlan &readPlan,
-		const Fn<bool(float64)> &progress) {
+		const Fn<bool(float64)> &progress,
+		const Fn<QString()> &reserveOutput) {
 	const auto &source = readPlan.source;
 	const auto sourceSize = !source.bytes.isEmpty()
 		? int64(source.bytes.size())
@@ -2350,16 +2351,17 @@ struct TranscodeAttempt {
 		}
 	}
 
-	const auto fileTemplate = Media::Encode::TempFileTemplate(
-		webm ? u"webm"_q : u"mp4"_q);
-	if (fileTemplate.isEmpty()) {
-		return {};
-	}
+	const auto fileTemplate = reserveOutput
+		? QString()
+		: Media::Encode::TempFileTemplate(webm ? u"webm"_q : u"mp4"_q);
 	auto temp = QTemporaryFile(fileTemplate);
-	if (!temp.open()) {
+	if (!reserveOutput && (fileTemplate.isEmpty() || !temp.open())) {
 		return {};
 	}
-	const auto path = temp.fileName();
+	const auto path = reserveOutput ? reserveOutput() : temp.fileName();
+	if (path.isEmpty()) {
+		return {};
+	}
 	temp.close();
 	const auto pathUtf8 = path.toUtf8();
 	auto succeeded = false;
@@ -2943,10 +2945,17 @@ struct TranscodeAttempt {
 
 TranscodeResult TranscodeVideo(
 		const VideoSource &source,
-		Fn<bool(float64)> progress) {
-	auto attempt = TranscodeVideoAttempt({ .source = source }, progress);
+		Fn<bool(float64)> progress,
+		Fn<QString()> reserveOutput) {
+	auto attempt = TranscodeVideoAttempt(
+		{ .source = source },
+		progress,
+		reserveOutput);
 	if (attempt.timelineRestarted) {
-		attempt = TranscodeVideoAttempt(SampleTablePlan(source), progress);
+		attempt = TranscodeVideoAttempt(
+			SampleTablePlan(source),
+			progress,
+			reserveOutput);
 	}
 	return attempt.result;
 }
@@ -3004,10 +3013,16 @@ const QImage &ComposeCutout(
 	return composite;
 }
 
-Result Run(Job &&job, Fn<bool(float64)> progress) {
+Result Run(
+		Job &&job,
+		Fn<bool(float64)> progress,
+		Fn<QString()> reserveOutput) {
 	return v::match(job.source, [&](VideoSource &data) {
 		auto result = Result();
-		auto transcoded = TranscodeVideo(data, std::move(progress));
+		auto transcoded = TranscodeVideo(
+			data,
+			std::move(progress),
+			reserveOutput);
 		if (!transcoded.empty()) {
 			auto file = QFile(transcoded.path);
 			if (file.open(QIODevice::ReadOnly)) {

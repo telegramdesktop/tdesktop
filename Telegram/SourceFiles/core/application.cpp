@@ -86,6 +86,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/platform_integration.h"
 #include "platform/platform_specific.h"
 #include "speech/speech_catalog.h"
+#include "storage/file_upload_secret.h"
 #include "storage/localstorage.h"
 #include "storage/storage_account_voice_drafts.h"
 #include "storage/storage_databases.h"
@@ -392,6 +393,7 @@ void Application::run() {
 	Media::Player::start(_audio.get());
 	Media::Encode::ClearStaleTempFiles();
 	Storage::ClearStaleArchiveFiles();
+	crl::async([] { Storage::SecretFileUpload::CleanStale(); });
 	Webview::ClearStaleTemporaryStorage();
 
 	if (MediaControlsManager::Supported()) {

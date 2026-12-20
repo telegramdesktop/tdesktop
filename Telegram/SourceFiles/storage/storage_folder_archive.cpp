@@ -311,16 +311,19 @@ void FillEntryDate(const QDateTime &modified, zip_fileinfo *result) {
 [[nodiscard]] ArchiveWriteResult WriteArchiveFile(
 		const std::vector<ArchiveEntry> &entries,
 		WriteState &state,
-		int64 limit) {
-	const auto fileTemplate = ArchiveFileTemplate();
-	if (fileTemplate.isEmpty()) {
-		return { Status::Failed };
-	}
+		int64 limit,
+		const Fn<QString()> &reserveOutput) {
+	const auto fileTemplate = reserveOutput
+		? QString()
+		: ArchiveFileTemplate();
 	auto temp = QTemporaryFile(fileTemplate);
-	if (!temp.open()) {
+	if (!reserveOutput && (fileTemplate.isEmpty() || !temp.open())) {
 		return { Status::Failed };
 	}
-	const auto path = temp.fileName();
+	const auto path = reserveOutput ? reserveOutput() : temp.fileName();
+	if (path.isEmpty()) {
+		return { Status::Failed };
+	}
 	temp.close();
 
 	auto io = ZipToFile(path);
@@ -513,12 +516,13 @@ int64 ArchiveSizeEstimate(const ArchiveEntries &entries) {
 ArchiveWriteResult WriteArchive(
 		ArchiveEntries &&entries,
 		int64 limit,
-		Fn<bool(float64)> progress) {
+		Fn<bool(float64)> progress,
+		Fn<QString()> reserveOutput) {
 	auto state = WriteState{
 		.progress = std::move(progress),
 		.total = entries.total,
 	};
-	return WriteArchiveFile(entries.list, state, limit);
+	return WriteArchiveFile(entries.list, state, limit, reserveOutput);
 }
 
 void ClearStaleArchiveFiles() {

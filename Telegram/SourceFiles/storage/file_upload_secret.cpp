@@ -1,6 +1,7 @@
 #include "storage/file_upload_secret.h"
 
 #include "base/random.h"
+#include "core/private_temp_directory.h"
 #include "media/clip/media_clip_reader.h"
 #include "platform/platform_file_utilities.h"
 #include "storage/details/storage_secret_chat_keystore.h"
@@ -57,9 +58,14 @@ struct TemporaryFile {
 	}
 };
 
+[[nodiscard]] QString PreparationDirectory() {
+	return QDir::temp().filePath(u"tdsecretprepare"_q);
+}
+
 [[nodiscard]] std::shared_ptr<TemporaryFile> ReserveFile(
-		std::unique_ptr<QFile> *spool = nullptr) {
-	const auto path = QDir::temp().filePath(
+		std::unique_ptr<QFile> *spool = nullptr,
+		const QDir &directory = QDir::temp()) {
+	const auto path = directory.filePath(
 		kPrefix + QString::number(base::RandomValue<uint64>()));
 	if (QFileInfo(path).exists() || QFileInfo(path).isSymLink()) {
 		return nullptr;
@@ -349,14 +355,21 @@ Task<std::shared_ptr<const QString>> SecretFileUpload::Reserve(
 	co_return co_await queue.call(worker, &Worker::reserve);
 }
 
-std::shared_ptr<const QString> SecretFileUpload::Temporary(QString path) {
-	auto file = std::make_shared<TemporaryFile>();
-	file->path = std::move(path);
-	return std::shared_ptr<const QString>(file, &file->path);
+std::shared_ptr<const QString> SecretFileUpload::ReservePrepared() {
+	const auto path = PreparationDirectory();
+	if (QFileInfo(path).isSymLink()
+		|| Core::PreparePrivateTempDirectory(path) != path) {
+		return nullptr;
+	}
+	const auto file = ReserveFile(nullptr, QDir(path));
+	return file
+		? std::shared_ptr<const QString>(file, &file->path)
+		: nullptr;
 }
 
-void SecretFileUpload::CleanStale() {
-	const auto temp = QDir::temp();
+namespace {
+
+void CleanStaleFiles(const QDir &temp) {
 	for (const auto &info : temp.entryInfoList(
 			{ kPrefix + u"*"_q },
 			QDir::Files | QDir::Hidden)) {
@@ -380,6 +393,16 @@ void SecretFileUpload::CleanStale() {
 			lock.reset();
 			QFile::remove(lockPath);
 		}
+	}
+}
+
+} // namespace
+
+void SecretFileUpload::CleanStale() {
+	CleanStaleFiles(QDir::temp());
+	const auto path = PreparationDirectory();
+	if (!QFileInfo(path).isSymLink() && Core::IsOwnTempDirectory(path)) {
+		CleanStaleFiles(QDir(path));
 	}
 }
 

@@ -19,8 +19,7 @@ public:
 
 	[[nodiscard]] static auto Reserve(SecretChatQueue &queue)
 	-> SecretChats::Task<std::shared_ptr<const QString>>;
-	[[nodiscard]] static std::shared_ptr<const QString> Temporary(
-		QString path);
+	[[nodiscard]] static std::shared_ptr<const QString> ReservePrepared();
 	static void CleanStale();
 
 	[[nodiscard]] SecretChats::Task<SecretChats::FileSecret> prepare(

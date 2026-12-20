@@ -160,7 +160,10 @@ struct TranscodeResult {
 	}
 };
 
-[[nodiscard]] Result Run(Job &&job, Fn<bool(float64)> progress = nullptr);
+[[nodiscard]] Result Run(
+	Job &&job,
+	Fn<bool(float64)> progress = nullptr,
+	Fn<QString()> reserveOutput = nullptr);
 
 // Only the part [from, till) as an m4a file.
 [[nodiscard]] QByteArray CutMusic(const MusicTrack &track);
@@ -174,7 +177,8 @@ struct TranscodeResult {
 // Writes a temporary mp4 the caller owns and must remove.
 [[nodiscard]] TranscodeResult TranscodeVideo(
 	const VideoSource &source,
-	Fn<bool(float64)> progress = nullptr);
+	Fn<bool(float64)> progress = nullptr,
+	Fn<QString()> reserveOutput = nullptr);
 
 inline constexpr auto kRoundVideoTimescale = 90'000;
 

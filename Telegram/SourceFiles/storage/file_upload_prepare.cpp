@@ -16,9 +16,13 @@ bool NeedsUploadPreparation(const FilePrepareResult &file) {
 PreparedUploadContent PrepareUploadContent(
 		FilePrepareResult &file,
 		int64 limit,
-		Fn<bool(float64)> progress) {
+		Fn<bool(float64)> progress,
+		Fn<QString()> reserveOutput) {
 	if (const auto &job = file.animationJob) {
-		auto result = Media::Encode::Run(Media::Encode::Job(*job), progress);
+		auto result = Media::Encode::Run(
+			Media::Encode::Job(*job),
+			progress,
+			reserveOutput);
 		if (result.empty() && progress(0.)) {
 			auto fallback = Media::Encode::Job(*job);
 			fallback.overlay.erase(
@@ -30,15 +34,25 @@ PreparedUploadContent PrepareUploadContent(
 					&fallback.source)) {
 				still->music.clear();
 			}
-			result = Media::Encode::Run(std::move(fallback), progress);
+			result = Media::Encode::Run(
+				std::move(fallback),
+				progress,
+				reserveOutput);
 		}
 		return { .bytes = std::move(result.bytes) };
 	} else if (const auto &source = file.videoSource) {
 		return {
-			.path = Media::Encode::TranscodeVideo(*source, progress).path,
+			.path = Media::Encode::TranscodeVideo(
+				*source,
+				progress,
+				reserveOutput).path,
 		};
 	} else if (const auto entries = base::take(file.archiveEntries)) {
-		auto archive = WriteArchive(std::move(*entries), limit, progress);
+		auto archive = WriteArchive(
+			std::move(*entries),
+			limit,
+			progress,
+			reserveOutput);
 		return {
 			.path = std::move(archive.path),
 			.status = archive.status,
@@ -49,14 +63,16 @@ PreparedUploadContent PrepareUploadContent(
 }
 
 void PrepareSecretUploadContent(FilePrepareResult &file) {
+	auto reserved = std::shared_ptr<const QString>();
 	auto prepared = PrepareUploadContent(
 		file,
 		kFileSizePremiumLimit,
-		[](float64) { return true; });
+		[](float64) { return true; },
+		[&] {
+			reserved = SecretFileUpload::ReservePrepared();
+			return reserved ? *reserved : QString();
+		});
 	using Status = ArchiveWriteResult::Status;
-	if (!prepared.path.isEmpty()) {
-		file.temporaryPath = SecretFileUpload::Temporary(prepared.path);
-	}
 	if (prepared.status != Status::Done) {
 		file.filesize = (prepared.status == Status::TooLarge)
 			? prepared.size
@@ -74,6 +90,7 @@ void PrepareSecretUploadContent(FilePrepareResult &file) {
 			return;
 		}
 		if (file.filesize > kMaxFileInMemory) {
+			file.temporaryPath = std::move(reserved);
 			file.filepath = std::move(prepared.path);
 			file.content.clear();
 			file.videoSource.reset();

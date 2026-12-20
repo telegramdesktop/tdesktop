@@ -55,7 +55,8 @@ struct ArchiveWriteResult {
 [[nodiscard]] ArchiveWriteResult WriteArchive(
 	ArchiveEntries &&entries,
 	int64 limit,
-	Fn<bool(float64)> progress);
+	Fn<bool(float64)> progress,
+	Fn<QString()> reserveOutput = nullptr);
 
 void ClearStaleArchiveFiles();
 
