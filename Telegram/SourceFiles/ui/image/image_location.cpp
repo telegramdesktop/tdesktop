@@ -817,7 +817,8 @@ std::optional<StorageImageLocation> StorageImageLocation::FromSerialized(
 }
 
 QByteArray DownloadLocation::serialize() const {
-	if (!valid()) {
+	const auto geo = std::get_if<GeoPointLocation>(&data);
+	if (!valid() || (geo && geo->memoryOnly)) {
 		return QByteArray();
 	} else if (v::is<StorageFileLocation>(data)) {
 		return v::get<StorageFileLocation>(data).serialize();
@@ -860,7 +861,8 @@ QByteArray DownloadLocation::serialize() const {
 }
 
 int DownloadLocation::serializeSize() const {
-	if (!valid()) {
+	const auto geo = std::get_if<GeoPointLocation>(&data);
+	if (!valid() || (geo && geo->memoryOnly)) {
 		return 0;
 	} else if (v::is<StorageFileLocation>(data)) {
 		return v::get<StorageFileLocation>(data).serializeSize();

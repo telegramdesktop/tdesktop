@@ -79,6 +79,9 @@ Storage::Cache::Key UrlCacheKey(const QString &location) {
 }
 
 Storage::Cache::Key GeoPointCacheKey(const GeoPointLocation &location) {
+	if (location.memoryOnly) {
+		return {};
+	}
 	const auto zoomscale = ((uint32(location.zoom) & 0x0FU) << 8)
 		| (uint32(location.scale) & 0x0FU);
 	const auto widthheight = ((uint32(location.width) & 0xFFFFU) << 16)

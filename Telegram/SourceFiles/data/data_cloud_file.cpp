@@ -120,6 +120,10 @@ void CloudImage::load(not_null<Main::Session*> session, FileOrigin origin) {
 		done);
 }
 
+void CloudImage::cancel() {
+	base::take(_file.loader);
+}
+
 const ImageLocation &CloudImage::location() const {
 	return _file.location;
 }

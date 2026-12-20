@@ -529,7 +529,7 @@ private:
 	[[nodiscard]] QString typeString() const;
 
 	LocationPoint _point;
-	not_null<CloudImage*> _location;
+	std::shared_ptr<CloudImage> _location;
 	TimeId _livePeriod = 0;
 	QString _title;
 	QString _description;

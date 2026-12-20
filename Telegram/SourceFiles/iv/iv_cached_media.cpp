@@ -1468,7 +1468,6 @@ auto CachedPageMediaRuntime::hostedMediaBlockFactory() const
 					point->accessHash(),
 					mapSize,
 					prepared.zoom));
-			const auto mapImagePtr = mapImage.get();
 
 			auto descriptor = Markdown::IvHistoryViewMediaDescriptor();
 			descriptor.stableId = prepared.id.value;
@@ -1476,17 +1475,16 @@ auto CachedPageMediaRuntime::hostedMediaBlockFactory() const
 			descriptor.copyText = tr::lng_maps_point(tr::now);
 			descriptor.layoutHint = mapSize;
 			descriptor.host = host;
-			descriptor.mediaFactory = [mapImagePtr, point = *point, mapSize](
+			descriptor.mediaFactory = [mapImage, point = *point, mapSize](
 					not_null<HistoryView::Element*> view) {
 				return std::make_unique<HistoryView::Location>(
 					view,
-					not_null{ mapImagePtr },
+					mapImage,
 					point,
 					nullptr,
 					0,
 					mapSize);
 			};
-			descriptor.keepAlive.push_back(mapImage);
 			return Markdown::CreateIvHistoryViewMediaBlock(
 				std::move(descriptor));
 		},

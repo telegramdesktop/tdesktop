@@ -5445,23 +5445,30 @@ void Session::applyUpdate(const MTPDupdateChatDefaultBannedRights &update) {
 	}
 }
 
-not_null<Data::CloudImage*> Session::location(const LocationPoint &point) {
-	const auto i = _locations.find(point);
-	if (i != _locations.cend()) {
-		return i->second.get();
+std::shared_ptr<CloudImage> Session::location(
+		const LocationPoint &point,
+		PeerId peer) {
+	const auto secret = peerIsSecretChat(peer);
+	if (!secret) {
+		const auto i = _locations.find(point);
+		if (i != _locations.end()) {
+			return i->second;
+		}
 	}
-	const auto location = Data::ComputeLocation(point);
-	const auto prepared = ImageWithLocation{
-		.location = ImageLocation(
-			{ location },
-			location.width,
-			location.height)
-	};
-	return _locations.emplace(
-		point,
-		std::make_unique<Data::CloudImage>(
-			_session,
-			prepared)).first->second.get();
+	auto location = ComputeLocation(point);
+	location.memoryOnly = secret;
+	auto image = std::make_shared<CloudImage>(
+		_session,
+		ImageWithLocation{
+			.location = ImageLocation(
+				{ location },
+				location.width,
+				location.height),
+		});
+	if (!secret) {
+		_locations.emplace(point, image);
+	}
+	return image;
 }
 
 void Session::registerPhotoItem(

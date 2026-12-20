@@ -22,6 +22,9 @@ public:
 		Ui::BubbleRounding rounding,
 		const Ui::ChatStyle &style,
 		bool hasText);
+	[[nodiscard]] bool buttonContains(QPoint point) const {
+		return _button.contains(point);
+	}
 	void pressedChanged(QPoint point, bool pressed);
 
 private:

@@ -528,7 +528,7 @@ struct PollThumbnailData {
 		result.id = uint64(media.geo->hash());
 		const auto cloudImage = poll->owner().location(*media.geo);
 		result.thumbnail = Ui::MakeGeoThumbnailWithPin(
-			cloudImage,
+			cloudImage.get(),
 			&poll->session(),
 			Data::FileOrigin());
 		result.rounded = true;

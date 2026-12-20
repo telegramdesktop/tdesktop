@@ -883,8 +883,9 @@ public:
 		TodoListId id,
 		not_null<TodoListData*> existing);
 
-	[[nodiscard]] not_null<CloudImage*> location(
-		const LocationPoint &point);
+	[[nodiscard]] std::shared_ptr<CloudImage> location(
+		const LocationPoint &point,
+		PeerId peer = {});
 
 	void registerPhotoItem(
 		not_null<const PhotoData*> photo,
@@ -1376,7 +1377,7 @@ private:
 		base::flat_set<not_null<ViewElement*>>> _webpageViews;
 	std::unordered_map<
 		LocationPoint,
-		std::unique_ptr<CloudImage>> _locations;
+		std::shared_ptr<CloudImage>> _locations;
 	std::unordered_map<
 		PollId,
 		std::unique_ptr<PollData>> _polls;

@@ -29,14 +29,14 @@ class Location : public Media {
 public:
 	Location(
 		not_null<Element*> parent,
-		not_null<Data::CloudImage*> data,
+		std::shared_ptr<Data::CloudImage> data,
 		Data::LocationPoint point,
 		Element *replacing = nullptr,
 		TimeId livePeriod = 0,
 		QSize sizeOverride = QSize());
 	Location(
 		not_null<Element*> parent,
-		not_null<Data::CloudImage*> data,
+		std::shared_ptr<Data::CloudImage> data,
 		Data::LocationPoint point,
 		const QString &title,
 		const QString &description);
@@ -67,6 +67,7 @@ public:
 
 	TextForMimeData selectedText(TextSelection selection) const override;
 
+	bool hideMessageText() const override;
 	bool needsBubble() const override;
 	bool customInfoLayout() const override {
 		return _live || (_title.isEmpty() && _description.isEmpty());
@@ -123,7 +124,7 @@ private:
 	void updateLiveStatus();
 	void checkLiveFinish();
 
-	const not_null<Data::CloudImage*> _data;
+	const std::shared_ptr<Data::CloudImage> _data;
 	mutable std::unique_ptr<Live> _live;
 	mutable std::shared_ptr<QImage> _media;
 	mutable std::shared_ptr<Ui::DynamicImage> _userpic;

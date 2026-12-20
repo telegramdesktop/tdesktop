@@ -1856,7 +1856,7 @@ MediaLocation::MediaLocation(
 	const QString &venueId)
 : Media(parent)
 , _point(point)
-, _location(parent->history()->owner().location(point))
+, _location(parent->history()->owner().location(point, parent->fullId().peer))
 , _livePeriod(livePeriod)
 , _title(title)
 , _description(description)
@@ -1877,7 +1877,7 @@ std::unique_ptr<Media> MediaLocation::clone(not_null<HistoryItem*> parent) {
 }
 
 CloudImage *MediaLocation::location() const {
-	return _location;
+	return _location.get();
 }
 
 QString MediaLocation::typeString() const {

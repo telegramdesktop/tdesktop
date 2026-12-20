@@ -316,6 +316,7 @@ struct GeoPointLocation {
 	int32 height = 0;
 	int32 zoom = 0;
 	int32 scale = 0;
+	bool memoryOnly = false;
 };
 
 inline bool operator==(
@@ -327,7 +328,8 @@ inline bool operator==(
 		&& (a.width == b.width)
 		&& (a.height == b.height)
 		&& (a.zoom == b.zoom)
-		&& (a.scale == b.scale);
+		&& (a.scale == b.scale)
+		&& (a.memoryOnly == b.memoryOnly);
 }
 
 inline bool operator<(
@@ -340,7 +342,8 @@ inline bool operator<(
 		a.width,
 		a.height,
 		a.zoom,
-		a.scale)
+		a.scale,
+		a.memoryOnly)
 		< std::tie(
 			b.access,
 			b.lat,
@@ -348,7 +351,8 @@ inline bool operator<(
 			b.width,
 			b.height,
 			b.zoom,
-			b.scale);
+			b.scale,
+			b.memoryOnly);
 }
 
 inline bool operator!=(
