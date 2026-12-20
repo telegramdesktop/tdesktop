@@ -37,11 +37,13 @@ void FillForwardOptions(
 		: nullptr;
 
 	const auto notify = [=] {
+		const auto dropCaptions = captions && !captions->checked();
 		optionsChanged({
 			.sendersCount = options.sendersCount,
 			.captionsCount = options.captionsCount,
-			.dropNames = names ? !names->checked() : options.dropNames,
-			.dropCaptions = (captions && !captions->checked()),
+			.dropNames = dropCaptions
+				|| (names ? !names->checked() : options.dropNames),
+			.dropCaptions = dropCaptions,
 		});
 	};
 	if (names) {
