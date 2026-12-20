@@ -14,7 +14,10 @@ Task<bool> ProtocolTransaction::commit(
 		const Fn<Task<bool>()> &persist,
 		const Fn<Task<bool>(Fn<Task<bool>()>)> &transaction) {
 	const auto apply = [&]() -> Task<bool> {
-		co_return co_await operation() && co_await persist();
+		if (!co_await operation()) {
+			co_return false;
+		}
+		co_return co_await persist();
 	};
 	if (active()) {
 		co_return co_await transaction(apply);
