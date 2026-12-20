@@ -112,8 +112,10 @@ Task<bool> Account::deferSecretChatDeadlines(
 		SecretChatId id,
 		std::vector<Deadline> pending) {
 	Expects(_secretChatTransaction);
-	co_return pending.empty()
-		|| co_await secretContext().call(
+	if (pending.empty()) {
+		co_return true;
+	}
+	co_return co_await secretContext().call(
 		&Store::deferDeadlines,
 		id,
 		std::move(pending));

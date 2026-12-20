@@ -194,16 +194,19 @@ Task<> Chat::failOutgoing(uint64 randomId) {
 		co_return co_await session().local().secretChatTransaction(
 			[&]()
 			-> Task<bool> {
-			if (!co_await rewrite() || (mark && !co_await writeHead(*head))) {
+			if (!co_await rewrite()) {
 				co_return false;
+			} else if (!mark) {
+				co_return true;
 			}
-			co_return !mark
-				|| !head->ttl
-				|| (co_await session().local()
-					.applyDeferredSecretChatDeadline(
-						id(),
-						msgId,
-						randomId)).has_value();
+			if (!co_await writeHead(*head)) {
+				co_return false;
+			} else if (!head->ttl) {
+				co_return true;
+			}
+			const auto applied = co_await session().local()
+				.applyDeferredSecretChatDeadline(id(), msgId, randomId);
+			co_return applied.has_value();
 		},
 			&retryable);
 	};

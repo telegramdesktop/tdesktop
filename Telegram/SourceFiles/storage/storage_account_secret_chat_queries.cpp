@@ -357,9 +357,10 @@ Task<DeletionResult> Account::retrySecretChatDeletion() {
 Task<bool> Account::removeSecretChat(
 		SecretChatId id,
 		std::optional<bool> revoke) {
-	if (!co_await ensureSecretChatStorage()
-		|| _secretChatTransaction
-		|| !co_await secretContext().call(
+	if (!co_await ensureSecretChatStorage() || _secretChatTransaction) {
+		co_return false;
+	}
+	if (!co_await secretContext().call(
 			&Store::removeSecretChat,
 			id,
 			revoke)) {

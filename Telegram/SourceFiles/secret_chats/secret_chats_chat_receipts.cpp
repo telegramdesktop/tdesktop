@@ -122,8 +122,10 @@ Task<> Chat::applyMessagesRead(Ttl::Receipt receipt) {
 			co_return;
 		}
 	}
-	if ((!_pendingReadReceipts.empty() || !co_await writeReceipt(receipt))
-		&& !deferReceipt(receipt)) {
+	if (_pendingReadReceipts.empty() && co_await writeReceipt(receipt)) {
+		co_return;
+	}
+	if (!deferReceipt(receipt)) {
 		_owner->requestResync();
 	}
 }
@@ -211,11 +213,15 @@ Task<bool> Chat::writeReceipt(Ttl::Receipt receipt) {
 	if (!complete
 		|| !co_await session().local().secretChatTransaction([&]()
 			-> Task<bool> {
-		co_return co_await writeDeadlines(deadlines)
-			&& co_await session().local().deferSecretChatDeadlines(
-				id(),
-				std::move(pending))
-			&& co_await _owner->saveState(state);
+		if (!co_await writeDeadlines(deadlines)) {
+			co_return false;
+		}
+		const auto deferred = co_await session().local()
+			.deferSecretChatDeadlines(id(), std::move(pending));
+		if (!deferred) {
+			co_return false;
+		}
+		co_return co_await _owner->saveState(state);
 	})) {
 		co_return false;
 	}

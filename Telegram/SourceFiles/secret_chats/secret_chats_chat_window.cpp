@@ -435,11 +435,11 @@ Task<Data::MessagesSlice> Chat::materializeAround(
 			WipeRecord(head);
 		}
 	});
-	if (!visible()
-		|| (valid && !valid())
-		|| !co_await loadWindowPayloads(desired)
-		|| !visible()
-		|| (valid && !valid())) {
+	if (!visible() || (valid && !valid())) {
+		co_return {};
+	}
+	const auto loaded = co_await loadWindowPayloads(desired);
+	if (!loaded || !visible() || (valid && !valid())) {
 		co_return {};
 	}
 	const auto now = base::unixtime::now();

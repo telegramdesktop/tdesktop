@@ -654,10 +654,12 @@ Task<bool> Chat::sendInlineMedia(
 		DocumentData *document,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		MsgId replyTo) {
-	co_return _state.state == State::Ready
-		&& co_await commitProtocolState([&] {
-			return enqueueInlineMedia(document, media, replyTo);
-		});
+	if (_state.state != State::Ready) {
+		co_return false;
+	}
+	co_return co_await commitProtocolState([&] {
+		return enqueueInlineMedia(document, media, replyTo);
+	});
 }
 
 Task<bool> Chat::enqueueInlineMedia(
@@ -731,9 +733,10 @@ Task<bool> Chat::sendServiceAction(
 	const auto send = [&] {
 		return enqueueServiceAction(action, record, std::move(storeChanges));
 	};
-	co_return _protocol.active()
-		? co_await send()
-		: co_await commitProtocolState(send);
+	if (_protocol.active()) {
+		co_return co_await send();
+	}
+	co_return co_await commitProtocolState(send);
 }
 
 Task<bool> Chat::enqueueServiceAction(
@@ -902,12 +905,13 @@ void Chat::refreshServiceMessages() {
 Task<bool> Chat::flushHistory(bool revoke) {
 	co_return co_await clearHistory([&](Fn<Task<bool>()> clear)
 		-> Task<bool> {
-		co_return revoke && _state.state == State::Ready
-			? co_await sendServiceAction(
-				SecretApi::MTP_decryptedMessageActionFlushHistory(),
-				nullptr,
-				std::move(clear))
-			: co_await session().local().secretChatTransaction(clear);
+		if (!revoke || _state.state != State::Ready) {
+			co_return co_await session().local().secretChatTransaction(clear);
+		}
+		co_return co_await sendServiceAction(
+			SecretApi::MTP_decryptedMessageActionFlushHistory(),
+			nullptr,
+			std::move(clear));
 	});
 }
 
@@ -2178,10 +2182,12 @@ Task<bool> Chat::commitContentRead(
 		message,
 		nullptr,
 		[&]() -> Task<bool> {
-			co_return co_await writeDeadlines(deadlines)
-				&& co_await session().local().deferSecretChatDeadlines(
-					id(),
-					std::move(pending));
+			if (!co_await writeDeadlines(deadlines)) {
+				co_return false;
+			}
+			co_return co_await session().local().deferSecretChatDeadlines(
+				id(),
+				std::move(pending));
 		})) {
 		co_return false;
 	}
@@ -2241,8 +2247,10 @@ Task<> Chat::readUpToDate(TimeId maxDate, MsgId tillId, TimeId observed) {
 		if (!complete
 			|| !co_await session().local().secretChatTransaction(
 				[&]() -> Task<bool> {
-			co_return co_await writeDeadlines(deadlines)
-				&& co_await _owner->saveState(state);
+			if (!co_await writeDeadlines(deadlines)) {
+				co_return false;
+			}
+			co_return co_await _owner->saveState(state);
 		})) {
 			co_return;
 		}

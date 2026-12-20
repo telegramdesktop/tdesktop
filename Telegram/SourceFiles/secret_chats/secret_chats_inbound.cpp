@@ -325,8 +325,10 @@ Task<bool> Instance::applyDifferenceDiscard(
 	auto &local = _session->local();
 	const auto chat = co_await loadStoredChat(id);
 	if (!chat) {
-		co_return !local.hasStoredSecretChat(id)
-			|| !co_await local.retryableSecretChatReadError();
+		if (!local.hasStoredSecretChat(id)) {
+			co_return true;
+		}
+		co_return !co_await local.retryableSecretChatReadError();
 	}
 	if (chat->state().state == State::Ready) {
 		if (!_replayingDeferred.insert(id).second) {
@@ -515,13 +517,13 @@ Task<bool> Instance::advanceQts(
 		const QVector<MTPEncryptedMessage> &deferred,
 		const base::flat_set<SecretChatId> &deferredChats,
 		bool persistQts) {
-	const auto saved = (!persistQts
-		&& _session->local().secretChatsQts() >= qts)
-		|| (deferred.empty()
-		? co_await _session->local().writeSecretChatsQts(qts)
-		: co_await saveDeferredInbound(deferred, qts, deferredChats));
-	if (!saved) {
-		co_return false;
+	if (persistQts || _session->local().secretChatsQts() < qts) {
+		const auto saved = deferred.empty()
+			? co_await _session->local().writeSecretChatsQts(qts)
+			: co_await saveDeferredInbound(deferred, qts, deferredChats);
+		if (!saved) {
+			co_return false;
+		}
 	}
 	_qts = qts;
 	if (!_receivedQueueTimer.isActive()) {
@@ -531,8 +533,10 @@ Task<bool> Instance::advanceQts(
 }
 
 Task<bool> Instance::flushSecretChatsQts() {
-	co_return _qts <= _session->local().secretChatsQts()
-		|| co_await _session->local().writeSecretChatsQts(_qts);
+	if (_qts <= _session->local().secretChatsQts()) {
+		co_return true;
+	}
+	co_return co_await _session->local().writeSecretChatsQts(_qts);
 }
 
 Task<bool> Instance::admitLiveMessage(

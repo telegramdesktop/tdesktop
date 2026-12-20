@@ -61,12 +61,13 @@ Task<bool> Chat::retryStorageOperations() {
 		co_await retryReceipts();
 	}
 	const auto discard = std::exchange(_pendingDiscard, std::nullopt);
-	if (discard
-		&& !co_await applyDiscarded(
+	if (discard) {
+		const auto closed = co_await applyDiscarded(
 			discard->deleteHistory,
-			discard->notifyServer)
-		&& _pendingDiscard) {
-		co_return false;
+			discard->notifyServer);
+		if (!closed && _pendingDiscard) {
+			co_return false;
+		}
 	}
 	if (const auto handshake = base::take(_pendingHandshake)) {
 		if (_state.state != State::Closed) {
@@ -180,9 +181,13 @@ Task<bool> Chat::closeChat(
 		SetClosedState(_state, notifyServer, deleteHistory);
 		wipeKeys();
 		clearHandshake();
-		if (!co_await wipeOutbox()
-			|| !co_await session().local().clearDeferredSecretMessages(id())
-			|| (deleteHistory && !co_await _owner->clearHistory(id()))) {
+		if (!co_await wipeOutbox()) {
+			co_return false;
+		}
+		if (!co_await session().local().clearDeferredSecretMessages(id())) {
+			co_return false;
+		}
+		if (deleteHistory && !co_await _owner->clearHistory(id())) {
 			co_return false;
 		}
 		afterProtocolCommit([=] {

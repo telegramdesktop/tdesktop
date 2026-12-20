@@ -122,8 +122,10 @@ Task<bool> Chat::storeSentChange(
 		const auto matched = (index >= 0)
 			&& (_history[index].randomId == randomId);
 		if (change.rejected) {
-			co_return !matched
-				|| co_await _owner->removeHistoryRecords(id(), { msgId });
+			if (!matched) {
+				co_return true;
+			}
+			co_return co_await _owner->removeHistoryRecords(id(), { msgId });
 		} else if (blockedByDeletion(msgId)) {
 			co_return false;
 		}
@@ -246,10 +248,16 @@ Task<> Chat::finishSent(
 	auto change = SentChange();
 	const auto committed = co_await session().local().secretChatTransaction(
 		[&]() -> Task<bool> {
-			co_return co_await storeSentChange(*op, date, file, change)
-				&& (retire ? co_await outboxLogRemove(randomId)
-					: co_await outboxLogUpdate(**staged))
-				&& co_await _owner->saveState(state);
+			if (!co_await storeSentChange(*op, date, file, change)) {
+				co_return false;
+			}
+			const auto updated = retire
+				? co_await outboxLogRemove(randomId)
+				: co_await outboxLogUpdate(**staged);
+			if (!updated) {
+				co_return false;
+			}
+			co_return co_await _owner->saveState(state);
 		});
 	if (!committed) {
 		deferConfirmation(*op, date, file);

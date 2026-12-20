@@ -64,9 +64,10 @@ Task<Storage::DeletionResult> Chat::applyDeleteMessages(
 		[&](const std::vector<uint64> &ids) {
 			return session().local().secretChatDeletionTargets(id(), {}, ids);
 		});
-	co_return request
-		? co_await deleteRecords(std::move(*request))
-		: Storage::DeletionResult();
+	if (!request) {
+		co_return {};
+	}
+	co_return co_await deleteRecords(std::move(*request));
 }
 
 Task<Storage::DeletionResult> Chat::deleteRecords(
@@ -228,14 +229,15 @@ Task<> Chat::continueScrubDeletedRecords() {
 Task<bool> Chat::sendDeletionAction(
 		const Storage::details::PendingDeletion &request) {
 	const auto action = Deletion::Action(request, id().bare, _state.state);
-	co_return action
-		&& co_await sendServiceAction(
-			*action,
-			nullptr,
-			[&]() -> Task<bool> {
-				co_return co_await session().local().consumePeerDeletion(
-					request);
-			});
+	if (!action) {
+		co_return false;
+	}
+	co_return co_await sendServiceAction(
+		*action,
+		nullptr,
+		[&]() -> Task<bool> {
+			co_return co_await session().local().consumePeerDeletion(request);
+		});
 }
 
 } // namespace SecretChats

@@ -385,9 +385,11 @@ bool OpenTimedMedia(
 	};
 	chat->post([=]() -> Task<> {
 		auto &data = chat->peer()->session().data();
-		if (valid()
-			&& data.message(id) == item
-			&& co_await chat->openTimedMedia(id.msg)
+		if (!valid() || data.message(id) != item) {
+			co_return;
+		}
+		const auto opened = co_await chat->openTimedMedia(id.msg);
+		if (opened
 			&& valid()
 			&& data.message(id) == item
 			&& chat->mediaOpenAllowed(id.msg)

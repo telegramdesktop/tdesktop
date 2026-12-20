@@ -66,8 +66,10 @@ Task<std::optional<FullMsgId>> Chat::sendFile(
 	};
 	const auto saved = co_await session().local().secretChatTransaction(
 		[&]() -> Task<bool> {
-			co_return co_await logAppend(record)
-				&& co_await _owner->saveState(state);
+			if (!co_await logAppend(record)) {
+				co_return false;
+			}
+			co_return co_await _owner->saveState(state);
 		});
 	if (!saved) {
 		WipeRecord(record);

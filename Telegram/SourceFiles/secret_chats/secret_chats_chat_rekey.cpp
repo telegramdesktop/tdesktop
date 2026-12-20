@@ -18,11 +18,13 @@ namespace {
 [[nodiscard]] Task<bool> ValidDhConfig(
 		not_null<Main::Session*> session,
 		const ChatState &state) {
-	co_return HasDhConfig(state)
-		&& co_await CheckDhConfig(
-			session,
-			bytes::make_span(state.dhPrime),
-			state.dhG);
+	if (!HasDhConfig(state)) {
+		co_return false;
+	}
+	co_return co_await CheckDhConfig(
+		session,
+		bytes::make_span(state.dhPrime),
+		state.dhG);
 }
 
 } // namespace

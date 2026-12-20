@@ -40,7 +40,9 @@ void Instance::requestHistoryDeletion(
 			const auto upgrade = revoke
 				&& i != end(tombstones)
 				&& !i->second;
-			done(!upgrade || co_await discardWithTombstone(raw, true));
+			const auto saved = !upgrade
+				|| co_await discardWithTombstone(raw, true);
+			done(saved);
 			co_return;
 		}
 		const auto saved = justClear
