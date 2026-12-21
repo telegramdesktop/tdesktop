@@ -1389,7 +1389,9 @@ void SetupCraftProgressTitle(
 		auto p = QPainter(iconWidget);
 		p.setOpacity(opacity->current());
 		icon->paint(p, 0, 0);
-		if (!icon->animating() && icon->frameIndex() > 0) {
+		if (!anim::Disabled()
+			&& !icon->animating()
+			&& icon->frameIndex() > 0) {
 			startAnimation();
 		}
 	}, iconWidget->lifetime());
@@ -1788,6 +1790,9 @@ void StartCraftAnimation(
 				1.,
 				0.,
 				kLoadingFadeOutDuration);
+			state->loadingShownAnimation.setFinishedCallback([=] {
+				state->loadingAnimation->stop(anim::type::instant);
+			});
 		}
 		StartGiftFlight(state, raw, 0);
 	};
@@ -1882,6 +1887,9 @@ void StartCraftAnimation(
 			const auto elapsed = now - state->animationStartTime;
 			if (elapsed >= state->animationDuration * Slowing()) {
 				state->currentPhaseFinished = true;
+				if (state->failureShown.current()) {
+					return false;
+				}
 				if (success) {
 					const auto wasContent = box->height();
 					const auto wasTotal = box->parentWidget()->height();
