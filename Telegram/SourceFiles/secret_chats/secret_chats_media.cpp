@@ -502,6 +502,30 @@ struct InlineThumb {
 	return result;
 }
 
+[[nodiscard]] QImage ExistingDocumentThumb(
+		not_null<DocumentData*> document) {
+	const auto media = document->activeMediaView();
+	if (!media) {
+		return QImage();
+	}
+	if (const auto thumbnail = media->thumbnail()) {
+		if (auto image = thumbnail->original(); !image.isNull()) {
+			return image;
+		}
+	}
+	if (const auto inlined = media->thumbnailInline()) {
+		if (auto image = inlined->original(); !image.isNull()) {
+			return image;
+		}
+	}
+	if (const auto small = media->getStickerSmall()) {
+		if (auto image = small->original(); !image.isNull()) {
+			return image;
+		}
+	}
+	return QImage();
+}
+
 [[nodiscard]] QVector<MTPDocumentAttribute> ExistingDocumentAttributes(
 		not_null<DocumentData*> document) {
 	auto result = QVector<MTPDocumentAttribute>();
@@ -727,11 +751,7 @@ std::shared_ptr<FilePrepareResult> PrepareExistingDocument(
 		MTP_vector<MTPDocumentAttribute>(
 			ExistingDocumentAttributes(document)));
 
-	if (const auto media = document->activeMediaView()) {
-		if (const auto thumbnail = media->thumbnail()) {
-			result->thumb = thumbnail->original();
-		}
-	}
+	result->thumb = ExistingDocumentThumb(document);
 	return result;
 }
 
