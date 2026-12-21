@@ -198,6 +198,11 @@ public:
 		bool archived,
 		Fn<void()> callback);
 
+	void toggleHistoriesArchived(
+		const std::vector<not_null<History*>> &histories,
+		bool archived,
+		Fn<void()> callback = nullptr);
+
 	void requestMessageData(PeerData *peer, MsgId msgId, Fn<void()> done);
 	QString exportDirectMessageLink(
 		not_null<HistoryItem*> item,
@@ -748,9 +753,7 @@ private:
 	PeerRequests _fullPeerRequests;
 	base::flat_set<not_null<PeerData*>> _requestedPeerSettings;
 
-	base::flat_map<
-		not_null<History*>,
-		std::pair<mtpRequestId,Fn<void()>>> _historyArchivedRequests;
+	base::flat_map<not_null<History*>, mtpRequestId> _historyArchivedRequests;
 
 	base::flat_map<not_null<WebPageData*>, mtpRequestId> _webPagesPending;
 	base::Timer _webPagesTimer;
