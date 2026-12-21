@@ -128,6 +128,16 @@ bool Chat::requestDeletion(
 		&& !_owner->postControl(submit, bytes)) {
 		return false;
 	}
+	auto &data = session().data();
+	auto items = std::vector<not_null<HistoryItem*>>();
+	for (const auto id : ids) {
+		if (const auto item = data.message(_peer->id, MsgId(id))) {
+			items.push_back(item);
+		}
+	}
+	if (!items.empty()) {
+		data.notifyItemsAboutToBeDestroyed(items);
+	}
 	hide(ids, true);
 	return true;
 }

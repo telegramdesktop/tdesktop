@@ -214,7 +214,9 @@ bool ThanosEffectController::captureView(
 		int viewHeight,
 		int viewTop) {
 	const auto item = view->data();
-	if ((!item->isRegular() && !item->isEphemeral())
+	const auto secret = peerIsSecretChat(item->fullId().peer)
+		&& _announcedRemoval.contains(item->fullId());
+	if ((!secret && !item->isRegular() && !item->isEphemeral())
 		|| (item->isService() && !IsStarGiftService(item))) {
 		return false;
 	}
