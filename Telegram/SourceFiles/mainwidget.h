@@ -234,6 +234,7 @@ public:
 	bool preventsCloseSection(
 		Fn<void()> callback,
 		const SectionShow &params) const;
+	[[nodiscard]] bool preventsLock(Fn<void()> callback) const;
 
 	void showNonPremiumLimitToast(bool download);
 

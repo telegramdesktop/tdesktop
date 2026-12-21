@@ -2493,6 +2493,14 @@ bool MainWidget::preventsCloseSection(
 		&& preventsCloseSection(std::move(callback));
 }
 
+bool MainWidget::preventsLock(Fn<void()> callback) const {
+	const auto chat = dynamic_cast<HistoryView::ChatWidget*>(
+		_mainSection.data());
+	return chat
+		? chat->preventsLock(std::move(callback))
+		: preventsCloseSection(std::move(callback));
+}
+
 void MainWidget::showNonPremiumLimitToast(bool download) {
 	const auto parent = _mainSection
 		? ((QWidget*)_mainSection.data())

@@ -1443,9 +1443,36 @@ void Application::lockByPasscode() {
 }
 
 void Application::maybeLockByPasscode() {
-	preventOrInvoke([=] {
-		lockByPasscode();
-	});
+	// First, because a question elsewhere may make another window primary.
+	const auto primary = _lastActivePrimaryWindow;
+	if (!primary || !askToStopRecording(primary)) {
+		preventOrInvoke([=] {
+			lockIfNotRecording();
+		});
+	}
+}
+
+void Application::lockIfNotRecording() {
+	for (const auto &window : ranges::views::values(_windows)) {
+		if (askToStopRecording(window.get())) {
+			return;
+		}
+	}
+	lockByPasscode();
+}
+
+bool Application::askToStopRecording(
+		not_null<Window::Controller*> window) {
+	const auto content = window->widget()->sessionContent();
+	if (!content
+		|| !content->preventsLock([=] { lockIfNotRecording(); })) {
+		return false;
+	}
+	if (_mediaView && _mediaView->takeFocusFrom(window->widget())) {
+		_mediaView->close();
+	}
+	window->activate();
+	return true;
 }
 
 void Application::unlockPasscode() {

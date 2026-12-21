@@ -4250,8 +4250,12 @@ Dialogs::RowDescriptor ChatWidget::activeChat() const {
 	return { _history, messageId };
 }
 
+bool ChatWidget::preventsLock(Fn<void()> &&continueCallback) const {
+	return _composeControls->preventsClose(std::move(continueCallback));
+}
+
 bool ChatWidget::preventsClose(Fn<void()> &&continueCallback) const {
-	if (_composeControls->preventsClose(base::duplicate(continueCallback))) {
+	if (preventsLock(base::duplicate(continueCallback))) {
 		return true;
 	} else if (!_newTopicDiscarded
 		&& _topic

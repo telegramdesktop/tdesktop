@@ -2773,7 +2773,8 @@ void VoiceRecordBar::init() {
 			_listen->resumeCut().resume(_videoRecorder.get(), _data, [=] {
 				return _paused.current()
 					&& !_showAnimation.animating()
-					&& !_discardBox;
+					&& !_discardBox
+					&& !Core::App().passcodeLocked();
 			}, [=](std::optional<Ui::RoundVideoResult> prefix) {
 				startRecording(std::move(prefix));
 				_showListenAnimation.stop();
@@ -2855,6 +2856,17 @@ void VoiceRecordBar::init() {
 	Speech::LiveTextEnabledChanges(
 	) | rpl::filter(!rpl::mappers::_1) | rpl::on_next([=] {
 		discardRecognition();
+	}, lifetime());
+
+	Core::App().passcodeLockChanges(
+	) | rpl::filter([=](bool locked) {
+		const auto fading = _showAnimation.animating();
+		const auto finishing = fading
+			&& (isRecording() || _privateReplyAtSend.has_value());
+		const auto paused = _paused.current() && !fading;
+		return locked && !finishing && !paused;
+	}) | rpl::on_next([=] {
+		dismiss();
 	}, lifetime());
 
 	_send->events(

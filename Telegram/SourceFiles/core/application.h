@@ -411,6 +411,9 @@ private:
 	[[nodiscard]] bool readyToQuit();
 
 	void showOpenGLCrashNotification();
+	void lockIfNotRecording();
+	[[nodiscard]] bool askToStopRecording(
+		not_null<Window::Controller*> window);
 	void clearPasscodeLock();
 	void closeAdditionalWindows();
 

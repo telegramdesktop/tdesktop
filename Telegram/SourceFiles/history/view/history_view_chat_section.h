@@ -131,6 +131,7 @@ public:
 	}
 	Dialogs::RowDescriptor activeChat() const override;
 	bool preventsClose(Fn<void()> &&continueCallback) const override;
+	[[nodiscard]] bool preventsLock(Fn<void()> &&continueCallback) const;
 
 	bool hasTopBarShadow() const override {
 		return true;
