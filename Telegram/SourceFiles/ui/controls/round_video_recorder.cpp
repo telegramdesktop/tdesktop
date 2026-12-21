@@ -1153,6 +1153,10 @@ bool RoundVideoRecorder::Private::writeFrame(
 
 		pkt->stream_index = stream->index;
 		av_packet_rescale_ts(pkt, codec->time_base, stream->time_base);
+		// The last picture needs a duration to stay inside the MP4 edit list.
+		if (stream == _videoStream && !pkt->duration) {
+			pkt->duration = 1;
+		}
 
 		updateResultDuration(pkt->pts, stream->time_base);
 

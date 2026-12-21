@@ -3075,6 +3075,9 @@ void VoiceRecordBar::initLevelGeometry() {
 }
 
 void VoiceRecordBar::startRecordingAndLock(bool round) {
+	if (isRecording() || _showAnimation.animating()) {
+		return;
+	}
 	const auto was = _send->state();
 	{
 		auto sendState = was;
