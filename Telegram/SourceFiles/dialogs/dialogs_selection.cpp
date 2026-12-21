@@ -682,7 +682,7 @@ void Selection::pin(bool pinned) {
 	};
 	ranges::sort(change, ranges::greater(), position);
 	clear();
-	for (const auto history : change) {
+	for (const auto &history : change) {
 		data.setChatPinned(history, filterId, pinned);
 	}
 	if (filterId) {

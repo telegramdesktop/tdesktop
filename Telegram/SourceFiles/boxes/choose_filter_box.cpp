@@ -164,7 +164,7 @@ Data::ChatFilter ChangedFilter(
 	auto always = base::duplicate(filter.always());
 	auto pinned = filter.pinned();
 	auto never = base::duplicate(filter.never());
-	for (const auto history : histories) {
+	for (const auto &history : histories) {
 		(add ? never : always).remove(history);
 	}
 	if (!add) {
@@ -183,7 +183,7 @@ Data::ChatFilter ChangedFilter(
 		std::move(never));
 	always = base::duplicate(result.always());
 	never = base::duplicate(result.never());
-	for (const auto history : histories) {
+	for (const auto &history : histories) {
 		if (result.contains(history) != add) {
 			(add ? always : never).insert(history);
 		}
@@ -373,7 +373,7 @@ bool ChangeSelectedChats(
 	const auto limit = session->data().pinnedChatsLimit(id);
 	const auto was = *i;
 	auto change = base::flat_set<not_null<History*>>();
-	for (const auto history : histories) {
+	for (const auto &history : histories) {
 		if (was.contains(history) != add) {
 			change.insert(history);
 		}

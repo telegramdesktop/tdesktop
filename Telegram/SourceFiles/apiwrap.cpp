@@ -590,7 +590,7 @@ void ApiWrap::toggleHistoriesArchived(
 	peers.reserve(histories.size());
 	auto pinned = false;
 	auto &pending = _historyArchivedRequests;
-	for (const auto history : histories) {
+	for (const auto &history : histories) {
 		if (const auto old = pending.take(history)) {
 			const auto shared = ranges::any_of(
 				pending,
@@ -607,7 +607,7 @@ void ApiWrap::toggleHistoriesArchived(
 	}
 	const auto finish = [=](mtpRequestId id, bool success) {
 		auto applied = false;
-		for (const auto history : histories) {
+		for (const auto &history : histories) {
 			const auto i = _historyArchivedRequests.find(history);
 			if (i == end(_historyArchivedRequests) || i->second != id) {
 				continue;
@@ -639,7 +639,7 @@ void ApiWrap::toggleHistoriesArchived(
 	}).fail([=](const MTP::Error &error, mtpRequestId id) {
 		finish(id, false);
 	}).send();
-	for (const auto history : histories) {
+	for (const auto &history : histories) {
 		pending.emplace(history, id);
 	}
 }
