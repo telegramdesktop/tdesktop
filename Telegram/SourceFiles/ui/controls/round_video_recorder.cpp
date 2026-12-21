@@ -34,7 +34,8 @@ constexpr auto kAudioFrequency = 48'000;
 constexpr auto kAudioBitRate = 64 * 1024;
 constexpr auto kMinDuration = crl::time(200);
 constexpr auto kMaxDuration = 60 * crl::time(1000);
-constexpr auto kInitTimeout = 5 * crl::time(1000);
+constexpr auto kAudioInitTimeout = 5 * crl::time(1000);
+constexpr auto kVideoInitTimeout = 30 * crl::time(1000);
 constexpr auto kBlurredSize = 64;
 constexpr auto kMinithumbsPerSecond = 5;
 constexpr auto kMinithumbsInRow = 16;
@@ -376,7 +377,7 @@ RoundVideoRecorder::Private::Private(
 	initCircularTextAdd();
 	initMinithumbsCanvas();
 
-	_timeoutTimer.callOnce(kInitTimeout);
+	_timeoutTimer.callOnce(kAudioInitTimeout);
 }
 
 RoundVideoRecorder::Private::~Private() {
@@ -741,7 +742,7 @@ void RoundVideoRecorder::Private::restart(RoundVideoPartial partial) {
 	_minithumbNextTimestamp = 0;
 	_finished = false;
 	initEncoding();
-	_timeoutTimer.callOnce(kInitTimeout);
+	_timeoutTimer.callOnce(kAudioInitTimeout);
 }
 
 void RoundVideoRecorder::Private::fail(Error error) {
@@ -800,7 +801,10 @@ void RoundVideoRecorder::Private::push(
 void RoundVideoRecorder::Private::push(const Media::Capture::Chunk &chunk) {
 	if (!_format || _finished) {
 		return;
-	} else if (!_firstAudioChunkFinished || !_firstVideoFrameTime) {
+	} else if (!_firstVideoFrameTime) {
+		if (!_firstAudioChunkFinished) {
+			_timeoutTimer.callOnce(kVideoInitTimeout);
+		}
 		_firstAudioChunkFinished = chunk.finished;
 		return;
 	}
