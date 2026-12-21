@@ -11,6 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_proxy_data.h"
 #include "window/window_separate_id.h"
 
+class QKeyEvent;
+
 class History;
 
 namespace base {
@@ -357,6 +359,7 @@ public:
 	void handleAppDeactivated();
 	[[nodiscard]] rpl::producer<bool> appDeactivatedValue() const;
 	[[nodiscard]] rpl::producer<> inAppKeyPressed() const;
+	void guardEnter();
 
 	void materializeLocalDrafts();
 	[[nodiscard]] rpl::producer<> materializeLocalDraftsRequests() const;
@@ -383,6 +386,8 @@ private:
 	friend bool IsAppLaunched();
 	friend Application &App();
 
+	bool skipGuardedEnter(not_null<QKeyEvent*> e);
+	void enterGuardFocusChanged();
 	void autoRegisterUrlScheme();
 	void startLocalStorage();
 	void startShortcuts();
@@ -507,6 +512,9 @@ private:
 	rpl::lifetime _lifetime;
 
 	crl::time _lastNonIdleTime = 0;
+	crl::time _enterGuardWaitsFocusTill = 0;
+	crl::time _enterGuardTill = 0;
+	bool _enterGuardRepeats = false;
 
 };
 

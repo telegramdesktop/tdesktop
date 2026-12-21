@@ -1585,6 +1585,7 @@ bool WebViewInstance::warnVulnerableWebView() {
 }
 
 void WebViewInstance::close() {
+	Core::App().guardEnter();
 	_session->attachWebView().close(this);
 }
 
@@ -1687,6 +1688,7 @@ bool WebViewInstance::botHandleLocalUri(QString uri, bool keepOpen) {
 		const auto session = _session.get();
 		const auto context = std::make_shared<WebViewContext>(_context);
 		const auto show = keepOpen ? uiShow() : nullptr;
+		Core::App().guardEnter();
 		if (!keepOpen) {
 			botClose();
 		}
@@ -1871,6 +1873,7 @@ bool WebViewInstance::botValidateExternalLink(QString uri) {
 }
 
 void WebViewInstance::botOpenIvLink(QString uri) {
+	Core::App().guardEnter();
 	const auto window = _context.controller.get();
 	if (window) {
 		Core::App().iv().openWithIvPreferred(window, uri);
@@ -2546,6 +2549,7 @@ std::shared_ptr<Main::SessionShow> WebViewInstance::uiShow() {
 				Unexpected("Layers in WebView are not implemented.");
 			} else if (auto box = std::get_if<ObjectBox>(&layer)) {
 				if (panel) {
+					Core::App().guardEnter();
 					panel->showBox(std::move(*box), options, animated);
 				}
 			} else if (panel) {

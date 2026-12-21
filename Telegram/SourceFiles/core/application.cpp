@@ -125,6 +125,8 @@ namespace {
 constexpr auto kQuitPreventTimeoutMs = crl::time(1500);
 constexpr auto kAutoLockTimeoutLateMs = crl::time(3000);
 constexpr auto kResetSpoilerCacheTimeout = 60 * crl::time(1000);
+constexpr auto kEnterGuardQuiet = crl::time(1500);
+constexpr auto kEnterGuardWaitFocus = 10 * crl::time(1000);
 
 LaunchState GlobalLaunchState/* = LaunchState::Running*/;
 
@@ -743,6 +745,9 @@ bool Application::eventFilter(QObject *object, QEvent *e) {
 		updateNonIdle();
 		_inAppKeyPressed.fire({});
 		const auto event = static_cast<QKeyEvent*>(e);
+		if (skipGuardedEnter(event)) {
+			return true;
+		}
 		if (base::Platform::GlobalShortcuts::IsToggleFullScreenKey(event)
 			&& toggleActiveWindowFullScreen()) {
 			return true;
@@ -760,9 +765,15 @@ bool Application::eventFilter(QObject *object, QEvent *e) {
 
 	case QEvent::KeyRelease: {
 		const auto event = static_cast<QKeyEvent*>(e);
-		if (Shortcuts::HandlePossibleChatSwitch(event)) {
+		if (skipGuardedEnter(event)
+			|| Shortcuts::HandlePossibleChatSwitch(event)) {
 			return true;
 		}
+	} break;
+
+	case QEvent::FocusIn:
+	case QEvent::WindowActivate: {
+		enterGuardFocusChanged();
 	} break;
 
 	case QEvent::ShortcutOverride: {
@@ -1296,6 +1307,9 @@ void Application::checkStartUrls() {
 			}
 			return true;
 		}) | ranges::to<QList<QUrl>>;
+		if (left.size() < urls.size()) {
+			guardEnter();
+		}
 		left.append(base::take(cRefStartUrls()));
 		cRefStartUrls() = std::move(left);
 	}
@@ -1448,6 +1462,47 @@ void Application::clearPasscodeLock() {
 
 bool Application::passcodeLocked() const {
 	return _passcodeLock.current();
+}
+
+void Application::guardEnter() {
+	const auto now = crl::now();
+	_enterGuardWaitsFocusTill = now + kEnterGuardWaitFocus;
+	_enterGuardTill = now + kEnterGuardQuiet;
+	_enterGuardRepeats = true;
+}
+
+void Application::enterGuardFocusChanged() {
+	if (!_enterGuardTill) {
+		return;
+	}
+	const auto now = crl::now();
+	if (now < _enterGuardWaitsFocusTill || now < _enterGuardTill) {
+		_enterGuardTill = now + kEnterGuardQuiet;
+		_enterGuardRepeats = true;
+	}
+}
+
+bool Application::skipGuardedEnter(not_null<QKeyEvent*> e) {
+	if (!_enterGuardTill
+		|| (e->key() != Qt::Key_Return && e->key() != Qt::Key_Enter)) {
+		return false;
+	}
+	const auto focus = QApplication::focusWidget();
+	if (focus && focus->inherits("QQuickWidget")) {
+		return false; // the Linux web view takes its keys through Qt
+	}
+	const auto now = crl::now();
+	const auto held = _enterGuardRepeats && e->isAutoRepeat();
+	if (now >= _enterGuardTill && !held) {
+		if (e->type() == QEvent::KeyPress) {
+			_enterGuardWaitsFocusTill = 0;
+			_enterGuardRepeats = false;
+		}
+		return false;
+	}
+	_enterGuardTill = now + kEnterGuardQuiet;
+	_enterGuardRepeats = true;
+	return true;
 }
 
 void Application::updateNonIdle() {
