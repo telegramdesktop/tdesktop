@@ -53,6 +53,7 @@ constexpr auto kPreferredContrast = 4.6;
 constexpr auto kRequiredContrast = 4.5;
 constexpr auto kPlateLevels = std::array{ 0., 0.25, 0.5, 0.75, 1. };
 constexpr auto kSlotFadeStops = std::array{ 0., 0.5, 1. };
+constexpr auto kMonthlyDecimals = 3;
 
 using Controllers = base::flat_set<
 	not_null<Window::SessionController*>>;
@@ -361,47 +362,89 @@ void PaintCardImage(
 	return ResolveCardLook(card.stickers, card.backgroundAddress);
 }
 
-[[nodiscard]] rpl::producer<QString> StakedText(
-		const Data::WalletCard &card) {
-	const auto nanos = card.stakedBalance.value_or(0);
-	if (nanos <= 0) {
-		return rpl::single(QString());
+[[nodiscard]] QString GramDigits(int64 nanos, int decimals = 2) {
+	return Ui::FormatTonAmount(nanos).wholeString
+		+ ((nanos % Ui::kNanosInOne)
+			? GramMinorPart(nanos, decimals)
+			: QString());
+}
+
+struct StakedBadge {
+	QString staked;
+	QString monthly;
+	int width = 0;
+	int monthlyLeft = 0;
+};
+
+[[nodiscard]] StakedBadge ComputeStakedBadge(
+		const Data::WalletCard &card,
+		int limit) {
+	const auto stake = card.stakedBalance.value_or(0);
+	if (stake <= 0) {
+		return {};
 	}
-	return tr::lng_wallet_staking_staked(
+	const auto &font = st::walletCardStakedFont;
+	const auto staked = tr::lng_wallet_staking_staked(
+		tr::now,
 		lt_amount,
-		rpl::single(StakingGrams(nanos)));
+		StakingGrams(stake));
+	auto result = StakedBadge{ .staked = font->elided(staked, limit) };
+	result.width = font->width(result.staked);
+	const auto profit = card.monthlyProfit.value_or(0);
+	if (result.staked != staked || profit <= 0) {
+		return result;
+	}
+	const auto monthly = tr::lng_wallet_staking_monthly(
+		tr::now,
+		lt_amount,
+		GramDigits(profit, kMonthlyDecimals));
+	const auto left = result.width + font->spacew;
+	const auto total = left + font->width(monthly);
+	if (!monthly.isEmpty() && total <= limit) {
+		result.monthly = monthly;
+		result.monthlyLeft = left;
+		result.width = total;
+	}
+	return result;
 }
 
 void PaintCardOverlay(
 		QPainter &p,
 		not_null<CardStickers*> stickers,
 		QRect rest,
-		const QString &staked) {
+		const StakedBadge &staked) {
 	const auto fold = ComputeCardFold(rest, 0.);
 	if (!fold.valid || fold.opacity <= 0.) {
 		return;
 	}
 	auto hq = PainterHighQualityEnabler(p);
-	if (!staked.isEmpty()) {
+	if (!staked.staked.isEmpty()) {
 		const auto &font = st::walletCardStakedFont;
 		const auto padding = st::walletCardStakedPadding;
 		const auto height = st::walletCardStakedHeight;
 		const auto badge = QRect(
 			rest.x() + st::walletCardContentLeft,
 			rest.y() + st::walletCardContentLeft,
-			font->width(staked) + 2 * padding,
+			staked.width + 2 * padding,
 			height);
 		auto shape = QPainterPath();
 		shape.addRoundedRect(badge, height / 2., height / 2.);
 		p.fillPath(
 			shape,
 			anim::with_alpha(QColor(0, 0, 0), st::walletCardStakedBgOpacity));
+		const auto left = badge.x() + padding;
+		const auto baseline = badge.y()
+			+ (height - font->height) / 2
+			+ font->ascent;
 		p.setPen(st::activeButtonFg);
 		p.setFont(font);
-		p.drawText(
-			badge.x() + padding,
-			badge.y() + (height - font->height) / 2 + font->ascent,
-			staked);
+		p.drawText(left, baseline, staked.staked);
+		if (!staked.monthly.isEmpty()) {
+			p.setPen(anim::with_alpha(
+				st::activeButtonFg->c,
+				st::walletCardSecondaryOpacity));
+			p.drawText(left + staked.monthlyLeft, baseline, staked.monthly);
+		}
 		shape.setFillRule(Qt::OddEvenFill);
 		shape.addRect(rest);
 		p.setClipPath(shape, Qt::IntersectClip);
@@ -450,10 +493,7 @@ void PaintCardOverlay(
 		return tr::lng_wallet_profile_balance_none(tr::now, lt_name, name);
 	}
 	// The same digits as the card's amount shows.
-	const auto amount = Ui::FormatTonAmount(balance).wholeString
-		+ ((balance % Ui::kNanosInOne)
-			? GramMinorPart(balance)
-			: QString());
+	const auto amount = GramDigits(balance);
 	return tr::lng_wallet_profile_balance_owns(
 		tr::now,
 		lt_count,
@@ -1145,17 +1185,16 @@ void CardView::setupCard() {
 	) | rpl::on_next([=](QSize size) {
 		overlay->setGeometry(QRect(QPoint(), size));
 	}, overlay->lifetime());
-	const auto staked = overlay->lifetime().make_state<QString>();
+	const auto staked = overlay->lifetime().make_state<StakedBadge>();
 	const auto layout = ComputeCardTextLayout(
 		QSize(_card->naturalWidth(), st::walletCardHeight),
 		st::walletCardNameFont->monospace());
 	const auto stakedMax = layout.nameMax - 2 * st::walletCardStakedPadding;
-	_data.value(
-	) | rpl::map(
-		StakedText
-	) | rpl::flatten_latest(
-	) | rpl::on_next([=](const QString &text) {
-		*staked = st::walletCardStakedFont->elided(text, stakedMax);
+	rpl::merge(
+		_data.value() | rpl::to_empty,
+		Lang::Updated()
+	) | rpl::on_next([=] {
+		*staked = ComputeStakedBadge(_data.current(), stakedMax);
 		overlay->update();
 	}, overlay->lifetime());
 	overlay->paintRequest(

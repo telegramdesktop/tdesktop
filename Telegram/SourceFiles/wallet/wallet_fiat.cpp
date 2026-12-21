@@ -215,15 +215,14 @@ QString TinyAmountFraction(int64 units, int scale, int decimals) {
 	return QString(position - 1, QChar('0')) + QChar('0' + int(digit));
 }
 
-QString GramMinorPart(int64 amountNano) {
-	const auto tiny = TinyAmountFraction(amountNano, kGramDigits);
+QString GramMinorPart(int64 amountNano, int decimals) {
+	const auto tiny = TinyAmountFraction(amountNano, kGramDigits, decimals);
 	if (!tiny.isEmpty()) {
 		return QString(QLocale().decimalPoint()) + tiny;
 	}
-	const auto cents = std::abs(amountNano % Ui::kNanosInOne)
-		/ (Ui::kNanosInOne / 100);
+	const auto nanos = std::abs(amountNano % Ui::kNanosInOne);
 	return QString(QLocale().decimalPoint())
-		+ u"%1"_q.arg(cents, 2, 10, QChar('0'));
+		+ u"%1"_q.arg(nanos, kGramDigits, 10, QChar('0')).left(decimals);
 }
 
 rpl::producer<FiatRate> FiatRateValue(not_null<Main::Session*> session) {

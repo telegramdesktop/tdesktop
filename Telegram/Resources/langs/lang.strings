@@ -9303,6 +9303,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_wallet_staking_withdraw_any" = "Withdraw any time";
 "lng_wallet_staking_staked" = "{amount} staked";
 "lng_wallet_staking_yearly" = "+{rate}% ({amount}) per year";
+"lng_wallet_staking_monthly" = "+{amount} / month";
 "lng_wallet_staking_about_earn_title" = "Earn";
 "lng_wallet_staking_about_earn_text" = "Get {rate}% per year on staked Grams. Rewards arrive every 18 hours.";
 "lng_wallet_staking_about_withdraw_title" = "Withdraw";
