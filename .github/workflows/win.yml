@@ -212,11 +212,8 @@ jobs:
         shell: bash
         run: bash "$TBUILD/$REPO_NAME/Telegram/build/libraries_prune.sh" "$LibrariesPath" tdesktop_rust/out -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' -o -path '*/src/wallet_engine/*'
 
-      - name: Telegram Desktop build
+      - name: Configure Telegram Desktop
         if: env.ONLY_CACHE == 'false'
-        env:
-          _CL_: /MP1
-          CMAKE_BUILD_PARALLEL_LEVEL: "1"
         run: |
           cd %TBUILD%\%REPO_NAME%\Telegram
           call configure.bat ^
@@ -229,6 +226,14 @@ jobs:
           -D DESKTOP_APP_DISABLE_AUTOUPDATE=OFF ^
           -D DESKTOP_APP_DISABLE_CRASH_REPORTS=OFF ^
           %TDESKTOP_BUILD_DEFINE%
+
+      - name: Build Telegram Desktop
+        if: env.ONLY_CACHE == 'false'
+        env:
+          _CL_: /MP1
+          CMAKE_BUILD_PARALLEL_LEVEL: "1"
+        run: |
+          cd %TBUILD%\%REPO_NAME%\Telegram
           cmake --build ..\out --config Debug --target Telegram Updater --parallel 1
 
       - name: Move and upload artifacts
