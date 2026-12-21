@@ -340,6 +340,7 @@ private:
 	ushort _maxLevelSinceLastUpdate = 0;
 	crl::time _lastUpdateDuration = 0;
 	rpl::event_stream<Update, Error> _updates;
+	std::optional<Error> _error;
 
 	crl::time _minithumbNextTimestamp = 0;
 	const int _minithumbSize = 0;
@@ -568,6 +569,9 @@ void RoundVideoRecorder::Private::finishEncoding() {
 
 auto RoundVideoRecorder::Private::updated() const
 -> rpl::producer<Update, Error> {
+	if (_error) {
+		return rpl::fail<Update>(*_error);
+	}
 	return _updates.events();
 }
 
@@ -747,6 +751,9 @@ void RoundVideoRecorder::Private::restart(RoundVideoPartial partial) {
 
 void RoundVideoRecorder::Private::fail(Error error) {
 	deinitEncoding();
+	if (!_error) {
+		_error = error;
+	}
 	_updates.fire_error_copy(error);
 }
 

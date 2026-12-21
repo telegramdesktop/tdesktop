@@ -3699,7 +3699,7 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 			const auto guard = base::make_weak(&_resultGuard);
 			_videoRecorder->hide([=](Ui::RoundVideoResult data) {
 				crl::on_main([=, data = std::move(data)]() mutable {
-					if (guard) {
+					if (guard && !data.content.isEmpty()) {
 						window()->raise();
 						window()->activateWindow();
 						const auto options = Api::SendOptions{
