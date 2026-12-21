@@ -100,6 +100,11 @@ Task<> Instance::acceptRequested(const MTPDencryptedChatRequested &data) {
 }
 
 void Instance::cancelAcceptance(int32 rawId) {
+	const auto pending = _lockedEncryption.find(rawId);
+	if (pending != _lockedEncryption.end()
+		&& pending->second.type() == mtpc_encryptedChatRequested) {
+		_lockedEncryption.erase(pending);
+	}
 	const auto i = _acceptances.find(rawId);
 	if (i == end(_acceptances)) {
 		return;

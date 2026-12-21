@@ -67,7 +67,9 @@ void FinishRetry(
 	const auto weak = base::make_weak(controller);
 	session.secretChats().postUserAction([weak, retry, &session]() -> Task<> {
 		auto &local = session.local();
-		if (retry && !session.secretChats().updatesAllowed()) {
+		if (!retry) {
+			local.cancelSecretChatRetry();
+		} else if (!session.secretChats().updatesAllowed()) {
 			co_await local.retrySecretChatMaster();
 		}
 		const auto unlocked = retry

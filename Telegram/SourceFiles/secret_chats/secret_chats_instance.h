@@ -428,6 +428,11 @@ private:
 	void retainUpdate(const MTPDupdateNewEncryptedMessage &data);
 	base::Timer _resyncTimer;
 	void scheduleOpenRetry();
+	[[nodiscard]] bool canRetryOpening() const;
+	void retainEncryption(const MTPEncryptedChat &chat);
+	Task<> applyEncryption(const MTPEncryptedChat &chat);
+	base::flat_map<int32, MTPEncryptedChat> _lockedEncryption;
+	bool _retryStart = false;
 	base::Timer _openRetryTimer;
 	crl::time _openRetryDelay = 2000;
 	rpl::event_stream<> _unlocked;

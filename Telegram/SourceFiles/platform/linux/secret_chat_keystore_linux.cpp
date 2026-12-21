@@ -332,6 +332,9 @@ inline std::optional<QByteArray> SecretServiceKeystore::loadOrCreate(
 				"locked."));
 			return std::nullopt;
 		}
+		if (silent()) {
+			return std::nullopt;
+		}
 		const auto unlocked = UnlockSecretServiceItems(found->locked);
 		if (!unlocked) {
 			LOG(
@@ -380,6 +383,9 @@ inline std::optional<QByteArray> SecretServiceKeystore::loadOrCreate(
 			("SecretChats Error: Secret Service has no "
 				"default "
 			"collection, cannot create the element."));
+		return std::nullopt;
+	}
+	if (silent() && CollectionLocked(collection) != false) {
 		return std::nullopt;
 	}
 	auto fresh = GenerateKeystoreSecret();

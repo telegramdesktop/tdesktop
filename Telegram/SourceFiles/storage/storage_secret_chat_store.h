@@ -40,6 +40,20 @@ struct SecretChatIndex {
 	int32 qts = -1;
 };
 
+enum class SecretChatUnlock {
+	Interactive,
+	Silent,
+	Reset,
+};
+
+enum class SecretChatRecovery {
+	None,
+	Automatic,
+	Manual,
+	Reset,
+	InterruptedLogout,
+};
+
 struct SecretChatOpening {
 	SecretChatIndex index;
 	SecretChatDeletionState deletions;
@@ -49,7 +63,7 @@ struct SecretChatOpening {
 	bool existing = false;
 	bool unreadable = false;
 	bool incompatible = false;
-	bool retryOpening = false;
+	SecretChatRecovery recovery = SecretChatRecovery::None;
 	std::optional<QByteArray> interruptedLogout;
 };
 
@@ -69,7 +83,7 @@ public:
 
 	[[nodiscard]] SecretChatOpening open(SecretChatProfile profile);
 	[[nodiscard]] SecretChatOpening opening();
-	[[nodiscard]] SecretChatOpening unlock(bool reset);
+	[[nodiscard]] SecretChatOpening unlock(SecretChatUnlock mode);
 	[[nodiscard]] SecretChatIndex index() const;
 	[[nodiscard]] SecretChatDeletionState deletions() const;
 	[[nodiscard]] SecretChatCommit begin();
@@ -313,6 +327,9 @@ private:
 	base::flat_map<SecretChatId, SecretChatStorage> _secretChatsMap;
 	std::unique_ptr<details::SecretChatMasterKey> _secretChatMaster;
 	bool _secretChatMasterTried = false;
+	bool _silentOpening = false;
+	bool _openingCancelled = false;
+	bool _requireKeystore = false;
 	bool ensureSecretChatMaster();
 	[[nodiscard]] bool lockSecretChatStore();
 	[[nodiscard]] bool discardOrphanSecretChatWitness();

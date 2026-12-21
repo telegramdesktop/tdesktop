@@ -19,6 +19,32 @@ using Queue = Storage::SecretChatQueue;
 
 } // namespace
 
+void Instance::retainEncryption(const MTPEncryptedChat &chat) {
+	const auto raw = chat.match([](const auto &data) {
+		return data.vid().v;
+	});
+	const auto existing = _lockedEncryption.find(raw);
+	if (existing != _lockedEncryption.end()) {
+		if (existing->second.type() == mtpc_encryptedChatDiscarded) {
+			return;
+		}
+	} else if (_lockedEncryption.size() >= Queue::kMaxJobs) {
+		requestResync();
+		return;
+	}
+	const auto size = chat.match(
+		[](const MTPDencryptedChatRequested &data) {
+			return data.vg_a().v.size();
+		},
+		[](const MTPDencryptedChat &data) {
+			return data.vg_a_or_b().v.size();
+		},
+		[](const auto &) { return qsizetype(0); });
+	if (size <= 256) {
+		_lockedEncryption[raw] = chat;
+	}
+}
+
 size_t EncryptedMessageBytes(const MTPEncryptedMessage &message) {
 	return message.match([](const auto &data) {
 		return size_t(data.vbytes().v.size()) + 128;

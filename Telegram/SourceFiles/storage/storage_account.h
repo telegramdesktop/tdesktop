@@ -318,10 +318,16 @@ public:
 
 	using SecretChatsProtection = details::SecretChatMasterMode;
 	[[nodiscard]] SecretChatsProtection secretChatsProtection();
-	[[nodiscard]] SecretTask<> retrySecretChatMaster();
+	[[nodiscard]] SecretTask<> retrySecretChatMaster(
+		SecretChatUnlock mode = SecretChatUnlock::Interactive);
 	[[nodiscard]] SecretTask<bool> resetIncompatibleSecretChats();
 	[[nodiscard]] bool shouldRetrySecretChatOpening() const {
-		return _retrySecretChatOpening;
+		return _secretChatRecovery == SecretChatRecovery::Automatic;
+	}
+	void cancelSecretChatRetry() {
+		if (shouldRetrySecretChatOpening()) {
+			_secretChatRecovery = SecretChatRecovery::Manual;
+		}
 	}
 	[[nodiscard]] bool secretChatDatabaseVersionUnsupported() const {
 		return _secretChatDatabaseVersionUnsupported;
@@ -689,7 +695,7 @@ private:
 	base::flat_map<QString, FileKey> _walletEngineStoragesMap;
 	bool _secretChatsIndexUnreadable = false;
 	bool _secretChatDatabaseVersionUnsupported = false;
-	bool _retrySecretChatOpening = false;
+	SecretChatRecovery _secretChatRecovery = SecretChatRecovery::None;
 
 	int32 _secretChatsQts = -1;
 

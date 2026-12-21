@@ -18,6 +18,14 @@ public:
 
 	virtual ~SecretChatKeystore() = default;
 
+	void setSilent() {
+		_access = Access::Silent;
+	}
+
+	[[nodiscard]] bool cancelled() const {
+		return _access == Access::Cancelled;
+	}
+
 	[[nodiscard]] virtual bool allowsLocalKey() const {
 		return false;
 	}
@@ -36,6 +44,23 @@ public:
 	}
 
 	[[nodiscard]] virtual bool remove(const QByteArray &element) = 0;
+
+protected:
+	[[nodiscard]] bool silent() const {
+		return _access == Access::Silent;
+	}
+
+	void cancel() {
+		_access = Access::Cancelled;
+	}
+
+private:
+	enum class Access {
+		Interactive,
+		Silent,
+		Cancelled,
+	};
+	Access _access = Access::Interactive;
 
 };
 
@@ -62,9 +87,14 @@ public:
 	SecretChatMasterKey(SecretChatMasterKey &&other) = default;
 	SecretChatMasterKey &operator=(SecretChatMasterKey &&other) noexcept;
 
-	[[nodiscard]] bool loadOrCreate(const QByteArray &profileSecret);
+	[[nodiscard]] bool loadOrCreate(
+		const QByteArray &profileSecret,
+		bool *requireKeystore = nullptr);
 	[[nodiscard]] SecretChatMasterMode mode() const;
 	[[nodiscard]] bool permanentFailure() const;
+	[[nodiscard]] bool cancelled() const {
+		return _keystore && _keystore->cancelled();
+	}
 	[[nodiscard]] QByteArray subkey(const QByteArray &identity) const;
 
 private:

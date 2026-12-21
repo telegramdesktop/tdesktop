@@ -1,6 +1,5 @@
 #include "storage/storage_secret_chat_store.h"
 
-#include "base/platform/base_platform_info.h"
 #include "base/openssl_help.h"
 #include "mtproto/mtproto_auth_key.h"
 #include "secret_chats/secret_chats_encryption.h"
@@ -256,18 +255,23 @@ SecretChatOpening Store::opening() {
 		.existing = _existing,
 		.unreadable = _secretChatsIndexUnreadable,
 		.incompatible = _secretChatDatabaseVersionUnsupported,
-		.retryOpening = _secretChatsIndexUnreadable
-			&& !_secretChatDatabaseVersionUnsupported
-			&& !_interruptedLogout
-			&& (!_secretChatWriterLock
-				|| _secretChatMaster
-				|| (_existing && Platform::IsWindows())),
+		.recovery = _interruptedLogout
+			? SecretChatRecovery::InterruptedLogout
+			: _secretChatDatabaseVersionUnsupported
+			? SecretChatRecovery::Reset
+			: !_secretChatsIndexUnreadable
+			? SecretChatRecovery::None
+			: _openingCancelled
+			? SecretChatRecovery::Manual
+			: SecretChatRecovery::Automatic,
 		.interruptedLogout = _interruptedLogout,
 	};
 }
 
-SecretChatOpening Store::unlock(bool reset) {
-	if (reset) {
+SecretChatOpening Store::unlock(SecretChatUnlock mode) {
+	_silentOpening = (mode == SecretChatUnlock::Silent);
+	const auto guard = gsl::finally([&] { _silentOpening = false; });
+	if (mode == SecretChatUnlock::Reset) {
 		if (!resetIncompatibleSecretChats()) {
 			return opening();
 		}
@@ -281,6 +285,8 @@ SecretChatOpening Store::unlock(bool reset) {
 }
 
 void Store::close() {
+	_openingCancelled = false;
+	_requireKeystore = false;
 	_logoutAnchor.reset();
 	_interruptedLogout.reset();
 	_secretChatDatabase.reset();
@@ -357,6 +363,7 @@ bool Store::ensureSecretChatMaster() {
 		return _secretChatMaster != nullptr;
 	}
 	_secretChatMasterTried = true;
+	_openingCancelled = false;
 	if (!lockSecretChatStore() || !discardOrphanSecretChatWitness()) {
 		return false;
 	}
@@ -372,12 +379,17 @@ bool Store::ensureSecretChatMaster() {
 	const auto wipe = gsl::finally([&] {
 		OPENSSL_cleanse(mac.data(), mac.size());
 	});
+	auto keystore = CreateAccountKeystore(_basePath);
+	if (keystore && _silentOpening) {
+		keystore->setSilent();
+	}
 	auto master = std::make_unique<details::SecretChatMasterKey>(
 		_basePath,
-		CreateAccountKeystore(_basePath),
+		std::move(keystore),
 		hasSecretChatDatabase());
-	if (!master->loadOrCreate(secret)) {
-		if (master->permanentFailure()) {
+	if (!master->loadOrCreate(secret, &_requireKeystore)) {
+		_openingCancelled = master->cancelled();
+		if (!_openingCancelled && master->permanentFailure()) {
 			_secretChatDatabaseVersionUnsupported = true;
 		}
 		LOG(("SecretChats Error: could not open the master key."));

@@ -81,14 +81,17 @@ Instance::Instance(not_null<Main::Session*> session)
 	_openRetryTimer.setCallback([=] {
 		if (!postControl([=]() -> Task<> {
 			auto &local = _session->local();
-			if (!_locked || !local.shouldRetrySecretChatOpening()) {
+			if (!canRetryOpening()) {
 				co_return;
 			}
 			if (Core::App().passcodeLocked()) {
 				scheduleOpenRetry();
 				co_return;
 			}
-			co_await local.retrySecretChatMaster();
+			if (local.shouldRetrySecretChatOpening()) {
+				co_await local.retrySecretChatMaster(
+					Storage::SecretChatUnlock::Silent);
+			}
 			(void)co_await retryLocked();
 		})) {
 			scheduleOpenRetry();
@@ -101,11 +104,19 @@ Instance::Instance(not_null<Main::Session*> session)
 			chat->updatePreviewDeadline(update.msgId, update.deadline);
 		}
 	}, _lifetime);
+	Core::App().systemSleepEvents() | rpl::on_next([=] {
+		if (canRetryOpening()) {
+			_openRetryTimer.callOnce(2000);
+		}
+	}, _lifetime);
 	Core::App().passcodeLockChanges(
 	) | rpl::on_next([=](bool locked) {
 		if (locked) {
 			wipeSearchCaches();
 		} else {
+			if (canRetryOpening()) {
+				_openRetryTimer.callOnce(1);
+			}
 			_deletionRetryDelay = Deletion::kInitialRetryDelay;
 			scheduleDeletionRetry();
 		}
@@ -132,10 +143,16 @@ void Instance::restore() {
 	});
 }
 
-void Instance::scheduleOpenRetry() {
-	if (!_closing
+bool Instance::canRetryOpening() const {
+	const auto &local = _session->local();
+	return !_closing
 		&& _locked
-		&& _session->local().shouldRetrySecretChatOpening()) {
+		&& !local.secretChatDatabaseVersionUnsupported()
+		&& (_retryStart || local.shouldRetrySecretChatOpening());
+}
+
+void Instance::scheduleOpenRetry() {
+	if (canRetryOpening()) {
 		_openRetryTimer.callOnce(_openRetryDelay);
 		_openRetryDelay = std::min(2 * _openRetryDelay, crl::time(30000));
 	}
@@ -146,6 +163,7 @@ Task<> Instance::start() {
 		co_return;
 	}
 	_started = true;
+	_retryStart = false;
 	beginReplayPass();
 	const auto replayPassGuard = gsl::finally([&] { endReplayPass(); });
 	auto &local = _session->local();
@@ -159,6 +177,8 @@ Task<> Instance::start() {
 	}
 	if (!co_await local.loadSecretChatDeletions()) {
 		_locked = true;
+		_retryStart = true;
+		scheduleOpenRetry();
 		LOG(
 			("SecretChats Error: deletion intent storage "
 				"unavailable."));
@@ -169,6 +189,8 @@ Task<> Instance::start() {
 		_qts = local.secretChatsQts();
 	} else if (!co_await local.writeSecretChatsQts(_qts)) {
 		_locked = true;
+		_retryStart = true;
+		scheduleOpenRetry();
 		co_return;
 	}
 	scheduleDeletionRetry();
@@ -223,6 +245,15 @@ Task<bool> Instance::retryLocked() {
 		co_return false;
 	}
 	_openRetryDelay = 2000;
+	while (!_lockedEncryption.empty() && updatesAllowed()) {
+		const auto i = _lockedEncryption.begin();
+		const auto chat = i->second;
+		_lockedEncryption.erase(i);
+		co_await applyEncryption(chat);
+	}
+	if (_locked) {
+		co_return false;
+	}
 	_unlocked.fire({});
 	_session->updates().getDifference();
 	co_return true;
@@ -657,6 +688,7 @@ bool Instance::updatesAllowed() {
 			return true;
 		}
 		_locked = true;
+		scheduleOpenRetry();
 	}
 	if (!_lockedUpdatesLogged) {
 		_lockedUpdatesLogged = true;
@@ -668,10 +700,16 @@ bool Instance::updatesAllowed() {
 }
 
 Task<> Instance::handleUpdate(const MTPDupdateEncryption &data) {
-	if (!updatesAllowed()) {
-		co_return;
-	}
 	const auto &chat = data.vchat();
+	if (updatesAllowed()) {
+		co_await applyEncryption(chat);
+	}
+	if (_locked) {
+		retainEncryption(chat);
+	}
+}
+
+Task<> Instance::applyEncryption(const MTPEncryptedChat &chat) {
 	co_await chat.match(
 		[&](const MTPDencryptedChatRequested &data) -> Task<> {
 		co_await acceptRequested(data);

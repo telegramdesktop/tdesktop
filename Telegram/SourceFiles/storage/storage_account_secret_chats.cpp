@@ -62,7 +62,7 @@ void Account::resetSecretChatState(bool logout) {
 	_secretChatsDhVerified.clear();
 	_secretChatsQts = -1;
 	_secretChatDatabaseVersionUnsupported = false;
-	_retrySecretChatOpening = false;
+	_secretChatRecovery = SecretChatRecovery::None;
 	_secretChatsIndexUnreadable = false;
 	_secretChatTransaction = false;
 	_pendingDeadlines.clear();
@@ -108,7 +108,7 @@ Task<> Account::applySecretChatOpening(SecretChatOpening result) {
 	_secretChatInitialized = true;
 	_secretChatExisting = result.existing;
 	_secretChatDatabaseVersionUnsupported = result.incompatible;
-	_retrySecretChatOpening = result.retryOpening;
+	_secretChatRecovery = result.recovery;
 	_secretChatsIndexUnreadable = result.unreadable;
 	_secretChatProtection = result.protection;
 	if (result.unreadable) {
@@ -188,7 +188,7 @@ Task<bool> Account::ensureSecretChatStorage() {
 	if (_secretChatProtection == SecretChatsProtection::Locked) {
 		co_await applySecretChatOpening(co_await secretContext().call(
 			&Store::unlock,
-			false));
+			SecretChatUnlock::Interactive));
 	}
 	co_return _secretChatProtection != SecretChatsProtection::Locked;
 }
@@ -208,14 +208,14 @@ Account::SecretChatsProtection Account::secretChatsProtection() {
 		: _secretChatProtection;
 }
 
-Task<> Account::retrySecretChatMaster() {
+Task<> Account::retrySecretChatMaster(SecretChatUnlock mode) {
 	co_await openSecretChats();
 	if (SecretChatContext::FailedLogout(_basePath)) {
 		co_return;
 	}
 	co_await applySecretChatOpening(co_await secretContext().call(
 		&Store::unlock,
-		false));
+		mode));
 }
 
 Task<bool> Account::resetIncompatibleSecretChats() {
@@ -231,7 +231,9 @@ Task<bool> Account::resetIncompatibleSecretChats() {
 		co_return co_await ensureSecretChatStorage();
 	}
 	co_await applySecretChatOpening(
-		co_await secretContext().call(&Store::unlock, true));
+		co_await secretContext().call(
+			&Store::unlock,
+			SecretChatUnlock::Reset));
 	co_return !_secretChatsIndexUnreadable;
 }
 

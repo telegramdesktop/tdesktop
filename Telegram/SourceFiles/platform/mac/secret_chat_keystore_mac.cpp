@@ -88,10 +88,76 @@ void KeychainKeystore::updateMetadata(
 		"Profile folder: " + _profilePath);
 }
 
+[[nodiscard]] std::optional<QByteArray> SilentKeychainSecret(
+		const QByteArray &element,
+		bool allowCreate,
+		SecretChatKeystore::BeforeCreate beforeCreate) {
+	const auto account = CFStringCreateWithBytes(
+		nullptr,
+		reinterpret_cast<const UInt8*>(element.constData()),
+		element.size(),
+		kCFStringEncodingUTF8,
+		false);
+	if (!account) {
+		return std::nullopt;
+	}
+	const auto releaseAccount = gsl::finally([&] { CFRelease(account); });
+	const auto query = CFDictionaryCreateMutable(
+		nullptr,
+		0,
+		&kCFTypeDictionaryKeyCallBacks,
+		&kCFTypeDictionaryValueCallBacks);
+	const auto releaseQuery = gsl::finally([&] { CFRelease(query); });
+	CFDictionarySetValue(query, kSecClass, kSecClassGenericPassword);
+	CFDictionarySetValue(query, kSecAttrService, CFSTR("tprivate scmk"));
+	CFDictionarySetValue(query, kSecAttrAccount, account);
+	CFDictionarySetValue(query, kSecReturnData, kCFBooleanTrue);
+	CFDictionarySetValue(
+		query,
+		kSecUseAuthenticationUI,
+		kSecUseAuthenticationUIFail);
+	auto value = CFTypeRef();
+	const auto status = SecItemCopyMatching(query, &value);
+	if (status == errSecSuccess) {
+		const auto release = gsl::finally([&] { CFRelease(value); });
+		const auto data = static_cast<CFDataRef>(value);
+		if (CFDataGetLength(data) != kKeystoreSecretSize) {
+			return std::nullopt;
+		}
+		return QByteArray(
+			reinterpret_cast<const char*>(CFDataGetBytePtr(data)),
+			kKeystoreSecretSize);
+	} else if (!allowCreate || status != errSecItemNotFound) {
+		return std::nullopt;
+	}
+	auto fresh = GenerateKeystoreSecret();
+	if (beforeCreate && !beforeCreate(fresh)) {
+		SecretChats::WipeAndClear(fresh);
+		return std::nullopt;
+	}
+	const auto data = CFDataCreate(
+		nullptr,
+		reinterpret_cast<const UInt8*>(fresh.constData()),
+		fresh.size());
+	CFDictionaryRemoveValue(query, kSecReturnData);
+	CFDictionarySetValue(query, kSecValueData, data);
+	CFRelease(data);
+	if (SecItemAdd(query, nullptr) != errSecSuccess) {
+		SecretChats::WipeAndClear(fresh);
+		return std::nullopt;
+	}
+	return fresh;
+}
+
 inline std::optional<QByteArray> KeychainKeystore::loadOrCreate(
 		const QByteArray &element,
 		bool allowCreate,
 		BeforeCreate beforeCreate) {
+	if (cancelled()) {
+		return std::nullopt;
+	} else if (silent()) {
+		return SilentKeychainSecret(element, allowCreate, beforeCreate);
+	}
 	const auto service = QByteArray("tprivate scmk");
 	auto retriedDuplicate = false;
 	for (;;) {
@@ -129,6 +195,9 @@ inline std::optional<QByteArray> KeychainKeystore::loadOrCreate(
 				return std::nullopt;
 			}
 			return result;
+		} else if (find == errSecUserCanceled) {
+			cancel();
+			return std::nullopt;
 		} else if (find != errSecItemNotFound) {
 			LOG(("SecretChats Error: keychain find failed (%1)."
 				).arg(int(find)));
@@ -155,7 +224,10 @@ inline std::optional<QByteArray> KeychainKeystore::loadOrCreate(
 			if (item) {
 				CFRelease(item);
 			}
-			if (add == errSecDuplicateItem) {
+			if (add == errSecUserCanceled) {
+				cancel();
+				return std::nullopt;
+			} else if (add == errSecDuplicateItem) {
 				retriedDuplicate = true;
 				continue;
 			}
@@ -170,6 +242,9 @@ inline std::optional<QByteArray> KeychainKeystore::loadOrCreate(
 }
 
 inline bool KeychainKeystore::confirmsAbsent(const QByteArray &element) {
+	if (silent() || cancelled()) {
+		return false;
+	}
 	const auto service = QByteArray("tprivate scmk");
 	const auto find = SecKeychainFindGenericPassword(
 		nullptr,

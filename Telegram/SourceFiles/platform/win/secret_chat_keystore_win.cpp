@@ -218,7 +218,6 @@ inline bool DpapiKeystore::permanentlyUnavailable(const QByteArray &element) {
 	return (check.error == ERROR_INVALID_DATA)
 		|| (check.error == ERROR_INVALID_PARAMETER)
 		|| (check.error == DWORD(NTE_BAD_DATA))
-		|| (check.error == DWORD(NTE_BAD_KEY_STATE))
 		|| (check.error == DWORD(NTE_BAD_KEYSET));
 }
 

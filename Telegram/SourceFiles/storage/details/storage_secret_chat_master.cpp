@@ -378,7 +378,9 @@ QByteArray SecretChatMasterKey::open(
 	return key;
 }
 
-bool SecretChatMasterKey::loadOrCreate(const QByteArray &profileSecret) {
+bool SecretChatMasterKey::loadOrCreate(
+		const QByteArray &profileSecret,
+		bool *requireKeystore) {
 	SecretChats::WipeAndClear(_key);
 	_permanentFailure = false;
 	if (profileSecret.size() != kKeySize) {
@@ -392,6 +394,12 @@ bool SecretChatMasterKey::loadOrCreate(const QByteArray &profileSecret) {
 			return false;
 		}
 		const auto system = _keystore && !_keystore->allowsLocalKey();
+		if (requireKeystore) {
+			if (*requireKeystore && !system) {
+				return false;
+			}
+			*requireKeystore = system;
+		}
 		return create(profileSecret, system);
 	}
 	auto anchorError = false;
