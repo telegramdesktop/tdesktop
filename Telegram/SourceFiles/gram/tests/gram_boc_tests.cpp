@@ -305,6 +305,15 @@ struct TestCell {
 		: (u"read an owner from "_q + name);
 }
 
+[[nodiscard]] QString CheckUsernameFee(
+		const QString &name,
+		const QString &boc,
+		bool allowed) {
+	return (AllowsUsernameFee(boc) == allowed)
+		? QString()
+		: ((allowed ? u"refused "_q : u"allowed "_q) + name);
+}
+
 [[nodiscard]] QByteArray DnsChangeBits(
 		quint32 opcode,
 		const QString &category) {
@@ -587,6 +596,84 @@ std::vector<Check> BocChecks() {
 				};
 				for (const auto &[name, boc] : cases) {
 					const auto error = CheckNoOwner(name, boc);
+					if (!error.isEmpty()) {
+						return error;
+					}
+				}
+				return QString();
+			},
+		},
+		{
+			u"boc: a username fee may carry an ordinary body"_q,
+			[]() -> QString {
+				const auto cases = std::vector<std::pair<QString, QString>>{
+					{ u"a text comment"_q, kComment },
+					{
+						u"an unfamiliar operation"_q,
+						Encode(BocBytes({
+							{ .bits = Bits(1, 32) + Bits(kQueryId, 64) },
+						})),
+					},
+					{
+						u"a root without an operation"_q,
+						Encode(BocBytes({
+							{ .bits = Bits(kNftTransferOpcode >> 1, 31) },
+						})),
+					},
+					{
+						u"a DNS change of another category"_q,
+						Encode(BocBytes(DnsChangeCells(
+							DnsChangeBits(
+								kChangeDnsRecordOpcode,
+								kSiteCategoryHex),
+							WalletRecord()))),
+					},
+					{
+						u"a payment comment as served"_q,
+						u"te6ccgEBAQEAEwAAIgAAAABSZWYjdGVzdFJlZjAx"_q,
+					},
+				};
+				for (const auto &[name, boc] : cases) {
+					const auto error = CheckUsernameFee(name, boc, true);
+					if (!error.isEmpty()) {
+						return error;
+					}
+				}
+				return QString();
+			},
+		},
+		{
+			u"boc: a username fee may not move the username or its link"_q,
+			[]() -> QString {
+				const auto transfer = TransferTo(StdAddress(0, kOwnerHex));
+				const auto cases = std::vector<std::pair<QString, QString>>{
+					{ u"an NFT transfer"_q, Encode(transfer) },
+					{
+						u"an NFT transfer to an unreadable owner"_q,
+						Encode(TransferTo(Bits(0b01, 2) + Bits(0, 9))),
+					},
+					{
+						u"an auction start"_q,
+						Encode(BocBytes({
+							{
+								.bits = Bits(kStartAuctionOpcode, 32)
+									+ Bits(kQueryId, 64),
+							},
+						})),
+					},
+					{ u"a wallet DNS change"_q, LinkTo(WalletRecord()) },
+					{
+						u"a wallet DNS record deletion"_q,
+						Encode(BocBytes({ { .bits = LinkBits() } })),
+					},
+					{ u"text that is not base64"_q, u"not base64 at all"_q },
+					{
+						u"a truncated message"_q,
+						Encode(Decode(kComment).chopped(1)),
+					},
+				};
+				for (const auto &[name, boc] : cases) {
+					const auto error = CheckUsernameFee(name, boc, false);
 					if (!error.isEmpty()) {
 						return error;
 					}

@@ -184,6 +184,7 @@ void AppendMessageKey(
 			.bounce = normal->messages.front().bounce,
 		},
 		.keys = { normal->key },
+		.usernamePayment = operation.usernamePayment,
 		.normalValue = value,
 		.gaslessValue = operation.gaslessAvailable ? value : 0,
 		.paired = operation.gaslessAvailable || gasless.has_value(),
@@ -330,7 +331,8 @@ std::shared_ptr<ServedAnswer> ServedClaims::claim(
 		.operationId = std::move(operationId),
 		.report = [=, this](ServedResult result) {
 			if (result.outcome == ServedOutcome::Refused
-				|| result.outcome == ServedOutcome::Rejected) {
+				|| result.outcome == ServedOutcome::Rejected
+				|| preparation->usernamePayment) { // guarded by its record
 				for (const auto &key : preparation->keys) {
 					_keys.remove(key);
 				}

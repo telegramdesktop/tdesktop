@@ -71,6 +71,7 @@ class TransferMessages;
 struct TransferSubmissionAnswer;
 struct TransferSubmissionData;
 class UserAddresses;
+class UsernamePayments;
 class VaultRuntime;
 
 enum class Presence {
@@ -870,6 +871,7 @@ public:
 	[[nodiscard]] Rates &rates();
 	[[nodiscard]] TransferMessages &transferMessages();
 	[[nodiscard]] UserAddresses &userAddresses();
+	[[nodiscard]] UsernamePayments &usernamePayments();
 	[[nodiscard]] TonConnect &tonConnect();
 	[[nodiscard]] OwnCard &ownCard();
 
@@ -1297,6 +1299,7 @@ private:
 	const std::unique_ptr<OwnCard> _ownCard;
 	const std::unique_ptr<Stream> _stream;
 	const std::unique_ptr<CollectibleWaits> _collectibleWaits;
+	const std::unique_ptr<UsernamePayments> _usernamePayments;
 	base::Timer _pollTimer;
 	base::Timer _shareFetchTimer;
 	base::Timer _gaslessTimer;

@@ -2855,6 +2855,8 @@ PRIVATE
     wallet/wallet_session_served.h
     wallet/wallet_session_staking.cpp
     wallet/wallet_session_staking.h
+    wallet/wallet_session_username_payments.cpp
+    wallet/wallet_session_username_payments.h
     wallet/wallet_session_waits.cpp
     wallet/wallet_session_waits.h
     wallet/wallet_staking.cpp

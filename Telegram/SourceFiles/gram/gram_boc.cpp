@@ -30,6 +30,7 @@ constexpr auto kMaxCells = 64;
 constexpr auto kMaxBytes = 64 * 1024;
 constexpr auto kNftTransferOpcode = quint32(0x5FCC3D14);
 constexpr auto kNftTransferOwnerBits = 32 + 64 + 2 + 1 + 8 + 256;
+constexpr auto kStartAuctionOpcode = quint32(0x487A8E81);
 constexpr auto kStdAddressTag = quint64(0b10);
 constexpr auto kChangeDnsRecordOpcode = quint32(0x4EB1F0F9);
 constexpr auto kChangeDnsRecordBits = 32 + 64 + 256;
@@ -435,6 +436,26 @@ QString NftTransferNewOwner(const QString &bocBase64) {
 		return QString();
 	}
 	return ReadStdAddress(reader);
+}
+
+bool AllowsUsernameFee(const QString &bocBase64) {
+	const auto parsed = ParseBoc(bocBase64);
+	if (!parsed || !StrictlyValid(*parsed)) {
+		return false;
+	}
+	const auto &root = parsed->cells[parsed->root];
+	const auto bits = CellBits(parsed->data, root);
+	if (!bits) {
+		return false;
+	}
+	auto reader = BitReader(parsed->data, root.dataFrom, *bits);
+	const auto opcode = reader.read(32);
+	if (opcode == kNftTransferOpcode || opcode == kStartAuctionOpcode) {
+		return false;
+	}
+	return (opcode != kChangeDnsRecordOpcode)
+		|| !reader.read(64).has_value()
+		|| (ReadHash(reader) != DnsCategory("wallet"));
 }
 
 QString DnsWalletAddress(const QString &bocBase64) {

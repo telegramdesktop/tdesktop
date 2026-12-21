@@ -9233,6 +9233,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_wallet_collectible_link_text" = "Link {username} to your wallet address through TON DNS? You'll send {amount} to the username's contract. You keep the username and its use on Telegram stays the same.";
 "lng_wallet_collectible_link_button" = "Link";
 "lng_wallet_collectible_link_pending" = "Transaction pending. Check again later.";
+"lng_wallet_collectible_bot_text" = "Pay {amount} once to assign {username} to {name}? The fee covers all your bots. The username stays in your wallet.";
+"lng_wallet_collectible_bot_pending" = "Waiting for permission to use {username} with bots. Check again later.";
+"lng_wallet_collectible_bot_retry" = "Only continue if your wallet shows that the payment for {username} failed. Otherwise you could pay twice.";
 "lng_wallet_card_add" = "Add to Card";
 "lng_wallet_card_remove" = "Remove from Card";
 "lng_wallet_card_apply_color" = "Apply Color";

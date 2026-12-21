@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "wallet/wallet_session.h"
 
+class UserData;
+
 namespace wallet_engine {
 struct SendIntent;
 struct SendMessage;
@@ -33,10 +35,17 @@ struct ServedMessage {
 	std::optional<ServedInitState> init;
 };
 
+struct UsernamePayment {
+	QString username;
+	not_null<UserData*> bot;
+	bool repeat = false;
+};
+
 struct ServedOperation {
 	std::vector<ServedMessage> messages;
 	std::vector<ServedMessage> gaslessMessages;
 	QString saleAddress;
+	std::optional<UsernamePayment> usernamePayment;
 	bool gaslessAvailable = false;
 };
 
@@ -62,6 +71,7 @@ struct ServedPreparation {
 	std::shared_ptr<const std::vector<wallet_engine::SendMessage>> gaslessMessages;
 	SendArgs args;
 	std::vector<QByteArray> keys;
+	std::optional<UsernamePayment> usernamePayment;
 	int64 normalValue = 0;
 	int64 gaslessValue = 0;
 	bool paired = false;
