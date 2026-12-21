@@ -409,6 +409,8 @@ private:
 		bool pressedTopicJump,
 		bool pressedRightButton);
 	void clearPressed();
+	[[nodiscard]] bool canDragSelect() const;
+	void updateDragSelection(QPoint globalPosition);
 	void setHashtagPressed(int pressed);
 	void setFilteredPressed(
 		int pressed,

@@ -43,6 +43,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Dialogs {
 
+bool InnerWidget::canDragSelect() const {
+	return _selectionPress
+		&& _pressButton == Qt::LeftButton
+		&& _pressed
+		&& selecting()
+		&& canSelectChat(_pressed->history());
+}
+
+void InnerWidget::updateDragSelection(QPoint globalPosition) {
+	_selection->updateDrag(
+		_shownList,
+		_pressed,
+		mapFromGlobal(globalPosition).y() - dialogsOffset());
+}
+
 bool InnerWidget::toggleChatByKey(Qt::KeyboardModifiers modifiers) {
 	if (!_selection
 		|| _state != WidgetState::Default
@@ -106,11 +121,86 @@ bool Selection::contains(History *history) const {
 	return _selected.contains(history);
 }
 
+void Selection::updateDrag(
+		not_null<IndexedList*> list,
+		not_null<Row*> from,
+		int y) {
+	const auto start = from->index();
+	const auto reset = _drag
+		&& (_drag->from != start || _drag->till >= list->size());
+	if (!reset) {
+		const auto row = _drag ? list->cbegin()[_drag->till] : from;
+		if (y >= row->top() && y < row->top() + row->height()) {
+			return;
+		}
+	}
+	const auto end = list->rowAtY(std::clamp(y, 0, list->height() - 1));
+	if (!end) {
+		return;
+	}
+	const auto till = end->index();
+	if (!_drag && start == till) {
+		return;
+	}
+	if (!_drag || reset) {
+		if (_drag) {
+			_repaint(nullptr);
+		} else {
+			animate({}, false);
+		}
+		_anchor = contains(from->history()) ? nullptr : from->history();
+		_drag = Drag{
+			.from = start,
+			.till = start,
+			.check = (_anchor != nullptr),
+			.changed = { from->history() },
+		};
+		_repaint(from->history());
+	} else if (_drag->till == till) {
+		return;
+	}
+	auto &drag = *_drag;
+	const auto step = (till > drag.till) ? 1 : -1;
+	while (drag.till != till) {
+		const auto growing = (drag.till - start) * step >= 0;
+		const auto index = growing ? (drag.till + step) : drag.till;
+		drag.till += step;
+		const auto history = list->cbegin()[index]->history();
+		if (!CanSelect(history) || contains(history) == drag.check) {
+			continue;
+		}
+		if (growing) {
+			drag.changed.emplace(history);
+		} else {
+			drag.changed.erase(history);
+		}
+		_repaint(history);
+	}
+	const auto delta = int(drag.changed.size());
+	_barUpdates.fire(int(_selected.size()) + (drag.check ? delta : -delta));
+}
+
+void Selection::finishDrag() {
+	auto drag = std::move(*_drag);
+	_drag.reset();
+	if (drag.check) {
+		_selected.merge(drag.changed);
+	} else {
+		for (const auto history : drag.changed) {
+			_selected.erase(history);
+		}
+	}
+	refresh();
+	if (!active()) {
+		_modeChanged();
+	}
+}
+
 void Selection::toggle(
 		not_null<IndexedList*> list,
 		History *history,
 		Qt::KeyboardModifiers modifiers) {
-	if (!CanSelect(history) || !list->contains(history)) {
+	if (_drag || !CanSelect(history) || !list->contains(history)) {
 		return;
 	}
 	const auto wasActive = active();
@@ -172,7 +262,9 @@ void Selection::animate(std::set<History*> changed, bool checked) {
 }
 
 void Selection::paint(QPainter &p, History *history, int width) const {
-	const auto checked = contains(history);
+	const auto checked = (_drag && _drag->changed.contains(history))
+		? _drag->check
+		: contains(history);
 	const auto scale = _changing.contains(history)
 		? _animation.value(checked ? 1. : 0.)
 		: checked ? 1. : 0.;
@@ -192,19 +284,29 @@ void Selection::paint(QPainter &p, History *history, int width) const {
 }
 
 void Selection::remove(History *history) {
+	if (_drag) {
+		_drag->from = -1;
+		_drag->changed.erase(history);
+	}
+	if (history == _anchor) {
+		_anchor = nullptr;
+	}
 	_changing.erase(history);
 	if (_selected.erase(history)) {
-		if (history == _anchor) {
-			_anchor = nullptr;
-		}
 		refresh();
 		if (!active()) {
+			_drag.reset();
+			_repaint(nullptr);
 			_modeChanged();
 		}
 	}
 }
 
 void Selection::clear(anim::type animated) {
+	if (_drag) {
+		_drag.reset();
+		_repaint(nullptr);
+	}
 	if (animated == anim::type::instant) {
 		_animation.stop();
 		_changing.clear();
@@ -264,9 +366,9 @@ void Selection::setupBar() {
 						.duration = st::slideWrapDuration,
 						.easing = anim::easeOutCirc,
 					},
-					.items = _barUpdates.events() | rpl::map([=] {
-						return actions();
-					}),
+					.items = _barUpdates.events() | rpl::filter([=] {
+						return !_drag;
+					}) | rpl::map([=] { return actions(); }),
 					.bind = &_actions,
 				}),
 			D::CenterWhenNarrow(
@@ -309,7 +411,7 @@ void Selection::watchActions() {
 	using Flag = Data::HistoryUpdate::Flag;
 	auto &changes = _controller->session().changes();
 	const auto update = [=](History *history) {
-		if (contains(history)) {
+		if (!_drag && contains(history)) {
 			_barUpdates.fire(int(_selected.size()));
 		}
 	};

@@ -88,6 +88,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
+#include "ui/widgets/selecting_scroll.h"
 #include "ui/delayed_activation.h"
 #include "ui/dynamic_thumbnails.h"
 #include "ui/painter.h"
@@ -365,7 +366,14 @@ InnerWidget::InnerWidget(
 	+ st::defaultDialogRow.photoSize
 	+ st::defaultDialogRow.padding.left())
 , _childListShown(std::move(childListShown))
-, _freezeTimer([=] { _shownList->unfreeze(); update(); })
+, _freezeTimer([=] {
+	if (canDragSelect() && (QApplication::mouseButtons() & Qt::LeftButton)) {
+		_freezeTimer.callOnce(kFreezeTimeout);
+	} else {
+		_shownList->unfreeze();
+		update();
+	}
+})
 , _listViews(std::make_unique<ListViews>(
 	[=] { return listViewRows(); },
 	[=](FullMsgId id, TimeId start, crl::time duration) {
@@ -2341,6 +2349,9 @@ void InnerWidget::mouseMoveEvent(QMouseEvent *e) {
 	}
 
 	selectByMouse(globalPosition);
+	if (canDragSelect() && (e->buttons() & Qt::LeftButton)) {
+		updateDragSelection(globalPosition);
+	}
 	if (_chatPreviewScheduled && !isUserpicPress()) {
 		cancelChatPreview();
 	}
@@ -2738,6 +2749,19 @@ void InnerWidget::setupSelection(
 			}
 		},
 		std::move(modeChanged));
+	const auto scrollBy = [=](int delta) {
+		if (canDragSelect()) {
+			_mustScrollTo.fire({ std::max(_visibleTop + delta, 0), -1 });
+		}
+	};
+	const auto scrollDelta = [=](QPoint global) {
+		return canDragSelect()
+			? Ui::SelectingScrollDelta(
+				QRect(0, _visibleTop, width(), _visibleBottom - _visibleTop),
+				mapFromGlobal(global).y())
+			: 0;
+	};
+	Ui::SetupSelectingScroll(this, scrollBy, scrollDelta);
 }
 
 bool InnerWidget::selecting() const {
@@ -2753,8 +2777,8 @@ bool InnerWidget::canSelectChat(History *history) const {
 
 void InnerWidget::clearChatSelection() {
 	if (selecting()) {
-		clearPressed();
 		_selection->clear();
+		clearPressed();
 	}
 }
 
@@ -2901,6 +2925,7 @@ void InnerWidget::mousePressEvent(QMouseEvent *e) {
 	}
 	ClickHandler::pressed();
 	if (anim::Disabled()
+		&& !canDragSelect()
 		&& !activeMiddleQuickAction()
 		&& !_chatPreviewScheduled
 		&& (!_pressed || !_pressed->entry()->isPinnedDialog(_filterId))) {
@@ -3329,6 +3354,10 @@ void InnerWidget::mousePressReleased(
 	if (_chatPreviewScheduled) {
 		_controller->cancelScheduledPreview();
 	}
+	if (button == Qt::LeftButton && canDragSelect()) {
+		updateDragSelection(globalPosition);
+	}
+	const auto draggedSelection = _selection && _selection->dragging();
 	const auto pressButton = base::take(_pressButton);
 	const auto selectionPress = base::take(_selectionPress);
 
@@ -3386,7 +3415,10 @@ void InnerWidget::mousePressReleased(
 	}
 	updateSelectedRow();
 	if (selectionPress) {
-		if (button == Qt::LeftButton && pressed && pressed == _selected) {
+		if (!draggedSelection
+			&& button == Qt::LeftButton
+			&& pressed
+			&& pressed == _selected) {
 			_selection->toggle(_shownList, pressed->history(), modifiers);
 		}
 	} else if (!wasDragging && button == Qt::LeftButton) {
@@ -3487,6 +3519,9 @@ void InnerWidget::setPressed(
 }
 
 void InnerWidget::clearPressed() {
+	if (_selection && _selection->dragging()) {
+		_selection->finishDrag();
+	}
 	if (activeMiddleQuickAction()) {
 		deactivateQuickAction();
 	}
@@ -4230,6 +4265,9 @@ void InnerWidget::refreshShownList() {
 }
 
 void InnerWidget::leaveEventHook(QEvent *e) {
+	if (canDragSelect()) {
+		return;
+	}
 	setMouseTracking(false);
 	unfreezeShownList(false);
 	clearSelection();
@@ -4650,6 +4688,9 @@ void InnerWidget::showEvent(QShowEvent *e) {
 }
 
 void InnerWidget::hideEvent(QHideEvent *e) {
+	if (canDragSelect()) {
+		clearPressed();
+	}
 	_listViews->setShown(false);
 }
 
@@ -5207,6 +5248,9 @@ void InnerWidget::visibleTopBottomUpdated(
 	}
 	_visibleTop = visibleTop;
 	_visibleBottom = visibleBottom;
+	if (canDragSelect() && _lastMousePosition) {
+		updateDragSelection(*_lastMousePosition);
+	}
 	preloadRowsData();
 	const auto loadTill = _visibleTop
 		+ PreloadHeightsCount * (_visibleBottom - _visibleTop);

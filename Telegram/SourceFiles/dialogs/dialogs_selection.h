@@ -33,6 +33,7 @@ namespace Dialogs {
 
 class IndexedList;
 class InnerWidget;
+class Row;
 
 class Selection final {
 public:
@@ -55,12 +56,25 @@ public:
 		not_null<IndexedList*> list,
 		History *history,
 		Qt::KeyboardModifiers modifiers = {});
+	void updateDrag(
+		not_null<IndexedList*> list,
+		not_null<Row*> from,
+		int y);
+	[[nodiscard]] bool dragging() const { return _drag.has_value(); }
+	void finishDrag();
 	void remove(History *history);
 	void clear(anim::type animated = anim::type::normal);
 	void showMenu(std::optional<QPoint> mousePosition = {});
 	void paint(QPainter &p, History *history, int width) const;
 
 private:
+	struct Drag {
+		int from = 0;
+		int till = 0;
+		bool check = false;
+		std::set<History*> changed;
+	};
+
 	enum Action { Read, Mute, Archive, Pin, ActionCount };
 	enum class Operation { Clear, Block, Delete };
 	[[nodiscard]] std::vector<::Ui::ActionBarItem> actions();
@@ -86,6 +100,7 @@ private:
 	::Ui::ActionBar *_actions = nullptr;
 	base::unique_qptr<::Ui::PopupMenu> _menu;
 	std::set<History*> _selected;
+	std::optional<Drag> _drag;
 	History *_anchor = nullptr;
 	std::set<History*> _changing;
 	::Ui::RoundCheckbox _check;
