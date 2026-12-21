@@ -229,7 +229,7 @@ jobs:
           -D DESKTOP_APP_DISABLE_AUTOUPDATE=OFF ^
           -D DESKTOP_APP_DISABLE_CRASH_REPORTS=OFF ^
           %TDESKTOP_BUILD_DEFINE%
-          cmake --build ..\out --config Debug --parallel 1
+          cmake --build ..\out --config Debug --target Telegram Updater --parallel 1
 
       - name: Move and upload artifacts
         if: (env.UPLOAD_ARTIFACT == 'true') || (github.ref == 'refs/heads/nightly')
