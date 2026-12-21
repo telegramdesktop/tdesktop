@@ -66,7 +66,6 @@ constexpr auto kWalletWait = 15 * crl::time(1000);
 constexpr auto kFixedSaleGasAllowance = int64(100'000'000);
 constexpr auto kRepricedToastDuration = 4 * crl::time(1000);
 constexpr auto kTopupDoneToastDuration = 5 * crl::time(1000);
-constexpr auto kCraftMoveFee = int64(10'000'000);
 constexpr auto kCraftMoveFeeLimit = int64(12'000'000);
 constexpr auto kCraftDepositWait = 8 * 60 * crl::time(1000);
 constexpr auto kCustodyInterval = 3 * crl::time(1000);
@@ -115,6 +114,7 @@ struct Completion {
 	base::weak_ptr<Main::Session> session;
 	std::optional<Wallet::TransferWalletIdentity> identity;
 	bool topup = false;
+	bool held = false;
 };
 
 class OnchainPurchase final : public base::has_weak_ptr {
@@ -262,6 +262,7 @@ public:
 		Fn<bool(std::shared_ptr<Data::UniqueGift>)> settled);
 
 	void start();
+	void deposit(QString address);
 
 private:
 	void listed(bool arrived);
@@ -395,7 +396,10 @@ void ShowBoughtGift(
 void ShowGiftLocation(const Completion &completion, GiftLocation location) {
 	const auto session = completion.session.get();
 	const auto &show = completion.show;
-	if (!session || !show->valid() || (&show->session() != session)) {
+	if (!session
+		|| !show->valid()
+		|| (&show->session() != session)
+		|| (completion.held && (location == GiftLocation::Wallet))) {
 		return;
 	}
 	const auto sticker = completion.gift->model.document;
@@ -1535,6 +1539,10 @@ void OnchainCraftDeposit::listed(bool arrived) {
 		stop(GiftLocation::Wallet);
 		return;
 	}
+	deposit(record->address);
+}
+
+void OnchainCraftDeposit::deposit(QString address) {
 	_stage = CraftStage::Depositing;
 	_timer.callOnce(kCraftDepositWait);
 	const auto weak = base::make_weak(this);
@@ -1544,7 +1552,7 @@ void OnchainCraftDeposit::listed(bool arrived) {
 		_data.show,
 		std::make_shared<Wallet::CollectibleTransfer>(
 			Wallet::CollectibleTransfer{
-				.address = record->address,
+				.address = std::move(address),
 				.slug = _data.gift->slug,
 				.unique = _data.gift,
 			}),
@@ -2209,6 +2217,35 @@ void AddBuyWithGramsLink(
 		return CanBuyOnchainGift(to, *gift, kind);
 	}));
 	link->finishAnimating();
+}
+
+StartOnchainCraftDeposit MakeWalletCraftDeposit(
+		std::shared_ptr<ChatHelpers::Show> show,
+		std::shared_ptr<Data::UniqueGift> gift,
+		QString address) {
+	const auto session = &show->session();
+	const auto data = Completion{
+		.show = std::move(show),
+		.gift = std::move(gift),
+		.session = base::make_weak(session),
+		.identity = session->wallet().transferWalletIdentity(),
+		.held = true,
+	};
+	return [=](
+			not_null<GenericBox*> receiver,
+			Fn<bool(std::shared_ptr<Data::UniqueGift>)> settled) {
+		const auto strong = data.session.get();
+		if (!CraftSignerCurrent(data)
+			|| !strong->appConfig().walletAvailable()
+			|| strong->supportMode()) {
+			settled(nullptr);
+			return;
+		}
+		receiver->lifetime().make_state<OnchainCraftDeposit>(
+			receiver,
+			data,
+			std::move(settled))->deposit(address);
+	};
 }
 
 } // namespace Ui

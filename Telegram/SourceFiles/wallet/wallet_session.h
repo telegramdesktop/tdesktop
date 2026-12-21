@@ -844,6 +844,8 @@ public:
 	[[nodiscard]] rpl::producer<bool> collectiblesTabValue() const;
 	void setCollectiblesTab(bool value);
 	[[nodiscard]] bool collectiblesHasNext() const;
+	[[nodiscard]] rpl::producer<bool> collectiblesHasNextValue() const;
+	void refreshCollectibles(bool force = false);
 	void loadMoreCollectibles();
 	void resolveCollectibleInfo(
 		const QString &item,
@@ -1156,7 +1158,6 @@ private:
 	void continueHiddenHistory(bool progressed);
 	void clearHistory();
 	void clearCollectibles();
-	void refreshCollectibles(bool force = false);
 	void requestCollectibles(bool more);
 	struct CollectiblesRequest;
 	void applyCollectibles(
@@ -1381,7 +1382,7 @@ private:
 	crl::time _collectiblesRefreshedAt = 0;
 	crl::time _collectiblesCompletedAt = 0;
 	std::shared_ptr<CollectiblesRequest> _collectiblesRequest;
-	bool _collectiblesHasMore = false;
+	rpl::variable<bool> _collectiblesHasMore = false;
 	QString _collectiblesNextOffset;
 	bool _collectiblesPaged = false;
 	bool _collectiblesForced = false;

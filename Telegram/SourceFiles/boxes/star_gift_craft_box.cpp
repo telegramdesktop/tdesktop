@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/star_gift_box.h"
 #include "boxes/star_gift_craft_animation.h"
 #include "boxes/star_gift_onchain_buy_box.h"
+#include "boxes/star_gift_onchain_sale_box.h"
 #include "boxes/star_gift_preview_box.h"
 #include "boxes/star_gift_resale_box.h"
 #include "core/ui_integration.h"
@@ -35,6 +36,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 #include "ui/controls/button_labels.h"
 #include "ui/controls/feature_list.h"
+#include "ui/controls/ton_common.h"
 #include "ui/effects/numbers_animation.h"
 #include "ui/effects/radial_animation.h"
 #include "ui/layers/generic_box.h"
@@ -47,6 +49,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/top_background_gradient.h"
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
+#include "wallet/wallet_address.h"
+#include "wallet/wallet_collectible_media.h"
+#include "wallet/wallet_collectible_record.h"
+#include "wallet/wallet_session.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_boxes.h"
@@ -55,6 +61,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_credits.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
+#include "styles/style_settings.h"
 
 namespace Ui {
 namespace {
@@ -113,6 +120,7 @@ struct GiftForCraft {
 	std::shared_ptr<Data::UniqueGift> unique;
 	Data::SavedStarGiftId manageId;
 	StartOnchainCraftDeposit start;
+	StartOnchainCraftDeposit prepare;
 	int corner = -1;
 
 	[[nodiscard]] QString slugId() const {
@@ -130,7 +138,8 @@ struct GiftForCraft {
 			const GiftForCraft &b) {
 		return (a.unique == b.unique)
 			&& (a.manageId == b.manageId)
-			&& (a.purchasing() == b.purchasing());
+			&& (a.purchasing() == b.purchasing())
+			&& ((a.prepare != nullptr) == (b.prepare != nullptr));
 	}
 };
 
@@ -480,10 +489,11 @@ AbstractButton *MakeRemoveButton(
 			nullptr,
 			&Entry::button);
 		const auto canRemove = (count > 1);
-		const auto &second = state->entries[1].gift.unique;
+		const auto &second = state->entries[1].gift;
 		const auto replaceFirst = second
-			&& !second->giftAddress.isEmpty()
-			&& !session->appConfig().craftMintedFirstSource();
+			&& (second.prepare
+				|| (!second.unique->giftAddress.isEmpty()
+					&& !session->appConfig().craftMintedFirstSource()));
 		for (auto i = 0; i != 4; ++i) {
 			auto &entry = state->entries[i];
 			if (entry.button) {
@@ -641,20 +651,137 @@ AbstractButton *MakeRemoveButton(
 	};
 }
 
+struct CraftListChoices {
+	GiftsDescriptor gifts;
+	base::flat_map<QString, QString> wallet;
+};
+
+[[nodiscard]] bool OtherOwnerAddress(
+		const Data::UniqueGift &gift,
+		const QString &own) {
+	const auto owner = Wallet::CanonicalAddress(gift.ownerAddress);
+	return !owner.isEmpty()
+		&& (owner.compare(own, Qt::CaseInsensitive) != 0);
+}
+
+[[nodiscard]] bool CraftableInWallet(
+		not_null<Main::Session*> session,
+		const Wallet::CollectibleRecord &record,
+		uint64 giftId,
+		const QString &own) {
+	const auto unique = record.gift ? record.gift->unique.get() : nullptr;
+	return unique
+		&& !record.address.isEmpty()
+		&& !unique->slug.isEmpty()
+		&& (unique->initialGiftId == giftId)
+		&& !unique->burned
+		&& !Wallet::OnOwnSale(record)
+		&& !Data::UniqueGiftOnSale(*unique)
+		&& !HasPendingGiftSale(session, *unique)
+		&& !OtherOwnerAddress(*unique, own);
+}
+
+[[nodiscard]] CraftListChoices CollectCraftChoices(
+		not_null<Main::Session*> session,
+		const Data::CraftGiftsDescriptor &craft,
+		Wallet::Session *wallet) {
+	using Record = Wallet::CollectibleRecord;
+	const auto own = wallet ? wallet->address() : std::nullopt;
+	const auto ownAddress = own ? Wallet::CanonicalAddress(*own) : QString();
+	auto held = std::vector<const Record*>();
+	auto heldBySlug = base::flat_map<QString, const Record*>();
+	if (!ownAddress.isEmpty()) {
+		for (const auto &record : wallet->collectibles()) {
+			if (CraftableInWallet(session, record, craft.giftId, ownAddress)) {
+				held.push_back(&record);
+				heldBySlug.emplace(record.gift->unique->slug, &record);
+			}
+		}
+	}
+	auto result = CraftListChoices();
+	auto shown = base::flat_set<QString>();
+	const auto add = [&](Data::StarGift info, const Record *record) {
+		const auto slug = info.unique->slug;
+		if (!shown.emplace(slug).second) {
+			return;
+		} else if (record) {
+			result.wallet.emplace(slug, record->address);
+		}
+		result.gifts.list.push_back(GiftTypeStars{
+			.info = std::move(info),
+			.resale = true,
+			.mine = true,
+		});
+	};
+	const auto selfId = session->userPeerId();
+	for (const auto &gift : craft.list) {
+		const auto &unique = gift.info.unique;
+		if (unique->ownerId == selfId) {
+			add(gift.info, nullptr);
+			continue;
+		}
+		const auto i = unique->ownerId
+			? end(heldBySlug)
+			: heldBySlug.find(unique->slug);
+		if (i == end(heldBySlug)) {
+			continue;
+		}
+		const auto record = i->second;
+		if (Wallet::OtherNamedOwner(*record, *unique)
+			|| OtherOwnerAddress(*unique, ownAddress)) {
+			shown.emplace(unique->slug);
+			continue;
+		} else if (!unique->giftAddress.isEmpty()
+			&& !Wallet::UniqueGiftMatchesAddress(unique, record->address)) {
+			continue;
+		}
+		const auto chance = record->gift->unique->craftChancePermille;
+		if (unique->craftChancePermille > 0) {
+			add(gift.info, record);
+		} else if (chance > 0) {
+			auto info = gift.info;
+			info.unique = std::make_shared<Data::UniqueGift>(*unique);
+			info.unique->craftChancePermille = chance;
+			add(std::move(info), record);
+		}
+	}
+	for (const auto record : held) {
+		if (record->gift->unique->craftChancePermille > 0) {
+			add(*record->gift, record);
+		}
+	}
+	return result;
+}
+
 void AddCraftGiftsList(
 		not_null<Window::SessionController*> window,
 		not_null<VerticalLayout*> container,
 		Data::CraftGiftsDescriptor descriptor,
 		const std::vector<GiftForCraft> &selected,
-		Fn<void(std::shared_ptr<Data::UniqueGift>)> chosen) {
+		bool walletChoices,
+		Fn<void(GiftForCraft)> chosen) {
 	struct State {
 		rpl::event_stream<> updated;
 		Data::CraftGiftsDescriptor data;
+		base::flat_map<QString, QString> wallet;
 		rpl::variable<bool> empty = true;
 		rpl::lifetime loading;
 	};
 	const auto state = container->lifetime().make_state<State>();
 	state->data = std::move(descriptor);
+
+	const auto session = &window->session();
+	const auto wallet = (walletChoices
+		&& session->appConfig().walletAvailable()
+		&& !session->supportMode())
+		? &session->wallet()
+		: nullptr;
+	if (wallet) {
+		wallet->collectiblesUpdates() | rpl::on_next([=] {
+			state->updated.fire({});
+		}, container->lifetime());
+		wallet->refreshCollectibles();
+	}
 
 	using Descriptor = Info::PeerGifts::GiftDescriptor;
 	using StarGift = Info::PeerGifts::GiftTypeStars;
@@ -662,23 +789,27 @@ void AddCraftGiftsList(
 		Expects(v::is<StarGift>(descriptor));
 
 		const auto unique = v::get<StarGift>(descriptor).info.unique;
-		chosen(unique);
+		const auto i = state->wallet.find(unique->slug);
+		if (i != end(state->wallet)) {
+			chosen(GiftForCraft{
+				.unique = unique,
+				.prepare = MakeWalletCraftDeposit(
+					window->uiShow(),
+					unique,
+					i->second),
+			});
+		} else if (unique->ownerId == session->userPeerId()) {
+			chosen(GiftForCraft{ .unique = unique });
+		}
 	});
 
 	auto gifts = rpl::single(
 		rpl::empty
 	) | rpl::then(state->updated.events()) | rpl::map([=] {
-		auto result = GiftsDescriptor();
-		const auto selfId = window->session().userPeerId();
-		for (const auto &gift : state->data.list) {
-			result.list.push_back(Info::PeerGifts::GiftTypeStars{
-				.info = gift.info,
-				.resale = true,
-				.mine = (gift.info.unique->ownerId == selfId),
-				});
-		}
-		state->empty = result.list.empty();
-		return result;
+		auto choices = CollectCraftChoices(session, state->data, wallet);
+		state->wallet = std::move(choices.wallet);
+		state->empty = choices.gifts.list.empty();
+		return std::move(choices.gifts);
 	});
 	const auto peer = window->session().user();
 	const auto loadMore = [=] {
@@ -736,6 +867,32 @@ void AddCraftGiftsList(
 		}
 	}, wrap->lifetime());
 	wrap->entity()->setTryMakeSimilarLines(true);
+
+	if (wallet) {
+		const auto more = container->add(
+			object_ptr<SlideWrap<SettingsButton>>(
+				container,
+				object_ptr<SettingsButton>(
+					container,
+					tr::lng_stories_show_more(),
+					st::settingsButtonLightNoIcon)));
+		more->toggle(wallet->collectiblesHasNext(), anim::type::instant);
+		wallet->collectiblesHasNextValue(
+		) | rpl::skip(1) | rpl::on_next([=](bool hasNext) {
+			if (hasNext) {
+				more->show(anim::type::instant);
+			} else {
+				crl::on_main(more, [=] {
+					if (!wallet->collectiblesHasNext()) {
+						more->hide(anim::type::instant);
+					}
+				});
+			}
+		}, more->lifetime());
+		more->entity()->setClickedCallback([=] {
+			wallet->loadMoreCollectibles();
+		});
+	}
 }
 
 [[nodiscard]] bool ShowCraftGiftError(
@@ -791,23 +948,21 @@ void ShowSelectGiftBox(
 
 		using UniqueGiftPtr = std::shared_ptr<Data::UniqueGift>;
 		const auto refused = [=](UniqueGiftPtr gift) {
-			return ShowCraftGiftError(
-				box->uiShow(),
-				session,
-				gift,
-				firstSlot());
+			const auto slug = gift->slug;
+			return ranges::contains(selected, slug, &GiftForCraft::slugId)
+				|| ShowCraftGiftError(
+					box->uiShow(),
+					session,
+					gift,
+					firstSlot());
 		};
-		const auto choose = [=](
-				UniqueGiftPtr gift,
-				StartOnchainCraftDeposit start) {
-			if (state->closed || (!start && refused(gift))) {
+		const auto choose = [=](GiftForCraft gift) {
+			if (state->closed
+				|| (!gift.purchasing() && refused(gift.unique))) {
 				return false;
 			}
 			const auto weak = base::make_weak(box);
-			const auto result = chosen(GiftForCraft{
-				.unique = gift,
-				.start = std::move(start),
-			});
+			const auto result = chosen(std::move(gift));
 			if (const auto strong = weak.get()) {
 				strong->closeBox();
 			}
@@ -820,7 +975,8 @@ void ShowSelectGiftBox(
 			box->verticalLayout(),
 			state->craft,
 			selected,
-			[=](UniqueGiftPtr gift) { got(gift, nullptr); });
+			!firstSlot(),
+			got);
 
 		if (ShouldShowResaleGifts(resaleOptions, state->resale)) {
 			AddSubsectionTitle(
@@ -835,7 +991,12 @@ void ShowSelectGiftBox(
 				box->verticalLayout(),
 				state->resale,
 				resaleOptions,
-				got,
+				[=](UniqueGiftPtr gift, StartOnchainCraftDeposit start) {
+					return got(GiftForCraft{
+						.unique = std::move(gift),
+						.start = std::move(start),
+					});
+				},
 				nullptr,
 				refused);
 		}
@@ -1231,6 +1392,86 @@ void ShowSelectGiftBox(
 	return result;
 }
 
+[[nodiscard]] std::optional<CraftResult> PreparedGiftRefusal(
+		const Data::UniqueGift &chosen,
+		const Data::UniqueGift *prepared) {
+	if (!prepared
+		|| prepared->burned
+		|| (prepared->initialGiftId != chosen.initialGiftId)
+		|| (prepared->craftChancePermille <= 0)
+		|| (prepared->craftChancePermille != chosen.craftChancePermille)) {
+		return CraftResultError{
+			tr::lng_gift_craft_prepare_failed(tr::now),
+		};
+	}
+	const auto now = base::unixtime::now();
+	if (prepared->canCraftAt > now) {
+		return CraftResultWait{ .seconds = prepared->canCraftAt - now };
+	}
+	return std::nullopt;
+}
+
+void RequestCraft(
+		not_null<GenericBox*> box,
+		not_null<Main::Session*> session,
+		std::vector<GiftForCraft> gifts,
+		Fn<void(CraftResult)> done) {
+	const auto i = ranges::find_if(gifts, [](const GiftForCraft &gift) {
+		return gift.prepare != nullptr;
+	});
+	if (i != end(gifts)) {
+		const auto index = int(i - begin(gifts));
+		const auto prepare = base::take(i->prepare);
+		prepare(box, [=](std::shared_ptr<Data::UniqueGift> unique) {
+			const auto &chosen = *gifts[index].unique;
+			if (auto refusal = PreparedGiftRefusal(chosen, unique.get())) {
+				done(std::move(*refusal));
+				return false;
+			}
+			auto copy = gifts;
+			copy[index].unique = std::move(unique);
+			copy[index].manageId = Data::SavedStarGiftId();
+			RequestCraft(box, session, std::move(copy), done);
+			return true;
+		});
+		return;
+	}
+	auto inputs = QVector<MTPInputSavedStarGift>();
+	for (const auto &gift : gifts) {
+		inputs.push_back(
+			Api::InputSavedStarGiftId(gift.manageId, gift.unique));
+	}
+	session->api().request(MTPpayments_CraftStarGift(
+		MTP_vector<MTPInputSavedStarGift>(inputs)
+	)).done([=](const MTPUpdates &result) {
+		session->api().applyUpdates(result);
+		session->data().nextForUpgradeGiftInvalidate(session->user());
+		const auto gift = FindUniqueGift(session, result);
+		const auto slug = gift ? gift->info.unique->slug : QString();
+		for (const auto &input : gifts) {
+			const auto action = (slug == input.unique->slug)
+				? Data::GiftUpdate::Action::Upgraded
+				: Data::GiftUpdate::Action::Delete;
+			session->data().notifyGiftUpdate({
+				.id = input.manageId,
+				.slug = input.unique->slug,
+				.action = action,
+			});
+		}
+		done(gift);
+	}).fail([=](const MTP::Error &error) {
+		const auto type = error.type();
+		const auto waitPrefix = u"STARGIFT_CRAFT_TOO_EARLY_"_q;
+		if (type.startsWith(waitPrefix)) {
+			done(CraftResultWait{
+				.seconds = type.mid(waitPrefix.size()).toInt(),
+			});
+		} else {
+			done(CraftResultError{ type });
+		}
+	}).send();
+}
+
 void Craft(
 		not_null<GenericBox*> box,
 		not_null<Window::SessionController*> controller,
@@ -1268,41 +1509,7 @@ void Craft(
 		});
 #endif
 
-		auto inputs = QVector<MTPInputSavedStarGift>();
-		for (const auto &gift : gifts) {
-			inputs.push_back(
-				Api::InputSavedStarGiftId(gift.manageId, gift.unique));
-		}
-		const auto session = &controller->session();
-		session->api().request(MTPpayments_CraftStarGift(
-			MTP_vector<MTPInputSavedStarGift>(inputs)
-		)).done([=](const MTPUpdates &result) {
-			session->api().applyUpdates(result);
-			session->data().nextForUpgradeGiftInvalidate(session->user());
-			const auto gift = FindUniqueGift(session, result);
-			const auto slug = gift ? gift->info.unique->slug : QString();
-			for (const auto &input : gifts) {
-				const auto action = (slug == input.unique->slug)
-					? Data::GiftUpdate::Action::Upgraded
-					: Data::GiftUpdate::Action::Delete;
-				session->data().notifyGiftUpdate({
-					.id = input.manageId,
-					.slug = input.unique->slug,
-					.action = action,
-				});
-			}
-			done(gift);
-		}).fail([=](const MTP::Error &error) {
-			const auto type = error.type();
-			const auto waitPrefix = u"STARGIFT_CRAFT_TOO_EARLY_"_q;
-			if (type.startsWith(waitPrefix)) {
-				done(CraftResultWait{
-					.seconds = type.mid(waitPrefix.size()).toInt(),
-				});
-			} else {
-				done(CraftResultError{ type });
-			}
-		}).send();
+		RequestCraft(box, &controller->session(), gifts, std::move(done));
 	};
 	const auto requested = std::make_shared<bool>();
 	const auto giftId = gifts.front().unique->initialGiftId;
@@ -1632,11 +1839,43 @@ void MakeCraftContent(
 			unique->model.document
 		).append(' ').append(tr::bold(Data::UniqueGiftName(*unique)));
 	});
+	auto walletMove = state->chosen.value(
+	) | rpl::map([](const std::vector<GiftForCraft> &list) {
+		return int(ranges::count_if(list, [](const GiftForCraft &gift) {
+			return gift.prepare != nullptr;
+		}));
+	}) | rpl::distinct_until_changed(
+	) | rpl::map([](int count) -> rpl::producer<TextWithEntities> {
+		if (!count) {
+			return rpl::single(TextWithEntities());
+		}
+		const auto fee = FormatTonAmount(count * kCraftMoveFee).full;
+		return rpl::combine(
+			tr::lng_gift_craft_wallet_move(
+				lt_count,
+				rpl::single(count * 1.),
+				tr::marked),
+			tr::lng_gift_buy_onchain_network_fee_approx(
+				lt_amount,
+				rpl::single(tr::marked(fee)),
+				tr::marked)
+		) | rpl::map([](TextWithEntities &&a, TextWithEntities &&b) {
+			return a.append('\n').append(b);
+		});
+	}) | rpl::flatten_latest();
 	auto aboutText = rpl::combine(
 		tr::lng_gift_craft_about1(lt_gift, fullName, tr::rich),
-		tr::lng_gift_craft_about2(tr::rich)
-	) | rpl::map([=](TextWithEntities &&a, TextWithEntities &&b) {
-		return a.append('\n').append('\n').append(b);
+		tr::lng_gift_craft_about2(tr::rich),
+		std::move(walletMove)
+	) | rpl::map([=](
+			TextWithEntities &&a,
+			TextWithEntities &&b,
+			TextWithEntities &&c) {
+		a.append('\n').append('\n').append(b);
+		if (!c.empty()) {
+			a.append('\n').append('\n').append(c);
+		}
+		return std::move(a);
 	});
 	const auto about = state->about = raw->add(
 		object_ptr<FlatLabel>(

@@ -4797,6 +4797,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_gift_craft_unavailable" = "Crafting unavailable";
 "lng_gift_craft_when" = "This gift will become available for crafting on {date} at {time}.";
 "lng_gift_craft_address_error" = "This gift has been exported to the blockchain and can't be used as the primary gift for crafting.";
+"lng_gift_craft_prepare_failed" = "Could not prepare the gifts from your wallet. Nothing was crafted.";
+"lng_gift_craft_wallet_move#one" = "{count} gift from your wallet will move to My Gifts.";
+"lng_gift_craft_wallet_move#other" = "{count} gifts from your wallet will move to My Gifts.";
 
 "lng_auction_about_title" = "Auction";
 "lng_auction_about_subtitle" = "Join the battle for exclusive gifts.";

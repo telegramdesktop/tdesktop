@@ -7697,14 +7697,18 @@ void Session::refreshCollectibles(bool force) {
 }
 
 bool Session::collectiblesHasNext() const {
-	return _collectiblesHasMore;
+	return _collectiblesHasMore.current();
+}
+
+rpl::producer<bool> Session::collectiblesHasNextValue() const {
+	return _collectiblesHasMore.value();
 }
 
 void Session::loadMoreCollectibles() {
 	ensureLoaded();
 	if (_presence.current() != Presence::Ready
 		|| _collectiblesRequest
-		|| !_collectiblesHasMore) {
+		|| !collectiblesHasNext()) {
 		return;
 	}
 	requestCollectibles(true);
@@ -8557,7 +8561,7 @@ void Session::estimateFee(
 		? GiftDepositInputError(
 			args,
 			_collectibles,
-			(_collectiblesCompletedAt > 0) && !_collectiblesHasMore)
+			(_collectiblesCompletedAt > 0) && !collectiblesHasNext())
 		: transfersCollectible
 		? SendError::None
 		: (args.amountNano <= 0

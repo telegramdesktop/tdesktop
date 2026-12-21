@@ -12,10 +12,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_address.h"
 
 namespace Wallet {
-namespace {
 
 // A row whose served gift names another TON DNS owner is older than the gift.
-[[nodiscard]] bool OtherNamedOwner(
+bool OtherNamedOwner(
 		const CollectibleRecord &record,
 		const Data::UniqueGift &gift) {
 	const auto served = record.gift ? record.gift->unique.get() : nullptr;
@@ -29,8 +28,6 @@ namespace {
 	const auto &name = served->ownerAddress;
 	return name.compare(gift.ownerAddress, Qt::CaseInsensitive) != 0;
 }
-
-} // namespace
 
 bool operator==(const CollectibleRecord &a, const CollectibleRecord &b) {
 	using Base = Gram::NftItem;

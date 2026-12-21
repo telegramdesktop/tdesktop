@@ -25,6 +25,8 @@ namespace Ui {
 
 class GenericBox;
 
+inline constexpr auto kCraftMoveFee = int64(10'000'000);
+
 struct OnchainBuyMemory final : base::has_weak_ptr {
 	bool withdrawalDisabled = false;
 };
@@ -71,5 +73,9 @@ void AddBuyWithGramsLink(
 	std::shared_ptr<Data::UniqueGift> gift,
 	not_null<PeerData*> to,
 	Fn<void()> bought);
+[[nodiscard]] StartOnchainCraftDeposit MakeWalletCraftDeposit(
+	std::shared_ptr<ChatHelpers::Show> show,
+	std::shared_ptr<Data::UniqueGift> gift,
+	QString address);
 
 } // namespace Ui

@@ -36,6 +36,10 @@ struct CollectibleRecord : Gram::NftItem {
 
 [[nodiscard]] bool OnOwnSale(const CollectibleRecord &record);
 
+[[nodiscard]] bool OtherNamedOwner(
+	const CollectibleRecord &record,
+	const Data::UniqueGift &gift);
+
 [[nodiscard]] const CollectibleRecord *FindListedGift(
 	const std::vector<CollectibleRecord> &list,
 	const Data::UniqueGift &gift);
