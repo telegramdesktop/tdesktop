@@ -3208,9 +3208,10 @@ void Message::paintText(
 			.cache = &appearing->lineCache,
 		});
 	}
+	const auto historyEntry = (Message::context() == Context::History)
+		&& data()->isHistoryEntry();
 	const auto useLayoutCache = !linePostprocess
-		&& (Message::context() == Context::History)
-		&& data()->isHistoryEntry()
+		&& historyEntry
 		&& (height() <= context.area.height());
 	if (!useLayoutCache) {
 		const_cast<Message*>(this)->unloadTextLayout();
@@ -3220,9 +3221,19 @@ void Message::paintText(
 	}
 
 	auto highlightRequest = context.computeHighlightCache();
+	const auto highlight = needRippleMask
+		? &rippleRequest
+		: (highlightRequest ? &*highlightRequest : nullptr);
+	const auto clipText = historyEntry
+		&& !highlight
+		&& (context.skipDrawingParts == PaintContext::SkipDrawingParts::None);
+	const auto margin = st::msgFont->height;
 	const auto textContext = Ui::Text::PaintContext{
 		.position = trect.topLeft(),
 		.availableWidth = std::max(textRealWidth(), trect.width()),
+		.clip = clipText
+			? context.clip.adjusted(0, -margin, 0, margin)
+			: QRect(),
 		.palette = &stm->textPalette,
 		.pre = stm->preCache.get(),
 		.blockquote = context.quoteCache(
@@ -3234,9 +3245,7 @@ void Message::paintText(
 		.pausedEmoji = context.paused || On(PowerSaving::kEmojiChat),
 		.pausedSpoiler = context.paused || On(PowerSaving::kChatSpoiler),
 		.selection = context.selection,
-		.highlight = needRippleMask
-			? &rippleRequest
-			: (highlightRequest ? &*highlightRequest : nullptr),
+		.highlight = highlight,
 		.useFullWidth = true,
 		.linePostprocess = linePostprocess ? &*linePostprocess : nullptr,
 		.repaintEmoji = text().hasCustomEmoji()
