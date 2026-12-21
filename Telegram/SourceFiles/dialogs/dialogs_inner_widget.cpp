@@ -2343,7 +2343,8 @@ void InnerWidget::mouseMoveEvent(QMouseEvent *e) {
 				&& canDragSelect()
 				&& !_selection->dragging()
 				&& _selection->contains(_pressed->history())
-				&& session().data().chatsFilters().has())
+				&& (session().data().chatsFilters().has()
+					|| _selection->canDragToField()))
 			: (horizontal || dy >= style::ConvertScale(thresholdY));
 		if (start && !_dragging && _pressed->history()) {
 			unfreezeShownList(true);
@@ -2387,7 +2388,7 @@ void InnerWidget::performDrag() {
 	}
 	const auto history = _pressed->history();
 	if (!history
-		|| !session().data().chatsFilters().has()
+		|| (!_selectionPress && !session().data().chatsFilters().has())
 		|| (_selectionPress && !_selection->contains(history))) {
 		_qdragging = false;
 		return;
@@ -2395,7 +2396,11 @@ void InnerWidget::performDrag() {
 
 	auto mimeData = std::make_unique<QMimeData>();
 	if (_selectionPress) {
-		_selection->prepareFolderDrag(mimeData.get());
+		_selection->prepareDrag(_shownList, mimeData.get());
+		if (mimeData->formats().isEmpty()) {
+			_qdragging = false;
+			return;
+		}
 	} else {
 		auto byteArray = [&] {
 			auto data = QByteArray();

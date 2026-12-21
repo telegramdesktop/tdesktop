@@ -48,7 +48,8 @@ public:
 	~Selection();
 
 	[[nodiscard]] int count() const { return int(_selected.size()); }
-	void prepareFolderDrag(not_null<QMimeData*> data);
+	[[nodiscard]] bool canDragToField() const;
+	void prepareDrag(not_null<IndexedList*> list, not_null<QMimeData*> data);
 	[[nodiscard]] bool active() const { return !_selected.empty(); }
 	[[nodiscard]] bool visible() const {
 		return active() || !_changing.empty();

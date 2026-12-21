@@ -41,6 +41,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 
+#include <QtCore/QMap>
+#include <QtCore/QMimeData>
+
 namespace Dialogs {
 
 void InnerWidget::forEachVisibleChat(Fn<void(History*)> callback) const {
@@ -137,13 +140,35 @@ bool Selection::contains(History *history) const {
 	return _selected.contains(history);
 }
 
-void Selection::prepareFolderDrag(not_null<QMimeData*> data) {
-	_folderDrag = PrepareSelectedChatsDrag(
-		_controller,
-		_inner->filterId(),
-		data,
-		{ _selected.begin(), _selected.end() },
-		crl::guard(_inner, [=] { clear(); }));
+bool Selection::canDragToField() const {
+	return ranges::all_of(_selected, [](History *history) {
+		return !history->peer->username().isEmpty();
+	});
+}
+
+void Selection::prepareDrag(
+		not_null<IndexedList*> list,
+		not_null<QMimeData*> data) {
+	if (_controller->session().data().chatsFilters().has()) {
+		_folderDrag = PrepareSelectedChatsDrag(
+			_controller,
+			_inner->filterId(),
+			data,
+			{ _selected.begin(), _selected.end() },
+			crl::guard(_inner, [=] { clear(); }));
+	}
+	auto names = QMap<int, QString>();
+	for (const auto history : _selected) {
+		const auto username = history->peer->username();
+		const auto row = list->getRow(history);
+		if (username.isEmpty() || !row) {
+			return;
+		}
+		names.insert(row->index(), '@' + username);
+	}
+	data->setData(
+		u"application/x-telegram-input-field"_q,
+		names.values().join(u'\n').toUtf8());
 }
 
 void Selection::updateDrag(
