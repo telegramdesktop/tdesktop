@@ -162,6 +162,7 @@ private:
 	[[nodiscard]] bool voiceSendRefused();
 
 	void stop(bool send);
+	void pauseFullRecord();
 	void stopRecording(StopType type, bool ttlBeforeHide = false);
 	void visibilityAnimate(bool show, Fn<void()> &&callback);
 

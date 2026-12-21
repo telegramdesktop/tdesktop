@@ -4659,7 +4659,7 @@ void HistoryWidget::updateControlsVisibility() {
 			_tabbedPanel->hide();
 		}
 		if (_voiceRecordBar) {
-			_voiceRecordBar->hideFast();
+			_voiceRecordBar->dismiss();
 		}
 		if (_inlineResults) {
 			_inlineResults->hide();
@@ -4858,7 +4858,7 @@ void HistoryWidget::updateControlsVisibility() {
 			_tabbedPanel->hide();
 		}
 		if (_voiceRecordBar) {
-			_voiceRecordBar->hideFast();
+			_voiceRecordBar->dismiss();
 		}
 		if (_composeSearch) {
 			_composeSearch->hideAnimated();

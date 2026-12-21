@@ -2761,6 +2761,9 @@ void VoiceRecordBar::init() {
 	};
 
 	_lock->setClickedCallback([=] {
+		if (_fullRecord) {
+			return;
+		}
 		if (isListenState()) {
 			if (_showAnimation.animating()
 				|| _listen->resumeCut().pending()
@@ -3206,9 +3209,7 @@ void VoiceRecordBar::startRecording(
 			) | rpl::on_next_error([=](const Update &update) {
 				recordUpdated(update.level, update.samples);
 				if (update.finished) {
-					_fullRecord = true;
-					stopRecording(StopType::Listen);
-					_lockShowing = false;
+					pauseFullRecord();
 				}
 			}, [=](Error error) {
 				stop(false);
@@ -3275,7 +3276,8 @@ void VoiceRecordBar::startRecording(
 		return (e->type() == QEvent::MouseMove
 			|| e->type() == QEvent::MouseButtonRelease)
 			&& isTypeRecord()
-			&& !_lock->isLocked();
+			&& !_lock->isLocked()
+			&& !_fullRecord;
 	}) | rpl::on_next([=](not_null<QEvent*> e) {
 		const auto type = e->type();
 		if (type == QEvent::MouseMove) {
@@ -3389,8 +3391,16 @@ void VoiceRecordBar::recordUpdated(quint16 level, int samples) {
 	const auto resumedSamples = std::max(0, samples - _resumeRawSamples);
 	const auto totalSamples = _resumePrefixSamples + resumedSamples;
 	_recordingSamples = totalSamples;
-	if (totalSamples < 0 || totalSamples >= kMaxSamples) {
-		stop(totalSamples > 0 && _inField.current());
+	if (totalSamples < 0) {
+		stop(false);
+	} else if (totalSamples >= kMaxSamples
+		&& !_fullRecord
+		&& !_showAnimation.animating()) {
+		if (_lock->isLocked()) {
+			pauseFullRecord();
+		} else {
+			stop(_inField.current());
+		}
 	}
 	Core::App().updateNonIdle();
 	update(_durationRect);
@@ -3405,16 +3415,13 @@ void VoiceRecordBar::stop(bool send) {
 		|| (send && (*_deleted || _roundPauseRequested))) {
 		return;
 	}
-	const auto refused = send && voiceSendRefused();
-	if (refused && !_lock->isLocked()) {
-		stop(false);
+	if (send && voiceSendRefused()) {
+		if (!_lock->isLocked() && !_fullRecord) {
+			stop(false);
+		}
 		return;
-	} else if (refused && _recordingSamples < kMaxSamples) {
-		return;
-	} else if (send && (refused || _pauseInsteadSend)) {
-		_fullRecord = true;
-		stopRecording(StopType::Listen);
-		_lockShowing = false;
+	} else if (send && _pauseInsteadSend) {
+		pauseFullRecord();
 		return;
 	}
 	const auto ttlBeforeHide = peekTTLState();
@@ -3428,6 +3435,12 @@ void VoiceRecordBar::stop(bool send) {
 		hide();
 	};
 	visibilityAnimate(false, std::move(disappearanceCallback));
+}
+
+void VoiceRecordBar::pauseFullRecord() {
+	_fullRecord = true;
+	stopRecording(StopType::Listen);
+	_lockShowing = false;
 }
 
 void VoiceRecordBar::finish() {
@@ -3582,7 +3595,10 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 			const auto deleted = _deleted;
 			recorder->pause([=](Ui::RoundVideoResult data) {
 				crl::on_main(weak, [=, data = std::move(data)]() mutable {
-					if (!guard || *deleted) {
+					if (!guard
+						|| *deleted
+						|| isHidden()
+						|| _videoRecorder.get() != recorder) {
 						return;
 					} else if (data.content.isEmpty()) {
 						stop(false);
