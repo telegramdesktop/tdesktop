@@ -41,6 +41,21 @@ constexpr auto kMaxThumbDecodeSide = 320;
 constexpr auto kMaxThumbDecodeArea
 	= 4 * kMaxThumbDecodeSide * kMaxThumbDecodeSide;
 
+constexpr auto kMaxCardFieldBytes = 4 * kMaxMediaCaptionLength;
+
+[[nodiscard]] MTPstring CardText(const MTPstring &value) {
+	const auto prefix = value.v.left(kMaxCardFieldBytes);
+	return MTP_string(BoundedMediaCaption(qs(prefix)));
+}
+
+[[nodiscard]] MTPstring WholeCardField(const MTPstring &value) {
+	if (value.v.size() > kMaxCardFieldBytes
+		|| qs(value).size() > kMaxMediaCaptionLength) {
+		return MTP_string();
+	}
+	return value;
+}
+
 void WipeUnsharedImagePixels(QImage &image) {
 	if (image.isNull() || !image.isDetached()) {
 		return;
@@ -306,9 +321,9 @@ std::optional<MaterializedMedia> MaterializeMedia(
 		const auto &data = media->c_decryptedMessageMediaContact();
 		return MaterializedMedia{
 			.location = MTP_messageMediaContact(
-				data.vphone_number(),
-				data.vfirst_name(),
-				data.vlast_name(),
+				WholeCardField(data.vphone_number()),
+				CardText(data.vfirst_name()),
+				CardText(data.vlast_name()),
 				MTP_string(),
 				MTP_long(0)),
 		};
@@ -335,10 +350,10 @@ std::optional<MaterializedMedia> MaterializeMedia(
 		return MaterializedMedia{
 			.location = MTP_messageMediaVenue(
 				point->toMTP(),
-				data.vtitle(),
-				data.vaddress(),
-				data.vprovider(),
-				data.vvenue_id(),
+				CardText(data.vtitle()),
+				CardText(data.vaddress()),
+				WholeCardField(data.vprovider()),
+				WholeCardField(data.vvenue_id()),
 				MTP_string()),
 		};
 	}
