@@ -132,7 +132,9 @@ public:
 		Fn<void(not_null<SecretChatData*>)> done,
 		Fn<void(const QString &)> fail);
 	Task<> discard(not_null<SecretChatData*> peer, bool deleteHistory);
-	Task<> reportSpam(not_null<SecretChatData*> peer);
+	mtpRequestId reportSpam(
+		not_null<SecretChatData*> peer,
+		Fn<void(bool)> done);
 	Task<bool> deleteChat(
 		not_null<SecretChatData*> peer,
 		bool revokeHistory);

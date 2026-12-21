@@ -9942,7 +9942,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_secret_chat_key_link" = "Learn more at telegram.org";
 "lng_secret_chat_delete_button" = "Delete Chat";
 "lng_secret_chat_delete_sure" = "Are you sure you want to delete this secret chat?";
-"lng_secret_chat_report_sure" = "Are you sure you want to report this secret chat for spam?";
+"lng_secret_chat_report_sure" = "Report this secret chat for spam and delete it from your chat list?";
+"lng_secret_chat_report_failed" = "Could not report this secret chat. Please try again later.";
 "lng_secret_chat_about_header" = "Secret chats:";
 "lng_secret_chat_about1" = "Use end-to-end encryption";
 "lng_secret_chat_about2" = "Leave no trace on our servers";

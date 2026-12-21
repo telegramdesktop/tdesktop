@@ -135,25 +135,29 @@ Task<> Instance::retireTombstone(int32 rawId, mtpRequestId request) {
 	}
 }
 
-Task<> Instance::reportSpam(not_null<SecretChatData*> peer) {
+mtpRequestId Instance::reportSpam(
+		not_null<SecretChatData*> peer,
+		Fn<void(bool)> done) {
 	const auto chat = chatByRawId(peer->rawId());
-	if (!chat) {
-		co_return;
+	if (!chat || !chat->state().accessHash) {
+		done(false);
+		return 0;
 	}
-	const auto rawId = chat->rawId();
-	const auto accessHash = chat->state().accessHash;
-	if (accessHash) {
-		_session->api().request(MTPmessages_ReportEncryptedSpam(
-			MTP_inputEncryptedChat(
-				MTP_int(rawId),
-				MTP_long(accessHash))
-		)).fail([=](const MTP::Error &error) {
-			LOG(("SecretChats Error: reportEncryptedSpam for %1 failed: %2."
-				).arg(rawId)
-				.arg(error.type()));
-		}).send();
-	}
-	co_await deleteChat(peer, false);
+	return _session->api().request(MTPmessages_ReportEncryptedSpam(
+		MTP_inputEncryptedChat(
+			MTP_int(chat->rawId()),
+			MTP_long(chat->state().accessHash))
+	)).done([=](const MTPBool &result) {
+		const auto reported = mtpIsTrue(result);
+		if (reported) {
+			postUserAction([=]() -> Task<> {
+				co_await deleteChat(peer, false);
+			});
+		}
+		done(reported);
+	}).fail([=](const MTP::Error &) {
+		done(false);
+	}).send();
 }
 
 void ShowReportSecretChatBox(
@@ -162,17 +166,18 @@ void ShowReportSecretChatBox(
 	const auto weak = base::make_weak(controller);
 	const auto confirmed = [=](Fn<void()> close) {
 		close();
-		if (const auto strong = weak.get()) {
-			strong->showToast(tr::lng_report_spam_done(tr::now));
-		}
 		crl::on_main(&peer->session(), [=] {
-			if (const auto strong = weak.get()) {
-				if (strong->activeChatCurrent().peer() == peer) {
-					strong->showBackFromStack();
+			auto &chats = peer->session().secretChats();
+			chats.reportSpam(peer, [=](bool reported) {
+				if (const auto strong = weak.get()) {
+					strong->showToast(reported
+						? tr::lng_report_spam_done(tr::now)
+						: tr::lng_secret_chat_report_failed(tr::now));
+					if (reported
+						&& strong->activeChatCurrent().peer() == peer) {
+						strong->showBackFromStack();
+					}
 				}
-			}
-			peer->session().secretChats().postUserAction([=] {
-				return peer->session().secretChats().reportSpam(peer);
 			});
 		});
 	};
