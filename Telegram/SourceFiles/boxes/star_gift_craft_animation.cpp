@@ -466,7 +466,7 @@ void FailureAnimationCheck(
 	}
 	const auto elapsed = (now - state->animationStartTime);
 	const auto left = (state->animationDuration * Slowing()) - elapsed;
-	if (left <= 0 || left > kFailureFadeDuration * Slowing()) {
+	if (left > kFailureFadeDuration * Slowing()) {
 		return;
 	}
 	animation->started = true;
@@ -485,7 +485,7 @@ void FailureAnimationCheck(
 			cover.shown = true;
 			cover.shownAnimation.start([=] {
 				canvas->update();
-			}, 0., 1., left);
+			}, 0., 1., std::max(left / Slowing(), crl::time(1)));
 			break;
 		}
 	}
@@ -1887,9 +1887,6 @@ void StartCraftAnimation(
 			const auto elapsed = now - state->animationStartTime;
 			if (elapsed >= state->animationDuration * Slowing()) {
 				state->currentPhaseFinished = true;
-				if (state->failureShown.current()) {
-					return false;
-				}
 				if (success) {
 					const auto wasContent = box->height();
 					const auto wasTotal = box->parentWidget()->height();
@@ -1929,6 +1926,9 @@ void StartCraftAnimation(
 					raw->show();
 				}
 			}
+		}
+		if (state->currentPhaseFinished && state->failureShown.current()) {
+			return false;
 		}
 		if (success && success->finished) {
 			state->continuousAnimation.stop();
