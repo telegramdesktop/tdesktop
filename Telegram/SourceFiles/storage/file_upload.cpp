@@ -127,6 +127,7 @@ struct Uploader::Request {
 	crl::time sent = 0;
 	QByteArray bytes;
 	int queued = 0;
+	int partIndex = -1;
 	uchar dcIndex = 0;
 	bool docPart = false;
 	bool nonPremiumDelayed = false;
@@ -153,6 +154,22 @@ Uploader::Entry::Entry(
 		|| file->type == SendMediaType::Audio
 		|| file->type == SendMediaType::Round) {
 		setDocSize(file->filesize);
+		if (file->secretUpload) {
+			docPartsSent = ushort(
+				file->secretUpload->resumedParts(docPartSize, docPartsCount));
+			docSentSize = std::min(
+				docSize,
+				int64(docPartsSent) * docPartSize);
+		}
+	} else if (file->type == SendMediaType::Photo
+		&& file->secretUpload
+		&& !parts->empty()) {
+		partsSent = ushort(file->secretUpload->resumedParts(
+			int(parts->front().size()),
+			int(parts->size())));
+		sentSize = std::min(
+			file->partssize,
+			int64(partsSent) * parts->front().size());
 	}
 }
 
@@ -435,6 +452,16 @@ void Uploader::upload(
 		}
 	}
 	_queue.push_back({ itemId, file });
+	if (const auto &entry = _queue.back(); secret && file->secretUpload) {
+		if (entry.sentSize > 0) {
+			session().data().secretPhoto(file->id)->uploadingData->offset
+				= entry.sentSize;
+		} else if (entry.docSentSize > 0) {
+			const auto document = session().data().secretDocument(file->id);
+			auto &state = *document->uploadingData;
+			state.offset = std::min(state.size, entry.docSentSize);
+		}
+	}
 	if (preparing) {
 		_queue.back().preparing = true;
 		startTranscode(itemId);
@@ -630,10 +657,17 @@ void Uploader::finishTranscode(
 }
 
 void Uploader::failed(FullMsgId itemId) {
+	_pausedItems.remove(itemId);
+	if (_pausedId == itemId) {
+		_pausedId = FullMsgId();
+	}
 	const auto i = ranges::find(_queue, itemId, &Entry::itemId);
 	if (i != end(_queue)) {
 		if (i->cancelPreparing) {
 			i->cancelPreparing->store(true);
+		}
+		if (i->file && i->file->secretUpload) {
+			i->file->secretUpload->clearResume();
 		}
 		const auto entry = std::move(*i);
 		_queue.erase(i);
@@ -776,7 +810,9 @@ std::optional<uchar> Uploader::chooseDcIndexForNextRequest(
 
 Uploader::Entry *Uploader::chooseEntryForNextRequest() {
 	for (auto i = begin(_queue); i != end(_queue); ++i) {
-		if (i->preparing || i->readingPart) {
+		if (i->preparing
+			|| i->readingPart
+			|| _pausedItems.contains(i->itemId)) {
 			continue;
 		}
 		if (i->file->secretUpload
@@ -870,6 +906,7 @@ auto Uploader::sendDocPart(not_null<Entry*> entry, uchar dcIndex)
 		sendPreparedRequest(std::move(request), {
 			.itemId = itemId,
 			.bytes = partBytes,
+			.partIndex = int(part),
 			.dcIndex = dcIndex,
 			.docPart = true,
 		});
@@ -910,6 +947,7 @@ auto Uploader::sendSlicedPart(not_null<Entry*> entry, uchar dcIndex)
 	), {
 		.itemId = itemId,
 		.bytes = partBytes,
+		.partIndex = int(index),
 		.dcIndex = dcIndex,
 	});
 	return SendResult::Success;
@@ -922,8 +960,9 @@ void Uploader::maybeSend() {
 			_stopSessionsTimer.callOnce(kKillSessionTimeout);
 		}
 		_pausedId = FullMsgId();
+		_pausedItems.clear();
 		return;
-	} else if (_pausedId) {
+	} else if (_pausedId && !peerIsSecretChat(_pausedId.peer)) {
 		return;
 	} else if (stopping) {
 		_stopSessionsTimer.cancel();
@@ -969,15 +1008,40 @@ void Uploader::cancelAll() {
 		failed(_queue.front().itemId);
 	}
 	clear();
+	_pausedItems.clear();
 	unpause();
 }
 
 void Uploader::pause(FullMsgId itemId) {
 	_pausedId = itemId;
+	if (peerIsSecretChat(itemId.peer)) {
+		_pausedItems.emplace(itemId);
+		const auto i = ranges::find(_queue, itemId, &Entry::itemId);
+		if (i != end(_queue) && i->file->secretUpload) {
+			i->file->secretUpload->flushResume();
+		}
+	}
+}
+
+void Uploader::unpause(FullMsgId itemId) {
+	const auto removed = _pausedItems.remove(itemId);
+	if (_pausedId == itemId) {
+		_pausedId = FullMsgId();
+	}
+	if (removed || !_pausedId) {
+		maybeSend();
+	}
+}
+
+bool Uploader::isPaused(FullMsgId itemId) const {
+	return _pausedItems.contains(itemId) || (_pausedId == itemId);
 }
 
 void Uploader::unpause() {
-	_pausedId = FullMsgId();
+	if (_pausedId) {
+		_pausedItems.remove(_pausedId);
+		_pausedId = FullMsgId();
+	}
 	maybeSend();
 }
 
@@ -1010,6 +1074,7 @@ void Uploader::clear() {
 	}
 	_transcodeQueue.list.clear();
 	_archiveQueue.list.clear();
+	_pausedItems.clear();
 	_queue.clear();
 	cancelAllRequests();
 	stopSessions();
@@ -1090,6 +1155,18 @@ void Uploader::partLoaded(const MTPBool &result, mtpRequestId requestId) {
 	} else {
 		--entry.partsWaiting;
 		entry.sentSize += bytes;
+	}
+	if (entry.file->secretUpload && request.partIndex >= 0) {
+		const auto partSize = request.docPart
+			? entry.docPartSize
+			: (entry.parts->empty() ? 0 : int(entry.parts->front().size()));
+		const auto totalParts = request.docPart
+			? int(entry.docPartsCount)
+			: int(entry.parts->size());
+		entry.file->secretUpload->recordPartAcknowledged(
+			request.partIndex,
+			partSize,
+			totalParts);
 	}
 
 	if (entry.file->type == SendMediaType::Photo) {
@@ -1180,6 +1257,13 @@ void Uploader::finishFront() {
 
 	auto entry = std::move(_queue.front());
 	_queue.erase(_queue.begin());
+	_pausedItems.remove(entry.itemId);
+	if (_pausedId == entry.itemId) {
+		_pausedId = FullMsgId();
+	}
+	if (entry.file && entry.file->secretUpload) {
+		entry.file->secretUpload->clearResume();
+	}
 
 	const auto options = entry.file
 		? entry.file->to.options

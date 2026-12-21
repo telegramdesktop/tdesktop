@@ -2,6 +2,7 @@
 
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_task.h"
+#include "secret_chats/secret_chats_upload_resume.h"
 
 #include <crl/crl_object_on_queue.h>
 #include <atomic>
@@ -24,7 +25,15 @@ public:
 
 	[[nodiscard]] SecretChats::Task<SecretChats::FileSecret> prepare(
 		SecretChatQueue &queue,
-		FilePrepareResult &file);
+		FilePrepareResult &file,
+		SecretChats::UploadResumeContext resume = {});
+	[[nodiscard]] int resumedParts(int partSize, int totalParts) const;
+	void recordPartAcknowledged(
+		int partIndex,
+		int partSize,
+		int totalParts);
+	void flushResume();
+	void clearResume();
 	void cancel() {
 		_cancelled->store(true);
 	}
@@ -40,10 +49,20 @@ public:
 
 private:
 	class Worker;
+	struct ResumeState;
+	void persistResume();
+
 	FnMut<void()> _released;
 	QByteArray _playback;
 	const std::shared_ptr<std::atomic<bool>> _cancelled;
 	crl::object_on_queue<Worker> _worker;
+	std::unique_ptr<ResumeState> _resume;
+	SecretChats::UploadPartTracker _partTracker;
+	int _resumedParts = 0;
+	int _resumedPartSize = 0;
+	int _lastPersistedParts = 0;
+	bool _resumeDirty = false;
+	bool _resumeCleared = false;
 
 };
 

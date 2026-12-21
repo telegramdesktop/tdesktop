@@ -10,6 +10,7 @@
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_media.h"
 #include "secret_chats/secret_chats_send_retry.h"
+#include "secret_chats/secret_chats_upload_resume.h"
 #include "storage/file_upload.h"
 #include "storage/file_upload_prepare.h"
 #include "storage/file_upload_secret.h"
@@ -17,6 +18,8 @@
 #include "storage/storage_account.h"
 #include "ui/text/text_utilities.h"
 #include "ui/item_text_options.h"
+
+#include <QtCore/QFileInfo>
 
 namespace SecretChats {
 struct UploadKey {
@@ -242,9 +245,30 @@ void Instance::postFile(
 				resume();
 			}
 		};
+		auto resume = UploadResumeContext();
+		if (!file->filepath.isEmpty() && !file->temporaryPath) {
+			const auto info = QFileInfo(file->filepath);
+			if (info.exists()
+				&& info.isFile()
+				&& !info.isSymLink()
+				&& info.size() > 0) {
+				resume.cachePath = _session->local().secretChatMediaCachePath(
+					weak->id());
+				resume.cacheKey = _session->local().secretChatMediaCacheKey(
+					weak->id());
+				resume.sourcePath = info.absoluteFilePath();
+				resume.sourceSize = info.size();
+				resume.sourceMtimeMs = info.lastModified()
+					.toMSecsSinceEpoch();
+				resume.mediaType = int32(file->type);
+			}
+		}
 		const auto source = std::make_shared<Storage::SecretFileUpload>(wake);
 		const auto key = std::make_shared<UploadKey>();
-		key->secret = co_await source->prepare(files, *file);
+		key->secret = co_await source->prepare(
+			files,
+			*file,
+			std::move(resume));
 		if (!valid()) {
 			co_return;
 		} else if (!key->secret.valid()) {

@@ -10,6 +10,7 @@
 #include "storage/storage_secret_chat_context.h"
 #include "ui/chat/attach/attach_prepare.h"
 
+#include <QtCore/QCryptographicHash>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
 #include <QtCore/QThread>
@@ -26,6 +27,44 @@ const auto kPrefix = u"tdesktop_secret_send_"_q;
 const auto kLockSuffix = u".lock"_q;
 constexpr auto kPlaybackThumbSide = 320;
 constexpr auto kBlockSize = int64(256 * 1024);
+constexpr auto kPersistStepBytes = int64(512 * 1024);
+
+void UpdatePreparedFileId(FilePrepareResult &file, uint64 id) {
+	file.id = id;
+	if (file.photo.type() == mtpc_photo) {
+		const auto &data = file.photo.c_photo();
+		file.photo = MTP_photo(
+			MTP_flags(data.vflags().v),
+			MTP_long(id),
+			data.vaccess_hash(),
+			data.vfile_reference(),
+			data.vdate(),
+			data.vsizes(),
+			data.vvideo_sizes()
+				? *data.vvideo_sizes()
+				: MTPVector<MTPVideoSize>(),
+			data.vdc_id());
+	}
+	if (file.document.type() == mtpc_document) {
+		const auto &data = file.document.c_document();
+		file.document = MTP_document(
+			MTP_flags(data.vflags().v),
+			MTP_long(id),
+			data.vaccess_hash(),
+			data.vfile_reference(),
+			data.vdate(),
+			data.vmime_type(),
+			data.vsize(),
+			data.vthumbs()
+				? *data.vthumbs()
+				: MTPVector<MTPPhotoSize>(),
+			data.vvideo_thumbs()
+				? *data.vvideo_thumbs()
+				: MTPVector<MTPVideoSize>(),
+			data.vdc_id(),
+			data.vattributes());
+	}
+}
 
 struct TemporaryFile {
 	QString path;
@@ -101,6 +140,7 @@ struct Source {
 	bool photo = false;
 	bool playback = false;
 	bool needsThumb = false;
+	SecretChats::UploadResumeContext resume;
 
 	~Source() {
 		if (content.isDetached()) {
@@ -121,12 +161,18 @@ struct Encrypted {
 	QByteArray content;
 	std::vector<QByteArray> parts;
 	QByteArray md5;
+	QByteArray sourceSha256;
 	int64 size = 0;
+	uint64 resumedFileId = 0;
+	int32 resumedPartSize = 0;
+	int32 resumedParts = 0;
+	bool resumed = false;
 
 	~Encrypted() {
 		WipeAndClear(playback);
 		WipeAndClear(secret.key);
 		WipeAndClear(secret.iv);
+		WipeAndClear(sourceSha256);
 	}
 };
 
@@ -147,7 +193,8 @@ private:
 		QFile &disk,
 		const QByteArray &content,
 		const FileSecret &secret,
-		const std::atomic<bool> &cancelled);
+		const std::atomic<bool> &cancelled,
+		QByteArray *sourceSha256 = nullptr);
 	std::shared_ptr<TemporaryFile> _temporary;
 	std::unique_ptr<QFile> _encrypted;
 	QString _lockPath;
@@ -201,7 +248,20 @@ auto SecretFileUpload::Worker::prepare(
 		return nullptr;
 	}
 	auto result = std::make_unique<Encrypted>();
-	result->secret = SecretChats::GenerateFileSecret(size);
+	auto checkpoint = std::optional<SecretChats::UploadResumeCheckpoint>();
+	if (input->resume.valid()) {
+		SecretChats::SweepExpiredUploadResumeCheckpoints(
+			input->resume.cachePath);
+		checkpoint = SecretChats::LoadUploadResumeCheckpoint(input->resume);
+		if (checkpoint && checkpoint->plaintextSize != size) {
+			SecretChats::RemoveUploadResumeCheckpoint(
+				input->resume.cachePath,
+				input->resume.cacheKey,
+				input->resume.sourcePath,
+				input->resume.mediaType);
+			checkpoint.reset();
+		}
+	}
 	if (input->needsThumb) {
 		auto info = ::Media::Clip::PrepareForSending(input->path, content);
 		using Video = Ui::PreparedFileInformation::Video;
@@ -218,9 +278,48 @@ auto SecretFileUpload::Worker::prepare(
 		}
 	}
 	if (!input->photo && size > kMaxFileInMemory) {
-		if (!spool(disk, content, result->secret, *cancelled)) {
+		auto sha256 = QByteArray();
+		const auto wantHash = input->resume.valid();
+		if (checkpoint) {
+			if (!spool(
+					disk,
+					content,
+					checkpoint->secret,
+					*cancelled,
+					&sha256)) {
+				return nullptr;
+			}
+			if (sha256 == checkpoint->sourceSha256) {
+				result->secret = checkpoint->secret;
+				result->resumed = true;
+				result->resumedFileId = checkpoint->fileId;
+				result->resumedPartSize = checkpoint->partSize;
+				result->resumedParts = checkpoint->sentParts;
+				result->sourceSha256 = std::move(sha256);
+				result->size = _encrypted->size();
+				return result;
+			}
+			close();
+			SecretChats::RemoveUploadResumeCheckpoint(
+				input->resume.cachePath,
+				input->resume.cacheKey,
+				input->resume.sourcePath,
+				input->resume.mediaType);
+			checkpoint.reset();
+			if (disk.isOpen() && !disk.seek(0)) {
+				return nullptr;
+			}
+		}
+		result->secret = SecretChats::GenerateFileSecret(size);
+		if (!spool(
+				disk,
+				content,
+				result->secret,
+				*cancelled,
+				wantHash ? &sha256 : nullptr)) {
 			return nullptr;
 		}
+		result->sourceSha256 = std::move(sha256);
 		result->size = _encrypted->size();
 		return result;
 	}
@@ -234,6 +333,27 @@ auto SecretFileUpload::Worker::prepare(
 	}
 	if (cancelled->load()) {
 		return nullptr;
+	}
+	if (input->resume.valid()) {
+		result->sourceSha256 = QCryptographicHash::hash(
+			content,
+			QCryptographicHash::Sha256);
+	}
+	if (checkpoint && result->sourceSha256 == checkpoint->sourceSha256) {
+		result->secret = checkpoint->secret;
+		result->resumed = true;
+		result->resumedFileId = checkpoint->fileId;
+		result->resumedPartSize = checkpoint->partSize;
+		result->resumedParts = checkpoint->sentParts;
+	} else {
+		if (checkpoint) {
+			SecretChats::RemoveUploadResumeCheckpoint(
+				input->resume.cachePath,
+				input->resume.cacheKey,
+				input->resume.sourcePath,
+				input->resume.mediaType);
+		}
+		result->secret = SecretChats::GenerateFileSecret(size);
 	}
 	if (input->playback) {
 		result->playback = content;
@@ -285,13 +405,17 @@ bool SecretFileUpload::Worker::spool(
 		QFile &disk,
 		const QByteArray &content,
 		const FileSecret &secret,
-		const std::atomic<bool> &cancelled) {
+		const std::atomic<bool> &cancelled,
+		QByteArray *sourceSha256) {
 	_temporary = ReserveFile(&_encrypted);
 	if (!_temporary) {
 		return false;
 	}
 	_lockPath = _temporary->path + kLockSuffix;
 	auto crypt = SecretChats::FileEncryptor(secret);
+	auto hasher = sourceSha256
+		? std::make_unique<QCryptographicHash>(QCryptographicHash::Sha256)
+		: nullptr;
 	const auto size = secret.size;
 	const auto modified = disk.isOpen()
 		? QFileInfo(disk).lastModified()
@@ -308,19 +432,38 @@ bool SecretFileUpload::Worker::spool(
 		if (block.size() != length) {
 			return false;
 		}
+		if (hasher) {
+			hasher->addData(block);
+		}
 		const auto encrypted = crypt.finish(bytes::make_span(block));
 		if (_encrypted->write(encrypted) != encrypted.size()) {
 			return false;
 		}
 	}
 	_size = (size + 15) & ~int64(15);
-	return (!disk.isOpen()
+	const auto ok = (!disk.isOpen()
 		|| (disk.error() == QFileDevice::NoError
 			&& disk.size() == size
 			&& modified == QFileInfo(disk).lastModified()))
 		&& _encrypted->flush()
 		&& _encrypted->size() == _size;
+	if (ok && hasher && sourceSha256) {
+		*sourceSha256 = hasher->result();
+	}
+	return ok;
 }
+
+struct SecretFileUpload::ResumeState {
+	QString cachePath;
+	QByteArray cacheKey;
+	SecretChats::UploadResumeCheckpoint checkpoint;
+
+	~ResumeState() {
+		if (cacheKey.isDetached()) {
+			WipeAndClear(cacheKey);
+		}
+	}
+};
 
 SecretFileUpload::SecretFileUpload(FnMut<void()> released)
 : _released(std::move(released))
@@ -340,12 +483,27 @@ SecretFileUpload::~SecretFileUpload() {
 		crl::on_main(std::move(_released));
 	}
 	WipeAndClear(_playback);
+	auto pendingFlush = (_resumeDirty
+		&& _resume
+		&& !_resumeCleared
+		&& !cancelled())
+		? std::move(_resume)
+		: nullptr;
+	_resume.reset();
 	_cancelled->store(true);
 	if (!QThread::isMainThread()) {
 		return;
 	}
-	_worker.with([release = SecretChatContext::HoldExit()](
-			Worker &worker) mutable {
+	_worker.with([
+		release = SecretChatContext::HoldExit(),
+		flush = std::move(pendingFlush)
+	](Worker &worker) mutable {
+		if (flush) {
+			SecretChats::SaveUploadResumeCheckpoint(
+				flush->cachePath,
+				flush->cacheKey,
+				flush->checkpoint);
+		}
 		worker.close();
 		crl::on_main(std::move(release));
 	});
@@ -410,13 +568,15 @@ void SecretFileUpload::CleanStale() {
 
 Task<FileSecret> SecretFileUpload::prepare(
 		SecretChatQueue &queue,
-		FilePrepareResult &file) {
+		FilePrepareResult &file,
+		SecretChats::UploadResumeContext resume) {
 	auto input = std::make_unique<Source>();
 	input->path = file.filepath;
 	input->content = file.content;
 	input->parts = file.fileparts;
 	input->photo = file.type == SendMediaType::Photo;
 	input->size = file.filesize;
+	input->resume = resume;
 	if (file.document.type() == mtpc_document) {
 		const auto &data = file.document.c_document();
 		input->playback = ranges::any_of(
@@ -435,6 +595,32 @@ Task<FileSecret> SecretFileUpload::prepare(
 		_cancelled);
 	if (!sealed) {
 		co_return {};
+	}
+	if (sealed->resumed) {
+		UpdatePreparedFileId(file, sealed->resumedFileId);
+		_resumedParts = sealed->resumedParts;
+		_resumedPartSize = sealed->resumedPartSize;
+		_lastPersistedParts = sealed->resumedParts;
+		_partTracker = SecretChats::UploadPartTracker(sealed->resumedParts);
+	}
+	if (resume.valid() && sealed->sourceSha256.size() == 32) {
+		auto state = std::make_unique<ResumeState>();
+		state->cachePath = std::move(resume.cachePath);
+		state->cacheKey = std::move(resume.cacheKey);
+		auto &checkpoint = state->checkpoint;
+		checkpoint.fileId = file.id;
+		checkpoint.plaintextSize = sealed->secret.size;
+		checkpoint.encryptedSize = sealed->size;
+		checkpoint.partSize = _resumedPartSize;
+		checkpoint.sentParts = _resumedParts;
+		checkpoint.fingerprint = SecretChats::FileFingerprint(sealed->secret);
+		checkpoint.mediaType = resume.mediaType;
+		checkpoint.sourceSize = resume.sourceSize;
+		checkpoint.sourceMtimeMs = resume.sourceMtimeMs;
+		checkpoint.sourcePath = std::move(resume.sourcePath);
+		checkpoint.sourceSha256 = std::move(sealed->sourceSha256);
+		checkpoint.secret = sealed->secret;
+		_resume = std::move(state);
 	}
 	file.filepath.clear();
 	file.temporaryPath.reset();
@@ -464,6 +650,81 @@ Task<FileSecret> SecretFileUpload::prepare(
 	file.thumbparts.clear();
 	file.thumbmd5.clear();
 	co_return std::move(sealed->secret);
+}
+
+int SecretFileUpload::resumedParts(int partSize, int totalParts) const {
+	return (_resumedParts > 0
+		&& partSize > 0
+		&& _resumedPartSize == partSize
+		&& _resumedParts < totalParts)
+		? _resumedParts
+		: 0;
+}
+
+void SecretFileUpload::recordPartAcknowledged(
+		int partIndex,
+		int partSize,
+		int totalParts) {
+	if (!_partTracker.markAcknowledged(partIndex)
+		|| !_resume
+		|| _resumeCleared
+		|| partSize <= 0) {
+		return;
+	}
+	const auto acknowledged = _partTracker.acknowledgedParts();
+	if (acknowledged <= 0 || acknowledged >= totalParts) {
+		return;
+	}
+	_resume->checkpoint.partSize = partSize;
+	_resume->checkpoint.sentParts = acknowledged;
+	_resumeDirty = true;
+	const auto deltaBytes = int64(acknowledged - _lastPersistedParts)
+		* partSize;
+	if (acknowledged == 1 || deltaBytes >= kPersistStepBytes) {
+		persistResume();
+	}
+}
+
+void SecretFileUpload::flushResume() {
+	if (_resumeDirty && _resume && !_resumeCleared) {
+		persistResume();
+	}
+}
+
+void SecretFileUpload::persistResume() {
+	if (!_resume || _resumeCleared || !_resume->checkpoint.valid()) {
+		return;
+	}
+	_resumeDirty = false;
+	_lastPersistedParts = _resume->checkpoint.sentParts;
+	auto snapshot = std::make_shared<ResumeState>();
+	snapshot->cachePath = _resume->cachePath;
+	snapshot->cacheKey = _resume->cacheKey;
+	snapshot->checkpoint = _resume->checkpoint;
+	_worker.with([snapshot = std::move(snapshot)](Worker &) mutable {
+		SecretChats::SaveUploadResumeCheckpoint(
+			snapshot->cachePath,
+			snapshot->cacheKey,
+			snapshot->checkpoint);
+	});
+}
+
+void SecretFileUpload::clearResume() {
+	_resumeCleared = true;
+	_resumeDirty = false;
+	if (auto state = base::take(_resume)) {
+		_worker.with([
+			release = SecretChatContext::HoldExit(),
+			state = std::move(state)
+		](Worker &) mutable {
+			SecretChats::RemoveUploadResumeCheckpoint(
+				state->cachePath,
+				state->cacheKey,
+				state->checkpoint.sourcePath,
+				state->checkpoint.mediaType);
+			crl::on_main(std::move(release));
+		});
+	}
 }
 
 void SecretFileUpload::readPart(

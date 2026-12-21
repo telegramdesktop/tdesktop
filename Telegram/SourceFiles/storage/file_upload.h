@@ -67,6 +67,8 @@ public:
 		const std::shared_ptr<FilePrepareResult> &file);
 
 	void pause(FullMsgId itemId);
+	void unpause(FullMsgId itemId);
+	[[nodiscard]] bool isPaused(FullMsgId itemId) const;
 	void cancel(FullMsgId itemId);
 	void cancelAll();
 
@@ -206,6 +208,7 @@ private:
 	base::flat_map<FullMsgId, UploadedMedia> _videoWaitingCover;
 
 	FullMsgId _pausedId;
+	base::flat_set<FullMsgId> _pausedItems;
 	base::Timer _nextTimer, _stopSessionsTimer;
 
 	rpl::event_stream<UploadedMedia> _photoReady;
