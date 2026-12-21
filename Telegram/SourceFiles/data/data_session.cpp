@@ -4250,6 +4250,9 @@ void Session::documentConvert(
 			documentApplyFields(i->second.get(), data);
 		}
 	}
+	if (original->isGifv() && data.type() == mtpc_document) {
+		original->type = FileDocument;
+	}
 	documentApplyFields(original, data);
 	if (idChanged) {
 		cache().moveIfEmpty(oldCacheKey, original->cacheKey());
