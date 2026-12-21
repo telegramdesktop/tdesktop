@@ -11,31 +11,32 @@ namespace {
 
 constexpr auto kMaxPendingBytes = 1024 * 1024;
 
-[[nodiscard]] QByteArray SerializeObject(
-		const SecretApi::MTPDecryptedMessage &message) {
-	auto serialized = mtpBuffer();
-	message.write(serialized);
-	const auto wipe = gsl::finally([&] {
-		bytes::set_with_const(bytes::make_span(serialized), gsl::byte());
-	});
-	return QByteArray(
-		reinterpret_cast<const char*>(serialized.constData()),
-		serialized.size() * sizeof(mtpPrime));
+struct LayerHeader {
+	MTPbytes random;
+	MTPint layer;
+	MTPint in;
+	MTPint out;
+};
+
+[[nodiscard]] bool ReadHeader(
+		const mtpPrime *&from,
+		const mtpPrime *end,
+		LayerHeader &header) {
+	return from != end
+		&& *from++ == SecretApi::mtpc_decryptedMessageLayer
+		&& header.random.read(from, end)
+		&& header.layer.read(from, end)
+		&& header.in.read(from, end)
+		&& header.out.read(from, end)
+		&& from < end;
 }
 
-[[nodiscard]] std::optional<QByteArray> ExtractPendingObject(
-		const QByteArray &layer) {
-	if (layer.size() % int(sizeof(mtpPrime))) {
-		return std::nullopt;
-	}
-	const auto primes = PrimesView(layer);
-	auto from = primes.data();
-	const auto end = from + primes.size();
-	auto wrapper = SecretApi::MTPDecryptedMessageLayer();
-	if (!wrapper.read(from, end)) {
-		return std::nullopt;
-	}
-	return SerializeObject(wrapper.c_decryptedMessageLayer().vmessage());
+[[nodiscard]] QByteArray ReadContent(
+		const mtpPrime *from,
+		const mtpPrime *end) {
+	return QByteArray(
+		reinterpret_cast<const char*>(from),
+		(end - from) * sizeof(mtpPrime));
 }
 
 } // namespace
@@ -188,8 +189,8 @@ Task<InboundAdmission> Inbound::handleDecrypted(
 	}
 
 	auto from = primes.data();
-	auto wrapper = SecretApi::MTPDecryptedMessageLayer();
-	if (!wrapper.read(from, end)) {
+	auto header = LayerHeader();
+	if (!ReadHeader(from, end, header)) {
 		LOG(
 			("SecretChats Error: could not parse a message in "
 				"chat %1."
@@ -197,9 +198,8 @@ Task<InboundAdmission> Inbound::handleDecrypted(
 		co_await _effects.notifyLayer();
 		co_return InboundAdmission::Accepted;
 	}
-	const auto &fields = wrapper.c_decryptedMessageLayer();
-	const auto randomBytes = fields.vrandom_bytes().v.size();
-	const auto layer = fields.vlayer().v;
+	const auto randomBytes = header.random.v.size();
+	const auto layer = header.layer.v;
 	if (randomBytes < 15 || randomBytes > 255) {
 		LOG(("SecretChats Error: bad random_bytes size %1 in chat %2."
 			).arg(
@@ -214,11 +214,18 @@ Task<InboundAdmission> Inbound::handleDecrypted(
 		co_return InboundAdmission::Accepted;
 	}
 
+	auto content = from;
+	auto parsed = SecretApi::MTPDecryptedMessage();
+	const auto known = parsed.read(content, end);
+	if (!known && layer > SecretApi::details::kCurrentLayer) {
+		co_await _effects.notifyLayer();
+		co_return InboundAdmission::Accepted;
+	}
 	const auto [status, outRaw, inRaw] = CheckInboundSeqNo(
 		_state,
-		{ fields.vin_seq_no().v, fields.vout_seq_no().v },
+		{ header.in.v, header.out.v },
 		version,
-		Resend::IsPlaceholder(fields.vmessage()));
+		known && Resend::IsPlaceholder(parsed));
 	switch (status) {
 	case SeqNoStatus::BadParity:
 		co_return co_await _effects.discard(u"Bad seq_no parity."_q);
@@ -247,7 +254,7 @@ Task<InboundAdmission> Inbound::handleDecrypted(
 	}
 
 	auto message = PendingInbound{
-		.object = SerializeObject(fields.vmessage()),
+		.object = ReadContent(from, end),
 		.sealed = QByteArray(
 			reinterpret_cast<const char*>(sealed.data()),
 			sealed.size()),
@@ -382,15 +389,19 @@ bool Inbound::decryptPending(PendingInbound &message) const {
 		const auto wipeDecrypted = gsl::finally([&] {
 			WipeAndClear(decrypted->object);
 		});
-		auto object = ExtractPendingObject(decrypted->object);
-		if (!object) {
+		const auto primes = PrimesView(decrypted->object);
+		auto from = primes.data();
+		const auto end = from + primes.size();
+		auto header = LayerHeader();
+		if (decrypted->object.size() % sizeof(mtpPrime)
+			|| !ReadHeader(from, end, header)) {
 			LOG(("SecretChats Error: could not parse a queued "
 				"layer in "
 				"chat %1.")
 				.arg(_state.rawId));
 			return false;
 		}
-		message.object = std::move(*object);
+		message.object = ReadContent(from, end);
 		message.version = decrypted->version;
 	}
 	return !message.object.isEmpty();
