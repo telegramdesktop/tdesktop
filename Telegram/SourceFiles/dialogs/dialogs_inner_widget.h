@@ -705,7 +705,7 @@ private:
 	bool _selectedRightButton = false;
 	bool _pressedRightButton = false;
 
-	Row *_qdragging = nullptr;
+	bool _qdragging = false;
 
 	Row *_dragging = nullptr;
 	int _draggingIndex = -1;

@@ -47,6 +47,8 @@ public:
 		Fn<void()> modeChanged);
 	~Selection();
 
+	[[nodiscard]] int count() const { return int(_selected.size()); }
+	void prepareFolderDrag(not_null<QMimeData*> data);
 	[[nodiscard]] bool active() const { return !_selected.empty(); }
 	[[nodiscard]] bool visible() const {
 		return active() || !_changing.empty();
@@ -107,6 +109,7 @@ private:
 	std::map<History*, ::Ui::RoundCheckbox> _changing;
 	::Ui::RoundCheckbox _check;
 	rpl::lifetime _watch;
+	rpl::lifetime _folderDrag;
 
 };
 

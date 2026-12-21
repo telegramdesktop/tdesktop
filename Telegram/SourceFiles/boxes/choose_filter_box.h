@@ -66,6 +66,13 @@ bool FillChooseFilterWithAdminedGroupsMenu(
 	std::vector<not_null<PeerData*>> common,
 	std::shared_ptr<std::vector<PeerId>> collectCommon);
 
+[[nodiscard]] rpl::lifetime PrepareSelectedChatsDrag(
+	not_null<Window::SessionController*> controller,
+	FilterId source,
+	not_null<QMimeData*> data,
+	base::flat_set<not_null<History*>> histories,
+	Fn<void()> done);
+
 void SetupFilterDragAndDrop(
 	not_null<Ui::RpWidget*> outer,
 	not_null<Main::Session*> session,

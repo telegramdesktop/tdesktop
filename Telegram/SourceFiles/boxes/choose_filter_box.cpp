@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "apiwrap.h"
 #include "base/qt/qt_key_modifiers.h"
+#include "base/random.h"
 #include "boxes/filters/edit_filter_box.h"
 #include "boxes/premium_limits_box.h"
 #include "core/application.h" // primaryWindow
@@ -330,7 +331,29 @@ void AddCreateFilterAction(
 	}
 }
 
-void ChangeSelectedChats(
+struct SelectedChatsDrag {
+	FilterId source = 0;
+	base::weak_ptr<Window::SessionController> controller;
+	base::flat_set<not_null<History*>> histories;
+	Fn<void()> done;
+	QByteArray token;
+};
+
+std::weak_ptr<SelectedChatsDrag> ActiveChatsDrag;
+
+[[nodiscard]] std::shared_ptr<SelectedChatsDrag> SelectedChatsFromMimeData(
+		const QMimeData *data,
+		not_null<Main::Session*> session) {
+	const auto drag = ActiveChatsDrag.lock();
+	return (drag
+		&& drag->controller
+		&& &drag->controller->session() == session
+		&& data->data(u"application/x-telegram-dialogs"_q) == drag->token)
+		? drag
+		: nullptr;
+}
+
+bool ChangeSelectedChats(
 		not_null<Window::SessionController*> controller,
 		const base::flat_set<not_null<History*>> &histories,
 		FilterId id,
@@ -339,8 +362,13 @@ void ChangeSelectedChats(
 	const auto session = &controller->session();
 	const auto &list = session->data().chatsFilters().list();
 	const auto i = ranges::find(list, id, &Data::ChatFilter::id);
-	if (i == end(list)) {
-		return;
+	if (!id || i == end(list)) {
+		return false;
+	}
+	const auto limits = Data::PremiumLimits(session);
+	if (i - list.begin() > limits.dialogFiltersCurrent()) {
+		controller->show(Box(FiltersLimitBox, session, std::nullopt));
+		return false;
 	}
 	const auto limit = session->data().pinnedChatsLimit(id);
 	const auto was = *i;
@@ -351,13 +379,13 @@ void ChangeSelectedChats(
 		}
 	}
 	if (change.empty()) {
-		return;
+		return false;
 	}
 	const auto filter = ChangedFilter(was, change, add);
 	const auto &entries = add ? filter.always() : filter.never();
 	if (entries.size() > limit) {
 		controller->show(Box(FilterChatsLimitBox, session, limit, add));
-		return;
+		return false;
 	}
 	using Flag = Data::ChatFilter::Flag;
 	constexpr auto kTypes = Flag::Contacts
@@ -365,14 +393,15 @@ void ChangeSelectedChats(
 		| Flag::Groups
 		| Flag::Channels
 		| Flag::Bots;
-	if (filter.always().empty() && !(filter.flags() & kTypes)) {
+	const auto rules = filter.flags() & Flag::RulesMask;
+	if (filter.always().empty() && !(rules & kTypes)) {
 		controller->showToast(tr::lng_filters_empty(tr::now));
-		return;
-	} else if (filter.flags() == (kTypes | Flag::NoArchived)
+		return false;
+	} else if (rules == (kTypes | Flag::NoArchived)
 		&& filter.always().empty()
 		&& filter.never().empty()) {
 		controller->showToast(tr::lng_filters_default(tr::now));
-		return;
+		return false;
 	}
 	const auto chat = tr::lng_filters_chats_count(
 		tr::now,
@@ -380,6 +409,7 @@ void ChangeSelectedChats(
 		change.size());
 	done();
 	SaveFilterChange(session, was, filter, add, chat);
+	return true;
 }
 
 } // namespace
@@ -710,6 +740,23 @@ History *HistoryFromMimeData(
 	return nullptr;
 }
 
+rpl::lifetime PrepareSelectedChatsDrag(
+		not_null<Window::SessionController*> controller,
+		FilterId source,
+		not_null<QMimeData*> data,
+		base::flat_set<not_null<History*>> histories,
+		Fn<void()> done) {
+	auto drag = std::make_shared<SelectedChatsDrag>();
+	drag->source = source;
+	drag->controller = base::make_weak(controller);
+	drag->histories = std::move(histories);
+	drag->done = std::move(done);
+	drag->token = QByteArray::number(base::RandomValue<uint64>());
+	data->setData(u"application/x-telegram-dialogs"_q, drag->token);
+	ActiveChatsDrag = drag;
+	return rpl::lifetime([drag] {});
+}
+
 void SetupFilterDragAndDrop(
 		not_null<Ui::RpWidget*> outer,
 		not_null<Main::Session*> session,
@@ -721,10 +768,35 @@ void SetupFilterDragAndDrop(
 		const auto filterId = filterIdAtPosition(
 			outer->mapToGlobal(drop->pos()));
 		if (!filterId) {
+			selectByFilterId(-1);
 			return false;
 		}
 		const auto id = *filterId;
-		if (const auto h = HistoryFromMimeData(mimeData, session)) {
+		if (const auto drag = SelectedChatsFromMimeData(mimeData, session)) {
+			const auto target = id ? id : drag->source;
+			const auto add = (id != 0);
+			if (!target || (!add && activeFilterId() != target)) {
+				selectByFilterId(-1);
+				return false;
+			} else if (perform) {
+				selectByFilterId(-1);
+				return ChangeSelectedChats(
+					drag->controller.get(),
+					drag->histories,
+					target,
+					add,
+					drag->done);
+			}
+			const auto &list = session->data().chatsFilters().list();
+			const auto i = ranges::find(list, target, &Data::ChatFilter::id);
+			const auto changes = [&](not_null<History*> history) {
+				return i->contains(history) != add;
+			};
+			if (i != end(list) && ranges::any_of(drag->histories, changes)) {
+				selectByFilterId(target);
+				return true;
+			}
+		} else if (const auto h = HistoryFromMimeData(mimeData, session)) {
 			auto v = ChooseFilterValidator(h);
 			if (id) {
 				if (v.canAdd(id)) {
@@ -760,7 +832,8 @@ void SetupFilterDragAndDrop(
 	}) | rpl::on_next([=](not_null<QEvent*> e) {
 		if (e->type() == QEvent::DragEnter) {
 			const auto de = static_cast<QDragEnterEvent*>(e.get());
-			if (hasAction(de, false)) {
+			if (hasAction(de, false)
+				|| SelectedChatsFromMimeData(de->mimeData(), session)) {
 				de->acceptProposedAction();
 			} else {
 				de->ignore();

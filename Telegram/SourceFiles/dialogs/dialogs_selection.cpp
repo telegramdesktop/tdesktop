@@ -60,6 +60,7 @@ void InnerWidget::forEachVisibleChat(Fn<void(History*)> callback) const {
 
 bool InnerWidget::canDragSelect() const {
 	return _selectionPress
+		&& !_qdragging
 		&& _pressButton == Qt::LeftButton
 		&& _pressed
 		&& selecting()
@@ -136,6 +137,15 @@ bool Selection::contains(History *history) const {
 	return _selected.contains(history);
 }
 
+void Selection::prepareFolderDrag(not_null<QMimeData*> data) {
+	_folderDrag = PrepareSelectedChatsDrag(
+		_controller,
+		_inner->filterId(),
+		data,
+		{ _selected.begin(), _selected.end() },
+		crl::guard(_inner, [=] { clear(); }));
+}
+
 void Selection::updateDrag(
 		not_null<IndexedList*> list,
 		not_null<Row*> from,
@@ -199,6 +209,10 @@ void Selection::updateDrag(
 }
 
 void Selection::finishDrag() {
+	_folderDrag.destroy();
+	if (!_drag) {
+		return;
+	}
 	auto drag = std::move(*_drag);
 	_drag.reset();
 	if (drag.check) {
@@ -405,6 +419,7 @@ QPoint Selection::menuPosition() const {
 }
 
 void Selection::refresh(anim::type animated) {
+	_folderDrag.destroy();
 	if (_menu) {
 		_menu->hideMenu();
 	}

@@ -96,6 +96,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/screen_reader_mode.h"
 #include "ui/ui_utility.h"
 #include "ui/unread_badge.h"
+#include "ui/unread_badge_paint.h"
 #include "ui/vertical_list.h"
 #include "window/notifications_manager.h"
 #include "window/window_controller.h"
@@ -2324,27 +2325,37 @@ void InnerWidget::mouseMoveEvent(QMouseEvent *e) {
 		}
 	}
 
-	if (!_selectionPress && _pressed && (e->buttons() & Qt::LeftButton)) {
-		const auto local = e->pos();
-		const auto outside = _dragging ? false : true;
-		const auto delta = local - _dragStart;
+	if (_pressed && (e->buttons() & Qt::LeftButton)) {
+		if (_qdragging) {
+			return;
+		}
+		const auto delta = e->pos() - _dragStart;
+		const auto dx = std::abs(delta.x());
+		const auto dy = std::abs(delta.y());
+		const auto horizontal = dx
+			>= style::ConvertScale(kStartDragToFilterThresholdX);
 		const auto thresholdY = _pressed->entry()->isPinnedDialog(_filterId)
 			? kStartDragToFilterThresholdY
 			: kStartDragToFilterThresholdX;
-		const auto distanceExceeded = std::abs(delta.x())
-				>= style::ConvertScale(kStartDragToFilterThresholdX)
-			|| std::abs(delta.y()) >= style::ConvertScale(thresholdY);
-
-		if (!_qdragging && outside && distanceExceeded) {
-			if (_pressed->history()) {
-				unfreezeShownList(true);
-				_dragging = _pressed;
-				_qdragging = _pressed;
-				InvokeQueued(this, [=] { performDrag(); });
+		const auto start = _selectionPress
+			? (horizontal
+				&& dx > dy
+				&& canDragSelect()
+				&& !_selection->dragging()
+				&& _selection->contains(_pressed->history())
+				&& session().data().chatsFilters().has())
+			: (horizontal || dy >= style::ConvertScale(thresholdY));
+		if (start && !_dragging && _pressed->history()) {
+			unfreezeShownList(true);
+			if (!_pressed) {
 				return;
 			}
-		} else if (!outside && _qdragging) {
-			_qdragging = nullptr;
+			if (!_selectionPress) {
+				_dragging = _pressed;
+			}
+			_qdragging = true;
+			InvokeQueued(this, [=] { performDrag(); });
+			return;
 		}
 	}
 
@@ -2371,31 +2382,38 @@ void InnerWidget::unfreezeShownList(bool updateIfWasFrozen) {
 }
 
 void InnerWidget::performDrag() {
-	if (!_qdragging || !session().data().chatsFilters().has()) {
+	if (!_qdragging || !_pressed) {
 		return;
 	}
-	const auto history = _qdragging->history();
-	if (!history) {
+	const auto history = _pressed->history();
+	if (!history
+		|| !session().data().chatsFilters().has()
+		|| (_selectionPress && !_selection->contains(history))) {
+		_qdragging = false;
 		return;
 	}
 
 	auto mimeData = std::make_unique<QMimeData>();
-	auto byteArray = [&] {
-		auto data = QByteArray();
-		auto stream = QDataStream(&data, QIODevice::WriteOnly);
-		stream << history->peer->id.value;
-		stream << history->session().isTestMode();
-		return data;
-	}();
-	mimeData->setData(
-		u"application/x-telegram-dialog"_q,
-		std::move(byteArray));
-
-	if (const auto u = history->peer->username(); !u.isEmpty()) {
-		mimeData->setText(history->peer->session().createInternalLinkFull(u));
+	if (_selectionPress) {
+		_selection->prepareFolderDrag(mimeData.get());
+	} else {
+		auto byteArray = [&] {
+			auto data = QByteArray();
+			auto stream = QDataStream(&data, QIODevice::WriteOnly);
+			stream << history->peer->id.value;
+			stream << history->session().isTestMode();
+			return data;
+		}();
 		mimeData->setData(
-			u"application/x-telegram-input-field"_q,
-			('@' + u).toUtf8());
+			u"application/x-telegram-dialog"_q,
+			std::move(byteArray));
+
+		if (const auto u = history->peer->username(); !u.isEmpty()) {
+			mimeData->setText(session().createInternalLinkFull(u));
+			mimeData->setData(
+				u"application/x-telegram-input-field"_q,
+				('@' + u).toUtf8());
+		}
 	}
 
 	const auto &st = st::defaultDialogRow;
@@ -2407,6 +2425,16 @@ void InnerWidget::performDrag() {
 		p.setOpacity(0.7);
 		const auto pos = (st.height - st.photoSize) / 2;
 		draw(p, pos, pos, st.height, st.photoSize);
+		if (_selectionPress) {
+			const auto badge = Ui::UnreadBadgeStyle();
+			p.setOpacity(1.);
+			Ui::PaintUnreadBadge(
+				p,
+				QString::number(_selection->count()),
+				st.height - pos,
+				st.height - pos - badge.size,
+				badge);
+		}
 	}
 
 	Ui::Animations::Manager::SetScheduleWithInvokeQueued(true);
@@ -2418,7 +2446,7 @@ void InnerWidget::performDrag() {
 		[=, weak = base::make_weak(this)] {
 			Ui::Animations::Manager::SetScheduleWithInvokeQueued(false);
 			if (weak) {
-				_qdragging = nullptr;
+				_selectionPress = false;
 				clearPressed();
 				finishReorderOnRelease();
 				selectByMouse(QCursor::pos());
@@ -3159,7 +3187,7 @@ void InnerWidget::finishReorderPinned() {
 		savePinnedOrder();
 		_dragging = nullptr;
 		_touchDragStartGlobal = {};
-		_qdragging = nullptr;
+		_qdragging = false;
 	}
 
 	_draggingIndex = -1;
@@ -3372,7 +3400,8 @@ void InnerWidget::mousePressReleased(
 	if (button == Qt::LeftButton && canDragSelect()) {
 		updateDragSelection(globalPosition);
 	}
-	const auto draggedSelection = _selection && _selection->dragging();
+	const auto draggedSelection = _qdragging
+		|| (_selection && _selection->dragging());
 	const auto pressButton = base::take(_pressButton);
 	const auto selectionPress = base::take(_selectionPress);
 
@@ -3534,7 +3563,8 @@ void InnerWidget::setPressed(
 }
 
 void InnerWidget::clearPressed() {
-	if (_selection && _selection->dragging()) {
+	_qdragging = false;
+	if (_selection) {
 		_selection->finishDrag();
 	}
 	if (activeMiddleQuickAction()) {
