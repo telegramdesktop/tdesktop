@@ -5526,7 +5526,8 @@ SendMenu::Details ComposeControls::sendButtonMenuDetails() const {
 	if (!hasSendableContent() && !_previewShown) {
 		result.effectAllowed = false;
 	}
-	if (result.type != SendMenu::Type::Disabled) {
+	if (result.type != SendMenu::Type::Disabled
+		&& !_history->peer->isSecretChat()) {
 		result.aiCompose = _aiRewrite->menuState();
 	}
 	return result;

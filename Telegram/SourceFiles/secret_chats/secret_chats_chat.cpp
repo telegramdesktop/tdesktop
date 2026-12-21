@@ -580,7 +580,10 @@ Task<bool> Chat::sendNotifyLayer() {
 			MTP_int(SecretApi::details::kCurrentLayer)));
 }
 
-Task<bool> Chat::sendText(TextWithEntities text, MsgId replyTo) {
+Task<bool> Chat::sendText(
+		TextWithEntities text,
+		MsgId replyTo,
+		bool silent) {
 	Expects(_state.state == State::Ready);
 
 	constexpr auto kPartLimit = 4096;
@@ -591,7 +594,10 @@ Task<bool> Chat::sendText(TextWithEntities text, MsgId replyTo) {
 			TextUtilities::Trim(part);
 			if (part.empty()) {
 				continue;
-			} else if (!co_await sendTextPart(part, base::take(replyTo))) {
+			} else if (!co_await sendTextPart(
+				part,
+				base::take(replyTo),
+				silent)) {
 				co_return false;
 			}
 			sent = true;
@@ -601,7 +607,10 @@ Task<bool> Chat::sendText(TextWithEntities text, MsgId replyTo) {
 	co_return co_await commitProtocolState(send);
 }
 
-Task<bool> Chat::sendTextPart(const TextWithEntities &text, MsgId replyTo) {
+Task<bool> Chat::sendTextPart(
+		const TextWithEntities &text,
+		MsgId replyTo,
+		bool silent) {
 	const auto randomId = allocateRandomId();
 	const auto msgId = ++_state.lastMsgId;
 	const auto replyToRandomId = co_await replyRandomIdFor(replyTo);
@@ -610,6 +619,7 @@ Task<bool> Chat::sendTextPart(const TextWithEntities &text, MsgId replyTo) {
 		.msgId = msgId,
 		.randomId = randomId,
 		.out = true,
+		.silent = silent,
 		.ttl = _state.ttl,
 		.date = base::unixtime::now(),
 		.text = text.text,
@@ -621,6 +631,7 @@ Task<bool> Chat::sendTextPart(const TextWithEntities &text, MsgId replyTo) {
 	const auto message = SecretApi::MTP_decryptedMessage(
 		MTP_flags(
 			(entities.isEmpty() ? Flag(0) : Flag::f_entities)
+			| (silent ? Flag::f_silent : Flag(0))
 			| (replyToRandomId
 				? Flag::f_reply_to_random_id
 				: Flag(
@@ -640,6 +651,7 @@ Task<bool> Chat::sendTextPart(const TextWithEntities &text, MsgId replyTo) {
 			.seq = seq,
 			.randomId = randomId,
 			.msgId = msgId,
+			.silent = silent,
 			.wrapper = std::move(wrapper),
 		},
 		&record,
@@ -653,19 +665,21 @@ Task<bool> Chat::sendTextPart(const TextWithEntities &text, MsgId replyTo) {
 Task<bool> Chat::sendInlineMedia(
 		DocumentData *document,
 		const SecretApi::MTPDecryptedMessageMedia &media,
-		MsgId replyTo) {
+		MsgId replyTo,
+		bool silent) {
 	if (_state.state != State::Ready) {
 		co_return false;
 	}
 	co_return co_await commitProtocolState([&] {
-		return enqueueInlineMedia(document, media, replyTo);
+		return enqueueInlineMedia(document, media, replyTo, silent);
 	});
 }
 
 Task<bool> Chat::enqueueInlineMedia(
 		DocumentData *document,
 		const SecretApi::MTPDecryptedMessageMedia &media,
-		MsgId replyTo) {
+		MsgId replyTo,
+		bool silent) {
 	Expects(_state.state == State::Ready);
 
 	const auto randomId = allocateRandomId();
@@ -676,6 +690,7 @@ Task<bool> Chat::enqueueInlineMedia(
 		.msgId = msgId,
 		.randomId = randomId,
 		.out = true,
+		.silent = silent,
 		.ttl = _state.ttl,
 		.date = date,
 		.mediaTl = SerializeMedia(
@@ -688,6 +703,7 @@ Task<bool> Chat::enqueueInlineMedia(
 	const auto message = SecretApi::MTP_decryptedMessage(
 		MTP_flags(
 			Flag::f_media
+			| (silent ? Flag::f_silent : Flag(0))
 			| (replyToRandomId
 				? Flag::f_reply_to_random_id
 				: Flag(
@@ -707,6 +723,7 @@ Task<bool> Chat::enqueueInlineMedia(
 			.seq = seq,
 			.randomId = randomId,
 			.msgId = msgId,
+			.silent = silent,
 			.wrapper = std::move(wrapper),
 		},
 		&record,
@@ -1046,7 +1063,9 @@ void Chat::sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper) {
 	if (op.file.kind != OutboxFileKind::None) {
 		history->sendRequestId = _api.request(
 			MTPmessages_SendEncryptedFile(
-				MTP_flags(0),
+				MTP_flags(op.silent
+					? MTPmessages_SendEncryptedFile::Flag::f_silent
+					: MTPmessages_SendEncryptedFile::Flag(0)),
 				inputChat(),
 				MTP_long(randomId),
 				MTP_bytes(wrapper),
@@ -1065,7 +1084,9 @@ void Chat::sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper) {
 				history->sendRequestId
 			).send()
 			: _api.request(MTPmessages_SendEncrypted(
-				MTP_flags(MTPmessages_SendEncrypted::Flag(0)),
+				MTP_flags(op.silent
+					? MTPmessages_SendEncrypted::Flag::f_silent
+					: MTPmessages_SendEncrypted::Flag(0)),
 				inputChat(),
 				MTP_long(randomId),
 				MTP_bytes(wrapper)
@@ -1298,7 +1319,8 @@ Task<bool> Chat::applyInbound(const PendingInbound &message) {
 			ReadViaBotName(data.vvia_bot_name().value_or_empty()),
 			data.vmedia(),
 			data.vgrouped_id().value_or_empty(),
-			data.vreply_to_random_id().value_or_empty());
+			data.vreply_to_random_id().value_or_empty(),
+			data.is_silent());
 	}, [&](const SecretApi::MTPDdecryptedMessage46 &data) -> Task<> {
 		applied = co_await applyInboundMessage(
 			message,
@@ -1309,7 +1331,8 @@ Task<bool> Chat::applyInbound(const PendingInbound &message) {
 			ReadViaBotName(data.vvia_bot_name().value_or_empty()),
 			data.vmedia(),
 			0,
-			data.vreply_to_random_id().value_or_empty());
+			data.vreply_to_random_id().value_or_empty(),
+			data.is_silent());
 	}, [&](const SecretApi::MTPDdecryptedMessage23 &data) -> Task<> {
 		applied = co_await applyInboundMessage(
 			message,
@@ -1355,7 +1378,8 @@ Task<bool> Chat::applyInboundMessage(
 		const QString &viaBotName,
 		const SecretApi::MTPDecryptedMessageMedia *media,
 		uint64 groupedId,
-		uint64 replyToRandomId) {
+		uint64 replyToRandomId,
+		bool silent) {
 	const auto textOnly = !media
 		|| media->type() == SecretApi::mtpc_decryptedMessageMediaEmpty
 		|| media->type()
@@ -1373,6 +1397,7 @@ Task<bool> Chat::applyInboundMessage(
 		.msgId = _state.lastMsgId + 1,
 		.randomId = randomId,
 		.unread = true,
+		.silent = silent,
 		.ttl = Ttl::ForMessage(ttl),
 		.date = message.date,
 		.text = text,
@@ -1574,6 +1599,7 @@ void Chat::showTextMessage(const HistoryRecord &record) {
 		{
 			.id = MsgId(record.msgId),
 			.flags = MessageFlag::HasFromId
+				| (record.silent ? MessageFlag::Silent : MessageFlag())
 				| (replyTo
 					? MessageFlag::HasReplyInfo
 					: MessageFlag())
@@ -1639,6 +1665,7 @@ HistoryItem *Chat::createMaterializedItem(const HistoryRecord &record) {
 				.flags = MessageFlag::Local
 					| OutboxSendStatus(_state, record)
 					| MessageFlag::HasFromId
+					| (record.silent ? MessageFlag::Silent : MessageFlag())
 					| (replyTo
 						? MessageFlag::HasReplyInfo
 						: MessageFlag())
@@ -1701,6 +1728,7 @@ void Chat::addLocalFileItem(
 		.id = MsgId(record.msgId),
 		.flags = NewMessageFlags(_peer)
 			| MessageFlag::HasFromId
+			| (record.silent ? MessageFlag::Silent : MessageFlag())
 			| (replyTo
 				? MessageFlag::HasReplyInfo
 				: MessageFlag()),

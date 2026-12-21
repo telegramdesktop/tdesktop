@@ -664,7 +664,7 @@ SendMenu::Details ShareBox::sendMenuDetails() const {
 	if (ranges::any_of(selected, [](const auto thread) {
 			return thread->peer()->isSecretChat();
 		})) {
-		return { .type = SendMenu::Type::Disabled };
+		return { .type = SendMenu::Type::SilentOnly };
 	}
 	const auto hasPaid = [&] {
 		for (const auto &thread : selected) {
@@ -2211,7 +2211,6 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 		if (hasSecret
 			&& (items.size() != msgIds.size()
 				|| options.scheduled
-				|| options.silent.value_or(false)
 				|| options.sendAs
 				|| options.shortcutId)) {
 			show->showToast(tr::lng_secret_forward_unavailable(tr::now));
@@ -2302,7 +2301,9 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 					secret,
 					{ .ids = existingIds, .options = forwardOptions },
 					comment,
-					done);
+					done,
+					{},
+					ShouldSendSilent(peer, options));
 				continue;
 			}
 			const auto threadHistory = thread->owningHistory();

@@ -34,7 +34,8 @@ public:
 		not_null<DocumentData*> document,
 		MsgId replyTo,
 		const MTPDocument &original = MTP_documentEmpty(MTP_long(0)),
-		std::shared_ptr<ForwardStep> forward = nullptr);
+		std::shared_ptr<ForwardStep> forward = nullptr,
+		bool silent = false);
 	[[nodiscard]] DocumentData *resolve(
 		const QString &shortName,
 		DocumentId id,

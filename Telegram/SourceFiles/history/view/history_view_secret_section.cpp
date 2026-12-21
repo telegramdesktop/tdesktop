@@ -36,6 +36,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_drag_area.h"
 #include "history/history_item.h"
+#include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "menu/menu_send.h"
@@ -111,7 +112,7 @@ SecretWidget::SecretWidget(
 		.mode = ComposeControls::Mode::Normal,
 		.sendMenuDetails = [] {
 			return SendMenu::Details{
-				.type = SendMenu::Type::Disabled
+				.type = SendMenu::Type::SilentOnly
 			};
 		},
 		.regularWindow = controller,
@@ -454,7 +455,6 @@ void SecretWidget::send(Api::SendOptions options) {
 	}
 	if (forwarding) {
 		if (options.scheduled
-			|| options.silent.value_or(false)
 			|| !_composeControls->readyToForward()
 			|| draft.ids != session().data().itemsToIds(
 				_composeControls->forwardItems())) {
@@ -485,7 +485,13 @@ void SecretWidget::send(Api::SendOptions options) {
 				show->showToast(tr::lng_secret_forward_failed(tr::now));
 			}
 		};
-		SecretChats::Forward(_peer->asSecretChat(), draft, text, done, reply);
+		SecretChats::Forward(
+			_peer->asSecretChat(),
+			draft,
+			text,
+			done,
+			reply,
+			ShouldSendSilent(_peer, options));
 		return;
 	}
 	_sendingText = true;
@@ -687,7 +693,7 @@ bool SecretWidget::confirmSendingFiles(
 		_composeControls->getTextWithAppliedMarkdown(),
 		_peer,
 		Api::SendType::Normal,
-		SendMenu::Details{ .type = SendMenu::Type::Disabled });
+		SendMenu::Details{ .type = SendMenu::Type::SilentOnly });
 	box->setReplyTo(_composeControls->replyingToMessage());
 
 	const auto confirm = [=](

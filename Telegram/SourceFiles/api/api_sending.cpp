@@ -758,6 +758,7 @@ void SendSecretText(
 		history,
 		text = std::move(text),
 		replyTo,
+		silent = ShouldSendSilent(peer, message.action.options),
 		draft = message.textWithTags,
 		clear = message.action.clearDraft,
 		report
@@ -765,7 +766,8 @@ void SendSecretText(
 		const auto sent = co_await peer->session().secretChats().sendText(
 			peer,
 			std::move(text),
-			replyTo);
+			replyTo,
+			silent);
 		if (sent && clear) {
 			const auto local = history->localDraft(MsgId(), PeerId());
 			if (local
@@ -796,7 +798,8 @@ void SendExistingDocument(
 			message.textWithTags,
 			(message.action.replyTo.messageId.peer == peer->id
 				? message.action.replyTo.messageId.msg
-				: MsgId()));
+				: MsgId()),
+			ShouldSendSilent(peer, message.action.options));
 		return;
 	}
 	const auto spoiler = message.action.options.mediaSpoiler;

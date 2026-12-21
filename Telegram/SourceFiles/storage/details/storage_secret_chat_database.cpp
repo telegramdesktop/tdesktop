@@ -1367,7 +1367,8 @@ bool SecretChatDatabase::visitOutbox(
 	auto rows = Prepare(
 		_handle,
 		"SELECT id,CASE WHEN length(value)>68 AND substr(value,25,4) "
-		"IN (x'00000004',x'00000005',x'00000006',x'00000007') "
+		"IN (x'00000004',x'00000005',x'00000006',x'00000007',"
+		"x'0000000C',x'0000000D',x'0000000E',x'0000000F') "
 		"THEN CAST(substr(value,1,32) || "
 		"substr(value,-36) AS BLOB) ELSE value END,length(value) "
 		"FROM records WHERE chat=? AND kind=? ORDER BY id");

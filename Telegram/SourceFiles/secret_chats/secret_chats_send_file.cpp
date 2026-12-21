@@ -3,6 +3,7 @@
 #include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
+#include "history/history_item_helpers.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_forward.h"
@@ -115,6 +116,7 @@ Task<> SendPreparedFile(
 			groupedId,
 			replyTo,
 			int32(file->to.options.ttlSeconds),
+			file->to.options.sendSilent(),
 			forward);
 		if (!itemId) {
 			co_return false;
@@ -195,6 +197,7 @@ void Instance::postFile(
 		|| Storage::NeedsUploadPreparation(*file)) {
 		return;
 	}
+	file->to.options.silent = ShouldSendSilent(peer, file->to.options);
 	if (file->type == SendMediaType::Photo) {
 		const auto full = file->photoThumbs.find('y');
 		if (full != end(file->photoThumbs)

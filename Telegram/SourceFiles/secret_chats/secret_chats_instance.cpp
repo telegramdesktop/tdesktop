@@ -47,6 +47,7 @@ struct Instance::ExistingDocumentSend {
 	std::shared_ptr<Data::DocumentMedia> media;
 	TextWithTags caption;
 	MsgId replyTo;
+	bool silent = false;
 	std::shared_ptr<const QString> temporary;
 	std::shared_ptr<ForwardStep> forward;
 };
@@ -455,14 +456,15 @@ QString LogoutWarningText(Main::Session *session) {
 Task<bool> Instance::sendText(
 		not_null<SecretChatData*> peer,
 		TextWithEntities text,
-		MsgId replyTo) {
+		MsgId replyTo,
+		bool silent) {
 	const auto chat = chatByRawId(peer->rawId());
 	if (!chat || chat->state().state != State::Ready) {
 		LOG(("SecretChats Error: sendText into a not-ready chat %1."
 			).arg(peer->rawId()));
 		co_return false;
 	}
-	co_return co_await chat->sendText(std::move(text), replyTo);
+	co_return co_await chat->sendText(std::move(text), replyTo, silent);
 }
 
 void Instance::sendSticker(
@@ -522,6 +524,7 @@ void Instance::sendExistingDocument(
 		not_null<DocumentData*> document,
 		TextWithTags caption,
 		MsgId replyTo,
+		bool silent,
 		std::shared_ptr<ForwardStep> forward) {
 	if (const auto sticker
 		= document->sticker(); sticker
@@ -534,7 +537,8 @@ void Instance::sendExistingDocument(
 				document,
 				replyTo,
 				MTP_documentEmpty(MTP_long(0)),
-				forward);
+				forward,
+				silent);
 		}
 		return;
 	}
@@ -585,6 +589,7 @@ void Instance::sendExistingDocument(
 					.media = media,
 					.caption = std::move(caption),
 					.replyTo = replyTo,
+					.silent = silent,
 					.temporary = path,
 					.forward = forward,
 				}));
@@ -654,6 +659,7 @@ bool Instance::tryFinishExistingDocumentSend(ExistingDocumentSend &send) {
 		std::move(send.caption));
 	file->filepath = path;
 	file->temporaryPath = std::move(send.temporary);
+	file->to.options.silent = send.silent;
 	file->to.replyTo.messageId = FullMsgId(send.peer->id, send.replyTo);
 	postFile(send.peer, std::move(file), send.forward);
 	return true;

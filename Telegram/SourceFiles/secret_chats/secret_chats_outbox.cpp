@@ -81,6 +81,7 @@ auto StoredWrapper(const OutboxOp &op, QByteArray entry)
 		|| stored->seq != op.seq
 		|| stored->msgId != op.msgId
 		|| stored->service != op.service
+		|| stored->silent != op.silent
 		|| stored->file != op.file) {
 		if (stored) {
 			WipeAndClear(stored->wrapper);

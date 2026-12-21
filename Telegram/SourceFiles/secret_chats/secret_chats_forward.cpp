@@ -111,6 +111,7 @@ void PostPhoto(
 		.id = base::RandomValue<uint64>(),
 		.type = SendMediaType::Photo,
 	});
+	file->to.options.silent = step->silent;
 	file->photoThumbs.emplace(
 		'y',
 		PreparedPhotoThumb{ .image = image, .bytes = bytes });
@@ -164,6 +165,7 @@ struct Batch {
 	Data::ForwardDraft draft;
 	std::vector<uint64> groups;
 	Fn<void(ForwardResult)> done;
+	bool silent = false;
 	int index = 0;
 
 	~Batch() {
@@ -202,6 +204,7 @@ void Next(const std::shared_ptr<Batch> &batch) {
 	const auto doc = media && !media->webpage() ? media->document() : nullptr;
 	const auto step = std::make_shared<ForwardStep>();
 	step->source = id;
+	step->silent = batch->silent;
 	step->groupedId = batch->groups[index];
 	step->valid = [=] {
 		const auto current = peer->owner().message(id);
@@ -240,7 +243,13 @@ void Next(const std::shared_ptr<Batch> &batch) {
 				chat->waitForForwardPhoto(photo, ready);
 			}
 		} else {
-			chats.sendExistingDocument(peer, doc, {}, MsgId(), step);
+			chats.sendExistingDocument(
+				peer,
+				doc,
+				{},
+				MsgId(),
+				step->silent,
+				step);
 		}
 		return;
 	}
@@ -255,14 +264,16 @@ void Next(const std::shared_ptr<Batch> &batch) {
 			step->accepted = co_await instance.sendText(
 				peer,
 				source->originalText(),
-				MsgId());
+				MsgId(),
+				step->silent);
 		} else if (content->location() || content->sharedContact()) {
 			if (const auto chat = instance.chatByRawId(peer->rawId())) {
 				const auto data = InlineMedia(content);
 				step->accepted = co_await chat->sendInlineMedia(
 					nullptr,
 					data,
-					MsgId());
+					MsgId(),
+					step->silent);
 			}
 		}
 	};
@@ -373,7 +384,8 @@ void Forward(
 		Data::ForwardDraft draft,
 		const TextWithTags &comment,
 		Fn<void(ForwardResult)> done,
-		FullMsgId commentReply) {
+		FullMsgId commentReply,
+		bool silent) {
 	const auto items = peer->owner().idsToItems(draft.ids);
 	if (items.size() != draft.ids.size() || !CanForward(peer, items)) {
 		done({ std::move(draft) });
@@ -397,7 +409,8 @@ void Forward(
 		peer,
 		std::move(draft),
 		std::move(groups),
-		crl::guard(&peer->session(), std::move(done)));
+		crl::guard(&peer->session(), std::move(done)),
+		silent);
 	const auto chat = peer->session().secretChats().chatByRawId(
 		peer->rawId());
 	const auto weak = base::make_weak(chat);
@@ -422,6 +435,7 @@ void Forward(
 			auto message = Api::MessageToSend(Api::SendAction(history));
 			message.textWithTags = comment;
 			message.action.clearDraft = false;
+			message.action.options.silent = silent;
 			message.action.replyTo.messageId = commentReply;
 			const auto sent = crl::guard(&peer->session(), [=](bool ok) {
 				if (ok) {

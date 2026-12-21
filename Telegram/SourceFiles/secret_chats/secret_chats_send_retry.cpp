@@ -24,7 +24,11 @@ void Instance::showFailedFile(
 	const auto history = data.history(chat->peer());
 	auto fields = HistoryItemCommonFields{
 		.id = data.nextLocalMessageId(),
-		.flags = NewMessageFlags(chat->peer()) | MessageFlag::HasFromId,
+		.flags = NewMessageFlags(chat->peer())
+			| MessageFlag::HasFromId
+			| (file->to.options.sendSilent()
+				? MessageFlag::Silent
+				: MessageFlag()),
 		.from = _session->userPeerId(),
 		.date = NewMessageDate(0),
 		.mediaSpoiler = (file->to.options.ttlSeconds > 0),

@@ -3760,7 +3760,7 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 		if (ranges::any_of(selected, [](const auto peer) {
 				return peer->isSecretChat();
 			})) {
-			return SendMenu::Type::Disabled;
+			return SendMenu::Type::SilentOnly;
 		}
 		const auto hasPaid = [&] {
 			for (const auto &peer : selected) {

@@ -148,7 +148,8 @@ public:
 	[[nodiscard]] Task<bool> sendText(
 		not_null<SecretChatData*> peer,
 		TextWithEntities text,
-		MsgId replyTo);
+		MsgId replyTo,
+		bool silent = false);
 	void sendSticker(
 		not_null<SecretChatData*> peer,
 		const MTPDocument &document,
@@ -162,6 +163,7 @@ public:
 		not_null<DocumentData*> document,
 		TextWithTags caption,
 		MsgId replyTo,
+		bool silent = false,
 		std::shared_ptr<ForwardStep> forward = nullptr);
 	Task<> sendUploadedFile(
 		FullMsgId localId,

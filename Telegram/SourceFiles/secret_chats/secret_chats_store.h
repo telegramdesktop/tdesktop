@@ -68,6 +68,7 @@ struct OutboxOp {
 	uint64 randomId = 0;
 	int64 msgId = 0;
 	bool service = false;
+	bool silent = false;
 	bool sent = false;
 	QByteArray wrapper;
 	OutboxFile file;
@@ -168,6 +169,7 @@ struct HistoryRecord {
 	uint64 randomId = 0;
 	bool out = false;
 	bool unread = false;
+	bool silent = false;
 	bool ttlChange = false;
 	bool screenshot = false;
 	int32 ttl = 0;

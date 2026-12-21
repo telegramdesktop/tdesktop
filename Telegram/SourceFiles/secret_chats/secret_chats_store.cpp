@@ -49,12 +49,14 @@ enum class HeadFlag : qint32 {
 	Unread = (1 << 6),
 	FileMissing = (1 << 7),
 	SendFailed = (1 << 8),
+	Silent = (1 << 9),
 };
 
 enum class OpFlag : qint32 {
 	Service = (1 << 0),
 	Sent = (1 << 1),
 	WireEncrypted = (1 << 2),
+	Silent = (1 << 3),
 };
 
 enum class NotifyFlag : qint32 {
@@ -302,6 +304,7 @@ QByteArray SerializeHead(const HistoryRecord &record) {
 			| (record.screenshot ? qint32(
 				HeadFlag::Screenshot) : 0)
 			| (record.hasMedia ? qint32(HeadFlag::HasMedia) : 0)
+			| (record.silent ? qint32(HeadFlag::Silent) : 0)
 			| (record.sendFailed ? qint32(HeadFlag::SendFailed) : 0)
 			| (record.fileMissing ? qint32(
 				HeadFlag::FileMissing) : 0)
@@ -355,6 +358,7 @@ std::optional<HistoryRecord> DeserializeHead(const QByteArray &serialized) {
 		return std::nullopt;
 	}
 	result.out = (flags & qint32(HeadFlag::Out)) != 0;
+	result.silent = (flags & qint32(HeadFlag::Silent)) != 0;
 	result.ttlChange = (flags & qint32(HeadFlag::TtlChange)) != 0;
 	result.screenshot = (flags & qint32(HeadFlag::Screenshot)) != 0;
 	result.hasMedia = (flags & qint32(HeadFlag::HasMedia)) != 0;
@@ -885,6 +889,7 @@ QByteArray SerializeOutboxOp(const OutboxOp &op) {
 			<< quint64(op.randomId)
 			<< qint64(op.msgId)
 			<< ((op.service ? qint32(OpFlag::Service) : 0)
+				| (op.silent ? qint32(OpFlag::Silent) : 0)
 				| (op.sent ? qint32(OpFlag::Sent) : 0)
 				| qint32(OpFlag::WireEncrypted))
 			<< op.wrapper
@@ -961,6 +966,7 @@ std::optional<OutboxOp> ReadOutboxOp(
 		return std::nullopt;
 	}
 	result.service = (opFlags & qint32(OpFlag::Service)) != 0;
+	result.silent = (opFlags & qint32(OpFlag::Silent)) != 0;
 	result.sent = (opFlags & qint32(OpFlag::Sent)) != 0;
 	result.file.kind = (kind >= 0
 		&& kind <= qint32(

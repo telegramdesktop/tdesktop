@@ -21,6 +21,7 @@ struct ForwardStep {
 	FullMsgId source;
 	TextWithEntities caption;
 	uint64 groupedId = 0;
+	bool silent = false;
 	Fn<bool()> valid;
 	Fn<void(bool)> done;
 	bool accepted = false;
@@ -43,6 +44,7 @@ void Forward(
 	Data::ForwardDraft draft,
 	const TextWithTags &comment,
 	Fn<void(ForwardResult)> done,
-	FullMsgId commentReply = {});
+	FullMsgId commentReply = {},
+	bool silent = false);
 
 } // namespace SecretChats

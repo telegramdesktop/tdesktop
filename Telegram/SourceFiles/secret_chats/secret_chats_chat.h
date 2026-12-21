@@ -119,7 +119,10 @@ public:
 	Task<> discard(bool deleteHistory);
 	[[nodiscard]] std::optional<bool> discardOnRemoval(bool revoke) const;
 
-	[[nodiscard]] Task<bool> sendText(TextWithEntities text, MsgId replyTo);
+	[[nodiscard]] Task<bool> sendText(
+		TextWithEntities text,
+		MsgId replyTo,
+		bool silent = false);
 	[[nodiscard]] Task<std::optional<FullMsgId>> sendFile(
 		uint64 fileId,
 		int32 fingerprint,
@@ -129,6 +132,7 @@ public:
 		uint64 groupedId,
 		MsgId replyTo,
 		int32 ttlOverride,
+		bool silent,
 		std::shared_ptr<ForwardStep> forward = nullptr);
 	Task<> rememberVerifiedSticker(
 		Storage::details::DeletionTarget target,
@@ -142,11 +146,13 @@ public:
 	[[nodiscard]] Task<bool> sendContact(
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		const TextWithEntities &comment,
-		MsgId replyTo);
+		MsgId replyTo,
+		bool silent = false);
 	[[nodiscard]] Task<bool> sendInlineMedia(
 		DocumentData *document,
 		const SecretApi::MTPDecryptedMessageMedia &media,
-		MsgId replyTo);
+		MsgId replyTo,
+		bool silent = false);
 	Task<Storage::DeletionResult> deleteMessages(
 		const std::vector<int64> &msgIds);
 	[[nodiscard]] Task<bool> sendDeletionAction(
@@ -308,11 +314,13 @@ private:
 
 	[[nodiscard]] Task<bool> sendTextPart(
 		const TextWithEntities &text,
-		MsgId replyTo);
+		MsgId replyTo,
+		bool silent = false);
 	Task<bool> enqueueInlineMedia(
 		DocumentData *document,
 		const SecretApi::MTPDecryptedMessageMedia &media,
-		MsgId replyTo);
+		MsgId replyTo,
+		bool silent = false);
 	Task<bool> enqueueServiceAction(
 		const SecretApi::MTPDecryptedMessageAction &action,
 		HistoryRecord *record,
@@ -402,7 +410,8 @@ private:
 		const QString &viaBotName,
 		const SecretApi::MTPDecryptedMessageMedia *media,
 		uint64 groupedId,
-		uint64 replyToRandomId);
+		uint64 replyToRandomId,
+		bool silent = false);
 	[[nodiscard]] Task<bool> commitInbound(
 		const PendingInbound &message,
 		HistoryRecord *record,

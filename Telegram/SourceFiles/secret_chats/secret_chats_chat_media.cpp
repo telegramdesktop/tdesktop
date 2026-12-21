@@ -38,6 +38,7 @@ Task<std::optional<FullMsgId>> Chat::sendFile(
 		uint64 groupedId,
 		MsgId replyTo,
 		int32 ttlOverride,
+		bool silent,
 		std::shared_ptr<ForwardStep> forward) {
 	Expects(_state.state == State::Ready);
 
@@ -56,6 +57,7 @@ Task<std::optional<FullMsgId>> Chat::sendFile(
 		.msgId = msgId,
 		.randomId = randomId,
 		.out = true,
+		.silent = silent,
 		.ttl = ttl,
 		.date = date,
 		.text = caption.text,
@@ -88,6 +90,7 @@ Task<std::optional<FullMsgId>> Chat::sendFile(
 		.fileId = fileId,
 		.fingerprint = fingerprint,
 		.ttl = ttl,
+		.silent = silent,
 		.mediaTl = SerializeMedia(media),
 		.entitiesTl = entitiesTl,
 		.groupedId = groupedId,
@@ -214,6 +217,7 @@ Task<bool> Chat::enqueueUploadedFile(int64 msgId) {
 	using Flag = SecretApi::MTPDdecryptedMessage::Flag;
 	const auto message = SecretApi::MTP_decryptedMessage(
 		MTP_flags(Flag::f_media
+			| (pending.silent ? Flag::f_silent : Flag(0))
 			| (entities.isEmpty() ? Flag(0) : Flag::f_entities)
 			| (pending.groupedId ? Flag::f_grouped_id : Flag(0))
 			| (pending.replyToRandomId
@@ -243,6 +247,7 @@ Task<bool> Chat::enqueueUploadedFile(int64 msgId) {
 			.seq = seq,
 			.randomId = pending.randomId,
 			.msgId = msgId,
+			.silent = pending.silent,
 			.wrapper = std::move(wrapper),
 			.file = {
 				.kind = OutboxFileKind::Uploaded,
@@ -339,6 +344,7 @@ HistoryItem *Chat::createMaterializedMediaItem(const HistoryRecord &record) {
 		.flags = MessageFlag::Local
 			| OutboxSendStatus(_state, record)
 			| MessageFlag::HasFromId
+			| (record.silent ? MessageFlag::Silent : MessageFlag())
 			| (replyTo
 				? MessageFlag::HasReplyInfo
 				: MessageFlag())

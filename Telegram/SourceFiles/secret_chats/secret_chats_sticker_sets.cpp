@@ -183,7 +183,8 @@ void StickerSets::send(
 		not_null<DocumentData*> document,
 		MsgId replyTo,
 		const MTPDocument &original,
-		std::shared_ptr<ForwardStep> forward) {
+		std::shared_ptr<ForwardStep> forward,
+		bool silent) {
 	const auto submit = [=, weak = base::make_weak(chat.get())](
 			const QString &name) {
 		const auto live = weak.get();
@@ -208,7 +209,8 @@ void StickerSets::send(
 				if (!co_await live->sendInlineMedia(
 						document,
 						*media,
-						replyTo)) {
+						replyTo,
+						silent)) {
 					fail();
 				} else if (forward) {
 					forward->accepted = true;

@@ -6,6 +6,7 @@
 #include "data/data_secret_chat.h"
 #include "data/data_user.h"
 #include "history/history.h"
+#include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
@@ -31,18 +32,26 @@ SecretApi::MTPDecryptedMessageMedia ContactMedia(
 Task<bool> Chat::sendContact(
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		const TextWithEntities &comment,
-		MsgId replyTo) {
+		MsgId replyTo,
+		bool silent) {
 	if (_state.state != State::Ready) {
 		co_return false;
 	}
 	const auto send = [&]() -> Task<bool> {
 		if (!comment.empty()) {
-			const auto saved = co_await sendTextPart(comment, MsgId());
+			const auto saved = co_await sendTextPart(
+				comment,
+				MsgId(),
+				silent);
 			if (!saved) {
 				co_return false;
 			}
 		}
-		co_return co_await enqueueInlineMedia(nullptr, media, replyTo);
+		co_return co_await enqueueInlineMedia(
+			nullptr,
+			media,
+			replyTo,
+			silent);
 	};
 	co_return co_await commitProtocolState(send);
 }
@@ -65,7 +74,6 @@ void ShareContact(
 	if (!peer
 		|| !CanShareContact(contact)
 		|| options.scheduled
-		|| options.silent.value_or(false)
 		|| options.sendAs
 		|| options.shortcutId) {
 		report(false);
@@ -96,7 +104,11 @@ void ShareContact(
 			report(false);
 			co_return;
 		}
-		const auto sent = co_await chat->sendContact(media, text, replyTo);
+		const auto sent = co_await chat->sendContact(
+			media,
+			text,
+			replyTo,
+			ShouldSendSilent(peer, options));
 		report(sent);
 	};
 	if (!session.secretChats().enqueue(submit, bytes)) {
