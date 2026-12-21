@@ -66,6 +66,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace HistoryView {
 namespace {
 
+constexpr auto kMediaFlightStartTimeout = crl::time(500);
+
 [[nodiscard]] SecretChats::Task<Data::MessagesSlice> BuildLocalSlice(
 		not_null<SecretChatData*> secret,
 		not_null<History*> history,
@@ -510,7 +512,10 @@ void SecretWidget::send(Api::SendOptions options) {
 		}
 
 		const auto field = _composeControls->fieldForMention();
-		auto from = (field && isVisible())
+		const auto item = pendingFlightItem(id);
+		auto from = (field
+			&& item
+			&& item->originalText().text == sentText.text)
 			? Ui::PrepareTextSending(
 				field,
 				sentText,
@@ -536,8 +541,8 @@ void SecretWidget::send(Api::SendOptions options) {
 		finishSending();
 		const auto lift = _scroll->y() + _scroll->height() - bottom;
 		if (atBottom && lift > 0) {
-			if (const auto item = session().data().message(_peer, id)) {
-				_inner->liftItemReveal(item, lift);
+			if (const auto target = session().data().message(_peer, id)) {
+				_inner->liftItemReveal(target, lift);
 			}
 		}
 	};
@@ -559,19 +564,36 @@ void SecretWidget::sendVoice(const Controls::VoiceToSend &data) {
 	finishSending();
 }
 
+HistoryItem *SecretWidget::pendingFlightItem(MsgId id) const {
+	const auto item = session().data().message(_peer, id);
+	return (item && isVisible() && !_inner->viewByPosition(item->position()))
+		? item
+		: nullptr;
+}
+
 void SecretWidget::sendExistingDocument(ChatHelpers::FileChosen data) {
 	auto message = Api::MessageToSend(prepareSendAction(data.options));
 	message.textWithTags = std::move(data.caption);
 	auto created = Fn<void(MsgId)>();
 	if (data.messageSendingFrom.localId && message.textWithTags.empty()) {
-		const auto from = std::move(data.messageSendingFrom);
-		created = crl::guard(this, [=](MsgId id) {
-			if (isVisible()) {
-				controller()->sendingAnimation().appendSending(
-					from,
-					{ _peer->id, id });
-			}
-		});
+		const auto start = mapToGlobal(rect());
+		const auto deadline = crl::now() + kMediaFlightStartTimeout;
+		const auto generation = _showGeneration;
+		created = crl::guard(
+			this,
+			[
+				=,
+				from = std::move(data.messageSendingFrom)
+			](MsgId id) mutable {
+				if (crl::now() <= deadline
+					&& generation == _showGeneration
+					&& start == mapToGlobal(rect())
+					&& pendingFlightItem(id)) {
+					controller()->sendingAnimation().appendSending(
+						std::move(from),
+						{ _peer->id, id });
+				}
+			});
 	}
 	Api::SendExistingDocument(
 		std::move(message),
@@ -1558,6 +1580,7 @@ void SecretWidget::showAnimatedHook(
 }
 
 void SecretWidget::showFinishedHook() {
+	++_showGeneration;
 	_topBar->setAnimatingMode(false);
 	if (_deleteChat) {
 		if (Ui::InFocusChain(this)) {

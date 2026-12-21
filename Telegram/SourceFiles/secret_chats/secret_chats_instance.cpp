@@ -568,7 +568,11 @@ void Instance::sendExistingDocument(
 	}
 	const auto media = document->createMediaView();
 	const auto weak = base::make_weak(chat);
-	auto begin = [=, caption = std::move(caption)](
+	auto begin = [
+		=,
+		caption = std::move(caption),
+		created = std::move(created)
+	](
 			std::shared_ptr<const QString> path) mutable {
 		if (!weak
 			|| weak->state().state != State::Ready
@@ -595,7 +599,7 @@ void Instance::sendExistingDocument(
 					.silent = silent,
 					.temporary = path,
 					.forward = forward,
-					.created = created,
+					.created = std::move(created),
 				}));
 		if (!media->loaded(false)) {
 			document->save(

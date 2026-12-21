@@ -209,6 +209,7 @@ private:
 	void send();
 	void send(Api::SendOptions options);
 	void sendVoice(const Controls::VoiceToSend &data);
+	[[nodiscard]] HistoryItem *pendingFlightItem(MsgId id) const;
 	void sendExistingDocument(ChatHelpers::FileChosen data);
 	void chooseAttach(std::optional<bool> overrideSendImagesAsPhotos);
 	void uploadFile(const QByteArray &fileContent, SendMediaType type);
@@ -243,6 +244,7 @@ private:
 	std::unique_ptr<ComposeControls> _composeControls;
 	std::unique_ptr<ComposeSearch> _composeSearch;
 	bool _sendingText = false;
+	int _showGeneration = 0;
 	std::unique_ptr<Ui::FlatButton> _deleteChat;
 	std::unique_ptr<EmptyPainter> _emptyPainter;
 	std::unique_ptr<Ui::ElasticScroll> _scroll;
