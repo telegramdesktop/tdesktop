@@ -14,6 +14,7 @@ set_target_properties(td_sqlcipher PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(td_sqlcipher INTERFACE ${CMAKE_CURRENT_BINARY_DIR}/gen)
 target_compile_definitions(td_sqlcipher PRIVATE
     SQLITE_EXTRA_INIT=tdesktop_sqlcipher_extra_init
+    SQLITE_EXTRA_INIT_MUTEXED=tdesktop_sqlcipher_extra_init
     SQLITE_EXTRA_SHUTDOWN=tdesktop_sqlcipher_extra_shutdown
     SQLITE_DEFAULT_FILE_PERMISSIONS=0600
     SQLITE_THREADSAFE=1
