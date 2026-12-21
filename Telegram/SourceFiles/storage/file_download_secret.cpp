@@ -16,8 +16,10 @@
 #include "storage/storage_secret_chat_context.h"
 #include "ui/image/image_prepare.h"
 
+#include <QtCore/QBuffer>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
+#include <QtGui/QImageReader>
 #include <cstring>
 #include <limits>
 #include <mutex>
@@ -44,6 +46,52 @@ constexpr auto kWriteWindow = size_t(8);
 	return (data.capacity() < data.size())
 		? QByteArray(data.constData(), data.size())
 		: std::move(data);
+}
+
+[[nodiscard]] Images::ReadResult ReadSecretImage(
+		QByteArray bytes,
+		QSize limit,
+		const std::atomic<bool> &cancelled) {
+	auto buffer = QBuffer(&bytes);
+	const auto format = Images::DetectFormat(&buffer);
+	if (format.isEmpty()) {
+		return {};
+	}
+	auto reader = QImageReader(&buffer, format);
+	reader.setAutoDetectImageFormat(false);
+	reader.setAutoTransform(true);
+	const auto size = reader.size();
+	if (size.isEmpty()
+		|| qint64(size.width()) * size.height() > Images::kReadMaxArea) {
+		return {};
+	}
+	const auto reduce = (size.width() > limit.width())
+		|| (size.height() > limit.height());
+	static auto mutex = std::mutex();
+	auto lock = std::unique_lock(mutex, std::defer_lock);
+	if (reduce) {
+		lock.lock();
+		if (format == "jpeg") {
+			const auto scaled = size.scaled(limit, Qt::KeepAspectRatio);
+			reader.setScaledSize(scaled.expandedTo(QSize(1, 1)));
+		}
+	}
+	if (cancelled.load()) {
+		return {};
+	}
+	auto result = Images::ReadResult();
+	if (!reader.read(&result.image)) {
+		return {};
+	}
+	result.format = format;
+	if (result.image.width() > limit.width()
+		|| result.image.height() > limit.height()) {
+		result.image = result.image.scaled(
+			limit,
+			Qt::KeepAspectRatio,
+			Qt::SmoothTransformation);
+	}
+	return result;
 }
 
 } // namespace
@@ -190,10 +238,10 @@ auto SecretFileDownload::Writer::prepare(std::unique_ptr<Options> input)
 		}
 	}
 	if (!options.imageLimit.isEmpty() && !result->bytes.isEmpty()) {
-		auto read = Images::Read({
-			.content = result->bytes,
-			.maxSize = options.imageLimit,
-		});
+		auto read = ReadSecretImage(
+			result->bytes,
+			options.imageLimit,
+			*_cancelled);
 		result->image = std::move(read.image);
 		result->format = std::move(read.format);
 	}
