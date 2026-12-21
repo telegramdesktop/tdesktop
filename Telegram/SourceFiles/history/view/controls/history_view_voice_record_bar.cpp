@@ -828,6 +828,8 @@ private:
 	void initPlayButton();
 	void initPlayProgress();
 	void seekToTrimStart(float64 left);
+	[[nodiscard]] std::optional<crl::time> absoluteTrimStart(
+		float64 left) const;
 	void updateControlGeometry();
 	void placePlayButton();
 	[[nodiscard]] QRect shownControlRect() const;
@@ -1422,9 +1424,9 @@ void ListenWrap::initPlayProgress() {
 		if (playbackTrimmed && length > 0) {
 			if (ShowPauseIcon(state.state)
 				&& (progress < (leftBoundary - kTrimPlaybackEpsilon))
-				&& (_video
-					|| (position < crl::time(base::SafeRound(
-						leftBoundary * length))))) {
+				&& (!_video || instance()->roundVideoPreview(_document))
+				&& (position < absoluteTrimStart(leftBoundary).value_or(
+					crl::time(base::SafeRound(leftBoundary * length))))) {
 				seekToTrimStart(leftBoundary);
 				return;
 			}
@@ -2029,10 +2031,25 @@ void ListenWrap::startSendAnimation() {
 void ListenWrap::seekToTrimStart(float64 left) {
 	using namespace ::Media::Player;
 	const auto voice = AudioMsgId::Type::Voice;
+	const auto position = absoluteTrimStart(left);
 	_trimPlaybackSeekInProgress = true;
 	instance()->startSeeking(voice);
-	instance()->finishSeeking(voice, left);
+	instance()->finishSeeking(voice, left, position);
 	_trimPlaybackSeekInProgress = false;
+}
+
+std::optional<crl::time> ListenWrap::absoluteTrimStart(float64 left) const {
+	const auto preview = _video
+		? ::Media::Player::instance()->roundVideoPreview(_document)
+		: nullptr;
+	if (!preview) {
+		return std::nullopt;
+	}
+	const auto &info = preview->info();
+	if (info.audio.state.duration >= info.video.state.duration) {
+		return std::nullopt;
+	}
+	return crl::time(base::SafeRound(left * _originalDuration));
 }
 
 void ListenWrap::playPause() {
@@ -3554,6 +3571,9 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 		}));
 	} else if (type == StopType::Listen) {
 		if (const auto recorder = _videoRecorder.get()) {
+			if (_showAnimation.animating()) {
+				return;
+			}
 			const auto weak = base::make_weak(recorder);
 			const auto guard = base::make_weak(&_resultGuard);
 			recorder->pause([=](Ui::RoundVideoResult data) {

@@ -1325,7 +1325,8 @@ crl::time Instance::streamedDuration(not_null<Streamed*> streamed) const {
 void Instance::seekStreamed(
 		not_null<Data*> data,
 		float64 progress,
-		bool keepPaused) {
+		bool keepPaused,
+		std::optional<crl::time> position) {
 	const auto streamed = data->streamed.get();
 	if (!streamed) {
 		return;
@@ -1334,9 +1335,9 @@ void Instance::seekStreamed(
 	if (duration <= 0) {
 		return;
 	}
-	const auto position = crl::time(base::SafeRound(
-		std::clamp(progress, 0., 1.) * duration));
-	streamed->instance.play(streamingOptions(streamed->id, position));
+	const auto target = position.value_or(crl::time(base::SafeRound(
+		std::clamp(progress, 0., 1.) * duration)));
+	streamed->instance.play(streamingOptions(streamed->id, target));
 	if (keepPaused && streamed->instance.active()) {
 		streamed->instance.pause();
 	}
@@ -1349,9 +1350,12 @@ void Instance::updateSeeking(AudioMsgId::Type type, float64 progress) {
 	}
 }
 
-void Instance::finishSeeking(AudioMsgId::Type type, float64 progress) {
+void Instance::finishSeeking(
+		AudioMsgId::Type type,
+		float64 progress,
+		std::optional<crl::time> position) {
 	if (const auto data = getData(type)) {
-		seekStreamed(data, progress, false);
+		seekStreamed(data, progress, false, position);
 	}
 	cancelSeeking(type);
 	_seekingChanges.fire({ .seeking = Seeking::Finish, .type = type });
