@@ -8,7 +8,7 @@ Source contract: [test_ink.h](../../test_ink.h).
 
 ## Use when
 
-Painted bands, ink, colour and contrast, glyph cores on flat and gradient grounds, isolated glyph bounds. Read the contract below and the source header before use.
+Painted bands, ink, colour and contrast, glyph cores on flat and gradient grounds, isolated glyph bounds, and the opacity and contrast of text painted with a translucent pen over a gradient or backdrop, read against a bare image. Read the contract below and the source header before use.
 
 ## Contract and usage
 
@@ -76,6 +76,11 @@ from the source passed as the fourth argument and recorded in `source`
   a band whose strips are the same surface as the text's background, with no
   other text, icon or edge inside them; the image must hold
   `kGlyphSurroundGap + kGlyphSurroundStrip` (10) rows above and below it.
+
+Text painted with a translucent pen over a gradient or another non-flat
+surface has no single modal colour: read its opacity and contrast with
+[`ReadTranslucentInk`](#test_inkh-readtranslucentink) against a bare image
+instead.
 
 Ink is a pixel at least `kInkDelta` from its background. A solid core is an
 ink pixel within `kGlyphCoreTolerance` (8) of the per-channel extreme away
@@ -178,6 +183,104 @@ cut capital, a cut capital beside an interior speck, two capitals, a
 disconnected `i`, an interior fragment and ink with no solid core each
 refuse by name with `bounds=none`. Two caller expectations of cap height and
 centre give opposite verdicts while the reading's text stays identical.
+
+### `test_ink.h` (`ReadTranslucentInk`)
+
+The opacity and contrast of one text run painted with a translucent pen over
+a gradient, a backdrop or any paint that changes under it, read against a
+bare image of the same region: that paint without the run, as a second
+capture or one the caller composes. Use it rather than `ReadGlyphCore` for
+such a run, which has no single modal colour; `ReadGlyphCore` stays the
+reading of which pen painted a run from one image.
+
+```cpp
+const auto reading = Test::ReadTranslucentInk(
+	capture,
+	bare,
+	band,
+	st::activeButtonFg->c,
+	0.6);
+Test::Check(
+	reading.holds(8.),
+	u"the run is activeButtonFg at 0.6 within 8 steps per channel"_q,
+	Test::FormatTranslucentInk(reading));
+```
+
+Input and units: `capture` and `bare` are opaque, the same size, on one
+pixel grid and carry the same paint apart from the run; equal sizes do not
+prove alignment or matching paint, and close pen and bare colours shrink the
+usable signal. `band` is in image pixels, non-empty and wholly inside the
+capture, and holds one run, one pen and one opacity with a pixel of surface
+around the run. `pen` is the pen at full strength and `stated` a finite
+opacity in [0, 1]. `opacity` is a share of the pen in [0, 1], `worst` is in
+8-bit channel steps, `worstAt` in image pixels and `contrast` an
+`InkContrast` ratio.
+
+The cores are estimated with a fixed allowance of two 8-bit steps per
+channel:
+
+- Ink: a pixel more than two steps from its bare pixel in some channel.
+- Range: the shares `a` in [0, 1] that put `bare + a · (pen - bare)` within
+  two steps of the pixel in every channel; a channel where pen and bare are
+  equal must itself agree within two steps. Ink with an empty range is off
+  the pen and never used.
+- Candidate: ink with a non-empty range, off the band's edge, with ink on
+  all eight neighbours. A single convex stroke that reaches all eight
+  neighbours of a pixel covers it, so its antialiased edge is never a
+  candidate, whatever its coverage.
+- Cores: the candidates whose range reaches the largest lower end among
+  them, so a surrounded partial pixel whose weaker share is distinguishable
+  drops out.
+
+Two images show only opacity × coverage, so these are estimated cores with
+stated limits:
+
+- A surrounded pixel partly covered by a few percent can stay a core while
+  its range still reaches that lower end.
+- A run whose interior pixels are all partly covered - a counter or a
+  junction smaller than a pixel, or joined strokes and raster fringes that
+  give a partial pixel ink all around - reads their effective share. The
+  self-test's 96% centre inside a 50% ring reads 0.575 for a 0.6 pen. Read
+  text at a device scale where strokes are at least three pixels wide.
+- Partial coverage only lowers the physical share; 8-bit rounding moves the
+  estimate either way.
+
+| State | Meaning |
+| --- | --- |
+| `translucent-outside-image` | The band is empty or not wholly inside the capture, or the bare image has another size; no pixel was read and `ink=none`. |
+| `translucent-no-full-coverage` | The band was scanned (`ink=<n>`, possibly 0) but has no candidate: strokes too thin to hold a pixel inked all around, no ink, a wrong pen or a misaligned bare. |
+| `translucent-measured` | The cores were read; the only state with cores and numbers. |
+| `translucent-unread` | The value before reading. |
+
+On `translucent-measured`, `cores` counts the cores, `opacity` is their mean
+projection share `((c - bare) · (pen - bare)) / |pen - bare|²` confined to
+[0, 1], `worst` the largest per-channel `|c - (bare + stated · (pen - bare))|`
+among them, at `worstAt`, and `contrast` their lowest `InkContrast` against
+their own bare pixels. `stated` changes only `worst`: a wrong stated opacity
+reads the same cores and opacity with a larger `worst`. Judge with
+`holds(tolerance)`, which is false on every other state: a count or number
+not measured keeps its -1 sentinel, and a refused `worst` of -1 would pass a
+bare `worst <= tolerance`. `FormatTranslucentInk` prints
+`state=<name> band=<rect> pen=<hex> stated=<x.xxx> ink=<n|none> cores=<n|none> opacity=<x.xxxx|none> worst=<x.xx|none> worstAt=<x,y|none> contrast=<x.xx|none> reason=<reason>`.
+
+In `2026/12/21/show-monthly-staking-forecasts-on-public-wallet-cards` a core
+rule that kept every pixel within 0.03 of the strongest share admitted
+coverage down to 95% and failed a 0.6 run's 8-step check at 8.3 on the
+slanted edge of "/". This reading keeps stroke edges out by geometry, not by
+a share margin.
+
+Own self-test over synthetic 13x13 images, registered last from
+`AppendDeriveBandSelfTest`: one stage composes a white pen from explicit
+coverage over a diagonal gradient. A 0.6 stroke with 95-99% edges and a
+surrounded 96% centre reads 0.6 from exactly its fully covered pixels, with
+their worst error and lowest contrast; the same stroke painted opaque reads
+1; judged at 0.5 and 0.7 the 0.6 stroke keeps its cores and fails 8 steps; a
+two-column 90% stroke refuses `translucent-no-full-coverage`; a bare image of
+another size refuses `translucent-outside-image`; and a 3x3 patch whose only
+interior pixel is 96% covered reads that pixel as its one core at 0.6 × 0.96,
+the limit stated above. Removing the eight-neighbour rule or the
+strongest-bound rule was checked only in a simulation of that fixture, not
+in a run: the first admits the 99% side, the second the surrounded centre.
 
 ## Related guidance
 

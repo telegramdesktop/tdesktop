@@ -398,6 +398,9 @@ struct GlyphCore {
 // in band mode, -1 when no background was established). A band that misses
 // the image answers OutsideBand for either source. A Surround strip that
 // leaves the image answers NoBackground: ok false, no colour, no count.
+// Text painted with a translucent pen over a gradient or other non-flat
+// paint has no single modal colour: read it with ReadTranslucentInk against
+// a bare image instead.
 // Reference: docs/helpers/test_ink.md.
 [[nodiscard]] GlyphCore ReadGlyphCore(
 	const QImage &image,
@@ -499,6 +502,88 @@ struct IsolatedGlyph {
 // count or bounds is the text "none".
 [[nodiscard]] QString FormatIsolatedGlyph(const IsolatedGlyph &reading);
 
+// Measured is the only state with cores, opacity, worst and contrast.
+// OutsideImage read no pixel, so |inkPixels| is -1 as well. NoFullCoverage
+// scanned the band and counted its ink but found no candidate core. Unread
+// is the value before ReadTranslucentInk.
+enum class TranslucentInkState {
+	Unread,
+	OutsideImage,
+	NoFullCoverage,
+	Measured,
+};
+
+// "translucent-unread", "translucent-outside-image",
+// "translucent-no-full-coverage" or "translucent-measured".
+[[nodiscard]] QString TranslucentInkStateName(TranslucentInkState state);
+
+// A count or number the reading did not measure keeps its -1 sentinel, and
+// |worstAt| stays (-1, -1). |worst| is in 8-bit channel steps, |worstAt| in
+// image pixels. Judge with holds(): it is false on every state but
+// Measured, so a refused worst of -1 never passes a tolerance.
+struct TranslucentInk {
+	QRect band;
+	QColor pen;
+	float64 stated = 0.;
+	int inkPixels = -1;
+	int cores = -1;
+	float64 opacity = -1.;
+	float64 worst = -1.;
+	QPoint worstAt = QPoint(-1, -1);
+	float64 contrast = -1.;
+	TranslucentInkState state = TranslucentInkState::Unread;
+	QString reason;
+
+	[[nodiscard]] bool holds(float64 tolerance) const {
+		return (state == TranslucentInkState::Measured)
+			&& (worst <= tolerance);
+	}
+};
+
+// The opacity of one text run painted with a translucent |pen| over a
+// gradient, a backdrop or any paint that changes under it, read against
+// |bare|: the same region with that paint and without the run, a second
+// capture or one the caller composes. Use it rather than ReadGlyphCore for
+// such a run, which has no single modal colour.
+//
+// Input: |band| in image pixels, non-empty and wholly inside |capture|, and
+// |bare| of |capture|'s size, else OutsideImage before any pixel is read.
+// Both images are opaque, on one pixel grid and carry the same paint apart
+// from the run; equal sizes do not prove that. |pen| is the pen at full
+// strength, |stated| a finite opacity in [0, 1]. One run, one pen and one
+// opacity per band, with a pixel of surface around the run.
+//
+// Estimated cores: a pixel shows only opacity times coverage, so full
+// coverage is inferred. Ink differs from its bare pixel by more than two
+// steps in some channel. A pixel's range holds the shares a in [0, 1] that
+// put bare + a * (pen - bare) within two steps of it in every channel. A
+// candidate is ink with a non-empty range off the band's edge with ink on
+// all eight neighbours, which keeps a single stroke's antialiased edge out.
+// The cores are the candidates whose range reaches the largest lower end
+// among them, which drops a surrounded partial pixel whose weaker share is
+// distinguishable. A surrounded pixel partly covered by a few percent can
+// still be a core, and a run whose interior pixels are all partly covered
+// reads their effective share: partial coverage only lowers the physical
+// share, and 8-bit rounding moves the estimate either way. No candidate
+// refuses NoFullCoverage.
+//
+// On Measured: |cores| counts the cores, |opacity| is their mean share
+// ((c - bare) . (pen - bare)) / |pen - bare|^2 confined to [0, 1], |worst|
+// the largest per-channel |c - (bare + stated * (pen - bare))| among them,
+// at |worstAt|, and |contrast| their lowest InkContrast against their own
+// bare pixels. |stated| changes only |worst|, never the cores or |opacity|.
+// Reference: docs/helpers/test_ink.md.
+[[nodiscard]] TranslucentInk ReadTranslucentInk(
+	const QImage &capture,
+	const QImage &bare,
+	QRect band,
+	QColor pen,
+	float64 stated);
+
+// Prints state, band, pen, stated, ink, cores, opacity, worst, worstAt,
+// contrast and reason. A count or number not measured is the text "none".
+[[nodiscard]] QString FormatTranslucentInk(const TranslucentInk &reading);
+
 // AppendDeriveBandSelfTest is the underivable-band refusal measuring
 // itself. Three synthetic images, no widget, no window, no session, chats,
 // network, account or wallet: the same fill inside and outside the
@@ -526,12 +611,18 @@ struct IsolatedGlyph {
 // flat fill read alike by both sources; and the core-no-background refusal
 // beside the band-mode control and the outside-band precedence.
 //
-// The isolated-glyph stages register last: a capital beside a neighbour's
+// The isolated-glyph stages register next: a capital beside a neighbour's
 // boundary overhang, a clean capital and a coverage fixture, each read
 // against the rectangles the stage drew, with the contaminated all-ink union
 // as the control the overhang fixture defeats; every named refusal with no
 // usable bounds; and two caller expectations whose opposite verdicts leave
 // the reading unchanged.
+//
+// The translucent-ink stage registers last: a 0.6 white stroke over a
+// gradient read against the bare gradient, whose cores are exactly its
+// fully covered pixels, beside an opaque stroke, wrong stated opacities, a
+// thin stroke's named refusal, a bare image of another size and a
+// surrounded partial pixel read as the estimated-core contract states.
 void AppendDeriveBandSelfTest(not_null<Runner*> runner);
 
 } // namespace Test

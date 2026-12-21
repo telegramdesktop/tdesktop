@@ -52,7 +52,7 @@ should call.
 | [test_press_origin](test_press_origin.md) | Self-test | Self-test for press-point ripple origins |
 | [test_activation](test_activation.md) | Self-test | Self-test for injected window activation |
 | [test_box_button](test_box_button.md) | API | Resolve and click shell footer buttons |
-| [test_ink](test_ink.md) | API | Painted bands, ink, colour and contrast, glyph cores on flat and gradient grounds, isolated glyph bounds |
+| [test_ink](test_ink.md) | API | Painted bands, ink, colour and contrast, glyph cores on flat and gradient grounds, isolated glyph bounds, translucent text opacity and contrast against a bare image |
 | [test_style](test_style.md) | API | Settled palette samples and baseline checks |
 | [test_palette](test_palette.md) | API | Switch and restore palettes while respecting system following |
 | [test_panel](test_panel.md) | API | Separate-panel discovery, show-cache readiness and typed fixture sizing |

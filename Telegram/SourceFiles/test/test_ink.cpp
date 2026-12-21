@@ -1629,6 +1629,195 @@ QString FormatIsolatedGlyph(const IsolatedGlyph &reading) {
 
 namespace {
 
+// 8-bit steps per channel: the paint's rounding and a composed bare's.
+constexpr auto kTranslucentRounding = 2;
+
+struct TranslucentPixel {
+	float64 low = 0.;
+	float64 high = 1.;
+	float64 share = 0.;
+	float64 error = 0.;
+	bool ink = false;
+	bool onPen = false;
+};
+
+[[nodiscard]] TranslucentPixel MeasureTranslucent(
+		QColor color,
+		QColor bare,
+		QColor pen,
+		float64 stated) {
+	const auto channels = std::array{
+		std::array{ color.red(), bare.red(), pen.red() },
+		std::array{ color.green(), bare.green(), pen.green() },
+		std::array{ color.blue(), bare.blue(), pen.blue() },
+	};
+	auto result = TranslucentPixel{
+		.ink = (ChannelDelta(color, bare) > kTranslucentRounding),
+	};
+	auto dot = 0;
+	auto norm = 0;
+	for (const auto &[value, ground, full] : channels) {
+		const auto shift = value - ground;
+		const auto span = full - ground;
+		result.error = std::max(result.error, std::abs(shift - stated * span));
+		if (!span) {
+			if (std::abs(shift) > kTranslucentRounding) {
+				result.high = -1.;
+			}
+			continue;
+		}
+		const auto from = (shift - kTranslucentRounding) / float64(span);
+		const auto till = (shift + kTranslucentRounding) / float64(span);
+		result.low = std::max(result.low, std::min(from, till));
+		result.high = std::min(result.high, std::max(from, till));
+		dot += shift * span;
+		norm += span * span;
+	}
+	if (norm > 0) {
+		result.share = std::clamp(dot / float64(norm), 0., 1.);
+		result.onPen = result.ink && (result.low <= result.high);
+	}
+	return result;
+}
+
+} // namespace
+
+QString TranslucentInkStateName(TranslucentInkState state) {
+	switch (state) {
+	case TranslucentInkState::Unread:
+		return u"translucent-unread"_q;
+	case TranslucentInkState::OutsideImage:
+		return u"translucent-outside-image"_q;
+	case TranslucentInkState::NoFullCoverage:
+		return u"translucent-no-full-coverage"_q;
+	case TranslucentInkState::Measured:
+		return u"translucent-measured"_q;
+	}
+	return u"missing"_q;
+}
+
+TranslucentInk ReadTranslucentInk(
+		const QImage &capture,
+		const QImage &bare,
+		QRect band,
+		QColor pen,
+		float64 stated) {
+	auto result = TranslucentInk{ .band = band, .pen = pen, .stated = stated };
+	if (band.isEmpty()
+		|| !capture.rect().contains(band)
+		|| (bare.size() != capture.size())) {
+		result.state = TranslucentInkState::OutsideImage;
+		result.reason = u"the band must lie wholly inside the capture and the "
+			"bare image must have the capture's size, so no pixel was read: "
+			"band="_q
+			+ RectText(band)
+			+ u" capture="_q
+			+ RectText(capture.rect())
+			+ u" bare="_q
+			+ RectText(bare.rect());
+		return result;
+	}
+	const auto width = band.width();
+	const auto height = band.height();
+	auto pixels = std::vector<TranslucentPixel>();
+	pixels.reserve(std::size_t(width) * std::size_t(height));
+	result.inkPixels = 0;
+	for (auto y = band.top(); y <= band.bottom(); ++y) {
+		for (auto x = band.left(); x <= band.right(); ++x) {
+			pixels.push_back(MeasureTranslucent(
+				capture.pixelColor(x, y),
+				bare.pixelColor(x, y),
+				pen,
+				stated));
+			result.inkPixels += pixels.back().ink ? 1 : 0;
+		}
+	}
+	const auto at = [&](int x, int y) -> const TranslucentPixel & {
+		return pixels[std::size_t(y) * std::size_t(width) + std::size_t(x)];
+	};
+	auto candidates = std::vector<QPoint>();
+	auto strongest = 0.;
+	for (auto y = 1; y < height - 1; ++y) {
+		for (auto x = 1; x < width - 1; ++x) {
+			auto surrounded = at(x, y).onPen;
+			for (auto i = 0; surrounded && (i != 9); ++i) {
+				surrounded = at(x + i % 3 - 1, y + i / 3 - 1).ink;
+			}
+			if (surrounded) {
+				candidates.push_back(QPoint(x, y));
+				strongest = std::max(strongest, at(x, y).low);
+			}
+		}
+	}
+	if (candidates.empty()) {
+		result.state = TranslucentInkState::NoFullCoverage;
+		result.reason = u"none of the %1 ink pixels lies on the pen with ink "
+			"on all eight neighbours, so no pixel can be taken as fully "
+			"covered"_q.arg(result.inkPixels);
+		return result;
+	}
+	auto shares = 0.;
+	result.cores = 0;
+	for (const auto &local : candidates) {
+		const auto &pixel = at(local.x(), local.y());
+		if (pixel.high < strongest) {
+			continue;
+		}
+		const auto point = band.topLeft() + local;
+		const auto contrast = InkContrast(
+			capture.pixelColor(point),
+			bare.pixelColor(point));
+		++result.cores;
+		shares += pixel.share;
+		if (pixel.error > result.worst) {
+			result.worst = pixel.error;
+			result.worstAt = point;
+		}
+		if ((result.contrast < 0.) || (contrast < result.contrast)) {
+			result.contrast = contrast;
+		}
+	}
+	result.opacity = shares / result.cores;
+	result.state = TranslucentInkState::Measured;
+	result.reason = u"none"_q;
+	return result;
+}
+
+QString FormatTranslucentInk(const TranslucentInk &reading) {
+	const auto number = [](float64 value, int digits) {
+		return (value < 0.) ? u"none"_q : QString::number(value, 'f', digits);
+	};
+	const auto where = reading.worstAt;
+	return u"state="_q
+		+ TranslucentInkStateName(reading.state)
+		+ u" band="_q
+		+ RectText(reading.band)
+		+ u" pen="_q
+		+ ColorHex(reading.pen)
+		+ u" stated="_q
+		+ QString::number(reading.stated, 'f', 3)
+		+ u" ink="_q
+		+ number(reading.inkPixels, 0)
+		+ u" cores="_q
+		+ number(reading.cores, 0)
+		+ u" opacity="_q
+		+ number(reading.opacity, 4)
+		+ u" worst="_q
+		+ number(reading.worst, 2)
+		+ u" worstAt="_q
+		+ ((where.x() >= 0)
+			? u"%1,%2"_q.arg(where.x()).arg(where.y())
+			: u"none"_q)
+		+ u" contrast="_q
+		+ number(reading.contrast, 2)
+		+ u" reason="_q
+		+ (reading.reason.isEmpty()
+			? u"this reading was never scanned"_q
+			: reading.reason);
+}
+
+namespace {
+
 void AppendBackgroundCollinearSelfTest(not_null<Runner*> runner) {
 	runner->add({
 		.name = u"ink scan self-test: a background-collinear candidate "
@@ -3102,6 +3291,231 @@ void AppendIsolatedGlyphSelfTest(not_null<Runner*> runner) {
 	});
 }
 
+constexpr auto kTranslucentSide = 13;
+
+// A white pen at |opacity| times each pixel's |coverage|, row by row, over
+// a diagonal gradient from #103070 to #206040. Opacity 0 is the bare image.
+[[nodiscard]] QImage ComposeTranslucent(
+		const std::vector<float64> &coverage,
+		float64 opacity) {
+	const auto side = kTranslucentSide;
+	const auto format = QImage::Format_ARGB32_Premultiplied;
+	auto result = QImage(QSize(side, side), format);
+	for (auto i = 0; i != side * side; ++i) {
+		const auto x = i % side;
+		const auto y = i / side;
+		const auto ground = Blend(
+			QColor(0x10, 0x30, 0x70),
+			QColor(0x20, 0x60, 0x40),
+			(x + y) / float64(2 * (side - 1)));
+		result.setPixelColor(
+			x,
+			y,
+			Blend(ground, QColor(255, 255, 255), opacity * coverage[i]));
+	}
+	return result;
+}
+
+void AppendTranslucentInkSelfTest(not_null<Runner*> runner) {
+	runner->add({
+		.name = u"translucent-ink self-test: a 0.6 white stroke over a "
+			"gradient against the bare gradient, its controls and "
+			"refusals"_q,
+		.run = [] {
+			const auto side = kTranslucentSide;
+			const auto band = QRect(1, 1, 11, 11);
+			const auto white = QColor(255, 255, 255);
+			const auto step = 1. / 255.;
+			const auto exact = 1e-9;
+			const auto index = [&](int x, int y) {
+				return y * side + x;
+			};
+			// The stroke covers 3..9 with 96% / 99% left / right and 95% /
+			// 97% top / bottom edges, multiplied at the corners, around a
+			// surrounded 96% centre. The thin stroke is two 90% columns,
+			// the patch a 96% centre inside a 50% ring.
+			auto stroke = std::vector<float64>(side * side);
+			auto thin = stroke;
+			auto patch = stroke;
+			for (auto y = 3; y <= 9; ++y) {
+				const auto row = (y == 3) ? 0.95 : (y == 9) ? 0.97 : 1.;
+				for (auto x = 3; x <= 9; ++x) {
+					const auto column = (x == 3) ? 0.96 : (x == 9) ? 0.99 : 1.;
+					stroke[index(x, y)] = column * row;
+				}
+				thin[index(3, y)] = 0.9;
+				thin[index(4, y)] = 0.9;
+			}
+			for (auto i = 0; i != 9; ++i) {
+				patch[index(5 + i % 3, 5 + i / 3)] = 0.5;
+			}
+			stroke[index(6, 6)] = 0.96;
+			patch[index(6, 6)] = 0.96;
+			const auto bare = ComposeTranslucent(stroke, 0.);
+			const auto run = ComposeTranslucent(stroke, 0.6);
+			const auto full = ComposeTranslucent(
+				std::vector<float64>(stroke.size(), 1.),
+				0.6);
+			const auto readRun = [&](const QImage &capture, float64 stated) {
+				return ReadTranslucentInk(capture, bare, band, white, stated);
+			};
+			const auto reading = readRun(run, 0.6);
+			const auto low = readRun(run, 0.5);
+			const auto high = readRun(run, 0.7);
+			const auto opaque = readRun(ComposeTranslucent(stroke, 1.), 1.);
+			const auto none = readRun(ComposeTranslucent(thin, 0.6), 0.6);
+			const auto alone = readRun(ComposeTranslucent(patch, 0.6), 0.6);
+			const auto cropped = ReadTranslucentInk(
+				run,
+				bare.copy(0, 0, side - 1, side - 1),
+				band,
+				white,
+				0.6);
+			const auto distance = [](QColor color, QColor ground, float64 a) {
+				const auto channel = [&](int value, int from) {
+					return std::abs(value - from - a * (255 - from));
+				};
+				return std::max({
+					channel(color.red(), ground.red()),
+					channel(color.green(), ground.green()),
+					channel(color.blue(), ground.blue()) });
+			};
+			const auto opacities = std::array{ 0.6, 0.5, 0.7 };
+			auto worst = std::array{ 0., 0., 0. };
+			auto inked = 0;
+			auto fulls = 0;
+			auto edges = 0;
+			auto nearest = 255;
+			auto lowest = 21.;
+			for (auto i = 0; i != side * side; ++i) {
+				const auto point = QPoint(i % side, i / side);
+				const auto color = run.pixelColor(point);
+				const auto ground = bare.pixelColor(point);
+				const auto covered = stroke[i];
+				inked += (covered > 0.) ? 1 : 0;
+				if (covered >= 1.) {
+					++fulls;
+					lowest = std::min(lowest, InkContrast(color, ground));
+					for (auto j = 0; j != 3; ++j) {
+						worst[j] = std::max(
+							worst[j],
+							distance(color, ground, opacities[j]));
+					}
+				} else if (covered > 0.) {
+					nearest = std::min(
+						nearest,
+						ChannelDelta(color, full.pixelColor(point)));
+					edges += ((covered >= 0.95)
+						&& (covered <= 0.97)
+						&& (point != QPoint(6, 6))) ? 1 : 0;
+				}
+			}
+			const auto noneText = FormatTranslucentInk(none);
+			const auto croppedText = FormatTranslucentInk(cropped);
+			const auto unavailable = u" cores=none opacity=none worst=none "
+				"worstAt=none contrast=none reason="_q;
+			Note(u"translucent-ink self-test: no window, session, chats list, "
+				"network, account or wallet - white strokes composed from "
+				"explicit coverage over a diagonal gradient"_q);
+			Check(
+				(inked == 49)
+					&& (fulls == 24)
+					&& (edges == 16)
+					&& (nearest >= 1)
+					&& (worst[0] < 0.5),
+				u"fixture: of 49 stroke pixels 24 are fully covered, 16 edges "
+				"95-97% beside a 99% side and a surrounded 96% centre; every "
+				"partial pixel of the 0.6 stroke is a step or more off its "
+				"rounded full composite, every full one within half a step of "
+				"the unrounded one"_q,
+				u"ink=%1 full=%2 edges=%3 nearestPartialStep=%4 fullWorst=%5 "
+				"lowestFullContrast=%6"_q
+					.arg(inked)
+					.arg(fulls)
+					.arg(edges)
+					.arg(nearest)
+					.arg(worst[0], 0, 'f', 2)
+					.arg(lowest, 0, 'f', 2));
+			Check(
+				(reading.state == TranslucentInkState::Measured)
+					&& (reading.inkPixels == inked)
+					&& (reading.cores == fulls)
+					&& (std::abs(reading.opacity - 0.6) <= step)
+					&& (std::abs(reading.worst - worst[0]) < exact)
+					&& (std::abs(reading.worst - 0.4) < exact)
+					&& (std::abs(reading.contrast - lowest) < exact)
+					&& reading.holds(8.),
+				u"the 0.6 stroke reads 0.6 within one 8-bit step from exactly "
+				"its fully covered pixels: 24 cores whose worst error is the "
+				"full set's 0.40 steps, under the half step any partial pixel "
+				"reaches, and whose lowest contrast is the full set's"_q,
+				FormatTranslucentInk(reading)
+					+ u" expectedWorst=%1 expectedContrast=%2"_q
+						.arg(worst[0], 0, 'f', 2)
+						.arg(lowest, 0, 'f', 2));
+			Check(
+				(opaque.state == TranslucentInkState::Measured)
+					&& (opaque.cores == fulls)
+					&& (std::abs(opaque.opacity - 1.) <= step)
+					&& (opaque.worst < exact),
+				u"the same stroke painted opaque reads opacity 1 from its 24 "
+				"fully covered pixels with zero error"_q,
+				FormatTranslucentInk(opaque));
+			Check(
+				reading.holds(8.)
+					&& (low.cores == reading.cores)
+					&& (high.cores == reading.cores)
+					&& (low.opacity == reading.opacity)
+					&& (high.opacity == reading.opacity)
+					&& (std::abs(low.worst - worst[1]) < exact)
+					&& (std::abs(low.worst - 23.5) < exact)
+					&& (std::abs(high.worst - worst[2]) < exact)
+					&& (std::abs(high.worst - 23.8) < exact)
+					&& !low.holds(8.)
+					&& !high.holds(8.),
+				u"judged at 0.5 and at 0.7 the 0.6 stroke keeps its cores and "
+				"opacity, misses by 23.50 and 23.80 steps and fails 8 per "
+				"channel, while judged at 0.6 it holds"_q,
+				FormatTranslucentInk(low)
+					+ u" || "_q
+					+ FormatTranslucentInk(high)
+					+ u" expectedWorst=%1,%2"_q
+						.arg(worst[1], 0, 'f', 2)
+						.arg(worst[2], 0, 'f', 2));
+			Check(
+				(none.state == TranslucentInkState::NoFullCoverage)
+					&& (none.cores == -1)
+					&& noneText.startsWith(
+						u"state=translucent-no-full-coverage band="_q)
+					&& noneText.contains(u" ink=14"_q + unavailable)
+					&& !none.holds(255.)
+					&& (cropped.state == TranslucentInkState::OutsideImage)
+					&& croppedText.startsWith(
+						u"state=translucent-outside-image band="_q)
+					&& croppedText.contains(u" ink=none"_q + unavailable)
+					&& !cropped.holds(255.)
+					&& !TranslucentInk().holds(255.),
+				u"a two-column 90% stroke with ink but no pixel inked all "
+				"around refuses translucent-no-full-coverage with its ink "
+				"count, a bare image of another size refuses "
+				"translucent-outside-image before reading a pixel, both "
+				"print every unavailable value as none, and no refusal "
+				"holds any tolerance"_q,
+				noneText + u" || "_q + croppedText);
+			Check(
+				(alone.state == TranslucentInkState::Measured)
+					&& (alone.cores == 1)
+					&& (alone.worstAt == QPoint(6, 6))
+					&& (std::abs(alone.opacity - 0.6 * 0.96) <= step)
+					&& (alone.opacity < 0.6),
+				u"the estimated-core limit: a 3x3 patch whose only interior "
+				"pixel is 96% covered reads that pixel as its one core, at "
+				"0.6 x 0.96 rather than the pen's 0.6"_q,
+				FormatTranslucentInk(alone));
+		},
+	});
+}
+
 } // namespace
 
 void AppendDeriveBandSelfTest(not_null<Runner*> runner) {
@@ -3559,6 +3973,7 @@ void AppendDeriveBandSelfTest(not_null<Runner*> runner) {
 	AppendGlyphCoreSelfTest(runner);
 	AppendGlyphSurroundSelfTest(runner);
 	AppendIsolatedGlyphSelfTest(runner);
+	AppendTranslucentInkSelfTest(runner);
 }
 
 } // namespace Test
