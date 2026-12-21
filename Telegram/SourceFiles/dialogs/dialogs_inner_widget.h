@@ -88,6 +88,7 @@ class FakeRow;
 class IndexedList;
 class ListViews;
 class SearchTags;
+class Selection;
 class SearchEmpty;
 class ChatSearchIn;
 class CommunityRequestableList;
@@ -240,6 +241,13 @@ public:
 
 	~InnerWidget();
 
+	void setupSelection(
+		not_null<Ui::RpWidget*> parent,
+		not_null<Ui::RpWidget*> header,
+		Fn<void()> modeChanged);
+	[[nodiscard]] bool selecting() const;
+	void clearChatSelection();
+
 	void parentGeometryChanged();
 	void checkActivation();
 
@@ -378,6 +386,7 @@ private:
 
 	void clearMouseSelection(bool clearSelection = false);
 	void deselectAllRows();
+	[[nodiscard]] bool canSelectChat(History *history) const;
 	void mousePressReleased(
 		QPoint globalPosition,
 		Qt::MouseButton button,
@@ -679,6 +688,8 @@ private:
 	int _collapsedSelected = -1;
 	int _collapsedPressed = -1;
 	bool _skipTopDialog = false;
+	std::unique_ptr<Selection> _selection;
+	bool _selectionPress = false;
 	Row *_selected = nullptr;
 	Row *_pressed = nullptr;
 	MsgId _pressedTopicJumpRootId;

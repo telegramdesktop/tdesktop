@@ -1045,6 +1045,8 @@ PRIVATE
     dialogs/dialogs_search_from_controllers.h
     dialogs/dialogs_search_tags.cpp
     dialogs/dialogs_search_tags.h
+    dialogs/dialogs_selection.cpp
+    dialogs/dialogs_selection.h
     dialogs/dialogs_search_posts.cpp
     dialogs/dialogs_search_posts.h
     dialogs/dialogs_top_bar_suggestion.cpp

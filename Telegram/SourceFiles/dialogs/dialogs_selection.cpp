@@ -1,0 +1,604 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#include "dialogs/dialogs_selection.h"
+
+#include "api/api_blocked_peers.h"
+#include "api/api_chat_filters.h"
+#include "apiwrap.h"
+#include "boxes/choose_filter_box.h"
+#include "boxes/premium_limits_box.h"
+#include "core/application.h"
+#include "data/notify/data_notify_settings.h"
+#include "data/data_changes.h"
+#include "data/data_channel.h"
+#include "data/data_chat.h"
+#include "data/data_chat_filters.h"
+#include "data/data_histories.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
+#include "dialogs/dialogs_indexed_list.h"
+#include "dialogs/dialogs_inner_widget.h"
+#include "history/history.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "menu/menu_mark_as_read.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/controls/action_bar.h"
+#include "ui/controls/declarative_view.h"
+#include "ui/widgets/menu/menu_add_action_callback_factory.h"
+#include "ui/widgets/popup_menu.h"
+#include "window/window_peer_menu.h"
+#include "window/window_session_controller.h"
+
+#include "styles/style_boxes.h"
+#include "styles/style_dialogs.h"
+#include "styles/style_dialogs_widget.h"
+#include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
+
+namespace Dialogs {
+
+Selection::Selection(
+	not_null<InnerWidget*> inner,
+	not_null<Window::SessionController*> controller,
+	not_null<Ui::RpWidget*> parent,
+	not_null<Ui::RpWidget*> header,
+	Fn<void(History*)> repaint,
+	Fn<void()> modeChanged)
+: _inner(inner)
+, _controller(controller)
+, _parent(parent)
+, _header(header)
+, _repaint(std::move(repaint))
+, _modeChanged(std::move(modeChanged))
+, _check(st::defaultPeerListCheck, nullptr) {
+	_check.setChecked(true, anim::type::instant);
+}
+
+Selection::~Selection() = default;
+
+bool Selection::CanSelect(History *history) {
+	if (!history || history->useTopPromotion()) {
+		return false;
+	}
+	const auto channel = history->peer->asChannel();
+	return !channel || !channel->isCommunity();
+}
+
+bool Selection::contains(History *history) const {
+	return _selected.contains(history);
+}
+
+void Selection::toggle(
+		not_null<IndexedList*> list,
+		History *history,
+		Qt::KeyboardModifiers modifiers) {
+	if (!CanSelect(history) || !list->contains(history)) {
+		return;
+	}
+	const auto wasActive = active();
+	const auto start = (_anchor && (modifiers & Qt::ShiftModifier))
+		? list->getRow(_anchor)
+		: nullptr;
+	if (start && _anchor != history) {
+		auto changed = std::set<History*>();
+		auto first = list->find(start);
+		auto last = list->find(list->getRow(history));
+		if (first > last) {
+			std::swap(first, last);
+		}
+		for (; first <= last; ++first) {
+			if (const auto item = (*first)->history()
+				; CanSelect(item) && _selected.emplace(item).second) {
+				changed.emplace(item);
+			}
+		}
+		animate(std::move(changed), true);
+	} else {
+		const auto checked = _selected.emplace(history).second;
+		if (!checked) {
+			_selected.erase(history);
+		}
+		_anchor = checked ? history : nullptr;
+		animate({ history }, checked);
+	}
+	refresh();
+	if (wasActive != active()) {
+		_modeChanged();
+	}
+}
+
+void Selection::animate(std::set<History*> changed, bool checked) {
+	if (!_changing.empty()) {
+		_repaint((_changing.size() == 1) ? *_changing.begin() : nullptr);
+	}
+	_animation.stop();
+	_changing = std::move(changed);
+	if (_changing.empty()) {
+		return;
+	}
+	const auto single = (_changing.size() == 1)
+		? *_changing.begin()
+		: nullptr;
+	_repaint(single);
+	if (anim::Disabled()) {
+		_changing.clear();
+		return;
+	}
+	_animation.start(
+		[=] { _repaint(single); },
+		checked ? 0. : 1.,
+		checked ? 1. : 0.,
+		st::defaultPeerListCheck.duration,
+		anim::easeOutCubic);
+	_animation.setFinishedCallback([=] { _changing.clear(); });
+}
+
+void Selection::paint(QPainter &p, History *history, int width) const {
+	const auto checked = contains(history);
+	const auto scale = _changing.contains(history)
+		? _animation.value(checked ? 1. : 0.)
+		: checked ? 1. : 0.;
+	if (!scale) {
+		return;
+	}
+	const auto &row = st::defaultDialogRow;
+	const auto offset = row.photoSize
+		- st::defaultPeerListCheck.size
+		+ st::defaultPeerListCheck.width;
+	_check.paint(
+		p,
+		row.padding.left() + offset,
+		row.padding.top() + offset,
+		width,
+		scale);
+}
+
+void Selection::remove(History *history) {
+	_changing.erase(history);
+	if (_selected.erase(history)) {
+		if (history == _anchor) {
+			_anchor = nullptr;
+		}
+		refresh();
+		if (!active()) {
+			_modeChanged();
+		}
+	}
+}
+
+void Selection::clear(anim::type animated) {
+	if (animated == anim::type::instant) {
+		_animation.stop();
+		_changing.clear();
+	}
+	if (active()) {
+		_anchor = nullptr;
+		if (animated == anim::type::normal) {
+			animate(base::take(_selected), false);
+		} else {
+			_selected.clear();
+			_repaint(nullptr);
+		}
+		refresh(animated);
+		_modeChanged();
+	}
+}
+
+void Selection::setupBar() {
+	namespace D = Ui::Declarative;
+	const auto edge = st::dialogsFilterPadding.x();
+	const auto skip = st::dialogsFilterSkip;
+	const auto &button = st::dialogsSelectionButton;
+	auto args = D::Slide::Args{
+		.under = _header,
+		.background = st::dialogsBg,
+		.accessibleName = _barUpdates.events() | rpl::map([](int count) {
+			return tr::lng_dialogs_selected(tr::now, lt_count, count);
+		}),
+	};
+	const auto view = _bar.emplace(_parent, std::move(args))->entity();
+	auto row = D::Row({
+		.padding = { edge, 0, edge, 0 },
+		.children = {
+			view->button({
+				.st = st::dialogsSelectionCancel,
+				.text = tr::lng_cancel(tr::now),
+				.execute = [=] { clear(); },
+				.bind = &_cancelButton,
+			}),
+			D::Padding(
+				{ skip, 0, skip, 0 },
+				view->number({
+					.value = _barUpdates.events(),
+					.font = st::semiboldFont,
+					.fg = st::windowFg,
+					.reserve = u"0000"_q,
+				})),
+			D::Actions(
+				view,
+				{
+					.st = button,
+					.maxActions = ActionCount,
+					.maxStep = st::dialogsMenuToggle.width,
+					.transition = {
+						.enter = QPoint(0, -st::semiboldFont->height),
+						.exit = QPoint(0, st::semiboldFont->height),
+						.duration = st::slideWrapDuration,
+						.easing = anim::easeOutCirc,
+					},
+					.items = _barUpdates.events() | rpl::map([=] {
+						return actions();
+					}),
+					.bind = &_actions,
+				}),
+			D::CenterWhenNarrow(
+				view->button({
+					.st = button,
+					.text = tr::lng_profile_action_short_more(tr::now),
+					.execute = [=] { showMenu(menuPosition()); },
+					.bind = &_menuButton,
+				})),
+		},
+	});
+	view->setContent(std::move(row));
+}
+
+QPoint Selection::menuPosition() const {
+	return _menuButton->mapToGlobal(
+		QPoint(_menuButton->width(), _menuButton->height()));
+}
+
+void Selection::refresh(anim::type animated) {
+	if (_menu) {
+		_menu->hideMenu();
+	}
+	if (!active()) {
+		_watch.destroy();
+		_bar->toggle(false, animated);
+		return;
+	}
+	if (!_bar) {
+		setupBar();
+	}
+	if (!_watch) {
+		watchActions();
+	}
+	_barUpdates.fire(int(_selected.size()));
+	_bar->toggle(true, animated);
+}
+
+void Selection::watchActions() {
+	using Flag = Data::HistoryUpdate::Flag;
+	auto &changes = _controller->session().changes();
+	const auto update = [=](History *history) {
+		if (contains(history)) {
+			_barUpdates.fire(int(_selected.size()));
+		}
+	};
+	changes.historyUpdates(
+		Flag::IsPinned | Flag::UnreadView | Flag::Folder
+	) | rpl::on_next([=](const Data::HistoryUpdate &change) {
+		update(change.history);
+	}, _watch);
+	changes.peerUpdates(
+		Data::PeerUpdate::Flag::Notifications
+	) | rpl::on_next([=](const Data::PeerUpdate &change) {
+		update(change.peer->owner().historyLoaded(change.peer));
+	}, _watch);
+}
+
+void Selection::showMenu(std::optional<QPoint> mousePosition) {
+	_menu = base::make_unique_q<Ui::PopupMenu>(
+		_parent,
+		st::popupMenuWithIcons);
+	using Source = Ui::Menu::TriggeredSource;
+	const auto source = mousePosition ? Source::Mouse : Source::Keyboard;
+	_actions->fillMenu(_menu.get(), source);
+	const auto add = Ui::Menu::CreateAddActionCallback(_menu);
+	add({
+		.text = tr::lng_filters_title(tr::now),
+		.handler = nullptr,
+		.icon = &st::menuIconAddToFolder,
+		.fillSubmenu = [=](not_null<Ui::PopupMenu*> menu) {
+			FillSelectedChatsFilterMenu(
+				_controller,
+				menu,
+				{ _selected.begin(), _selected.end() },
+				[=] { clear(); });
+		},
+		.submenuSt = &st::foldersMenu,
+	});
+	if (allowed(Operation::Clear)) {
+		add(
+			tr::lng_profile_clear_history(tr::now),
+			[=] { confirm(Operation::Clear); },
+			&st::menuIconClear);
+	}
+	if (allowed(Operation::Block)) {
+		add({
+			.text = (_selected.size() == 1)
+				? tr::lng_profile_block_user(tr::now)
+				: tr::lng_dialogs_block(tr::now),
+			.handler = [=] { confirm(Operation::Block); },
+			.icon = &st::menuIconBlockAttention,
+			.isAttention = true,
+		});
+	}
+	if (allowed(Operation::Delete)) {
+		add({
+			.text = tr::lng_context_delete_selected(tr::now),
+			.handler = [=] { confirm(Operation::Delete); },
+			.icon = &st::menuIconDeleteAttention,
+			.isAttention = true,
+		});
+	}
+	if (source == Source::Keyboard || _cancelButton->isHidden()) {
+		_menu->addSeparator();
+		_menu->addAction(
+			tr::lng_selected_clear(tr::now),
+			[=] { clear(); },
+			&st::menuIconCancel);
+	}
+	const auto menu = QPointer(_menu.get());
+	menu->popup(mousePosition.value_or(menuPosition()));
+	if (source == Source::Keyboard && menu) {
+		menu->menu()->setShowSource(source);
+	}
+}
+
+std::vector<Ui::ActionBarItem> Selection::actions() {
+	auto result = std::vector<Ui::ActionBarItem>();
+	const auto apply = [=](Fn<void(not_null<History*>)> change) {
+		return [=] {
+			const auto selected = _selected;
+			clear();
+			for (const auto history : selected) {
+				change(history);
+			}
+		};
+	};
+	const auto read = ranges::any_of(_selected, [](History *history) {
+		return MarkAsReadMenu::IsUnreadThread(history);
+	});
+	if (ranges::all_of(_selected, [=](History *history) {
+		return history->canToggleUnread(read);
+	})) {
+		result.push_back({
+			Read,
+			read ? tr::lng_context_mark_read(tr::now)
+				: tr::lng_context_mark_unread(tr::now),
+			read ? &st::menuIconMarkRead : &st::menuIconMarkUnread,
+			apply([=](not_null<History*> history) {
+				if (read) {
+					MarkAsReadMenu::MarkAsReadThread(history);
+				} else {
+					history->owner().histories().changeDialogUnreadMark(
+						history,
+						true);
+				}
+			}),
+		});
+	}
+	if (ranges::none_of(_selected, [](History *history) {
+		return history->peer->isSelf() || history->isForum();
+	})) {
+		const auto mute = ranges::any_of(_selected, [](History *history) {
+			return !history->owner().notifySettings().isMuted(history);
+		});
+		result.push_back({
+			Mute,
+			mute ? tr::lng_mute_menu_mute(tr::now)
+				: tr::lng_mute_menu_unmute(tr::now),
+			mute ? &st::menuIconMute : &st::menuIconUnmute,
+			apply([=](not_null<History*> history) {
+				auto &settings = history->owner().notifySettings();
+				if (settings.isMuted(history) != mute) {
+					settings.update(
+						history,
+						mute
+							? Data::MuteValue{ .forever = true }
+							: Data::MuteValue{ .unmute = true });
+				}
+			}),
+		});
+	}
+	if (ranges::all_of(_selected, [](History *history) {
+		return Window::CanArchive(history, history->peer);
+	})) {
+		const auto archive = ranges::any_of(_selected, [](History *history) {
+			return !Window::IsArchived(history);
+		});
+		result.push_back({
+			Archive,
+			archive ? tr::lng_archived_add(tr::now)
+				: tr::lng_archived_remove(tr::now),
+			archive ? &st::menuIconArchive : &st::menuIconUnarchive,
+			[=] {
+				auto change = std::vector<not_null<History*>>();
+				for (const auto history : _selected) {
+					if (Window::IsArchived(history) != archive) {
+						change.push_back(history);
+					}
+				}
+				clear();
+				_controller->session().api().toggleHistoriesArchived(
+					change,
+					archive);
+			},
+		});
+	}
+	if (ranges::all_of(_selected, [](History *history) {
+		return history->folderKnown() && !history->fixedOnTopIndex();
+	})) {
+		const auto filterId = _inner->filterId();
+		const auto pinned = ranges::all_of(_selected, [=](History *history) {
+			return history->isPinnedDialog(filterId);
+		});
+		result.push_back({
+			Pin,
+			pinned ? tr::lng_context_unpin_from_top(tr::now)
+				: tr::lng_context_pin_to_top(tr::now),
+			pinned ? &st::menuIconUnpin : &st::menuIconPin,
+			[=] { pin(!pinned); },
+		});
+	}
+	return result;
+}
+
+void Selection::pin(bool pinned) {
+	if (!active() || _controller->showFrozenError()) {
+		return;
+	}
+	const auto filterId = _inner->filterId();
+	const auto session = &_controller->session();
+	auto &data = session->data();
+	const auto folder = (*_selected.begin())->folder();
+	auto change = std::vector<not_null<History*>>();
+	for (const auto history : _selected) {
+		if (history->isPinnedDialog(filterId) != pinned) {
+			change.push_back(history);
+		}
+	}
+	if (filterId) {
+		const auto &filters = data.chatsFilters().list();
+		const auto i = ranges::find(filters, filterId, &Data::ChatFilter::id);
+		if (i == end(filters)) {
+			return;
+		}
+		const auto extra = ranges::count_if(change, [&](History *history) {
+			return !i->always().contains(history);
+		});
+		const auto count = int(i->always().size()) + extra;
+		if (pinned && count > data.pinnedChatsLimit(filterId)) {
+			_controller->show(Box(FilterPinsLimitBox, session, filterId));
+			return;
+		}
+	} else if (pinned
+		&& data.pinnedChatsOrder(folder).size() + change.size()
+			> data.pinnedChatsLimit(folder)) {
+		_controller->show(folder
+			? Box(FolderPinsLimitBox, session)
+			: Box(PinsLimitBox, session));
+		return;
+	}
+	const auto position = [=](History *history) {
+		return history->chatListLinks(filterId)->main->index();
+	};
+	ranges::sort(change, ranges::greater(), position);
+	clear();
+	for (const auto history : change) {
+		data.setChatPinned(history, filterId, pinned);
+	}
+	if (filterId) {
+		Api::SaveNewFilterPinned(session, filterId);
+	} else {
+		session->api().savePinnedOrder(folder);
+	}
+}
+
+bool Selection::allowed(Operation operation) const {
+	return ranges::all_of(_selected, [=](History *history) {
+		const auto peer = history->peer;
+		const auto single = (_selected.size() == 1);
+		if (operation == Operation::Block) {
+			const auto user = peer->asUser();
+			return user
+				&& !user->isSelf()
+				&& !user->isInaccessible()
+				&& !user->isSupport()
+				&& !user->isNotificationsUser()
+				&& !user->isRepliesChat()
+				&& !user->isVerifyCodes()
+				&& !user->isBlocked();
+		} else if (operation == Operation::Clear) {
+			if (const auto channel = peer->asChannel()) {
+				return channel->amIn()
+					&& channel->isMegagroup()
+					&& !channel->isPublic()
+					&& !channel->isForum()
+					&& !channel->isMonoforum();
+			}
+			return single || !peer->isSelf();
+		}
+		if (const auto channel = peer->asChannel()) {
+			return channel->amIn()
+				&& !channel->isMonoforum()
+				&& (single || !channel->amCreator());
+		} else if (const auto chat = peer->asChat()) {
+			return single || !chat->amCreator();
+		}
+		return single || !peer->isSelf();
+	});
+}
+
+void Selection::confirm(Operation operation) {
+	if (!active() || !allowed(operation) || _controller->showFrozenError()) {
+		return;
+	}
+	if (_selected.size() == 1) {
+		const auto peer = (*_selected.begin())->peer;
+		clear();
+		if (operation == Operation::Clear) {
+			Window::ClearHistoryHandler(_controller, peer)();
+		} else if (operation == Operation::Block) {
+			_controller->show(
+				Box(
+					Window::PeerMenuBlockUserBox,
+					&_controller->window(),
+					peer,
+					v::null,
+					v::null));
+		} else {
+			Window::DeleteAndLeaveHandler(_controller, peer)();
+		}
+		return;
+	}
+	const auto leave = ranges::any_of(_selected, [](History *history) {
+		return !history->peer->isUser();
+	});
+	const auto text = (operation == Operation::Clear
+		? tr::lng_dialogs_clear_sure
+		: operation == Operation::Block
+		? tr::lng_dialogs_block_sure
+		: leave
+		? tr::lng_dialogs_delete_leave_sure
+		: tr::lng_dialogs_delete_sure)(tr::now, lt_count, _selected.size());
+	const auto selected = _selected;
+	const auto confirmed = crl::guard(_bar.get(), [=] {
+		if (_selected != selected || !allowed(operation)) {
+			return;
+		}
+		clear();
+		for (const auto history : selected) {
+			const auto peer = history->peer;
+			auto &api = peer->session().api();
+			if (operation == Operation::Clear) {
+				api.clearHistory(peer, false);
+			} else if (operation == Operation::Block) {
+				api.blockedPeers().block(peer);
+			} else {
+				Core::App().closeChatFromWindows(peer);
+				api.deleteConversation(peer, false);
+			}
+		}
+	});
+	_controller->show(
+		Ui::MakeConfirmBox({
+			.text = text,
+			.confirmed = confirmed,
+			.confirmText = (operation == Operation::Block)
+				? tr::lng_blocked_list_confirm_ok()
+				: (operation == Operation::Clear)
+				? tr::lng_profile_clear_history()
+				: tr::lng_box_delete(),
+			.confirmStyle = &st::attentionBoxButton,
+		}));
+}
+
+} // namespace Dialogs

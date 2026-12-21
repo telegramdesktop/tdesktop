@@ -60,6 +60,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_quick_action.h"
 #include "dialogs/dialogs_row.h"
 #include "dialogs/dialogs_search_tags.h"
+#include "dialogs/dialogs_selection.h"
 #include "dialogs/dialogs_three_state_icon.h"
 #include "dialogs/dialogs_widget.h"
 #include "history/view/media/history_view_save_document_action.h"
@@ -111,8 +112,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_widgets.h"
 #include "styles/style_window.h"
 
-#include <QtWidgets/QApplication>
 #include <QtCore/QMimeData>
+#include <QtWidgets/QApplication>
 #include <unordered_map>
 
 namespace Dialogs {
@@ -1471,6 +1472,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 				});
 			}
 			const auto skippedTop = skipTopHeight();
+			const auto checks = _selection && _selection->visible();
 			const auto paintDialog = [&](not_null<Row*> row) {
 				const auto pinned = row->index() - promoted;
 				const auto count = _pinnedRows.size();
@@ -1482,6 +1484,9 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 					p.translate(xadd, yadd);
 				}
 				paintRow(row, (row->key() == selected), true);
+				if (checks) {
+					_selection->paint(p, row->history(), fullWidth);
+				}
 				if (xadd || yadd) {
 					p.translate(-xadd, -yadd);
 				}
@@ -2308,7 +2313,7 @@ void InnerWidget::mouseMoveEvent(QMouseEvent *e) {
 		}
 	}
 
-	if (_pressed && (e->buttons() & Qt::LeftButton)) {
+	if (!_selectionPress && _pressed && (e->buttons() & Qt::LeftButton)) {
 		const auto local = e->pos();
 		const auto outside = _dragging ? false : true;
 		const auto delta = local - _dragStart;
@@ -2713,12 +2718,57 @@ void InnerWidget::processGlobalForceClick(QPoint globalPosition) {
 	}
 }
 
+void InnerWidget::setupSelection(
+		not_null<Ui::RpWidget*> parent,
+		not_null<Ui::RpWidget*> header,
+		Fn<void()> modeChanged) {
+	_selection = std::make_unique<Selection>(
+		this,
+		_controller,
+		parent,
+		header,
+		[=](History *history) {
+			if (!history) {
+				update(0, _visibleTop, width(), _visibleBottom - _visibleTop);
+			} else if (const auto row = _shownList->getRow(history)) {
+				update(0, defaultRowTop(row), width(), row->height());
+			}
+		},
+		std::move(modeChanged));
+}
+
+bool InnerWidget::selecting() const {
+	return _selection && _selection->active();
+}
+
+bool InnerWidget::canSelectChat(History *history) const {
+	return _selection
+		&& !_openedCommunity
+		&& _state == WidgetState::Default
+		&& Selection::CanSelect(history);
+}
+
+void InnerWidget::clearChatSelection() {
+	if (selecting()) {
+		clearPressed();
+		_selection->clear();
+	}
+}
+
 void InnerWidget::mousePressEvent(QMouseEvent *e) {
 	if (activeMiddleQuickAction()) {
 		clearPressed();
 	}
 	selectByMouse(e->globalPos());
 
+	_selectionPress = selecting()
+		|| ((e->modifiers() & Qt::ShiftModifier)
+			&& e->button() == Qt::LeftButton
+			&& _selected
+			&& canSelectChat(_selected->history()));
+	if (_selectionPress && e->button() != Qt::LeftButton) {
+		return;
+	}
 	_pressButton = e->button();
 	setPressed(_selected, _selectedTopicJump, _selectedRightButton);
 	setCollapsedPressed(_collapsedSelected);
@@ -2736,9 +2786,9 @@ void InnerWidget::mousePressEvent(QMouseEvent *e) {
 	_pressedChatTypeFilter = _selectedChatTypeFilter;
 
 	const auto alt = (e->modifiers() & Qt::AltModifier);
-	if (alt && showChatPreview()) {
+	if (!_selectionPress && alt && showChatPreview()) {
 		return;
-	} else if (!alt && isUserpicPress()) {
+	} else if (!_selectionPress && !alt && isUserpicPress()) {
 		scheduleChatPreview(e->globalPos());
 	}
 
@@ -2981,6 +3031,7 @@ const std::vector<Key> &InnerWidget::pinnedChatsOrder() const {
 
 void InnerWidget::checkReorderPinnedStart(QPoint localPosition) {
 	if (!_pressed
+		|| _selectionPress
 		|| _dragging
 		|| (_state != WidgetState::Default)
 		|| _pressedRightButtonData) {
@@ -3276,6 +3327,7 @@ void InnerWidget::mousePressReleased(
 		_controller->cancelScheduledPreview();
 	}
 	const auto pressButton = base::take(_pressButton);
+	const auto selectionPress = base::take(_selectionPress);
 
 	const auto wasDragging = finishReorderOnRelease();
 
@@ -3330,7 +3382,11 @@ void InnerWidget::mousePressReleased(
 			_filterId);
 	}
 	updateSelectedRow();
-	if (!wasDragging && button == Qt::LeftButton) {
+	if (selectionPress) {
+		if (button == Qt::LeftButton && pressed && pressed == _selected) {
+			_selection->toggle(_shownList, pressed->history(), modifiers);
+		}
+	} else if (!wasDragging && button == Qt::LeftButton) {
 		if ((collapsedPressed >= 0 && collapsedPressed == _collapsedSelected)
 			|| (pressed
 				&& pressed == _selected
@@ -3571,6 +3627,11 @@ void InnerWidget::dialogRowReplaced(
 		Row *newRow) {
 	if (oldRow && !newRow) {
 		prepareRemovedRowSlide(oldRow);
+		if (_selection
+			&& _selection->visible()
+			&& _shownList->getRow(oldRow->key()) == oldRow) {
+			_selection->remove(oldRow->history());
+		}
 	}
 	if (oldRow) {
 		invalidateCachedRow(RowsCacheKey(oldRow->entry()));
@@ -4153,6 +4214,9 @@ void InnerWidget::refreshShownList() {
 		? session().data().chatsFilters().chatsList(_filterId)->indexed()
 		: session().data().chatsList(_openedFolder)->indexed();
 	if (_shownList != list) {
+		if (_selection) {
+			_selection->clear(anim::type::instant);
+		}
 		clearPressed();
 		_shownList->unfreeze();
 		_shownList = list;
@@ -4383,6 +4447,14 @@ bool InnerWidget::scheduleChatPreview(QPoint positionOverride) {
 }
 
 void InnerWidget::contextMenuEvent(QContextMenuEvent *e) {
+	if (selecting()) {
+		const auto position = (e->reason() == QContextMenuEvent::Keyboard)
+			? std::nullopt
+			: std::optional(e->globalPos());
+		_selection->showMenu(position);
+		e->accept();
+		return;
+	}
 	_menu = nullptr;
 
 	const auto fromMouse = e->reason() == QContextMenuEvent::Mouse;
@@ -4452,7 +4524,15 @@ void InnerWidget::contextMenuEvent(QContextMenuEvent *e) {
 	} else if (row.fullId) {
 		fillFoundMessageMenu(_menu.get(), row.fullId);
 	} else {
-		const auto addAction = Ui::Menu::CreateAddActionCallback(_menu);
+		const auto history = row.key.history();
+		auto select = Fn<void()>();
+		if (canSelectChat(history)) {
+			select = [=] {
+				if (canSelectChat(history)) {
+					_selection->toggle(_shownList, history);
+				}
+			};
+		}
 		Window::FillDialogsEntryMenu(
 			_controller,
 			Dialogs::EntryState{
@@ -4460,7 +4540,9 @@ void InnerWidget::contextMenuEvent(QContextMenuEvent *e) {
 				.section = Dialogs::EntryState::Section::ContextMenu,
 				.filterId = _filterId,
 			},
-			addAction);
+			Ui::Menu::CreateAddActionCallback(_menu),
+			nullptr,
+			std::move(select));
 	}
 	QObject::connect(_menu.get(), &QObject::destroyed, [=] {
 		if (_menuRow.key) {
@@ -4588,7 +4670,7 @@ bool InnerWidget::processTouchEvent(not_null<QTouchEvent*> e) {
 		: e->touchPoints().front().screenPos().toPoint();
 	switch (e->type()) {
 	case QEvent::TouchBegin: {
-		if (!point) {
+		if (!point || selecting()) {
 			return false;
 		}
 		selectByMouse(*point);
@@ -5805,6 +5887,9 @@ void InnerWidget::clearFilter() {
 }
 
 void InnerWidget::setState(WidgetState state) {
+	if (state != WidgetState::Default) {
+		clearChatSelection();
+	}
 	_state = state;
 	updateCommunityRequestableGeometry();
 	refreshListViews();
@@ -7480,8 +7565,10 @@ QAccessible::State InnerWidget::accessibilityChildState(int index) const {
 		const auto active = (ref->collapsed >= 0)
 			? (ref->collapsed == _collapsedSelected)
 			: (ref->row && ref->row == _selected);
+		state.selected = selecting()
+			? (ref->row && _selection->contains(ref->row->history()))
+			: active;
 		if (active) {
-			state.selected = true;
 			state.active = true;
 			if (Ui::ScreenReaderModeActive()) {
 				state.focused = true;
