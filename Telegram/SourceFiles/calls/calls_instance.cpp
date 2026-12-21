@@ -140,6 +140,8 @@ public:
 		-> std::shared_ptr<tgcalls::VideoCaptureInterface> override;
 	FnMut<void()> groupCallAddAsyncWaiter() override;
 
+	std::optional<QString> recorderCameraId;
+
 private:
 	const not_null<Instance*> _instance;
 
@@ -1283,7 +1285,21 @@ void Instance::requestPermissionOrFail(Platform::PermissionType type, Fn<void()>
 std::shared_ptr<tgcalls::VideoCaptureInterface> Instance::getVideoCapture(
 		std::optional<QString> deviceId,
 		bool isScreenCapture) {
-	if (auto result = _videoCapture.lock()) {
+	if (deviceId && !isScreenCapture) {
+		_delegate->recorderCameraId = std::nullopt;
+	}
+	if (auto result = isScreenCapture ? nullptr : _videoCapture.lock()) {
+		if (!deviceId && _currentCall && _currentCall->isSharingScreen()) {
+			const auto id = Core::App().settings().cameraDeviceId();
+			if (_delegate->recorderCameraId != id) {
+				if (_startingGroupCall || _currentGroupCall) {
+					_delegate->recorderCameraId = std::nullopt;
+				} else {
+					_delegate->recorderCameraId = id;
+				}
+				deviceId = id;
+			}
+		}
 		if (deviceId) {
 			result->switchToDevice(
 				(deviceId->isEmpty()
@@ -1301,13 +1317,18 @@ std::shared_ptr<tgcalls::VideoCaptureInterface> Instance::getVideoCapture(
 			tgcalls::StaticThreads::getThreads(),
 			startDeviceId.toStdString(),
 			isScreenCapture));
-	if constexpr (Platform::IsMac()) {
-		_videoCaptureNative = result;
-		result = std::shared_ptr<tgcalls::VideoCaptureInterface>(
-			std::make_shared<decltype(result)>(result),
-			result.get());
+	if (!isScreenCapture) {
+		if constexpr (Platform::IsMac()) {
+			_videoCaptureNative = result;
+			result = std::shared_ptr<tgcalls::VideoCaptureInterface>(
+				std::make_shared<decltype(result)>(result),
+				result.get());
+		}
+		_videoCapture = result;
+		if (!deviceId) {
+			_delegate->recorderCameraId = startDeviceId;
+		}
 	}
-	_videoCapture = result;
 	return result;
 }
 

@@ -1578,6 +1578,9 @@ void Call::toggleScreenSharing(
 			}
 			_videoOutgoing->setState(Webrtc::VideoState::Inactive);
 		}
+		if (_videoCaptureIsScreencast) {
+			_videoCapture = nullptr;
+		}
 		_videoCaptureDeviceId = QString();
 		_videoCaptureIsScreencast = false;
 		_screenWithAudio = false;
@@ -1590,6 +1593,14 @@ void Call::toggleScreenSharing(
 	_screenWithAudio = false;
 	stopScreenAudio();
 	toggleCameraSharing(false);
+	if (!_videoCaptureIsScreencast) {
+		if (const auto camera = _videoCapture) {
+			camera->setOutput(nullptr);
+			// Outlive the native disable it queues on macOS.
+			camera->withNativeImplementation([camera](void *) {});
+		}
+		_videoCapture = nullptr;
+	}
 	_videoCaptureIsScreencast = true;
 	_videoCaptureDeviceId = *uniqueId;
 	if (_videoCapture) {
