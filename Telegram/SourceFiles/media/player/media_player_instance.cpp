@@ -1306,20 +1306,22 @@ void Instance::startSeeking(AudioMsgId::Type type) {
 
 crl::time Instance::streamedDuration(not_null<Streamed*> streamed) const {
 	const auto known = [](crl::time duration) {
-		return (duration > 0)
+		return ((duration > 0)
 			&& (duration != kTimeUnknown)
-			&& (duration != kDurationUnavailable);
+			&& (duration != kDurationUnavailable))
+			? duration
+			: crl::time(0);
 	};
 	const auto &info = streamed->instance.info();
-	if (known(info.audio.state.duration)) {
-		return info.audio.state.duration;
-	} else if (known(info.video.state.duration)) {
-		return info.video.state.duration;
+	const auto streams = std::max(
+		known(info.audio.state.duration),
+		known(info.video.state.duration));
+	if (streams > 0) {
+		return streams;
 	}
 	// Information is reset while a seek is being applied.
 	const auto document = streamed->id.audio();
-	const auto duration = document ? document->duration() : 0;
-	return known(duration) ? duration : 0;
+	return document ? known(document->duration()) : crl::time(0);
 }
 
 void Instance::seekStreamed(
