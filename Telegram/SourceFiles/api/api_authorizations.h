@@ -63,6 +63,8 @@ public:
 	void updateTTL(int days);
 	[[nodiscard]] rpl::producer<int> ttlDays() const;
 
+	[[nodiscard]] rpl::producer<uint64> settingErrors() const;
+
 	void toggleCallsDisabledHere(bool disabled) {
 		toggleCallsDisabled(0, disabled);
 	}
@@ -90,6 +92,12 @@ private:
 		std::vector<Fn<void(bool)>> callbacks;
 	};
 
+	enum class Setting {
+		Calls,
+		SecretChats,
+	};
+
+	void toggleDisabled(uint64 hash, bool disabled, Setting setting);
 	void refreshCallsDisabledHereFromCloud();
 	void refreshSecretChatsDisabledHereFromCloud();
 	void removeExpiredUnreviewed();
@@ -124,7 +132,9 @@ private:
 	mtpRequestId _ttlRequestId = 0;
 	rpl::variable<int> _ttlDays = 0;
 
-	base::flat_map<uint64, mtpRequestId> _toggleCallsDisabledRequests;
+	base::flat_map<uint64, bool> _pendingCallsDisabled;
+	bool _confirmedCallsDisabledHere = false;
+	rpl::event_stream<uint64> _settingErrors;
 	base::flat_map<uint64, bool> _pendingSecretChatsDisabled;
 	bool _confirmedSecretChatsDisabledHere = false;
 	rpl::event_stream<> _secretChatsSettingErrors;

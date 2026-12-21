@@ -170,8 +170,9 @@ void Authorizations::reload() {
 void Authorizations::refreshCallsDisabledHereFromCloud() {
 	const auto that = ranges::find(_list, 0, &Entry::hash);
 	if (that != end(_list)
-		&& !_toggleCallsDisabledRequests.contains(0)) {
-		_callsDisabledHere = that->callsDisabled;
+		&& !_pendingCallsDisabled.contains(0)) {
+		_confirmedCallsDisabledHere = that->callsDisabled;
+		_callsDisabledHere = _confirmedCallsDisabledHere;
 	}
 }
 
@@ -226,7 +227,18 @@ void Authorizations::requestTerminate(std::optional<uint64> hash) {
 }
 
 Authorizations::List Authorizations::list() const {
-	return _list;
+	auto result = _list;
+	for (auto &entry : result) {
+		const auto calls = _pendingCallsDisabled.find(entry.hash);
+		if (calls != end(_pendingCallsDisabled)) {
+			entry.callsDisabled = calls->second;
+		}
+		const auto chats = _pendingSecretChatsDisabled.find(entry.hash);
+		if (chats != end(_pendingSecretChatsDisabled)) {
+			entry.secretChatsDisabled = chats->second;
+		}
+	}
+	return result;
 }
 
 auto Authorizations::listValue() const
@@ -262,25 +274,12 @@ rpl::producer<int> Authorizations::ttlDays() const {
 	return _ttlDays.value() | rpl::filter(rpl::mappers::_1 != 0);
 }
 
+rpl::producer<uint64> Authorizations::settingErrors() const {
+	return _settingErrors.events();
+}
+
 void Authorizations::toggleCallsDisabled(uint64 hash, bool disabled) {
-	if (const auto sent = _toggleCallsDisabledRequests.take(hash)) {
-		_api.request(*sent).cancel();
-	}
-	using Flag = MTPaccount_ChangeAuthorizationSettings::Flag;
-	const auto id = _api.request(MTPaccount_ChangeAuthorizationSettings(
-		MTP_flags(Flag::f_call_requests_disabled),
-		MTP_long(hash),
-		MTPBool(), // encrypted_requests_disabled
-		MTP_bool(disabled)
-	)).done([=] {
-		_toggleCallsDisabledRequests.remove(hash);
-	}).fail([=] {
-		_toggleCallsDisabledRequests.remove(hash);
-	}).send();
-	_toggleCallsDisabledRequests.emplace(hash, id);
-	if (!hash) {
-		_callsDisabledHere = disabled;
-	}
+	toggleDisabled(hash, disabled, Setting::Calls);
 }
 
 bool Authorizations::callsDisabledHere() const {
@@ -292,48 +291,69 @@ rpl::producer<bool> Authorizations::callsDisabledHereValue() const {
 }
 
 void Authorizations::toggleSecretChatsDisabled(uint64 hash, bool disabled) {
-	const auto [i, inserted] = _pendingSecretChatsDisabled.emplace(
-		hash,
-		disabled);
+	toggleDisabled(hash, disabled, Setting::SecretChats);
+}
+
+void Authorizations::toggleDisabled(
+		uint64 hash,
+		bool disabled,
+		Setting setting) {
+	const auto chats = (setting == Setting::SecretChats);
+	auto &pending = chats
+		? _pendingSecretChatsDisabled
+		: _pendingCallsDisabled;
+	const auto [i, inserted] = pending.emplace(hash, disabled);
 	i->second = disabled;
 	if (!hash) {
-		_secretChatsDisabledHere = disabled;
+		(chats ? _secretChatsDisabledHere : _callsDisabledHere) = disabled;
 	}
+	_listChanges.fire({});
 	if (!inserted) {
 		return;
 	}
 	const auto finish = [=](bool success) {
-		const auto desired = *_pendingSecretChatsDisabled.take(hash);
+		const auto desired = *(chats
+			? _pendingSecretChatsDisabled
+			: _pendingCallsDisabled).take(hash);
 		if (success) {
 			if (!hash) {
-				_confirmedSecretChatsDisabledHere = disabled;
+				(chats
+					? _confirmedSecretChatsDisabledHere
+					: _confirmedCallsDisabledHere) = disabled;
 			}
 			const auto entry = ranges::find(_list, hash, &Entry::hash);
 			if (entry != end(_list)) {
-				entry->secretChatsDisabled = disabled;
-				_listChanges.fire({});
+				(chats ? entry->secretChatsDisabled : entry->callsDisabled)
+					= disabled;
 			}
 		}
 		if (desired != disabled) {
-			toggleSecretChatsDisabled(hash, desired);
+			toggleDisabled(hash, desired, setting);
 			return;
 		}
-		const auto refresh = !success || _requestId;
-		if (refresh) {
-			cancelCurrentRequest();
+		if (!success || _requestId) {
+			_api.request(base::take(_requestId)).cancel();
 			reload();
 		}
-		if (!success && !hash) {
-			_secretChatsDisabledHere = _confirmedSecretChatsDisabledHere;
-			_secretChatsSettingErrors.fire({});
+		if (!success) {
+			if (!hash && chats) {
+				_secretChatsDisabledHere = _confirmedSecretChatsDisabledHere;
+				_secretChatsSettingErrors.fire({});
+			} else if (!hash) {
+				_callsDisabledHere = _confirmedCallsDisabledHere;
+			}
+			_listChanges.fire({});
+			_settingErrors.fire_copy(hash);
 		}
 	};
 	using Flag = MTPaccount_ChangeAuthorizationSettings::Flag;
 	_api.request(MTPaccount_ChangeAuthorizationSettings(
-		MTP_flags(Flag::f_encrypted_requests_disabled),
+		MTP_flags(chats
+			? Flag::f_encrypted_requests_disabled
+			: Flag::f_call_requests_disabled),
 		MTP_long(hash),
-		MTP_bool(disabled),
-		MTPBool()
+		chats ? MTP_bool(disabled) : MTPBool(),
+		chats ? MTPBool() : MTP_bool(disabled)
 	)).done([=](const MTPBool &result) {
 		finish(mtpIsTrue(result));
 	}).fail([=] {

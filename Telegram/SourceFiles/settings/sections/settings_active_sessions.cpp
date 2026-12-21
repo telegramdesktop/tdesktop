@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lottie/lottie_icon.h"
 #include "main/main_session.h"
 #include "settings/sections/settings_privacy_security.h"
+#include "settings/sections/settings_session_details.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common_session.h"
 #include "ui/boxes/confirm_box.h"
@@ -406,86 +407,6 @@ void RenameBox(not_null<Ui::GenericBox*> box) {
 	return result;
 }
 
-void SessionInfoBox(
-		not_null<Ui::GenericBox*> box,
-		const EntryData &data,
-		Fn<void(uint64)> terminate) {
-	box->setWidth(st::boxWideWidth);
-
-	const auto shown = box->lifetime().make_state<rpl::event_stream<>>();
-	box->setShowFinishedCallback([=] {
-		shown->fire({});
-	});
-
-	const auto big = GenerateUserpicBig(
-		box,
-		shown->events(),
-		TypeFromEntry(data));
-	big->setNaturalWidth(big->width());
-	box->addRow(
-		object_ptr<Ui::RpWidget>::fromRaw(big),
-		st::sessionBigCoverPadding,
-		style::al_top);
-
-	box->addRow(
-		object_ptr<Ui::FlatLabel>(
-			box,
-			rpl::single(data.name),
-			st::sessionBigName),
-		style::al_top);
-
-	box->addRow(
-		object_ptr<Ui::FlatLabel>(
-			box,
-			rpl::single(
-				langDateTimeFull(base::unixtime::parse(data.activeTime))),
-			st::sessionDateLabel),
-		style::margins(0, 0, 0, st::sessionDateSkip),
-		style::al_top);
-
-	const auto container = box->verticalLayout();
-	Ui::AddDivider(container);
-	Ui::AddSkip(container, st::sessionSubtitleSkip);
-	Ui::AddSubsectionTitle(container, tr::lng_sessions_info());
-
-	AddSessionInfoRow(
-		container,
-		tr::lng_sessions_application(),
-		data.info,
-		st::menuIconDevices);
-	AddSessionInfoRow(
-		container,
-		tr::lng_sessions_system(),
-		data.system,
-		st::menuIconInfo);
-	AddSessionInfoRow(
-		container,
-		tr::lng_sessions_ip(),
-		data.ip,
-		st::menuIconIpAddress);
-	AddSessionInfoRow(
-		container,
-		tr::lng_sessions_location(),
-		data.location,
-		st::menuIconAddress);
-
-	AddSkip(container, st::sessionValueSkip);
-	if (!data.location.isEmpty()) {
-		AddDividerText(container, tr::lng_sessions_location_about());
-	}
-
-	box->addButton(tr::lng_about_done(), [=] { box->closeBox(); });
-	if (const auto hash = data.hash) {
-		box->addLeftButton(tr::lng_sessions_terminate(), [=] {
-			const auto weak = base::make_weak(box.get());
-			terminate(hash);
-			if (weak) {
-				box->closeBox();
-			}
-		}, st::attentionBoxButton);
-	}
-}
-
 Row::Row(not_null<RowDelegate*> delegate, const EntryData &data)
 : PeerListRow(data.hash)
 , _delegate(delegate)
@@ -730,7 +651,21 @@ void SessionsContent::setupContent() {
 		_controller->show(Box(
 			SessionInfoBox,
 			data,
-			crl::guard(this, [=](uint64 hash) { terminate(hash); })));
+			SessionActions{
+				.updates = _authorizations->listValue(),
+				.errors = _authorizations->settingErrors(),
+				.secretChats = [api = _authorizations, hash = data.hash](
+						bool enabled) {
+					api->toggleSecretChatsDisabled(hash, !enabled);
+				},
+				.calls = [api = _authorizations, hash = data.hash](
+						bool enabled) {
+					api->toggleCallsDisabled(hash, !enabled);
+				},
+				.terminate = crl::guard(this, [=](uint64 hash) {
+					terminate(hash);
+				}),
+			}));
 	}, lifetime());
 
 	_inner->terminateOne(
@@ -1272,6 +1207,23 @@ const auto kMeta = BuildHelper({
 
 } // namespace
 
+void AddSessionCover(
+		not_null<Ui::GenericBox*> box,
+		const Api::Authorizations::Entry &data) {
+	const auto shown = box->lifetime().make_state<rpl::event_stream<>>();
+	box->setShowFinishedCallback([=] { shown->fire({}); });
+
+	const auto big = GenerateUserpicBig(
+		box,
+		shown->events(),
+		TypeFromEntry(data));
+	big->setNaturalWidth(big->width());
+	box->addRow(
+		object_ptr<Ui::RpWidget>::fromRaw(big),
+		st::sessionBigCoverPadding,
+		style::al_top);
+}
+
 void AddSessionInfoRow(
 		not_null<Ui::VerticalLayout*> container,
 		rpl::producer<QString> label,
@@ -1287,6 +1239,7 @@ void AddSessionInfoRow(
 			rpl::single(value),
 			st::boxLabel),
 		st::boxRowPadding + st::sessionValuePadding);
+	text->setSelectable(true);
 	const auto left = st::sessionValuePadding.left();
 	container->add(
 		object_ptr<Ui::FlatLabel>(

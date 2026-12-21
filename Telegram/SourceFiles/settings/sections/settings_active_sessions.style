@@ -28,3 +28,30 @@ sessionValueLabel: FlatLabel(defaultFlatLabel) {
 	textFg: windowSubTextFg;
 }
 sessionValueIconPosition: point(20px, 9px);
+
+sessionDetailsBox: Box(defaultBox) {
+	buttonPadding: margins(16px, 12px, 16px, 16px);
+	buttonHeight: 42px;
+	buttonWide: true;
+}
+sessionTerminateButton: RoundButton(defaultActiveButton) {
+	height: 42px;
+	textTop: 12px;
+	textBg: attentionButtonFg;
+	textBgOver: attentionButtonFgOver;
+	ripple: RippleAnimation(defaultRippleAnimation) {
+		color: callHangupRipple;
+	}
+}
+sessionPermission: SettingsButton(settingsButton) {
+	padding: margins(60px, 9px, 12px, 30px);
+}
+sessionPermissionAbout: FlatLabel(sessionValueLabel) {
+	maxHeight: 20px;
+}
+sessionPermissionBottom: 9px;
+sessionPermissionRight: 72px;
+sessionCurrentBox: Box(defaultBox) {
+	buttonPadding: margins(0px, 0px, 0px, 0px);
+	buttonHeight: 0px;
+}

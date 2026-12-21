@@ -1549,11 +1549,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_sessions_incomplete_about" = "The devices above have no access to your messages. The code was entered correctly, but no correct password was given.";
 "lng_sessions_info" = "Info";
 "lng_sessions_terminate" = "Terminate Session";
+"lng_sessions_setting_failed" = "Couldn’t update the session setting. Please try again.";
 "lng_sessions_application" = "Application";
 "lng_sessions_system" = "System version";
 "lng_sessions_browser" = "Browser";
 "lng_sessions_ip" = "IP address";
 "lng_sessions_location" = "Location";
+"lng_sessions_location_by_ip" = "Location based on the IP address";
 "lng_sessions_location_about" = "This location estimate is based on the IP address and may not always be accurate.";
 "lng_sessions_about_apps" = "The official Telegram app is available for Android, iPhone, iPad, Windows, macOS and Linux.";
 
