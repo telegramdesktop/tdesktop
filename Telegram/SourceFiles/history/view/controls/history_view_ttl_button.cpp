@@ -48,13 +48,22 @@ TTLButton::TTLButton(
 		});
 	}
 
+	_button.setAccessibleName(peer->isSecretChat()
+		? tr::lng_secret_chat_ttl_title(tr::now)
+		: tr::lng_manage_messages_ttl_title(tr::now));
+
 	peer->session().changes().peerFlagsValue(
 		peer,
 		Data::PeerUpdate::Flag::MessagesTTL
 	) | rpl::on_next([=] {
-		_button.setText(peer->messagesTTL()
-			? Ui::FormatTTLBadge(peer->messagesTTL())
+		const auto ttl = peer->messagesTTL();
+		_button.setText(ttl
+			? Ui::FormatTTLBadge(ttl)
 			: tr::lng_secret_chat_ttl_off(tr::now));
+		_button.setAccessibleDescription(ttl
+			? Ui::FormatTTL(ttl)
+			: tr::lng_settings_ttl_after_off(tr::now));
+		_button.accessibilityDescriptionChanged();
 	}, _button.lifetime());
 }
 
