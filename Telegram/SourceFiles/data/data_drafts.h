@@ -56,7 +56,7 @@ struct WebPageDraft {
 	bool invert : 1 = false;
 	bool manual : 1 = false;
 	bool removed : 1 = false;
-	CloudLink cloudLink : 2 = CloudLink::None;
+	CloudLink cloudLink = CloudLink::None;
 
 	friend inline bool operator==(const WebPageDraft&, const WebPageDraft&)
 		= default;
