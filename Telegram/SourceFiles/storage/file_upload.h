@@ -115,7 +115,6 @@ public:
 		return _nonPremiumDelays.events();
 	}
 
-	void unpause();
 	void stopSessions();
 
 private:

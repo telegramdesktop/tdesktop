@@ -962,7 +962,7 @@ void Uploader::maybeSend() {
 		_pausedId = FullMsgId();
 		_pausedItems.clear();
 		return;
-	} else if (_pausedId && !peerIsSecretChat(_pausedId.peer)) {
+	} else if (_pausedId) {
 		return;
 	} else if (stopping) {
 		_stopSessionsTimer.cancel();
@@ -1008,13 +1008,14 @@ void Uploader::cancelAll() {
 		failed(_queue.front().itemId);
 	}
 	clear();
-	_pausedItems.clear();
-	unpause();
+	_pausedId = FullMsgId();
+	maybeSend();
 }
 
 void Uploader::pause(FullMsgId itemId) {
-	_pausedId = itemId;
-	if (peerIsSecretChat(itemId.peer)) {
+	if (!peerIsSecretChat(itemId.peer)) {
+		_pausedId = itemId;
+	} else {
 		_pausedItems.emplace(itemId);
 		const auto i = ranges::find(_queue, itemId, &Entry::itemId);
 		if (i != end(_queue) && i->file->secretUpload) {
@@ -1035,14 +1036,6 @@ void Uploader::unpause(FullMsgId itemId) {
 
 bool Uploader::isPaused(FullMsgId itemId) const {
 	return _pausedItems.contains(itemId) || (_pausedId == itemId);
-}
-
-void Uploader::unpause() {
-	if (_pausedId) {
-		_pausedItems.remove(_pausedId);
-		_pausedId = FullMsgId();
-	}
-	maybeSend();
 }
 
 void Uploader::cancelRequests(FullMsgId itemId) {

@@ -3645,11 +3645,11 @@ void SessionController::cancelUploadLayer(not_null<HistoryItem*> item) {
 			}
 			data.sendHistoryChangeNotifications();
 		}
-		session().uploader().unpause();
+		session().uploader().unpause(itemId);
 		close();
 	};
 	const auto continueUpload = [=](Fn<void()> close) {
-		session().uploader().unpause();
+		session().uploader().unpause(itemId);
 		close();
 	};
 
