@@ -2,6 +2,7 @@
 
 #include "base/basic_types.h"
 #include "base/flat_set.h"
+#include "base/timer.h"
 #include "data/data_peer_id.h"
 #include "storage/file_download.h"
 
@@ -11,6 +12,10 @@
 
 class mtpFileLoader;
 
+namespace Main {
+class Session;
+} // namespace Main
+
 namespace SecretChats {
 struct FileSecret;
 } // namespace SecretChats
@@ -18,6 +23,10 @@ struct FileSecret;
 namespace Storage {
 
 void CancelSecretDownloads();
+void UpdateSecretDownloadExpiration(
+	not_null<const Main::Session*> session,
+	uint64 fileId,
+	TimeId destroyAt);
 
 class SecretFileDownload final
 	: public std::enable_shared_from_this<SecretFileDownload> {
@@ -52,6 +61,8 @@ private:
 	struct Options;
 
 	[[nodiscard]] bool accessible() const;
+	void applyExpiration(TimeId destroyAt);
+	void checkExpiration();
 	static void discard(std::unique_ptr<Content> content);
 	void fail(Failure reason);
 	void stored(Failure error, int64 length);
@@ -67,6 +78,8 @@ private:
 	const uint64 _remoteId = 0;
 	SecretChatId _chat;
 	std::shared_ptr<std::atomic<bool>> _cancelled;
+	std::shared_ptr<std::atomic<TimeId>> _destroyAt;
+	base::Timer _expiryTimer;
 	std::unique_ptr<crl::object_on_queue<Writer>> _writer;
 	std::unique_ptr<Content> _cached;
 	base::flat_set<int64> _requested;

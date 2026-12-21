@@ -1,6 +1,7 @@
 #include "storage/file_download_secret.h"
 
 #include "base/algorithm.h"
+#include "base/unixtime.h"
 #include "core/application.h"
 #include "core/file_location.h"
 #include "data/data_document.h"
@@ -10,7 +11,9 @@
 #include "main/main_session.h"
 #include "platform/platform_file_utilities.h"
 #include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_file_access.h"
 #include "secret_chats/secret_chats_instance.h"
+#include "secret_chats/secret_chats_lifetime.h"
 #include "storage/file_download_mtproto.h"
 #include "storage/storage_media_cache.h"
 #include "storage/storage_secret_chat_context.h"
@@ -29,9 +32,22 @@ namespace Storage {
 namespace {
 
 constexpr auto kWriteWindow = size_t(8);
+constexpr auto kMaxExpiryDelay = crl::time(24) * 60 * 60 * 1000;
+constexpr auto kPreciseExpiryThreshold = crl::time(5000);
+
+struct ExpirationUpdate {
+	const Main::Session *session = nullptr;
+	uint64 fileId = 0;
+	TimeId destroyAt = 0;
+};
 
 [[nodiscard]] rpl::event_stream<> &Shutdowns() {
 	static auto result = rpl::event_stream<>();
+	return result;
+}
+
+[[nodiscard]] rpl::event_stream<ExpirationUpdate> &Expirations() {
+	static auto result = rpl::event_stream<ExpirationUpdate>();
 	return result;
 }
 
@@ -51,7 +67,8 @@ constexpr auto kWriteWindow = size_t(8);
 [[nodiscard]] Images::ReadResult ReadSecretImage(
 		QByteArray bytes,
 		QSize limit,
-		const std::atomic<bool> &cancelled) {
+		const std::atomic<bool> &cancelled,
+		const std::atomic<TimeId> &destroyAt) {
 	auto buffer = QBuffer(&bytes);
 	const auto format = Images::DetectFormat(&buffer);
 	if (format.isEmpty()) {
@@ -76,11 +93,16 @@ constexpr auto kWriteWindow = size_t(8);
 			reader.setScaledSize(scaled.expandedTo(QSize(1, 1)));
 		}
 	}
-	if (cancelled.load()) {
+	if (cancelled.load()
+		|| SecretChats::ExpiredAt(destroyAt.load(), base::unixtime::now())) {
 		return {};
 	}
 	auto result = Images::ReadResult();
 	if (!reader.read(&result.image)) {
+		return {};
+	}
+	if (cancelled.load()
+		|| SecretChats::ExpiredAt(destroyAt.load(), base::unixtime::now())) {
 		return {};
 	}
 	result.format = format;
@@ -98,6 +120,15 @@ constexpr auto kWriteWindow = size_t(8);
 
 void CancelSecretDownloads() {
 	Shutdowns().fire({});
+}
+
+void UpdateSecretDownloadExpiration(
+		not_null<const Main::Session*> session,
+		uint64 fileId,
+		TimeId destroyAt) {
+	if (destroyAt > 0) {
+		Expirations().fire({ session.get(), fileId, destroyAt });
+	}
 }
 
 struct SecretFileDownload::Content {
@@ -135,6 +166,7 @@ class SecretFileDownload::Writer final {
 public:
 	Writer(
 		std::shared_ptr<std::atomic<bool>> cancelled,
+		std::shared_ptr<std::atomic<TimeId>> destroyAt,
 		QString path,
 		int64 size);
 	~Writer();
@@ -144,6 +176,7 @@ public:
 	void close(bool keep);
 
 private:
+	[[nodiscard]] bool stopped() const;
 	[[nodiscard]] bool open(const QString &name);
 	[[nodiscard]] bool copyFile(
 		const Core::FileLocation &source,
@@ -151,6 +184,7 @@ private:
 		int64 size);
 	[[nodiscard]] Failure decryptFile(SecretChats::FileSecret &secret);
 	const std::shared_ptr<std::atomic<bool>> _cancelled;
+	const std::shared_ptr<std::atomic<TimeId>> _destroyAt;
 	const QString _path;
 	const int64 _size;
 	QString _reservation;
@@ -165,9 +199,11 @@ private:
 
 SecretFileDownload::Writer::Writer(
 	std::shared_ptr<std::atomic<bool>> cancelled,
+	std::shared_ptr<std::atomic<TimeId>> destroyAt,
 	QString path,
 	int64 size)
 : _cancelled(std::move(cancelled))
+, _destroyAt(std::move(destroyAt))
 , _path(std::move(path))
 , _size(size) {
 }
@@ -176,9 +212,14 @@ SecretFileDownload::Writer::~Writer() {
 	close(false);
 }
 
+bool SecretFileDownload::Writer::stopped() const {
+	return _cancelled->load()
+		|| SecretChats::ExpiredAt(_destroyAt->load(), base::unixtime::now());
+}
+
 auto SecretFileDownload::Writer::write(int64 offset, const QByteArray &bytes)
 -> Failure {
-	if (_cancelled->load() || _failed) {
+	if (stopped() || _failed) {
 		return Failure::OtherFailure;
 	}
 	if (_path.isEmpty()) {
@@ -212,7 +253,7 @@ auto SecretFileDownload::Writer::prepare(std::unique_ptr<Options> input)
 		: std::make_unique<Content>();
 	auto &secret = options.secret;
 	result->size = secret.size;
-	if (_cancelled->load() || _failed) {
+	if (stopped() || _failed) {
 		result->error = Failure::OtherFailure;
 		return result;
 	}
@@ -237,28 +278,33 @@ auto SecretFileDownload::Writer::prepare(std::unique_ptr<Options> input)
 			result->bytes = std::move(_data);
 		}
 	}
+	if (stopped()) {
+		result->error = Failure::OtherFailure;
+		return result;
+	}
 	if (!options.imageLimit.isEmpty() && !result->bytes.isEmpty()) {
 		auto read = ReadSecretImage(
 			result->bytes,
 			options.imageLimit,
-			*_cancelled);
+			*_cancelled,
+			*_destroyAt);
 		result->image = std::move(read.image);
 		result->format = std::move(read.format);
 	}
 	if (!options.path.isEmpty() && !_file) {
-		if (_cancelled->load() || !open(options.path)) {
+		if (stopped() || !open(options.path)) {
 			result->error = Failure::FileWriteFailure;
 			return result;
 		}
 		_plain = true;
-		if (_cancelled->load()
+		if (stopped()
 			|| _file->write(result->bytes) != result->bytes.size()) {
 			result->error = Failure::FileWriteFailure;
 			return result;
 		}
 	}
 	if (_file) {
-		if (_cancelled->load()
+		if (stopped()
 			|| !_file->flush()
 			|| !Platform::File::IsUnmoved(*_file)) {
 			result->error = Failure::FileWriteFailure;
@@ -319,11 +365,11 @@ bool SecretFileDownload::Writer::open(const QString &name) {
 	const auto mode = info.exists()
 		? QIODevice::ExistingOnly
 		: QIODevice::NewOnly;
-	if (_cancelled->load() || !file->open(QIODevice::ReadWrite | mode)) {
+	if (stopped() || !file->open(QIODevice::ReadWrite | mode)) {
 		return false;
 	}
 	if (!Platform::File::IsUnmoved(*file)
-		|| _cancelled->load()
+		|| stopped()
 		|| !file->resize(0)) {
 		if (mode == QIODevice::NewOnly) {
 			Platform::File::CloseAndRemoveIfUnmoved(*file);
@@ -352,7 +398,7 @@ bool SecretFileDownload::Writer::copyFile(
 	_plain = true;
 	for (auto left = size; left > 0;) {
 		const auto length = std::min<int64>(left, kDownloadPartSize);
-		if (_cancelled->load()) {
+		if (stopped()) {
 			return false;
 		}
 		auto block = input.read(length);
@@ -360,7 +406,7 @@ bool SecretFileDownload::Writer::copyFile(
 			SecretChats::WipeAndClear(block);
 		});
 		if (block.size() != length
-			|| _cancelled->load()
+			|| stopped()
 			|| !Platform::File::IsUnmoved(*_file)
 			|| _file->write(block) != length) {
 			return false;
@@ -384,7 +430,7 @@ auto SecretFileDownload::Writer::decryptFile(SecretChats::FileSecret &secret)
 		const auto length = std::min<int64>(
 			int64(kWriteWindow) * kDownloadPartSize,
 			size - _decrypted);
-		if (_cancelled->load() || !_file->seek(_decrypted)) {
+		if (stopped() || !_file->seek(_decrypted)) {
 			return Failure::FileWriteFailure;
 		}
 		auto block = _file->read(length);
@@ -406,7 +452,7 @@ auto SecretFileDownload::Writer::decryptFile(SecretChats::FileSecret &secret)
 				block.constData() + length - 16,
 				16);
 		}
-		if (_cancelled->load()
+		if (stopped()
 			|| !Platform::File::IsUnmoved(*_file)
 			|| !_file->seek(_decrypted)) {
 			return Failure::FileWriteFailure;
@@ -432,7 +478,9 @@ SecretFileDownload::SecretFileDownload(
 : _loader(loader)
 , _fileId(fileId)
 , _remoteId(remoteId)
-, _cancelled(std::make_shared<std::atomic<bool>>(false)) {
+, _cancelled(std::make_shared<std::atomic<bool>>(false))
+, _destroyAt(std::make_shared<std::atomic<TimeId>>(0))
+, _expiryTimer([this] { checkExpiration(); }) {
 }
 
 SecretFileDownload::~SecretFileDownload() {
@@ -442,6 +490,7 @@ SecretFileDownload::~SecretFileDownload() {
 bool SecretFileDownload::accessible() const {
 	if (_closed
 		|| _cancelled->load()
+		|| SecretChats::ExpiredAt(_destroyAt->load(), base::unixtime::now())
 		|| Core::Quitting()
 		|| Core::App().passcodeLocked()
 		|| _loader->session().account().destroyingSession()) {
@@ -454,6 +503,40 @@ bool SecretFileDownload::accessible() const {
 		&& _loader->objId() == _fileId
 		&& owner.remoteFileId(_fileId) == _remoteId
 		&& owner.fileSecretChat(_fileId) == _chat;
+}
+
+void SecretFileDownload::applyExpiration(TimeId destroyAt) {
+	if (destroyAt <= 0 || _closed) {
+		return;
+	}
+	const auto current = _destroyAt->load();
+	if (current > 0 && current <= destroyAt) {
+		return;
+	}
+	_destroyAt->store(destroyAt);
+	checkExpiration();
+}
+
+void SecretFileDownload::checkExpiration() {
+	if (_closed) {
+		return;
+	}
+	const auto destroyAt = _destroyAt->load();
+	const auto now = base::unixtime::now();
+	if (!accessible() || SecretChats::ExpiredAt(destroyAt, now)) {
+		fail(Failure::NoFailure);
+		return;
+	}
+	if (destroyAt > now) {
+		const auto delay = std::min(
+			crl::time(destroyAt - now) * crl::time(1000),
+			kMaxExpiryDelay);
+		_expiryTimer.callOnce(
+			delay,
+			(delay <= kPreciseExpiryThreshold)
+				? Qt::PreciseTimer
+				: Qt::CoarseTimer);
+	}
 }
 
 bool SecretFileDownload::start() {
@@ -471,6 +554,17 @@ bool SecretFileDownload::start() {
 			}
 		};
 		Shutdowns().events() | rpl::on_next(revoke, _lifetime);
+		Expirations().events(
+		) | rpl::on_next([weak = weak_from_this()](
+				const ExpirationUpdate &update) {
+			if (const auto strong = weak.lock()
+				; strong
+				&& !strong->_closed
+				&& update.session == &strong->_loader->session()
+				&& update.fileId == strong->_fileId) {
+				strong->applyExpiration(update.destroyAt);
+			}
+		}, _lifetime);
 		session.account().sessionChanges(
 		) | rpl::on_next([revoke](Main::Session *current) {
 			if (!current) {
@@ -483,6 +577,10 @@ bool SecretFileDownload::start() {
 				revoke();
 			}
 		}, _lifetime);
+		applyExpiration(SecretChats::FileExpiration(&session, _fileId));
+		if (_closed) {
+			return false;
+		}
 	}
 	if (!accessible()) {
 		fail(Failure::NoFailure);
@@ -542,6 +640,7 @@ bool SecretFileDownload::receive(int64 offset, const QByteArray &data) {
 	if (!_writer) {
 		_writer = std::make_unique<crl::object_on_queue<Writer>>(
 			base::duplicate(_cancelled),
+			base::duplicate(_destroyAt),
 			(_loader->_toCache == LoadToFileOnly)
 				? _loader->_filename
 				: QString(),
@@ -595,6 +694,10 @@ void SecretFileDownload::stored(Failure error, int64 length) {
 void SecretFileDownload::read(
 		not_null<MediaCache*> cache,
 		const Cache::Key &key) {
+	if (!accessible()) {
+		fail(Failure::NoFailure);
+		return;
+	}
 	cache->get(key, [weak = weak_from_this()](QByteArray &&bytes) {
 		auto content = std::make_unique<Content>();
 		content->bytes = Owned(std::move(bytes));
@@ -642,10 +745,17 @@ void SecretFileDownload::miss() {
 }
 
 void SecretFileDownload::prepare() {
+	if (!accessible()) {
+		fail(Failure::NoFailure);
+		return;
+	}
 	_finishing = true;
 	auto &owner = _loader->session().secretChats();
 	if (auto key = owner.fileSecret(_fileId)) {
 		prepareWithKey(std::move(*key));
+		return;
+	} else if (!accessible()) {
+		fail(Failure::NoFailure);
 		return;
 	}
 	const auto restore = [weak = weak_from_this()]() -> SecretChats::Task<> {
@@ -675,6 +785,12 @@ void SecretFileDownload::prepare() {
 }
 
 void SecretFileDownload::prepareWithKey(SecretChats::FileSecret key) {
+	if (!accessible()) {
+		SecretChats::WipeAndClear(key.key);
+		SecretChats::WipeAndClear(key.iv);
+		fail(Failure::NoFailure);
+		return;
+	}
 	auto options = std::make_unique<Options>();
 	key.key.detach();
 	key.iv.detach();
@@ -701,6 +817,7 @@ void SecretFileDownload::prepareWithKey(SecretChats::FileSecret key) {
 	if (!_writer) {
 		_writer = std::make_unique<crl::object_on_queue<Writer>>(
 			base::duplicate(_cancelled),
+			base::duplicate(_destroyAt),
 			QString(),
 			int64(_loader->_fullSize));
 	}
@@ -708,6 +825,10 @@ void SecretFileDownload::prepareWithKey(SecretChats::FileSecret key) {
 }
 
 void SecretFileDownload::process(std::unique_ptr<Options> options) {
+	if (!accessible()) {
+		fail(Failure::NoFailure);
+		return;
+	}
 	_writer->with([
 		weak = weak_from_this(),
 		options = std::move(options),
@@ -805,6 +926,7 @@ void SecretFileDownload::close(bool keep) {
 	if (std::exchange(_closed, true)) {
 		return;
 	}
+	_expiryTimer.cancel();
 	_lifetime.destroy();
 	discard(std::move(_cached));
 	if (!keep) {

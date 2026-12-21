@@ -14,6 +14,7 @@
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_lifetime.h"
+#include "storage/file_download_secret.h"
 #include "storage/storage_account.h"
 
 namespace SecretChats {
@@ -39,6 +40,48 @@ void ApplySecretExpiration(
 	}
 	if (const auto photo = data.secretPhotoIfExists(fileId)) {
 		photo->setSecretExpiration(destroyAt);
+	}
+}
+
+[[nodiscard]] auto &TrackedExpirations() {
+	static auto result = base::flat_map<
+		const Main::Session*,
+		base::flat_map<uint64, TimeId>>();
+	return result;
+}
+
+void RecordFileExpiration(
+		not_null<Main::Session*> session,
+		uint64 fileId,
+		TimeId destroyAt) {
+	if (destroyAt <= 0) {
+		return;
+	}
+	auto &sessions = TrackedExpirations();
+	auto i = sessions.find(session.get());
+	if (i == end(sessions)) {
+		i = sessions.emplace(
+			session.get(),
+			base::flat_map<uint64, TimeId>()).first;
+		session->lifetime().add([raw = session.get()] {
+			TrackedExpirations().remove(raw);
+		});
+	}
+	auto &entry = i->second[fileId];
+	if (!entry || destroyAt < entry) {
+		entry = destroyAt;
+	}
+}
+
+void ForgetFileExpiration(
+		not_null<const Main::Session*> session,
+		uint64 fileId) {
+	auto &sessions = TrackedExpirations();
+	if (const auto i = sessions.find(session.get()); i != end(sessions)) {
+		i->second.remove(fileId);
+		if (i->second.empty()) {
+			sessions.erase(i);
+		}
 	}
 }
 
@@ -84,6 +127,18 @@ Fn<bool()> ItemAccessGuard(HistoryItem *item) {
 	};
 }
 
+TimeId FileExpiration(
+		not_null<const Main::Session*> session,
+		uint64 fileId) {
+	const auto &sessions = TrackedExpirations();
+	const auto i = sessions.find(session.get());
+	if (i == end(sessions)) {
+		return 0;
+	}
+	const auto j = i->second.find(fileId);
+	return (j != end(i->second)) ? j->second : 0;
+}
+
 uint64 Instance::localFileId(
 		SecretChatId chatId,
 		Storage::details::DeletionTarget target) {
@@ -107,8 +162,10 @@ bool Instance::registerFileSecret(
 		Storage::details::DeletionTarget target,
 		TimeId destroyAt) {
 	Expects(secret.valid());
+	const auto now = base::unixtime::now();
 	const auto chat = chatByRawId(rawIdFromSecretChatId(chatId));
 	const auto allowed = chatId && fileId && chat
+		&& !ExpiredAt(destroyAt, now)
 		&& chat->recordAccessible(MsgId(target.msgId))
 		&& chat->recordMatches(target.msgId, target.randomId);
 	if (!allowed) {
@@ -133,6 +190,12 @@ bool Instance::registerFileSecret(
 			&& (destroyAt <= 0 || bound.destroyAt < destroyAt)) {
 			destroyAt = bound.destroyAt;
 		}
+		if (ExpiredAt(destroyAt, now)) {
+			WipeAndClear(secret.key);
+			WipeAndClear(secret.iv);
+			evictFileSecret(localId);
+			return false;
+		}
 		i->second.destroyAt = destroyAt;
 		std::erase(_registeredFileOrder, localId);
 		_registeredFileOrder.push_back(localId);
@@ -156,8 +219,11 @@ bool Instance::registerFileSecret(
 		_fileSecretOrder.push_back(localId);
 	}
 	ApplySecretExpiration(_session->data(), localId, destroyAt);
+	if (destroyAt > 0) {
+		RecordFileExpiration(_session, localId, destroyAt);
+		Storage::UpdateSecretDownloadExpiration(_session, localId, destroyAt);
+	}
 	if (_registeredFiles.size() > kMaxRegisteredFiles) {
-		const auto now = base::unixtime::now();
 		auto dead = std::vector<uint64>();
 		for (const auto &[id, file] : _registeredFiles) {
 			if (id == localId) {
@@ -192,16 +258,24 @@ bool Instance::registerFileSecret(
 }
 
 void Instance::setFileExpiration(uint64 fileId, TimeId destroyAt) {
+	auto effective = destroyAt;
 	const auto i = _registeredFiles.find(fileId);
-	if (i == end(_registeredFiles)) {
-		return;
-	}
-	if (destroyAt > 0
-		&& (!i->second.destroyAt
-			|| i->second.destroyAt > destroyAt)) {
-		i->second.destroyAt = destroyAt;
+	if (i != end(_registeredFiles)) {
+		if (destroyAt > 0
+			&& (!i->second.destroyAt
+				|| i->second.destroyAt > destroyAt)) {
+			i->second.destroyAt = destroyAt;
+		}
+		effective = i->second.destroyAt;
 	}
 	ApplySecretExpiration(_session->data(), fileId, destroyAt);
+	if (effective > 0) {
+		RecordFileExpiration(_session, fileId, effective);
+		Storage::UpdateSecretDownloadExpiration(_session, fileId, effective);
+		if (ExpiredAt(effective, base::unixtime::now())) {
+			evictFileSecret(fileId);
+		}
+	}
 }
 
 void Instance::applyFileDeadlines(
@@ -237,6 +311,13 @@ bool Instance::fileAccessible(uint64 fileId) const {
 	if (!chat || chat->revoked(i->second.target)) {
 		return false;
 	}
+	if (const auto item = _session->data().message(
+			peerFromSecretChat(i->second.chatId),
+			MsgId(i->second.target.msgId))) {
+		if (ExpiredItem(item)) {
+			return false;
+		}
+	}
 	if (const auto document
 		= _session->data().secretDocumentIfExists(fileId)) {
 		if (!document->mediaAccessible()) {
@@ -253,6 +334,7 @@ bool Instance::fileAccessible(uint64 fileId) const {
 
 std::optional<FileSecret> Instance::fileSecret(uint64 fileId) const {
 	if (!fileAccessible(fileId)) {
+		evictFileSecret(fileId);
 		return std::nullopt;
 	}
 	if (const auto i = _fileSecrets.find(fileId); i != end(_fileSecrets)) {
@@ -266,6 +348,7 @@ std::optional<FileSecret> Instance::fileSecret(uint64 fileId) const {
 
 Task<bool> Instance::restoreFileSecret(uint64 fileId) {
 	if (!fileAccessible(fileId)) {
+		evictFileSecret(fileId);
 		co_return false;
 	} else if (_fileSecrets.contains(fileId)) {
 		co_return true;
@@ -322,12 +405,14 @@ void Instance::releaseFileSecret(uint64 fileId) {
 		}
 	}
 	ApplySecretExpiration(_session->data(), fileId, 1);
+	Storage::UpdateSecretDownloadExpiration(_session, fileId, 1);
 	unregisterFileSecret(fileId);
 }
 
 void Instance::unregisterFileSecret(uint64 fileId) {
 	_registeredFiles.remove(fileId);
 	std::erase(_registeredFileOrder, fileId);
+	ForgetFileExpiration(_session, fileId);
 	evictFileSecret(fileId);
 	_session->data().removeSecretDocument(fileId);
 	_session->data().removeSecretPhoto(fileId);
