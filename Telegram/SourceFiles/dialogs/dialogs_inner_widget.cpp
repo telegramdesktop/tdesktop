@@ -2275,7 +2275,10 @@ void InnerWidget::paintSearchTags(
 }
 
 void InnerWidget::showPeerMenu() {
-	if (!_selected) {
+	if (selecting()) {
+		_selection->showMenu();
+		return;
+	} else if (!_selected) {
 		return;
 	}
 	const auto &padding = st::defaultDialogRow.padding;
@@ -6432,6 +6435,12 @@ bool InnerWidget::chooseRow(
 		Qt::KeyboardModifiers modifiers,
 		MsgId pressedTopicRootId,
 		PeerId pressedSublistPeerId) {
+	if (selecting()) {
+		if (_selected) {
+			_selection->toggle(_shownList, _selected->history(), modifiers);
+		}
+		return true;
+	}
 	if (chooseHashtag()) {
 		return true;
 	} else if (_selectedMorePosts) {
@@ -7208,6 +7217,10 @@ void InnerWidget::focusInEvent(QFocusEvent *e) {
 }
 
 bool InnerWidget::processKeyDispatch(QKeyEvent *e) {
+	if (e->key() == Qt::Key_Space
+		&& (selecting() || e->modifiers() == Qt::ShiftModifier)) {
+		return e->isAutoRepeat() || toggleChatByKey(e->modifiers());
+	}
 	struct Snapshot {
 		Row *selected = nullptr;
 		int hashtag = -1;

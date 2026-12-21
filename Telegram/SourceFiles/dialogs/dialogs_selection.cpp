@@ -43,6 +43,38 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Dialogs {
 
+bool InnerWidget::toggleChatByKey(Qt::KeyboardModifiers modifiers) {
+	if (!_selection
+		|| _state != WidgetState::Default
+		|| _openedCommunity
+		|| _openedForum
+		|| _savedSublists) {
+		return false;
+	}
+	if (!_selected || !Selection::CanSelect(_selected->history())) {
+		const auto top = _visibleTop - dialogsOffset();
+		const auto &list = _shownList->all();
+		for (auto i = list.findByY(top); i != list.cend(); ++i) {
+			const auto row = i->get();
+			if (Selection::CanSelect(row->history())) {
+				const auto index = row->index()
+					+ int(_collapsedRows.size())
+					- int(_skipTopDialog);
+				selectChildByIndex(index);
+				break;
+			}
+		}
+	}
+	if (_selected) {
+		const auto history = _selected->history();
+		_selection->toggle(
+			_shownList,
+			history,
+			_selection->contains(history) ? Qt::NoModifier : modifiers);
+	}
+	return true;
+}
+
 Selection::Selection(
 	not_null<InnerWidget*> inner,
 	not_null<Window::SessionController*> controller,

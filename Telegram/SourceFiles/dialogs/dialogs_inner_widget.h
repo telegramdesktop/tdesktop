@@ -247,6 +247,7 @@ public:
 		Fn<void()> modeChanged);
 	[[nodiscard]] bool selecting() const;
 	void clearChatSelection();
+	bool toggleChatByKey(Qt::KeyboardModifiers modifiers);
 
 	void parentGeometryChanged();
 	void checkActivation();

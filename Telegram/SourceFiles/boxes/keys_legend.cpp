@@ -236,6 +236,10 @@ using KeysMap = base::flat_map<QKeySequence, base::flat_set<Command>>;
 				tr::lng_shortcuts_chat_self(tr::now),
 			},
 			{
+				{ ShiftKey(), SpaceKey() },
+				tr::lng_dialogs_select(tr::now),
+			},
+			{
 				caps(Command::ShowChatMenu),
 				tr::lng_shortcuts_show_chat_menu(tr::now),
 			},
