@@ -4800,6 +4800,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_gift_craft_prepare_failed" = "Could not prepare the gifts from your wallet. Nothing was crafted.";
 "lng_gift_craft_wallet_move#one" = "{count} gift from your wallet will move to My Gifts.";
 "lng_gift_craft_wallet_move#other" = "{count} gifts from your wallet will move to My Gifts.";
+"lng_gift_craft_wallet_return" = "We'll try to move the crafted gift back to your wallet.";
+"lng_gift_craft_return_failed" = "Could not move the crafted gift to your wallet.";
 
 "lng_auction_about_title" = "Auction";
 "lng_auction_about_subtitle" = "Join the battle for exclusive gifts.";

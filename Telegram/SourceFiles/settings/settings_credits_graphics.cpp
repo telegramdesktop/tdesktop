@@ -1843,7 +1843,7 @@ void GenericCreditsEntryBody(
 			if (const auto window = show->resolveWindow()) {
 				Ui::ShowGiftCraftInfoBox(window, unique, savedId);
 			}
-		} : Fn<void()>();
+		} : Ui::WalletGiftCraftLauncher(box, show, e.uniqueGift);
 		AddUniqueCloseMoreButton(box, st, [=](not_null<Ui::PopupMenu*> menu) {
 			const auto type = SavedStarGiftMenuType::View;
 			FillUniqueGiftMenu(show, menu, e, type, st);

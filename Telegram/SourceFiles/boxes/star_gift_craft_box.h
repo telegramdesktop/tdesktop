@@ -9,6 +9,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/data_star_gift.h"
 
+namespace ChatHelpers {
+class Show;
+} // namespace ChatHelpers
+
 namespace Data {
 struct UniqueGift;
 } // namespace Data
@@ -23,6 +27,7 @@ class SessionController;
 
 namespace Ui {
 
+class GenericBox;
 class Show;
 
 struct GiftForCraftEntry {
@@ -33,7 +38,13 @@ struct GiftForCraftEntry {
 void ShowGiftCraftInfoBox(
 	not_null<Window::SessionController*> controller,
 	std::shared_ptr<Data::UniqueGift> gift,
-	Data::SavedStarGiftId savedId);
+	Data::SavedStarGiftId savedId,
+	QString walletNftAddress = QString());
+
+[[nodiscard]] Fn<void()> WalletGiftCraftLauncher(
+	not_null<GenericBox*> box,
+	std::shared_ptr<ChatHelpers::Show> show,
+	std::shared_ptr<Data::UniqueGift> gift);
 
 void ShowTestGiftCraftBox(
 	not_null<Window::SessionController*> controller,

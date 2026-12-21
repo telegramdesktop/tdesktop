@@ -1857,6 +1857,11 @@ void StartCraftAnimation(
 
 					raw->setParent(box->parentWidget());
 					raw->show();
+
+					const auto crafted = base::take(state->shared->crafted);
+					if (crafted) {
+						crafted(**state->craftResult);
+					}
 				}
 			}
 		}

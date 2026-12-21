@@ -22,6 +22,7 @@ class Show;
 
 namespace Data {
 struct UniqueGift;
+struct GiftUpgradeResult;
 class SavedStarGiftId;
 } // namespace Data
 
@@ -154,3 +155,7 @@ void RequestWithGiftPassword(
 	not_null<Window::SessionController*> window,
 	not_null<Ui::BoxContent*> confirmation,
 	GiftPasswordStep step);
+void MoveCraftedGiftToWallet(
+	not_null<Window::SessionController*> window,
+	not_null<Ui::BoxContent*> confirmation,
+	const Data::GiftUpgradeResult &result);

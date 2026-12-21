@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/star_gift_box.h"
 
 #include "api/api_credits.h"
+#include "api/api_filter_updates.h"
 #include "api/api_global_privacy.h"
 #include "api/api_premium.h"
 #include "api/api_text_entities.h"
@@ -5347,12 +5348,17 @@ void SendGiftBox(
 
 std::shared_ptr<Data::GiftUpgradeResult> FindUniqueGift(
 		not_null<Main::Session*> session,
-		const MTPUpdates &updates) {
+		const MTPUpdates &updates,
+		bool craftOnly) {
 	auto result = std::shared_ptr<Data::GiftUpgradeResult>();
 	const auto checkAction = [&](const MTPDmessageService &message) {
 		const auto &action = message.vaction();
 		action.match([&](const MTPDmessageActionStarGiftUnique &data) {
-			if (const auto gift = Api::FromTL(session, data.vgift())) {
+			if (craftOnly && !data.is_craft()) {
+				return;
+			}
+			const auto gift = Api::FromTL(session, data.vgift());
+			if (gift && gift->unique) {
 				const auto to = data.vpeer()
 					? peerFromMTP(*data.vpeer())
 					: PeerId();
@@ -5386,15 +5392,12 @@ std::shared_ptr<Data::GiftUpgradeResult> FindUniqueGift(
 			}
 		}, [](const auto &) {});
 	};
-	updates.match([&](const MTPDupdates &data) {
-		for (const auto &update : data.vupdates().v) {
-			update.match([&](const MTPDupdateNewMessage &data) {
-				data.vmessage().match([&](const MTPDmessageService &data) {
-					checkAction(data);
-				}, [](const auto &) {});
-			}, [](const auto &) {});
-		}
-	}, [](const auto &) {});
+	Api::PerformForUpdate<MTPDupdateNewMessage>(updates, [&](
+			const MTPDupdateNewMessage &data) {
+		data.vmessage().match([&](const MTPDmessageService &data) {
+			checkAction(data);
+		}, [](const auto &) {});
+	});
 	return result;
 }
 

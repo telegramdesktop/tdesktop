@@ -129,6 +129,8 @@ struct CraftState {
 	std::vector<LostGift> lostGifts;
 	QImage lostRadial;
 
+	Fn<void(const Data::GiftUpgradeResult &)> crafted;
+
 	void paint(
 		QPainter &p,
 		QSize size,

@@ -236,6 +236,7 @@ void SendGiftBox(
 
 [[nodiscard]] std::shared_ptr<Data::GiftUpgradeResult> FindUniqueGift(
 	not_null<Main::Session*> session,
-	const MTPUpdates &updates);
+	const MTPUpdates &updates,
+	bool craftOnly = false);
 
 } // namespace Ui
