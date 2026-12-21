@@ -247,14 +247,20 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 			addSplit(Type::Photo);
 			addSplit(Type::Video);
 		};
+		const auto giftsAfterFiles = _peer->isBroadcast();
+		const auto addGiftsTab = [&] {
+			if (!_topic && !_savedMessages && !_sublist) {
+				tabs.push_back(MakeGiftsTabDescriptor(_peer));
+			}
+		};
 		if (_savedMessages) {
 			tabs.push_back(MakeChatsTabDescriptor());
 		}
 		if (!_topic && !_savedMessages) {
 			tabs.push_back(MakeStoriesTabDescriptor(tabsPeer));
 		}
-		if (!_topic && !_savedMessages && !_sublist) {
-			tabs.push_back(MakeGiftsTabDescriptor(_peer));
+		if (!giftsAfterFiles) {
+			addGiftsTab();
 		}
 		if ((_peer->isChat() || _peer->isMegagroup())
 			&& !_peer->isMonoforum()
@@ -269,6 +275,9 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 			tabs.push_back(MakeSavedTabDescriptor(tabsPeer));
 		}
 		addTab(Storage::SharedMediaType::File);
+		if (giftsAfterFiles) {
+			addGiftsTab();
+		}
 		addTab(Storage::SharedMediaType::Link);
 		addTab(Storage::SharedMediaType::MusicFile);
 		tabs.push_back(MakePollsTabDescriptor(
