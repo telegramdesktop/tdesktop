@@ -3120,6 +3120,7 @@ void VoiceRecordBar::startRecording(
 		return;
 	}
 	_privateReplyAtSend = std::nullopt;
+	_roundPauseRequested = false;
 	if (!_paused.current()) {
 		_deleted = std::make_shared<bool>(false);
 		_recordingPeer = currentPeer();
@@ -3400,7 +3401,8 @@ void VoiceRecordBar::recordUpdated(quint16 level, int samples) {
 }
 
 void VoiceRecordBar::stop(bool send) {
-	if (isHidden() && !send) {
+	if ((isHidden() && !send)
+		|| (send && (*_deleted || _roundPauseRequested))) {
 		return;
 	}
 	const auto refused = send && voiceSendRefused();
@@ -3574,11 +3576,13 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 			if (_showAnimation.animating()) {
 				return;
 			}
+			_roundPauseRequested = true;
 			const auto weak = base::make_weak(recorder);
 			const auto guard = base::make_weak(&_resultGuard);
+			const auto deleted = _deleted;
 			recorder->pause([=](Ui::RoundVideoResult data) {
 				crl::on_main(weak, [=, data = std::move(data)]() mutable {
-					if (!guard) {
+					if (!guard || *deleted) {
 						return;
 					} else if (data.content.isEmpty()) {
 						stop(false);
