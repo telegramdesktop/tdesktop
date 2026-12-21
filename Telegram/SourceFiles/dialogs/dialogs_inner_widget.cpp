@@ -2744,9 +2744,24 @@ void InnerWidget::setupSelection(
 		[=](History *history) {
 			if (!history) {
 				update(0, _visibleTop, width(), _visibleBottom - _visibleTop);
-			} else if (const auto row = _shownList->getRow(history)) {
-				update(0, defaultRowTop(row), width(), row->height());
+				return true;
 			}
+			if (const auto row = _shownList->getRow(history)) {
+				const auto top = defaultRowTop(row);
+				if (top < _visibleBottom
+					&& top + row->height() > _visibleTop) {
+					if (_archiveSlide.shift()
+						|| _removedRowSlide.height(_shownList)
+						|| _pinnedShiftAnimation.animating()) {
+						const auto height = _visibleBottom - _visibleTop;
+						update(0, _visibleTop, width(), height);
+					} else {
+						update(Selection::CheckRect().translated(0, top));
+					}
+					return true;
+				}
+			}
+			return false;
 		},
 		std::move(modeChanged));
 	const auto scrollBy = [=](int delta) {

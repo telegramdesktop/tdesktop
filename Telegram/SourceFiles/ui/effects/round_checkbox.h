@@ -35,6 +35,9 @@ public:
 		bool newChecked,
 		anim::type animated = anim::type::normal);
 	void finishAnimating();
+	void setFinishedCallback(Fn<void()> callback) {
+		_checkedProgress.setFinishedCallback(std::move(callback));
+	}
 
 	void invalidateCache();
 

@@ -43,6 +43,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Dialogs {
 
+void InnerWidget::forEachVisibleChat(Fn<void(History*)> callback) const {
+	const auto skip = dialogsOffset();
+	const auto bottom = _visibleBottom - skip;
+	const auto &list = _shownList->all();
+	for (auto i = list.findByY(_visibleTop - skip); i != list.cend(); ++i) {
+		const auto row = *i;
+		if (row->top() >= bottom) {
+			break;
+		}
+		if (const auto history = row->history()) {
+			callback(history);
+		}
+	}
+}
+
 bool InnerWidget::canDragSelect() const {
 	return _selectionPress
 		&& _pressButton == Qt::LeftButton
@@ -95,7 +110,7 @@ Selection::Selection(
 	not_null<Window::SessionController*> controller,
 	not_null<Ui::RpWidget*> parent,
 	not_null<Ui::RpWidget*> header,
-	Fn<void(History*)> repaint,
+	Fn<bool(History*)> repaint,
 	Fn<void()> modeChanged)
 : _inner(inner)
 , _controller(controller)
@@ -142,11 +157,11 @@ void Selection::updateDrag(
 	if (!_drag && start == till) {
 		return;
 	}
+	const auto previous = _drag ? _drag->changed.size() : 0;
 	if (!_drag || reset) {
 		if (_drag) {
+			_changing.clear();
 			_repaint(nullptr);
-		} else {
-			animate({}, false);
 		}
 		_anchor = contains(from->history()) ? nullptr : from->history();
 		_drag = Drag{
@@ -155,7 +170,7 @@ void Selection::updateDrag(
 			.check = (_anchor != nullptr),
 			.changed = { from->history() },
 		};
-		_repaint(from->history());
+		animate(from->history(), _drag->check);
 	} else if (_drag->till == till) {
 		return;
 	}
@@ -174,10 +189,13 @@ void Selection::updateDrag(
 		} else {
 			drag.changed.erase(history);
 		}
-		_repaint(history);
+		animate(history, growing ? drag.check : !drag.check);
 	}
-	const auto delta = int(drag.changed.size());
-	_barUpdates.fire(int(_selected.size()) + (drag.check ? delta : -delta));
+	if (reset || drag.changed.size() != previous) {
+		const auto delta = int(drag.changed.size());
+		const auto count = int(_selected.size());
+		_barUpdates.fire(drag.check ? count + delta : count - delta);
+	}
 }
 
 void Selection::finishDrag() {
@@ -208,7 +226,6 @@ void Selection::toggle(
 		? list->getRow(_anchor)
 		: nullptr;
 	if (start && _anchor != history) {
-		auto changed = std::set<History*>();
 		auto first = list->find(start);
 		auto last = list->find(list->getRow(history));
 		if (first > last) {
@@ -217,17 +234,16 @@ void Selection::toggle(
 		for (; first <= last; ++first) {
 			if (const auto item = (*first)->history()
 				; CanSelect(item) && _selected.emplace(item).second) {
-				changed.emplace(item);
+				animate(item, true);
 			}
 		}
-		animate(std::move(changed), true);
 	} else {
 		const auto checked = _selected.emplace(history).second;
 		if (!checked) {
 			_selected.erase(history);
 		}
 		_anchor = checked ? history : nullptr;
-		animate({ history }, checked);
+		animate(history, checked);
 	}
 	refresh();
 	if (wasActive != active()) {
@@ -235,52 +251,49 @@ void Selection::toggle(
 	}
 }
 
-void Selection::animate(std::set<History*> changed, bool checked) {
-	if (!_changing.empty()) {
-		_repaint((_changing.size() == 1) ? *_changing.begin() : nullptr);
-	}
-	_animation.stop();
-	_changing = std::move(changed);
-	if (_changing.empty()) {
+void Selection::animate(History *history, bool checked) {
+	if (!_repaint(history) || anim::Disabled()) {
+		_changing.erase(history);
 		return;
 	}
-	const auto single = (_changing.size() == 1)
-		? *_changing.begin()
-		: nullptr;
-	_repaint(single);
-	if (anim::Disabled()) {
-		_changing.clear();
-		return;
+	const auto [i, inserted] = _changing.try_emplace(
+		history,
+		st::defaultPeerListCheck,
+		[=] { _repaint(history); });
+	auto &check = i->second;
+	if (inserted) {
+		check.setChecked(!checked, anim::type::instant);
 	}
-	_animation.start(
-		[=] { _repaint(single); },
-		checked ? 0. : 1.,
-		checked ? 1. : 0.,
-		st::defaultPeerListCheck.duration,
-		anim::easeOutCubic);
-	_animation.setFinishedCallback([=] { _changing.clear(); });
+	check.setChecked(checked);
+	check.setFinishedCallback([=] { _changing.erase(history); });
+}
+
+QRect Selection::CheckRect() {
+	const auto &row = st::defaultDialogRow;
+	const auto &check = st::defaultPeerListCheck;
+	const auto offset = row.photoSize - check.size;
+	const auto size = check.size + 2 * check.width;
+	return QRect(
+		row.padding.left() + offset,
+		row.padding.top() + offset,
+		size,
+		size);
 }
 
 void Selection::paint(QPainter &p, History *history, int width) const {
-	const auto checked = (_drag && _drag->changed.contains(history))
-		? _drag->check
-		: contains(history);
-	const auto scale = _changing.contains(history)
-		? _animation.value(checked ? 1. : 0.)
-		: checked ? 1. : 0.;
-	if (!scale) {
-		return;
+	const auto i = _changing.find(history);
+	if (i == _changing.end()) {
+		const auto checked = (_drag && _drag->changed.contains(history))
+			? _drag->check
+			: contains(history);
+		if (!checked) {
+			return;
+		}
 	}
-	const auto &row = st::defaultDialogRow;
-	const auto offset = row.photoSize
-		- st::defaultPeerListCheck.size
-		+ st::defaultPeerListCheck.width;
-	_check.paint(
-		p,
-		row.padding.left() + offset,
-		row.padding.top() + offset,
-		width,
-		scale);
+	const auto &check = (i == _changing.end()) ? _check : i->second;
+	const auto rect = CheckRect();
+	const auto skip = st::defaultPeerListCheck.width;
+	check.paint(p, rect.x() + skip, rect.y() + skip, width);
 }
 
 void Selection::remove(History *history) {
@@ -296,6 +309,7 @@ void Selection::remove(History *history) {
 		refresh();
 		if (!active()) {
 			_drag.reset();
+			_changing.clear();
 			_repaint(nullptr);
 			_modeChanged();
 		}
@@ -303,22 +317,24 @@ void Selection::remove(History *history) {
 }
 
 void Selection::clear(anim::type animated) {
-	if (_drag) {
+	if (_drag || animated == anim::type::instant) {
 		_drag.reset();
-		_repaint(nullptr);
-	}
-	if (animated == anim::type::instant) {
-		_animation.stop();
 		_changing.clear();
+		_repaint(nullptr);
 	}
 	if (active()) {
 		_anchor = nullptr;
 		if (animated == anim::type::normal) {
-			animate(base::take(_selected), false);
-		} else {
-			_selected.clear();
-			_repaint(nullptr);
+			_inner->forEachVisibleChat([=](History *history) {
+				if (contains(history)) {
+					animate(history, false);
+				}
+			});
+			std::erase_if(_changing, [](const auto &entry) {
+				return entry.second.checked();
+			});
 		}
+		_selected.clear();
 		refresh(animated);
 		_modeChanged();
 	}

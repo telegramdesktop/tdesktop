@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unique_qptr.h"
 #include "ui/effects/round_checkbox.h"
 
+#include <map>
 #include <set>
 
 class History;
@@ -42,16 +43,17 @@ public:
 		not_null<Window::SessionController*> controller,
 		not_null<::Ui::RpWidget*> parent,
 		not_null<::Ui::RpWidget*> header,
-		Fn<void(History*)> repaint,
+		Fn<bool(History*)> repaint,
 		Fn<void()> modeChanged);
 	~Selection();
 
 	[[nodiscard]] bool active() const { return !_selected.empty(); }
 	[[nodiscard]] bool visible() const {
-		return active() || _animation.animating();
+		return active() || !_changing.empty();
 	}
 	[[nodiscard]] bool contains(History *history) const;
 	[[nodiscard]] static bool CanSelect(History *history);
+	[[nodiscard]] static QRect CheckRect();
 	void toggle(
 		not_null<IndexedList*> list,
 		History *history,
@@ -85,13 +87,13 @@ private:
 	void pin(bool pinned);
 	[[nodiscard]] bool allowed(Operation operation) const;
 	void confirm(Operation operation);
-	void animate(std::set<History*> changed, bool checked);
+	void animate(History *history, bool checked);
 
 	const not_null<InnerWidget*> _inner;
 	const not_null<Window::SessionController*> _controller;
 	const not_null<::Ui::RpWidget*> _parent;
 	const not_null<::Ui::RpWidget*> _header;
-	const Fn<void(History*)> _repaint;
+	const Fn<bool(History*)> _repaint;
 	const Fn<void()> _modeChanged;
 	rpl::event_stream<int> _barUpdates;
 	base::unique_qptr<::Ui::Declarative::Slide> _bar;
@@ -102,9 +104,8 @@ private:
 	std::set<History*> _selected;
 	std::optional<Drag> _drag;
 	History *_anchor = nullptr;
-	std::set<History*> _changing;
+	std::map<History*, ::Ui::RoundCheckbox> _changing;
 	::Ui::RoundCheckbox _check;
-	::Ui::Animations::Simple _animation;
 	rpl::lifetime _watch;
 
 };
