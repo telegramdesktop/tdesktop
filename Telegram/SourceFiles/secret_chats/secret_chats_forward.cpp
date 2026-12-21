@@ -19,6 +19,7 @@
 #include "history/history_item.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_contact.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_media.h"
 #include "storage/localimageloader.h"
@@ -54,7 +55,7 @@ namespace {
 			= dynamic_cast<Data::MediaLocation*>(media)) {
 		return !location->live();
 	} else if (const auto contact = media->sharedContact()) {
-		return !contact->phoneNumber.isEmpty() && contact->vcard.isEmpty();
+		return CanShareContact(*contact);
 	} else if (const auto photo = dynamic_cast<Data::MediaPhoto*>(media)) {
 		const auto data = photo->photo();
 		if (!data || data->isSecret() || !data->mediaAccessible()) {
@@ -81,12 +82,7 @@ namespace {
 [[nodiscard]] SecretApi::MTPDecryptedMessageMedia InlineMedia(
 		not_null<Data::Media*> media) {
 	if (const auto contact = media->sharedContact()) {
-		const auto id = contact->userId.bare;
-		return SecretApi::MTP_decryptedMessageMediaContact(
-			MTP_string(contact->phoneNumber),
-			MTP_string(contact->firstName),
-			MTP_string(contact->lastName),
-			MTP_int((id <= INT_MAX) ? int(id) : 0));
+		return ContactMedia(*contact);
 	}
 	const auto location = static_cast<Data::MediaLocation*>(media.get());
 	const auto lat = MTP_double(location->point().lat());

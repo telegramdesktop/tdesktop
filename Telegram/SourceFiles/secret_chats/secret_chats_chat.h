@@ -138,6 +138,10 @@ public:
 	Task<> failUploadedFile(int64 msgId);
 	void markUploadCancelled(int64 msgId);
 	void retainUpload(int64 msgId, const Api::RemoteFileInfo *info);
+	[[nodiscard]] Task<bool> sendContact(
+		const SecretApi::MTPDecryptedMessageMedia &media,
+		const TextWithEntities &comment,
+		MsgId replyTo);
 	[[nodiscard]] Task<bool> sendInlineMedia(
 		DocumentData *document,
 		const SecretApi::MTPDecryptedMessageMedia &media,

@@ -14,11 +14,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_chat_participant_status.h"
 #include "data/data_media_types.h"
 #include "data/data_premium_limits.h"
+#include "data/data_session.h"
 #include "data/data_thread.h"
 #include "data/data_user.h"
+#include "history/history.h"
 #include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "secret_chats/secret_chats_contact.h"
 #include "window/window_session_controller.h"
 
 namespace Window {
@@ -26,10 +29,12 @@ namespace {
 
 using SendContactCallback = Fn<void(
 	const Api::SendAction &,
-	const TextWithTags &)>;
+	const TextWithTags &,
+	Fn<void(bool)>)>;
 
 void ChooseContactRecipient(
 		not_null<Window::SessionNavigation*> navigation,
+		bool allowSecret,
 		SendContactCallback send,
 		Fn<void()> submitted = nullptr) {
 	if (navigation->showFrozenError()) {
@@ -74,8 +79,30 @@ void ChooseContactRecipient(
 		if (!checkPaid()) {
 			return;
 		}
+		struct State {
+			int pending = 0;
+			bool failed = false;
+		};
+		const auto state = std::make_shared<State>();
+		const auto finish = [=](bool sent) {
+			state->failed |= !sent;
+			if (!--state->pending && show->valid()) {
+				show->showToast(state->failed
+					? tr::lng_secret_forward_failed(tr::now)
+					: tr::lng_share_done(tr::now));
+			}
+		};
+		state->pending = 1;
 		for (const auto &thread : threads) {
-			send(Api::SendAction::FromOutsideChat(thread, options), comment);
+			const auto action = Api::SendAction::FromOutsideChat(
+				thread,
+				options);
+			if (thread->peer()->isSecretChat()) {
+				++state->pending;
+				send(action, comment, finish);
+			} else {
+				send(action, comment, nullptr);
+			}
 		}
 		if (*box) {
 			(*box)->closeBox();
@@ -83,16 +110,15 @@ void ChooseContactRecipient(
 		if (submitted) {
 			submitted();
 		}
-		show->showToast(tr::lng_share_done(tr::now));
+		finish(true);
 	};
 	auto descriptor = ShareBox::Descriptor{
 		.session = &navigation->session(),
 		.countMessagesCallback = [](const TextWithTags &) { return 1; },
 		.submitCallback = submit,
-		.filterCallback = [](not_null<Data::Thread*> thread) {
-			return Data::CanSend(
-				thread,
-				ChatRestriction::SendOther);
+		.filterCallback = [=](not_null<Data::Thread*> thread) {
+			return (allowSecret || !thread->peer()->isSecretChat())
+				&& Data::CanSend(thread, ChatRestriction::SendOther);
 		},
 		.titleOverride = tr::lng_info_share_contact(),
 		.moneyRestrictionError = ShareMessageMoneyRestrictionError(),
@@ -107,10 +133,18 @@ void PeerMenuShareContactBox(
 		not_null<UserData*> user) {
 	const auto send = [=](
 			const Api::SendAction &action,
-			const TextWithTags &caption) {
-		user->session().api().shareContact(user, action, nullptr, caption);
+			const TextWithTags &caption,
+			Fn<void(bool)> done) {
+		user->session().api().shareContact(
+			user,
+			action,
+			std::move(done),
+			caption);
 	};
-	ChooseContactRecipient(navigation, send);
+	ChooseContactRecipient(
+		navigation,
+		!user->session().data().findContactPhone(user).isEmpty(),
+		send);
 }
 
 void PeerMenuShareContactBox(
@@ -119,10 +153,26 @@ void PeerMenuShareContactBox(
 		Fn<void()> submitted) {
 	const auto send = [=](
 			const Api::SendAction &action,
-			const TextWithTags &caption) {
-		navigation->session().api().shareContact(contact, action, caption);
+			const TextWithTags &caption,
+			Fn<void(bool)> done) {
+		if (action.history->peer->isSecretChat()) {
+			SecretChats::ShareContact(
+				contact,
+				action,
+				caption,
+				std::move(done));
+		} else {
+			navigation->session().api().shareContact(
+				contact,
+				action,
+				caption);
+		}
 	};
-	ChooseContactRecipient(navigation, send, std::move(submitted));
+	ChooseContactRecipient(
+		navigation,
+		SecretChats::CanShareContact(contact),
+		send,
+		std::move(submitted));
 }
 
 } // namespace Window

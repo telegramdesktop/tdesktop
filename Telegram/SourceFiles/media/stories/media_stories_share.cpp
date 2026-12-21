@@ -66,6 +66,9 @@ namespace Media::Stories {
 	};
 	const auto state = std::make_shared<State>();
 	auto filterCallback = [=](not_null<Data::Thread*> thread) {
+		if (thread->peer()->isSecretChat()) {
+			return false;
+		}
 		if (const auto user = thread->peer()->asUser()) {
 			if (user->canSendIgnoreMoneyRestrictions()) {
 				return true;
@@ -102,6 +105,12 @@ namespace Media::Stories {
 		}
 		const auto story = resolve();
 		if (!story) {
+			return;
+		}
+		if (ranges::any_of(result, [](const auto thread) {
+				return thread->peer()->isSecretChat();
+			})) {
+			show->showToast(tr::lng_secret_forward_unavailable(tr::now));
 			return;
 		}
 		const auto peer = story->peer();

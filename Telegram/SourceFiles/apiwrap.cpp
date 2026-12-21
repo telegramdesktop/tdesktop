@@ -102,6 +102,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session_settings.h"
 #include "mainwidget.h"
 #include "mtproto/mtproto_config.h"
+#include "secret_chats/secret_chats_contact.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_sticker_sets.h"
 #include "settings/sections/settings_premium.h"
@@ -4624,6 +4625,20 @@ void ApiWrap::sendSharedContact(
 		const TextWithTags &caption,
 		const SendAction &action,
 		Fn<void(bool)> done) {
+	if (action.history->peer->isSecretChat()) {
+		SecretChats::ShareContact(
+			{
+				.userId = userId,
+				.firstName = firstName,
+				.lastName = lastName,
+				.phoneNumber = phone,
+				.vcard = vcard,
+			},
+			action,
+			caption,
+			std::move(done));
+		return;
+	}
 	sendAction(action);
 
 	const auto history = action.history;
@@ -5916,6 +5931,12 @@ void ApiWrap::sendMedia(
 		const MTPInputMedia &media,
 		Api::SendOptions options,
 		Fn<void(bool)> done) {
+	if (item->history()->peer->isSecretChat()) {
+		if (done) {
+			done(false);
+		}
+		return;
+	}
 	if (options.welcomeTemplate) {
 		const auto owned = _session->welcomeMessages().owns(item);
 		if (owned) {
@@ -5956,6 +5977,12 @@ void ApiWrap::sendMediaWithRandomId(
 		Api::SendOptions options,
 		uint64 randomId,
 		Fn<void(bool)> done) {
+	if (item->history()->peer->isSecretChat()) {
+		if (done) {
+			done(false);
+		}
+		return;
+	}
 	if (options.welcomeTemplate) {
 		const auto owned = _session->welcomeMessages().owns(item);
 		if (owned) {

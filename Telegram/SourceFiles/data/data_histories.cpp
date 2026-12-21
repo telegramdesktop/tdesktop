@@ -1267,6 +1267,12 @@ int Histories::sendPreparedMessage(
 		Fn<PreparedMessage(not_null<History*>, FullReplyTo)> message,
 		Fn<void(const MTPUpdates&, const MTP::Response&)> done,
 		Fn<void(const MTP::Error&, const MTP::Response&)> fail) {
+	if (history->peer->isSecretChat()) {
+		if (fail) {
+			fail(MTP::Error::Local("SECRET_CHAT_UNSUPPORTED", QString()), {});
+		}
+		return 0;
+	}
 	if (const auto batch = collectingPaidSend(history->peer->id)) {
 		batch->postpone([=] {
 			sendPreparedMessage(
