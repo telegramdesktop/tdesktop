@@ -84,6 +84,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "menu/menu_send.h"
 #include "menu/menu_timecode_action.h"
 #include "secret_chats/secret_chats_file_access.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "settings/sections/settings_premium.h"
 #include "tgw/tgw_log_box.h"
 #include "tgw/tgw_selection.h"
@@ -118,14 +119,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_peer_menu_contact.h"
 #include "window/window_session_controller.h"
 
-#include <QtGui/QClipboard>
-#include <QtGui/QGuiApplication>
-
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 
+#include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
 #include <QtGui/QPainter>
 #include <QtGui/QScreen>
 
@@ -1897,6 +1897,17 @@ void FillContextMenuItems(
 	const auto hasWhoReactedItem = item
 		&& Api::WhoReactedExists(item, Api::WhoReactedList::All);
 
+	if (!hasSelection
+		&& item
+		&& item->hasFailed()
+		&& peerIsSecretChat(itemId.peer)) {
+		if (auto retry = item->history()->session().secretChats().fileRetry(
+				itemId)) {
+			result->addAction(
+				tr::lng_secret_send_retry(tr::now),
+				std::move(retry));
+		}
+	}
 	AddReplyToMessageAction(result, request, list);
 	if (item) {
 		const auto media = item->media();

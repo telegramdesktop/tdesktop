@@ -4040,6 +4040,30 @@ not_null<PhotoData*> Session::processPhoto(
 	};
 	const auto image = [&](const QByteArray &levels) {
 		const auto i = find(levels);
+		if (secretChatId
+			&& i != thumbs.end()
+			&& i->second.image.isNull()
+			&& !i->second.bytes.isEmpty()
+			&& data.type() == mtpc_photo) {
+			for (const auto &size : data.c_photo().vsizes().v) {
+				if (size.type() != mtpc_photoSize) {
+					continue;
+				}
+				const auto &info = size.c_photoSize();
+				if (info.vtype().v != QByteArray(1, i->first)) {
+					continue;
+				}
+				const auto &bytes = i->second.bytes;
+				return ImageWithLocation{
+					.location = ImageLocation(
+						DownloadLocation{ InMemoryLocation{ bytes } },
+						info.vw().v,
+						info.vh().v),
+					.bytes = bytes,
+					.bytesCount = int(bytes.size()),
+				};
+			}
+		}
 		return (i == thumbs.end())
 			? ImageWithLocation()
 			: Images::FromImageInMemory(

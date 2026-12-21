@@ -159,7 +159,7 @@ bool SecretChatQueue::extendLast(uint64 ticket, size_t bytes) {
 	return true;
 }
 
-bool SecretChatQueue::post(Job job, size_t bytes, Kind kind) {
+bool SecretChatQueue::canPost(size_t bytes, Kind kind) const {
 	constexpr auto mb = size_t(1024 * 1024);
 	const auto limit = [&]() -> State::Usage {
 		switch (kind) {
@@ -188,6 +188,14 @@ bool SecretChatQueue::post(Job job, size_t bytes, Kind kind) {
 		|| bytes > std::numeric_limits<size_t>::max() - _state->bytes) {
 		return false;
 	}
+	return true;
+}
+
+bool SecretChatQueue::post(Job job, size_t bytes, Kind kind) {
+	if (!canPost(bytes, kind)) {
+		return false;
+	}
+	auto &used = _state->usedBy(kind);
 	++used.count;
 	used.bytes += bytes;
 	_state->bytes += bytes;

@@ -3,7 +3,6 @@
 #include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
-#include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_forward.h"
@@ -16,16 +15,9 @@
 #include "storage/localimageloader.h"
 #include "storage/storage_account.h"
 #include "ui/text/text_utilities.h"
-#include "ui/toast/toast.h"
 #include "ui/item_text_options.h"
 
 namespace SecretChats {
-namespace {
-
-using Queue = Storage::SecretChatQueue;
-
-constexpr auto kMaxActiveUploads = 32;
-
 struct UploadKey {
 	FileSecret secret;
 
@@ -34,6 +26,12 @@ struct UploadKey {
 		WipeAndClear(secret.iv);
 	}
 };
+
+namespace {
+
+using Queue = Storage::SecretChatQueue;
+
+constexpr auto kMaxActiveUploads = 32;
 
 [[nodiscard]] size_t FileBytes(const FilePrepareResult &file) {
 	auto size = size_t(file.content.size())
@@ -62,7 +60,9 @@ Task<> SendPreparedFile(
 		std::shared_ptr<FilePrepareResult> file,
 		uint64 groupedId,
 		const FileSecret &secret,
-		std::shared_ptr<ForwardStep> forward) {
+		std::shared_ptr<ForwardStep> forward,
+		Fn<bool()> valid,
+		Fn<void()> failed) {
 	const auto peer = chat->peer();
 	const auto session = &peer->session();
 	auto caption = TextWithEntities{
@@ -103,7 +103,7 @@ Task<> SendPreparedFile(
 		: MsgId();
 	const auto fingerprint = FileFingerprint(secret);
 	const auto start = [=](not_null<Chat*> target) -> Task<bool> {
-		if (file->secretUpload->cancelled()) {
+		if (!valid() || file->secretUpload->cancelled()) {
 			co_return false;
 		}
 		const auto itemId = co_await target->sendFile(
@@ -119,18 +119,69 @@ Task<> SendPreparedFile(
 		if (!itemId) {
 			co_return false;
 		}
-		if (file->secretUpload->cancelled()) {
+		if (!valid() || file->secretUpload->cancelled()) {
+			target->markUploadCancelled(itemId->msg.bare);
 			co_await target->failUploadedFile(itemId->msg.bare);
 			co_return false;
 		}
-		target->peer()->session().uploader().upload(*itemId, file);
+		auto &owner = target->peer()->session().secretChats();
+		if (!owner.queueUpload(target, *itemId, file)) {
+			target->markUploadCancelled(itemId->msg.bare);
+			co_await target->failUploadedFile(itemId->msg.bare);
+			failed();
+		}
 		co_return true;
 	};
 	if (!co_await start(chat)
 		&& !forward
+		&& valid()
 		&& !file->secretUpload->cancelled()) {
 		OfferFileSendRetry(chat, start);
 	}
+}
+
+bool Instance::queueUpload(
+		not_null<Chat*> chat,
+		FullMsgId id,
+		std::shared_ptr<FilePrepareResult> file) {
+	if (!_uploadQueue) {
+		_uploadQueue = std::make_unique<Queue>();
+	}
+	const auto start = [=, weak = base::make_weak(chat)]() -> Task<> {
+		const auto available = _uploadReady;
+		const auto wake = [available] {
+			if (auto resume = base::take(*available)) {
+				resume();
+			}
+		};
+		while (weak
+			&& weak->state().state == State::Ready
+			&& weak->uploadPending(id.msg.bare)) {
+			std::erase_if(_uploads, [](const auto &item) {
+				return item.expired();
+			});
+			if (_uploads.size() < kMaxActiveUploads) {
+				_uploads.push_back(file->secretUpload);
+				_session->uploader().upload(id, file);
+				break;
+			}
+			auto lifetime = rpl::lifetime();
+			weak->peer()->flagsValue(
+			) | rpl::skip(1) | rpl::on_next(wake, lifetime);
+			co_await _uploadQueue->wait([&](FnMut<void()> done) {
+				*available = std::move(done);
+			});
+		}
+		_waitingUploads.remove(id);
+	};
+	if (!_uploadQueue->post(
+			start,
+			FileBytes(*file),
+			Queue::Kind::FilePreparation)) {
+		return false;
+	}
+	_waitingUploads.emplace(id);
+	return true;
 }
 
 void Instance::postFile(
@@ -144,83 +195,118 @@ void Instance::postFile(
 		|| Storage::NeedsUploadPreparation(*file)) {
 		return;
 	}
-	const auto fail = [=] {
-		if (forward) {
-			return;
+	if (file->type == SendMediaType::Photo) {
+		const auto full = file->photoThumbs.find('y');
+		if (full != end(file->photoThumbs)
+			&& !full->second.bytes.isEmpty()
+			&& file->photoThumbs.contains('m')) {
+			full->second.image = {};
 		}
-		Ui::Toast::Show(tr::lng_secret_message_not_saved(tr::now));
-	};
+	}
 	const auto album = file->album.lock();
 	const auto groupedId = forward
 		? forward->groupedId
 		: album ? album->groupId : uint64(0);
+	const auto weak = base::make_weak(chat);
+	const auto generation = _uploadGeneration;
+	const auto valid = [=] {
+		return weak
+			&& !_closing
+			&& generation == _uploadGeneration
+			&& weak->state().state == State::Ready
+			&& (!forward || forward->valid());
+	};
+	const auto retry = [=] {
+		if (valid() && !forward) {
+			const auto again = [=] {
+				if (weak && weak->state().state == State::Ready) {
+					postFile(weak->peer(), file);
+				}
+			};
+			showFailedFile(weak.get(), file, again);
+		}
+	};
 	auto &files = _session->local().secretFileQueue();
-	const auto prepare = [
-		=,
-		&files,
-		weak = base::make_weak(chat)
-	]() -> Task<> {
-		if (!weak || weak->state().state != State::Ready) {
+	const auto prepare = [=, &files]() -> Task<> {
+		if (!valid()) {
 			co_return;
 		}
-		const auto available = _uploadReady;
-		const auto wake = [available] {
+		const auto wake = [available = _uploadReady] {
 			if (auto resume = base::take(*available)) {
 				resume();
 			}
 		};
-		while (true) {
-			std::erase_if(_uploads, [](const auto &item) {
-				return item.expired();
-			});
-			if (_uploads.size() < kMaxActiveUploads) {
-				break;
-			}
-			auto lifetime = rpl::lifetime();
-			weak->peer()->flagsValue(
-			) | rpl::skip(1) | rpl::on_next(wake, lifetime);
-			co_await files.wait([&](FnMut<void()> done) {
-				*available = std::move(done);
-			});
-			if (!weak || weak->state().state != State::Ready) {
-				co_return;
-			}
-		}
-		if (forward && !forward->valid()) {
-			co_return;
-		}
 		const auto source = std::make_shared<Storage::SecretFileUpload>(wake);
-		_uploads.push_back(source);
 		const auto key = std::make_shared<UploadKey>();
 		key->secret = co_await source->prepare(files, *file);
-		if (!weak || weak->state().state != State::Ready) {
+		if (!valid()) {
+			co_return;
+		} else if (!key->secret.valid()) {
+			retry();
 			co_return;
 		}
 		file->secretUpload = source;
-		auto &queue = _session->local().secretChatQueue();
-		const auto submit = [=]() -> Task<> {
-			if (weak
-				&& !source->cancelled()
-				&& weak->state().state == State::Ready
-				&& (!forward || forward->valid())) {
-				co_await SendPreparedFile(
-					weak.get(),
-					file,
-					groupedId,
-					key->secret,
-					forward);
-			}
-		};
-		if (!key->secret.valid()
-			|| !queue.post(submit, FileBytes(*file), Queue::Kind::File)) {
-			fail();
-		}
+		postPreparedFile(weak.get(), file, groupedId, key, forward);
 	};
 	if (!files.post(
 			prepare,
 			FileBytes(*file),
 			Queue::Kind::FilePreparation)) {
-		fail();
+		retry();
+	}
+}
+
+void Instance::postPreparedFile(
+		not_null<Chat*> chat,
+		std::shared_ptr<FilePrepareResult> file,
+		uint64 groupedId,
+		std::shared_ptr<UploadKey> key,
+		std::shared_ptr<ForwardStep> forward) {
+	const auto weak = base::make_weak(chat);
+	const auto generation = _uploadGeneration;
+	const auto valid = [=] {
+		return weak
+			&& !_closing
+			&& generation == _uploadGeneration
+			&& weak->state().state == State::Ready
+			&& (!forward || forward->valid());
+	};
+	const auto failed = [=] {
+		if (valid() && !forward) {
+			const auto again = [=] {
+				if (weak && weak->state().state == State::Ready) {
+					postPreparedFile(
+						weak.get(),
+						file,
+						groupedId,
+						key,
+						nullptr);
+				}
+			};
+			showFailedFile(weak.get(), file, again);
+		}
+	};
+	const auto submit = [=]() -> Task<> {
+		if (!valid()) {
+			co_return;
+		}
+		const auto kind = Queue::Kind::FilePreparation;
+		if (_uploadQueue && !_uploadQueue->canPost(FileBytes(*file), kind)) {
+			failed();
+		} else {
+			co_await SendPreparedFile(
+				weak.get(),
+				file,
+				groupedId,
+				key->secret,
+				forward,
+				valid,
+				failed);
+		}
+	};
+	auto &queue = _session->local().secretChatQueue();
+	if (!queue.post(submit, FileBytes(*file), Queue::Kind::File)) {
+		failed();
 	}
 }
 

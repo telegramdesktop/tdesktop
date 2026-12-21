@@ -124,6 +124,13 @@ void Chat::retainUpload(int64 msgId, const Api::RemoteFileInfo *info) {
 	}
 }
 
+bool Chat::uploadPending(int64 msgId) const {
+	const auto i = _pendingUploads.find(msgId);
+	return i != end(_pendingUploads)
+		&& !i->second.failed
+		&& !i->second.parts;
+}
+
 void Chat::markUploadCancelled(int64 msgId) {
 	if (const auto i = _pendingUploads.find(msgId)
 		; i != end(_pendingUploads)) {

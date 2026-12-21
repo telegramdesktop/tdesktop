@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_lifetime.h"
 #include "storage/storage_account.h"
 
@@ -266,7 +267,7 @@ void Chat::syncMaterializedHeads(const std::vector<HistoryRecord> &heads) {
 			if (!ranges::binary_search(ids, item->id.bare)) {
 				if (item->isSending()) {
 					uploading.push_back(item->id.bare);
-				} else {
+				} else if (!_owner->_failedFiles.contains(item->fullId())) {
 					remove.push_back(item->fullId());
 				}
 			}

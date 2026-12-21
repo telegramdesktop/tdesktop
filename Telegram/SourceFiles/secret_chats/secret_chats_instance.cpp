@@ -73,6 +73,10 @@ Instance::Instance(not_null<Main::Session*> session)
 		_deletionTimer.callOnce(_deletionRetryDelay);
 	}
 }) {
+	_session->data().itemRemoved(
+	) | rpl::on_next([=](not_null<const HistoryItem*> item) {
+		_failedFiles.remove(item->fullId());
+	}, _lifetime);
 	_resyncTimer.setCallback([=] { recoverUpdates(); });
 	_openRetryTimer.setCallback([=] {
 		if (!postControl([=]() -> Task<> {
@@ -468,6 +472,11 @@ void Instance::stopUploads() {
 	if (_closing) {
 		return;
 	}
+	++_uploadGeneration;
+	_uploadQueue.reset();
+	for (const auto id : base::take(_waitingUploads)) {
+		cancelUpload(id);
+	}
 	for (const auto &weak : base::take(_uploads)) {
 		if (const auto upload = weak.lock()) {
 			upload->cancel();
@@ -760,11 +769,28 @@ Task<Data::MessagesSlice> Instance::materializeAround(
 		int after,
 		Fn<bool()> valid) {
 	if (const auto chat = chatByRawId(peer->rawId())) {
-		co_return co_await chat->materializeAround(
+		const auto visible = chat->viewGuard();
+		auto slice = co_await chat->materializeAround(
 			around,
 			before,
 			after,
-			std::move(valid));
+			valid);
+		if (slice.skippedAfter == 0
+			&& visible()
+			&& (!valid || valid())) {
+			for (const auto &[id, retry] : _failedFiles) {
+				if (id.peer == peer->id) {
+					slice.ids.push_back(id);
+					if (slice.fullCount) {
+						++*slice.fullCount;
+					}
+					if (!slice.nearestToAround) {
+						slice.nearestToAround = id;
+					}
+				}
+			}
+		}
+		co_return slice;
 	}
 	co_return {};
 }

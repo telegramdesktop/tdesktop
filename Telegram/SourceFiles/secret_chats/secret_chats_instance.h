@@ -39,6 +39,7 @@ class Session;
 } // namespace Main
 
 namespace Storage {
+class SecretChatQueue;
 class SecretFileUpload;
 } // namespace Storage
 
@@ -53,6 +54,7 @@ struct MessagesSlice;
 namespace SecretChats {
 
 struct ForwardStep;
+struct UploadKey;
 
 class Chat;
 class StickerSets;
@@ -106,6 +108,11 @@ public:
 		FullMsgId id,
 		const Api::RemoteFileInfo *info = nullptr);
 	void stopUploads();
+	[[nodiscard]] Fn<void()> fileRetry(FullMsgId id);
+	[[nodiscard]] bool queueUpload(
+		not_null<Chat*> chat,
+		FullMsgId id,
+		std::shared_ptr<FilePrepareResult> file);
 	void postFile(
 		not_null<SecretChatData*> peer,
 		std::shared_ptr<FilePrepareResult> file,
@@ -284,6 +291,16 @@ public:
 	}
 
 private:
+	void postPreparedFile(
+		not_null<Chat*> chat,
+		std::shared_ptr<FilePrepareResult> file,
+		uint64 groupedId,
+		std::shared_ptr<UploadKey> key,
+		std::shared_ptr<ForwardStep> forward);
+	void showFailedFile(
+		not_null<Chat*> chat,
+		std::shared_ptr<FilePrepareResult> file,
+		Fn<void()> retry);
 	void unregisterFileSecret(uint64 fileId);
 	void evictFileSecret(uint64 fileId) const;
 
@@ -387,6 +404,10 @@ private:
 		std::unique_ptr<
 		ExistingDocumentSend>> _existingDocumentSends;
 	bool _existingDocumentTracking = false;
+	std::unique_ptr<Storage::SecretChatQueue> _uploadQueue;
+	base::flat_set<FullMsgId> _waitingUploads;
+	base::flat_map<FullMsgId, Fn<void()>> _failedFiles;
+	uint64 _uploadGeneration = 0;
 	std::vector<std::weak_ptr<Storage::SecretFileUpload>> _uploads;
 	const std::shared_ptr<FnMut<void()>> _uploadReady
 		= std::make_shared<FnMut<void()>>();

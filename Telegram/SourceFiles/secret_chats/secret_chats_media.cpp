@@ -416,7 +416,8 @@ struct InlineThumb {
 	}
 	const auto i = prepared.photoThumbs.find('y');
 	const auto j = prepared.photoThumbs.find('m');
-	const auto chosen = (i != end(prepared.photoThumbs))
+	const auto chosen = (i != end(prepared.photoThumbs)
+		&& !i->second.image.isNull())
 		? i
 		: (j != end(prepared.photoThumbs))
 		? j

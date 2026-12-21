@@ -35,6 +35,7 @@ public:
 		Recovery,
 	};
 
+	[[nodiscard]] bool canPost(size_t bytes, Kind kind) const;
 	[[nodiscard]] bool post(
 		Job job,
 		size_t bytes = 0,

@@ -27,6 +27,7 @@ size_t EncryptedMessageBytes(const MTPEncryptedMessage &message) {
 
 void Instance::shutdown() {
 	if (!std::exchange(_closing, true)) {
+		_uploadQueue.reset();
 		_lifetime.destroy();
 		_receivedQueueTimer.cancel();
 		_qtsGapTimer.cancel();

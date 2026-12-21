@@ -183,7 +183,9 @@ auto SecretFileUpload::Worker::prepare(
 		content.reserve(size);
 		for (auto &part : input->parts) {
 			content.append(part);
-			WipeAndClear(part);
+			if (part.isDetached()) {
+				WipeAndClear(part);
+			}
 		}
 	} else if (content.isEmpty()) {
 		if (input->path.isEmpty()
@@ -411,8 +413,8 @@ Task<FileSecret> SecretFileUpload::prepare(
 		FilePrepareResult &file) {
 	auto input = std::make_unique<Source>();
 	input->path = file.filepath;
-	input->content = std::move(file.content);
-	input->parts = std::move(file.fileparts);
+	input->content = file.content;
+	input->parts = file.fileparts;
 	input->photo = file.type == SendMediaType::Photo;
 	input->size = file.filesize;
 	if (file.document.type() == mtpc_document) {
@@ -440,10 +442,18 @@ Task<FileSecret> SecretFileUpload::prepare(
 	if (!sealed->thumbnail.isNull()) {
 		file.thumb = std::move(sealed->thumbnail);
 	}
+	if (file.content.isDetached()) {
+		WipeAndClear(file.content);
+	}
 	file.content = std::move(sealed->content);
 	file.filesize = sealed->size;
 	file.bigFileThresholdOverride = kMaxFileInMemory;
 	if (file.type == SendMediaType::Photo) {
+		for (auto &part : file.fileparts) {
+			if (part.isDetached()) {
+				WipeAndClear(part);
+			}
+		}
 		file.fileparts = std::move(sealed->parts);
 		file.partssize = sealed->size;
 		file.filemd5 = std::move(sealed->md5);

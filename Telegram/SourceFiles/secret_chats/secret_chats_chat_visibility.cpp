@@ -90,7 +90,18 @@ void Instance::requestDeletion(
 		const std::vector<int64> &ids,
 		Fn<void(bool)> done) {
 	const auto chat = chatByRawId(peer->rawId());
-	if (!chat || !chat->requestDeletion(ids, done)) {
+	auto stored = std::vector<int64>();
+	for (const auto id : ids) {
+		const auto full = FullMsgId(peer->id, MsgId(id));
+		if (!_failedFiles.contains(full)) {
+			stored.push_back(id);
+		} else if (const auto item = _session->data().message(full)) {
+			_session->data().destroyMessageWithCacheCleanup(item);
+		}
+	}
+	if (stored.empty() && !ids.empty()) {
+		done(true);
+	} else if (!chat || !chat->requestDeletion(stored, done)) {
 		done(false);
 	}
 }
