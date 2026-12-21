@@ -113,7 +113,7 @@ Use something else when:
   `[0, scrollTopMax()]`; `OffBelow` asks for the area to end `kOffMargin`
   (8 px) above the topmost view, `OffAbove` to start 8 px below the lowest
   view's bottom, which keeps the views within the two pages the lists keep
-  loaded (`kUnloadHeavyPartsPages` in `history_inner_widget.cpp`). The
+  loaded (`kUnloadHeavyPartsPages` in `data/data_session.cpp`). The
   margin is the target, not the rule: messages already placed are accepted
   with no scroll, even when off by less than 8 px near the list's end. The
   first scroll is made in the stage's run; later ones come from a
