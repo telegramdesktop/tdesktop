@@ -19,7 +19,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QJsonDocument>
 #include <QtCore/QLocale>
 #include <QtCore/QTemporaryDir>
-#include <QtCore/QTimeZone>
 
 #include <cstdio>
 
@@ -1044,18 +1043,10 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 	});
 }
 
-[[nodiscard]] QByteArray Zone() {
-	return QTimeZone::systemTimeZone().displayName(
-		QTimeZone::StandardTime,
-		QTimeZone::OffsetName).toUtf8();
-}
-
 [[nodiscard]] QByteArray DateHtml(const char *title, const char *time) {
 	return "<div class=\"pull_right date details\" title=\""
 		+ QByteArray(title)
-		+ ' '
-		+ Zone()
-		+ "\">\n"
+		+ " UTC+03:00\">\n"
 		+ time
 		+ '\n';
 }
@@ -1065,9 +1056,7 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 		+ QByteArray(name)
 		+ "<span class=\"date details\" title=\""
 		+ date
-		+ ' '
-		+ Zone()
-		+ "\"> "
+		+ " UTC+03:00\"> "
 		+ date
 		+ "</span>";
 }
