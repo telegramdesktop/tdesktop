@@ -13,7 +13,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Storage::details {
 
-bool SyncDescriptorToDisk(int fd) {
+bool SyncDescriptorToDisk(int fd, SyncMode mode) {
+	if (mode == SyncMode::Barrier) {
+		if (::fcntl(fd, F_BARRIERFSYNC) == 0) {
+			return true;
+		}
+		if (errno != ENOTSUP && errno != EINVAL && errno != ENOTTY) {
+			return false;
+		}
+	}
 	if (::fcntl(fd, F_FULLFSYNC) == 0) {
 		return true;
 	}

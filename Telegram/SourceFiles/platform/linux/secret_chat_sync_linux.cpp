@@ -11,7 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Storage::details {
 
-bool SyncDescriptorToDisk(int fd) {
+bool SyncDescriptorToDisk(int fd, SyncMode) {
 	return ::fsync(fd) == 0;
 }
 

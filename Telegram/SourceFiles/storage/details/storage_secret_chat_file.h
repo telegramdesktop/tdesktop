@@ -40,7 +40,14 @@ struct FileReadResult {
 };
 
 
-[[nodiscard]] bool SyncDescriptorToDisk(int fd);
+enum class SyncMode {
+	Full,
+	Barrier,
+};
+
+[[nodiscard]] bool SyncDescriptorToDisk(
+	int fd,
+	SyncMode mode = SyncMode::Full);
 
 [[nodiscard]] bool SyncLogFileToDisk(QFile &file);
 
@@ -58,10 +65,10 @@ struct FileReadResult {
 
 [[nodiscard]] bool SyncDirectoryToDisk(const QString &path);
 
-#ifdef Q_OS_WIN
+[[nodiscard]] bool OrderJournalWrites(const QString &path);
+
 [[nodiscard]] bool WithDirectorySync(
 	const QString &path,
 	const Fn<bool()> &operation);
-#endif
 
 } // namespace Storage::details

@@ -14,7 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Storage::details {
 
-bool SyncDescriptorToDisk(int fd) {
+bool SyncDescriptorToDisk(int fd, SyncMode) {
 	const auto handle = HANDLE(_get_osfhandle(fd));
 	return handle != INVALID_HANDLE_VALUE && FlushFileBuffers(handle) != 0;
 }
@@ -34,7 +34,11 @@ bool ReplaceFileAtomic(const QString &temp, const QString &target) {
 }
 
 bool SyncDirectoryToDisk(const QString &path) {
-	return WithDirectorySync(path, [] { return true; });
+	return WithDirectorySync(path, {});
+}
+
+bool OrderJournalWrites(const QString &path) {
+	return SyncDirectoryToDisk(path);
 }
 
 bool WithDirectorySync(const QString &path, const Fn<bool()> &operation) {
@@ -54,11 +58,13 @@ bool WithDirectorySync(const QString &path, const Fn<bool()> &operation) {
 			|| (code == ERROR_NOT_SUPPORTED);
 	};
 	if (handle == INVALID_HANDLE_VALUE) {
-		return unsupported(GetLastError()) && operation();
+		return unsupported(GetLastError()) && (!operation || operation());
 	}
 	const auto close = gsl::finally([&] { CloseHandle(handle); });
-	return operation()
-		&& (FlushFileBuffers(handle) != 0 || unsupported(GetLastError()));
+	const auto sync = [&] {
+		return FlushFileBuffers(handle) != 0 || unsupported(GetLastError());
+	};
+	return sync() && (!operation || (operation() && sync()));
 }
 
 } // namespace Storage::details

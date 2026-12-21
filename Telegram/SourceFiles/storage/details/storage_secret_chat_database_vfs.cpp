@@ -32,11 +32,14 @@ int DeleteZeroingJournal(
 			PlatformVfs,
 			path,
 			SQLITE_ACCESS_EXISTS,
-			&exists) != SQLITE_OK
-			|| (exists && !sql::ZeroJournal(path))) {
+			&exists) != SQLITE_OK) {
 			return SQLITE_IOERR_DELETE;
 		}
-#ifdef Q_OS_WIN
+		if (exists
+			&& (!OrderJournalWrites(QString::fromUtf8(path))
+				|| !sql::ZeroJournal(path))) {
+			return SQLITE_IOERR_DELETE;
+		}
 	} else if (syncDirectory) {
 		auto result = SQLITE_OK;
 		const auto synced = WithDirectorySync(QString::fromUtf8(path), [&] {
@@ -46,7 +49,6 @@ int DeleteZeroingJournal(
 		return (result == SQLITE_OK && !synced)
 			? SQLITE_IOERR_DIR_FSYNC
 			: result;
-#endif
 	}
 	return PlatformVfs->xDelete(PlatformVfs, path, syncDirectory);
 }
