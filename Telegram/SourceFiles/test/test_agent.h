@@ -13,6 +13,8 @@ namespace Test {
 // TDESKTOP_RELEASE_TEST_HARNESS) launched with -testagent.
 [[nodiscard]] bool Active();
 
+void PrepareWindow(not_null<QWidget*> window);
+
 // Applies TDESKTOP_TEST_* environment overrides (interface scale).
 // Runs in Application::run() after the settings read, before
 // ValidateScale(), the launch URL-scheme check, startDomain() and Start().
