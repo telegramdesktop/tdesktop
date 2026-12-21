@@ -147,7 +147,6 @@ namespace {
 
 constexpr auto kScrollDateHideTimeout = 1000;
 constexpr auto kScrollDateHideOnDayCrossingTimeout = crl::time(3000);
-constexpr auto kUnloadHeavyPartsPages = 2;
 constexpr auto kClearUserpicsAfter = 50;
 
 // Helper binary search for an item in a list that is not completely
@@ -4694,7 +4693,6 @@ void HistoryInner::visibleAreaUpdated(int top, int bottom) {
 	_visibleAreaTop = top;
 	_visibleAreaBottom = bottom;
 	markReadMetricsStale();
-	const auto visibleAreaHeight = bottom - top;
 
 	// if history has pending resize events we should not update scrollTopItem
 	if (hasPendingResizedItems()) {
@@ -4736,16 +4734,11 @@ void HistoryInner::visibleAreaUpdated(int top, int bottom) {
 	}
 
 	// Unload lottie animations.
-	const auto pages = kUnloadHeavyPartsPages;
-	const auto from = _visibleAreaTop - pages * visibleAreaHeight;
-	const auto till = _visibleAreaBottom + pages * visibleAreaHeight;
-	session().data().unloadHeavyViewParts(_elementDelegate, from, till);
-	if (_migratedElementDelegate) {
-		session().data().unloadHeavyViewParts(
-			_migratedElementDelegate,
-			from,
-			till);
-	}
+	session().data().unloadHeavyViewParts(
+		_elementDelegate,
+		_migrated ? _migrated->delegateMixin()->delegate().get() : nullptr,
+		top,
+		bottom);
 	checkActivation();
 
 	_emojiInteractions->visibleAreaUpdated(

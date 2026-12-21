@@ -714,6 +714,11 @@ public:
 	void blockquoteExpandChanged();
 
 	virtual void unloadHeavyPart();
+	virtual void unloadTextLayout() {
+	}
+	[[nodiscard]] virtual bool hasTextLayout() const {
+		return false;
+	}
 	void checkHeavyPart();
 
 	void paintCustomHighlight(
