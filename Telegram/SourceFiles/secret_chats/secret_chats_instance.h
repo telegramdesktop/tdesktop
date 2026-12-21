@@ -164,7 +164,8 @@ public:
 		TextWithTags caption,
 		MsgId replyTo,
 		bool silent = false,
-		std::shared_ptr<ForwardStep> forward = nullptr);
+		std::shared_ptr<ForwardStep> forward = nullptr,
+		Fn<void(MsgId)> created = nullptr);
 	Task<> sendUploadedFile(
 		FullMsgId localId,
 		const Api::RemoteFileInfo &info);

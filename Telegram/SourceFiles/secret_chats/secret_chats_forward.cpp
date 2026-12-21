@@ -269,11 +269,11 @@ void Next(const std::shared_ptr<Batch> &batch) {
 		} else if (content->location() || content->sharedContact()) {
 			if (const auto chat = instance.chatByRawId(peer->rawId())) {
 				const auto data = InlineMedia(content);
-				step->accepted = co_await chat->sendInlineMedia(
+				step->accepted = bool(co_await chat->sendInlineMedia(
 					nullptr,
 					data,
 					MsgId(),
-					step->silent);
+					step->silent));
 			}
 		}
 	};

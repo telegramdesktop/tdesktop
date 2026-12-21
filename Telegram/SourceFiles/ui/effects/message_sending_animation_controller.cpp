@@ -576,14 +576,21 @@ bool MessageSendingAnimationController::hasAnimatedMessage(
 	return _processing.contains(item);
 }
 
-void MessageSendingAnimationController::startPendingTextFlights(
+void MessageSendingAnimationController::startPendingFlights(
 		const std::vector<not_null<HistoryView::Element*>> &views,
-		Fn<void(not_null<HistoryItem*>)> start) {
+		Fn<void(not_null<HistoryItem*>, bool textOnly)> start) {
 	for (const auto &view : views) {
 		const auto item = view->data();
 		const auto i = _itemSendPending.find(PendingKey(item->fullId()));
-		if ((i != end(_itemSendPending)) && i->second.from.fieldText) {
-			start(item);
+		if (i == end(_itemSendPending)) {
+			continue;
+		}
+		const auto &from = i->second.from;
+		if (from.fieldText) {
+			start(item, true);
+		} else if (peerIsSecretChat(item->fullId().peer)
+			&& from.type != MessageSendingAnimationFrom::Type::Text) {
+			start(item, false);
 		}
 	}
 }

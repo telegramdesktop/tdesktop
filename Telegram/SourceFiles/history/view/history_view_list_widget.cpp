@@ -1130,9 +1130,11 @@ void ListWidget::refreshRows(const Data::MessagesSlice &old) {
 	}
 	const auto sendingAnimation = _delegate->listSendingAnimation();
 	if (sendingAnimation && !_inverted) {
-		sendingAnimation->startPendingTextFlights(_items, [=](auto item) {
-			startMessageSendingAnimation(item, true);
-		});
+		sendingAnimation->startPendingFlights(
+			_items,
+			[=](auto item, bool textOnly) {
+				startMessageSendingAnimation(item, textOnly);
+			});
 	}
 	if (!_itemsRevealHeight) {
 		mouseActionUpdate(QCursor::pos());

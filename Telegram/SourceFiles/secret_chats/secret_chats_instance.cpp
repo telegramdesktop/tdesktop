@@ -50,6 +50,7 @@ struct Instance::ExistingDocumentSend {
 	bool silent = false;
 	std::shared_ptr<const QString> temporary;
 	std::shared_ptr<ForwardStep> forward;
+	Fn<void(MsgId)> created;
 };
 
 Instance::Instance(not_null<Main::Session*> session)
@@ -525,7 +526,8 @@ void Instance::sendExistingDocument(
 		TextWithTags caption,
 		MsgId replyTo,
 		bool silent,
-		std::shared_ptr<ForwardStep> forward) {
+		std::shared_ptr<ForwardStep> forward,
+		Fn<void(MsgId)> created) {
 	if (const auto sticker
 		= document->sticker(); sticker
 		&& sticker->set
@@ -538,7 +540,8 @@ void Instance::sendExistingDocument(
 				replyTo,
 				MTP_documentEmpty(MTP_long(0)),
 				forward,
-				silent);
+				silent,
+				std::move(created));
 		}
 		return;
 	}
@@ -592,6 +595,7 @@ void Instance::sendExistingDocument(
 					.silent = silent,
 					.temporary = path,
 					.forward = forward,
+					.created = created,
 				}));
 		if (!media->loaded(false)) {
 			document->save(
@@ -659,6 +663,7 @@ bool Instance::tryFinishExistingDocumentSend(ExistingDocumentSend &send) {
 		std::move(send.caption));
 	file->filepath = path;
 	file->temporaryPath = std::move(send.temporary);
+	file->messageCreated = std::move(send.created);
 	file->to.options.silent = send.silent;
 	file->to.replyTo.messageId = FullMsgId(send.peer->id, send.replyTo);
 	postFile(send.peer, std::move(file), send.forward);

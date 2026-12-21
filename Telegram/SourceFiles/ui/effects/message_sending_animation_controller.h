@@ -57,9 +57,9 @@ public:
 	[[nodiscard]] std::optional<MessageSendingReveal> startAnimation(
 		SendingTarget &&target,
 		bool textFlightOnly = false);
-	void startPendingTextFlights(
+	void startPendingFlights(
 		const std::vector<not_null<HistoryView::Element*>> &views,
-		Fn<void(not_null<HistoryItem*>)> start);
+		Fn<void(not_null<HistoryItem*>, bool textOnly)> start);
 	void dropPendingSnapshot(not_null<HistoryItem*> item);
 
 	[[nodiscard]] bool hasAnimatedMessage(not_null<HistoryItem*> item) const;

@@ -148,7 +148,7 @@ public:
 		const TextWithEntities &comment,
 		MsgId replyTo,
 		bool silent = false);
-	[[nodiscard]] Task<bool> sendInlineMedia(
+	[[nodiscard]] Task<MsgId> sendInlineMedia(
 		DocumentData *document,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		MsgId replyTo,

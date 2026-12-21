@@ -20,8 +20,11 @@ enum class SendMediaType;
 namespace Api {
 struct SendOptions;
 struct SendAction;
-struct MessageToSend;
 } // namespace Api
+
+namespace ChatHelpers {
+struct FileChosen;
+} // namespace ChatHelpers
 
 namespace Ui {
 class ElasticScroll;
@@ -206,9 +209,7 @@ private:
 	void send();
 	void send(Api::SendOptions options);
 	void sendVoice(const Controls::VoiceToSend &data);
-	void sendExistingDocument(
-		not_null<DocumentData*> document,
-		Api::MessageToSend messageToSend);
+	void sendExistingDocument(ChatHelpers::FileChosen data);
 	void chooseAttach(std::optional<bool> overrideSendImagesAsPhotos);
 	void uploadFile(const QByteArray &fileContent, SendMediaType type);
 	bool confirmSendingFiles(

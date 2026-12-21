@@ -126,6 +126,9 @@ Task<> SendPreparedFile(
 			co_await target->failUploadedFile(itemId->msg.bare);
 			co_return false;
 		}
+		if (const auto created = base::take(file->messageCreated)) {
+			created(itemId->msg);
+		}
 		auto &owner = target->peer()->session().secretChats();
 		if (!owner.queueUpload(target, *itemId, file)) {
 			target->markUploadCancelled(itemId->msg.bare);

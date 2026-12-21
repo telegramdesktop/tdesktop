@@ -664,17 +664,23 @@ Task<bool> Chat::sendTextPart(
 	co_return true;
 }
 
-Task<bool> Chat::sendInlineMedia(
+Task<MsgId> Chat::sendInlineMedia(
 		DocumentData *document,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		MsgId replyTo,
 		bool silent) {
 	if (_state.state != State::Ready) {
-		co_return false;
+		co_return MsgId();
 	}
-	co_return co_await commitProtocolState([&] {
-		return enqueueInlineMedia(document, media, replyTo, silent);
+	auto id = MsgId();
+	const auto saved = co_await commitProtocolState([&]() -> Task<bool> {
+		if (!co_await enqueueInlineMedia(document, media, replyTo, silent)) {
+			co_return false;
+		}
+		id = MsgId(_state.lastMsgId);
+		co_return true;
 	});
+	co_return saved ? id : MsgId();
 }
 
 Task<bool> Chat::enqueueInlineMedia(

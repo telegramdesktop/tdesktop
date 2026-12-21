@@ -45,7 +45,8 @@ void SendSecretTextWithId(
 void SendExistingDocument(
 	MessageToSend &&message,
 	not_null<DocumentData*> document,
-	std::optional<MsgId> localMessageId = std::nullopt);
+	std::optional<MsgId> localMessageId = std::nullopt,
+	Fn<void(MsgId)> created = nullptr);
 
 void ForwardSavedMusic(
 	SendAction action,

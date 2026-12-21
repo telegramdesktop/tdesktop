@@ -184,7 +184,8 @@ void StickerSets::send(
 		MsgId replyTo,
 		const MTPDocument &original,
 		std::shared_ptr<ForwardStep> forward,
-		bool silent) {
+		bool silent,
+		Fn<void(MsgId)> created) {
 	const auto submit = [=, weak = base::make_weak(chat.get())](
 			const QString &name) {
 		const auto live = weak.get();
@@ -206,14 +207,17 @@ void StickerSets::send(
 				if (forward && !forward->valid()) {
 					co_return;
 				}
-				if (!co_await live->sendInlineMedia(
-						document,
-						*media,
-						replyTo,
-						silent)) {
+				const auto id = co_await live->sendInlineMedia(
+					document,
+					*media,
+					replyTo,
+					silent);
+				if (!id) {
 					fail();
 				} else if (forward) {
 					forward->accepted = true;
+				} else if (created) {
+					created(id);
 				}
 			})) {
 				fail();

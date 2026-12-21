@@ -323,10 +323,7 @@ void SecretWidget::setupComposeControls() {
 	_composeControls->fileChosen(
 	) | rpl::on_next([=](ChatHelpers::FileChosen data) {
 		controller()->hideLayer(anim::type::normal);
-		auto messageToSend = Api::MessageToSend(
-			prepareSendAction(data.options));
-		messageToSend.textWithTags = base::take(data.caption);
-		sendExistingDocument(data.document, std::move(messageToSend));
+		sendExistingDocument(std::move(data));
 	}, lifetime());
 
 	_composeControls->setMimeDataHook([=](
@@ -562,13 +559,25 @@ void SecretWidget::sendVoice(const Controls::VoiceToSend &data) {
 	finishSending();
 }
 
-void SecretWidget::sendExistingDocument(
-		not_null<DocumentData*> document,
-		Api::MessageToSend messageToSend) {
+void SecretWidget::sendExistingDocument(ChatHelpers::FileChosen data) {
+	auto message = Api::MessageToSend(prepareSendAction(data.options));
+	message.textWithTags = std::move(data.caption);
+	auto created = Fn<void(MsgId)>();
+	if (data.messageSendingFrom.localId && message.textWithTags.empty()) {
+		const auto from = std::move(data.messageSendingFrom);
+		created = crl::guard(this, [=](MsgId id) {
+			if (isVisible()) {
+				controller()->sendingAnimation().appendSending(
+					from,
+					{ _peer->id, id });
+			}
+		});
+	}
 	Api::SendExistingDocument(
-		std::move(messageToSend),
-		document,
-		std::nullopt);
+		std::move(message),
+		data.document,
+		std::nullopt,
+		std::move(created));
 	_composeControls->cancelReplyMessage();
 	finishSending();
 }

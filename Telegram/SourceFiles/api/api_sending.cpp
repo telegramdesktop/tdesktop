@@ -798,7 +798,8 @@ void SendSecretTextWithId(
 void SendExistingDocument(
 		MessageToSend &&message,
 		not_null<DocumentData*> document,
-		std::optional<MsgId> localMessageId) {
+		std::optional<MsgId> localMessageId,
+		Fn<void(MsgId)> created) {
 	const auto peer = message.action.history->peer;
 	if (const auto secret = peer->asSecretChat()) {
 		peer->session().api().sendAction(message.action);
@@ -809,7 +810,9 @@ void SendExistingDocument(
 			(message.action.replyTo.messageId.peer == peer->id
 				? message.action.replyTo.messageId.msg
 				: MsgId()),
-			ShouldSendSilent(peer, message.action.options));
+			ShouldSendSilent(peer, message.action.options),
+			nullptr,
+			std::move(created));
 		return;
 	}
 	const auto spoiler = message.action.options.mediaSpoiler;

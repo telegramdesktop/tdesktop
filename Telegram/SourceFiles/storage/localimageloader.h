@@ -235,6 +235,7 @@ struct FilePrepareResult {
 	QString transcodedTempPath;
 	std::shared_ptr<const QString> temporaryPath;
 	std::shared_ptr<Storage::SecretFileUpload> secretUpload;
+	Fn<void(MsgId)> messageCreated;
 
 	std::vector<MTPInputDocument> attachedStickers;
 
