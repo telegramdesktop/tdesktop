@@ -4983,6 +4983,9 @@ void ComposeControls::initVoiceRecordBar() {
 				return false;
 			});
 		}
+		if (!inFront) {
+			return;
+		}
 		_history
 			&& _field
 			&& _field->isVisible()
