@@ -1,10 +1,17 @@
 #include "secret_chats/secret_chats_discard.h"
 
 #include "apiwrap.h"
+#include "base/weak_ptr.h"
+#include "data/data_secret_chat.h"
+#include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "storage/storage_account.h"
+#include "ui/boxes/confirm_box.h"
+#include "window/window_session_controller.h"
+
+#include "styles/style_layers.h"
 
 namespace SecretChats {
 
@@ -126,6 +133,55 @@ Task<> Instance::retireTombstone(int32 rawId, mtpRequestId request) {
 		_confirmedTombstones.remove(rawId);
 		_discardRequests.remove(rawId);
 	}
+}
+
+Task<> Instance::reportSpam(not_null<SecretChatData*> peer) {
+	const auto chat = chatByRawId(peer->rawId());
+	if (!chat) {
+		co_return;
+	}
+	const auto rawId = chat->rawId();
+	const auto accessHash = chat->state().accessHash;
+	if (accessHash) {
+		_session->api().request(MTPmessages_ReportEncryptedSpam(
+			MTP_inputEncryptedChat(
+				MTP_int(rawId),
+				MTP_long(accessHash))
+		)).fail([=](const MTP::Error &error) {
+			LOG(("SecretChats Error: reportEncryptedSpam for %1 failed: %2."
+				).arg(rawId)
+				.arg(error.type()));
+		}).send();
+	}
+	co_await deleteChat(peer, false);
+}
+
+void ShowReportSecretChatBox(
+		not_null<Window::SessionController*> controller,
+		not_null<SecretChatData*> peer) {
+	const auto weak = base::make_weak(controller);
+	const auto confirmed = [=](Fn<void()> close) {
+		close();
+		if (const auto strong = weak.get()) {
+			strong->showToast(tr::lng_report_spam_done(tr::now));
+		}
+		crl::on_main(&peer->session(), [=] {
+			if (const auto strong = weak.get()) {
+				if (strong->activeChatCurrent().peer() == peer) {
+					strong->showBackFromStack();
+				}
+			}
+			peer->session().secretChats().postUserAction([=] {
+				return peer->session().secretChats().reportSpam(peer);
+			});
+		});
+	};
+	controller->show(Ui::MakeConfirmBox({
+		.text = tr::lng_secret_chat_report_sure(),
+		.confirmed = confirmed,
+		.confirmText = tr::lng_report_spam_ok(),
+		.confirmStyle = &st::attentionBoxButton,
+	}));
 }
 
 } // namespace SecretChats

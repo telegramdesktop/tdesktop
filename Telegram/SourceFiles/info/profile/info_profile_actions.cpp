@@ -81,6 +81,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "menu/menu_mute.h"
+#include "secret_chats/secret_chats_discard.h"
 #include "settings/settings_common.h"
 #include "support/support_helper.h"
 #include "ui/boxes/peer_qr_box.h"
@@ -3344,6 +3345,16 @@ void ActionsFiller::fillSecretChatActions(
 		auto p = QPainter(preview);
 		p.drawImage(0, 0, *image);
 	}, preview->lifetime());
+
+	if (!chat->user() || !chat->user()->isSelf()) {
+		AddActionButton(
+			_wrap,
+			tr::lng_report_spam(),
+			rpl::single(true),
+			[=] { SecretChats::ShowReportSecretChatBox(controller, chat); },
+			&st::infoIconReport,
+			st::infoBlockButton);
+	}
 }
 
 void ActionsFiller::fill() {

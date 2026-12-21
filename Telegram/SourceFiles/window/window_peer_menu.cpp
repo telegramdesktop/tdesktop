@@ -107,6 +107,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "menu/menu_ttl_validator.h"
 #include "mtproto/mtproto_config.h"
 #include "secret_chats/secret_chats_box.h"
+#include "secret_chats/secret_chats_discard.h"
 #include "secret_chats/secret_chats_forward.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "settings/sections/settings_advanced.h"
@@ -1172,6 +1173,17 @@ void Filler::addTranslate() {
 }
 
 void Filler::addReport() {
+	if (const auto secretChat = _peer->asSecretChat()) {
+		const auto user = secretChat->user();
+		if (_topic || (user && user->isSelf())) {
+			return;
+		}
+		const auto controller = _controller;
+		_addAction(tr::lng_report_spam(tr::now), [=] {
+			SecretChats::ShowReportSecretChatBox(controller, secretChat);
+		}, &st::menuIconReport);
+		return;
+	}
 	const auto chat = _peer->asChat();
 	const auto channel = _peer->asChannel();
 	if (_topic
@@ -2056,6 +2068,8 @@ void Filler::fillContextMenuActions(Fn<void()> selectChat) {
 		if (!user->isContact()) {
 			addBlockUser();
 		}
+	} else if (_peer->isSecretChat()) {
+		addReport();
 	}
 	addBanFromChannel();
 	addClearHistory();
