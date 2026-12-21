@@ -4090,11 +4090,13 @@ void VoiceRecordBar::showDiscardBox(
 	auto sure = [=, deleted = _deleted, callback = std::move(callback)](
 			Fn<void()> &&close) {
 		*deleted = true;
-		if (animated == anim::type::instant) {
-			hideFast();
-			stopRecording(StopType::Cancel);
-		} else {
-			hideAnimated();
+		if (isActive() && (_deleted == deleted)) {
+			if (animated == anim::type::instant) {
+				hideFast();
+				stopRecording(StopType::Cancel);
+			} else {
+				hideAnimated();
+			}
 		}
 		close();
 		if (callback) {
