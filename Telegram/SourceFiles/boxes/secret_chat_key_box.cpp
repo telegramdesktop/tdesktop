@@ -7,17 +7,26 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/secret_chat_key_box.h"
 
+#include "base/unique_qptr.h"
+#include "core/application.h"
+#include "core/core_screenshot_protection.h"
 #include "data/data_secret_chat.h"
 #include "data/data_user.h"
 #include "lang/lang_keys.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
+#include "ui/rp_widget.h"
 #include "ui/widgets/labels.h"
-#include "ui/wrap/padding_wrap.h"
+#include "ui/widgets/popup_menu.h"
 #include "ui/ui_utility.h"
 
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
+
+#include <QtGui/QClipboard>
+#include <QtGui/QContextMenuEvent>
+#include <QtGui/QGuiApplication>
 
 namespace {
 
@@ -44,6 +53,49 @@ constexpr auto kHexLineBytes = 8;
 	}
 	return result;
 }
+
+class KeyIdenticonWidget final : public Ui::RpWidget {
+public:
+	KeyIdenticonWidget(QWidget *parent, int height)
+	: RpWidget(parent) {
+		resize(width(), height);
+	}
+
+	void setContextMenuCallback(Fn<void(QContextMenuEvent*)> callback) {
+		_contextMenuCallback = std::move(callback);
+	}
+
+	QAccessible::Role accessibilityRole() override {
+		return QAccessible::Role::Graphic;
+	}
+	QString accessibilityName() override {
+		return tr::lng_secret_chat_key_title(tr::now);
+	}
+
+protected:
+	void contextMenuEvent(QContextMenuEvent *e) override {
+		if (_contextMenuCallback) {
+			_contextMenuCallback(e);
+		}
+	}
+
+private:
+	Fn<void(QContextMenuEvent*)> _contextMenuCallback;
+
+};
+
+class KeyHexLabel final : public Ui::FlatLabel {
+public:
+	using Ui::FlatLabel::FlatLabel;
+
+	QAccessible::Role accessibilityRole() override {
+		return QAccessible::Role::StaticText;
+	}
+	QString accessibilityName() override {
+		return Ui::FlatLabel::accessibilityName().replace('\n', u", "_q);
+	}
+
+};
 
 } // namespace
 
@@ -91,22 +143,66 @@ void SecretChatKeyBox(
 	box->setTitle(tr::lng_secret_chat_key_title());
 	box->setWidth(st::boxWideWidth);
 
+	Core::App().screenshotProtection().addContentReason(
+		box->window(),
+		rpl::single(true),
+		box->lifetime());
+
 	const auto size = st::secretChatKeyImageSize;
 	const auto image = box->addRow(
-		object_ptr<Ui::FixedHeightWidget>(box, size),
+		object_ptr<KeyIdenticonWidget>(box, size),
 		st::secretChatKeyImagePadding);
-	const auto identicon = image->lifetime().make_state<QImage>();
+	struct IdenticonState {
+		QByteArray keyHash;
+		QImage image;
+		base::unique_qptr<Ui::PopupMenu> menu;
+	};
+	const auto state = image->lifetime().make_state<IdenticonState>();
 	chat->keyHashValue(
 	) | rpl::on_next([=](const QByteArray &keyHash) {
-		*identicon = SecretChatKeyImage(keyHash, size);
+		state->keyHash = keyHash;
+		state->image = SecretChatKeyImage(keyHash, size);
 		image->resize(image->width(), keyHash.isEmpty() ? 0 : size);
 		image->update();
 	}, image->lifetime());
 	image->paintRequest(
 	) | rpl::on_next([=] {
 		auto p = QPainter(image);
-		p.drawImage((image->width() - size) / 2, 0, *identicon);
+		p.drawImage((image->width() - size) / 2, 0, state->image);
 	}, image->lifetime());
+	image->setContextMenuCallback([=](QContextMenuEvent *e) {
+		if (state->keyHash.isEmpty()) {
+			return;
+		}
+		const auto rect = QRect((image->width() - size) / 2, 0, size, size);
+		if (e->reason() == QContextMenuEvent::Mouse
+			&& !rect.contains(e->pos())) {
+			return;
+		}
+		state->menu = base::make_unique_q<Ui::PopupMenu>(
+			image,
+			st::popupMenuWithIcons);
+		state->menu->addAction(
+			tr::lng_context_copy_image(tr::now),
+			[=] {
+				if (!state->image.isNull()) {
+					QGuiApplication::clipboard()->setImage(state->image);
+				}
+			},
+			&st::menuIconCopy);
+		state->menu->addAction(
+			tr::lng_context_copy_text(tr::now),
+			[=] {
+				if (!state->keyHash.isEmpty()) {
+					QGuiApplication::clipboard()->setText(
+						HexText(state->keyHash));
+					box->showToast(tr::lng_text_copied(tr::now));
+				}
+			},
+			&st::menuIconCopy);
+		state->menu->popup(e->globalPos());
+		e->accept();
+	});
 
 	const auto hexStyle = box->lifetime().make_state<style::FlatLabel>(
 		st::secretChatKeyHexLabel);
@@ -114,7 +210,7 @@ void SecretChatKeyBox(
 	const auto hexWrap = box->addRow(
 		object_ptr<Ui::RpWidget>(box),
 		st::secretChatKeyHexPadding);
-	const auto hexLabel = Ui::CreateChild<Ui::FlatLabel>(
+	const auto hexLabel = Ui::CreateChild<KeyHexLabel>(
 		hexWrap,
 		chat->keyHashValue() | rpl::map(
 			[](const QByteArray &keyHash) {
@@ -123,6 +219,8 @@ void SecretChatKeyBox(
 				: HexText(keyHash);
 		}),
 		*hexStyle);
+	hexLabel->setSelectable(true);
+	hexLabel->setContextCopyText(tr::lng_context_copy_text(tr::now));
 	rpl::combine(
 		hexWrap->widthValue(),
 		hexLabel->sizeValue()
