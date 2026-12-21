@@ -3369,7 +3369,7 @@ bool ChatWidget::toggleChooseChatTheme(
 		return true;
 	} else if (!show.value_or(true)) {
 		return true;
-	} else if (_composeControls->isRecording()) {
+	} else if (_composeControls->isRecordingActive()) {
 		controller()->showToast(tr::lng_chat_theme_cant_voice(tr::now));
 		return true;
 	}
