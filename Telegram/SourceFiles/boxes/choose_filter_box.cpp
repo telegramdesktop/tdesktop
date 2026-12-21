@@ -158,16 +158,18 @@ private:
 
 Data::ChatFilter ChangedFilter(
 		const Data::ChatFilter &filter,
-		not_null<History*> history,
+		const base::flat_set<not_null<History*>> &histories,
 		bool add) {
 	auto always = base::duplicate(filter.always());
 	auto pinned = filter.pinned();
 	auto never = base::duplicate(filter.never());
-	if (add) {
-		never.remove(history);
-	} else {
-		always.remove(history);
-		pinned.erase(ranges::remove(pinned, history), end(pinned));
+	for (const auto history : histories) {
+		(add ? never : always).remove(history);
+	}
+	if (!add) {
+		std::erase_if(pinned, [&](History *history) {
+			return histories.contains(history);
+		});
 	}
 	const auto result = Data::ChatFilter(
 		filter.id(),
@@ -178,16 +180,12 @@ Data::ChatFilter ChangedFilter(
 		std::move(always),
 		pinned,
 		std::move(never));
-	const auto in = result.contains(history);
-	if (in == add) {
-		return result;
-	}
 	always = base::duplicate(result.always());
 	never = base::duplicate(result.never());
-	if (add) {
-		always.insert(history);
-	} else {
-		never.insert(history);
+	for (const auto history : histories) {
+		if (result.contains(history) != add) {
+			(add ? always : never).insert(history);
+		}
 	}
 	return Data::ChatFilter(
 		filter.id(),
@@ -200,6 +198,57 @@ Data::ChatFilter ChangedFilter(
 		std::move(never));
 }
 
+MTPmessages_UpdateDialogFilter UpdateRequest(const Data::ChatFilter &filter) {
+	return MTPmessages_UpdateDialogFilter(
+		MTP_flags(MTPmessages_UpdateDialogFilter::Flag::f_filter),
+		MTP_int(filter.id()),
+		filter.tl());
+}
+
+void SaveFilterChange(
+		not_null<Main::Session*> session,
+		const Data::ChatFilter &was,
+		const Data::ChatFilter &filter,
+		bool add,
+		const QString &chat) {
+	session->data().chatsFilters().set(filter);
+	const auto name = filter.title();
+	session->api().request(UpdateRequest(filter)).done([=] {
+		const auto account = not_null(&session->account());
+		if (const auto controller = Core::App().windowFor(account)) {
+			const auto isStatic = name.isStatic;
+			controller->showToast({
+				.text = (add
+					? tr::lng_filters_toast_add
+					: tr::lng_filters_toast_remove)(
+						tr::now,
+						lt_chat,
+						tr::bold(chat),
+						lt_folder,
+						Ui::Text::Wrapped(name.text, EntityType::Bold),
+						tr::marked),
+				.textContext = Core::TextContext({
+					.session = session,
+					.customEmojiLoopLimit = isStatic ? -1 : 0,
+				}),
+			});
+		}
+	}).fail([=](const MTP::Error &error) {
+		LOG(("API Error: failed to %1 a dialog to a folder. %2")
+			.arg(add ? u"add"_q : u"remove"_q)
+			.arg(error.type()));
+		// Revert filter on fail.
+		auto &filters = session->data().chatsFilters();
+		const auto &list = filters.list();
+		const auto i = ranges::find(list, filter.id(), &Data::ChatFilter::id);
+		if (i != end(list)
+			&& *i == filter
+			&& i->pinned() == filter.pinned()) {
+			filters.set(was);
+		}
+	}).send();
+}
+
 void ChangeFilterById(
 		FilterId filterId,
 		not_null<History*> history,
@@ -210,42 +259,127 @@ void ChangeFilterById(
 	const auto i = ranges::find(list, filterId, &Data::ChatFilter::id);
 	if (i != end(list)) {
 		const auto was = *i;
-		const auto filter = ChangedFilter(was, history, add);
-		history->owner().chatsFilters().set(filter);
-		history->session().api().request(MTPmessages_UpdateDialogFilter(
-			MTP_flags(MTPmessages_UpdateDialogFilter::Flag::f_filter),
-			MTP_int(filter.id()),
-			filter.tl()
-		)).done([=, chat = (history->peer->isSelf()
-				? tr::lng_saved_messages(tr::now)
-				: history->peer->name()), name = filter.title()] {
-			const auto account = not_null(&history->session().account());
-			if (const auto controller = Core::App().windowFor(account)) {
-				const auto isStatic = name.isStatic;
-				controller->showToast({
-					.text = (add
-						? tr::lng_filters_toast_add
-						: tr::lng_filters_toast_remove)(
-							tr::now,
-							lt_chat,
-							tr::bold(chat),
-							lt_folder,
-							Ui::Text::Wrapped(name.text, EntityType::Bold),
-							tr::marked),
-					.textContext = Core::TextContext({
-						.session = &history->session(),
-						.customEmojiLoopLimit = isStatic ? -1 : 0,
-					}),
-				});
-			}
-		}).fail([=](const MTP::Error &error) {
-			LOG(("API Error: failed to %1 a dialog to a folder. %2")
-				.arg(add ? u"add"_q : u"remove"_q)
-				.arg(error.type()));
-			// Revert filter on fail.
-			history->owner().chatsFilters().set(was);
-		}).send();
+		const auto filter = ChangedFilter(was, { history }, add);
+		const auto chat = history->peer->isSelf()
+			? tr::lng_saved_messages(tr::now)
+			: history->peer->name();
+		SaveFilterChange(&history->session(), was, filter, add, chat);
 	}
+}
+
+void AddCreateFilterAction(
+		not_null<Window::SessionController*> controller,
+		not_null<Ui::PopupMenu*> menu,
+		const base::flat_set<not_null<History*>> &chats,
+		Fn<void()> done) {
+	const auto weak = base::make_weak(controller);
+	const auto &list = controller->session().data().chatsFilters().list();
+	const auto limit = [session = &controller->session()] {
+		return Data::PremiumLimits(session).dialogFiltersCurrent();
+	};
+	if ((list.size() - 1) < limit()) {
+		const auto create = [=] {
+			const auto strong = weak.get();
+			if (!strong) {
+				return;
+			}
+			const auto session = &strong->session();
+			const auto &list = session->data().chatsFilters().list();
+			if ((list.size() - 1) >= limit()) {
+				return;
+			}
+			const auto chooseNextId = [&] {
+				auto id = 2;
+				while (ranges::contains(list, id, &Data::ChatFilter::id)) {
+					++id;
+				}
+				return id;
+			};
+			const auto limits = Data::PremiumLimits(session);
+			const auto max = limits.dialogFiltersChatsCurrent();
+			if (chats.size() > max) {
+				strong->show(Box(FilterChatsLimitBox, session, max, true));
+				return;
+			}
+			auto filter = Data::ChatFilter({}, {}, {}, {}, {}, chats, {}, {});
+			if (done) {
+				done();
+			}
+			const auto saveAnd = [=](
+					const Data::ChatFilter &filter,
+					Fn<void(Data::ChatFilter)> next) {
+				const auto updated = filter.withId(
+					filter.id() ? filter.id() : chooseNextId());
+				session->api().request(UpdateRequest(updated)).done([=] {
+					if (next) {
+						next(updated);
+					}
+					session->data().chatsFilters().reload();
+				}).send();
+			};
+			const auto send = [=](const Data::ChatFilter &filter) {
+				saveAnd(filter, nullptr);
+			};
+			strong->uiShow()->show(
+				Box(EditFilterBox, strong, std::move(filter), send, saveAnd));
+		};
+		menu->addAction(
+			tr::lng_filters_create(tr::now),
+			create,
+			&st::menuIconShowInFolder);
+	}
+}
+
+void ChangeSelectedChats(
+		not_null<Window::SessionController*> controller,
+		const base::flat_set<not_null<History*>> &histories,
+		FilterId id,
+		bool add,
+		Fn<void()> done) {
+	const auto session = &controller->session();
+	const auto &list = session->data().chatsFilters().list();
+	const auto i = ranges::find(list, id, &Data::ChatFilter::id);
+	if (i == end(list)) {
+		return;
+	}
+	const auto limit = session->data().pinnedChatsLimit(id);
+	const auto was = *i;
+	auto change = base::flat_set<not_null<History*>>();
+	for (const auto history : histories) {
+		if (was.contains(history) != add) {
+			change.insert(history);
+		}
+	}
+	if (change.empty()) {
+		return;
+	}
+	const auto filter = ChangedFilter(was, change, add);
+	const auto &entries = add ? filter.always() : filter.never();
+	if (entries.size() > limit) {
+		controller->show(Box(FilterChatsLimitBox, session, limit, add));
+		return;
+	}
+	using Flag = Data::ChatFilter::Flag;
+	constexpr auto kTypes = Flag::Contacts
+		| Flag::NonContacts
+		| Flag::Groups
+		| Flag::Channels
+		| Flag::Bots;
+	if (filter.always().empty() && !(filter.flags() & kTypes)) {
+		controller->showToast(tr::lng_filters_empty(tr::now));
+		return;
+	} else if (filter.flags() == (kTypes | Flag::NoArchived)
+		&& filter.always().empty()
+		&& filter.never().empty()) {
+		controller->showToast(tr::lng_filters_default(tr::now));
+		return;
+	}
+	const auto chat = tr::lng_filters_chats_count(
+		tr::now,
+		lt_count,
+		change.size());
+	done();
+	SaveFilterChange(session, was, filter, add, chat);
 }
 
 } // namespace
@@ -327,7 +461,6 @@ void FillChooseFilterMenu(
 		not_null<Window::SessionController*> controller,
 		not_null<Ui::PopupMenu*> menu,
 		not_null<History*> history) {
-	const auto weak = base::make_weak(controller);
 	const auto validator = ChooseFilterValidator(history);
 	const auto &list = history->owner().chatsFilters().list();
 	const auto showColors = history->owner().chatsFilters().tagsEnabled();
@@ -393,58 +526,53 @@ void FillChooseFilterMenu(
 			: validator.canAdd());
 	}
 
-	const auto limit = [session = &controller->session()] {
-		return Data::PremiumLimits(session).dialogFiltersCurrent();
-	};
-	if ((list.size() - 1) < limit()) {
-		menu->addAction(tr::lng_filters_create(tr::now), [=] {
-			const auto strong = weak.get();
-			if (!strong) {
-				return;
-			}
-			const auto session = &strong->session();
-			const auto &list = session->data().chatsFilters().list();
-			if ((list.size() - 1) >= limit()) {
-				return;
-			}
-			const auto chooseNextId = [&] {
-				auto id = 2;
-				while (ranges::contains(list, id, &Data::ChatFilter::id)) {
-					++id;
-				}
-				return id;
-			};
-			auto filter =
-				Data::ChatFilter({}, {}, {}, {}, {}, { history }, {}, {});
-			const auto saveAnd = [=](
-					const Data::ChatFilter &filter,
-					Fn<void(Data::ChatFilter)> next) {
-				const auto updated = filter.withId(
-					filter.id() ? filter.id() : chooseNextId());
-				session->api().request(MTPmessages_UpdateDialogFilter(
-					MTP_flags(MTPmessages_UpdateDialogFilter::Flag::f_filter),
-					MTP_int(updated.id()),
-					updated.tl()
-				)).done([=] {
-					if (next) {
-						next(updated);
-					}
-					session->data().chatsFilters().reload();
-				}).send();
-			};
-			const auto send = [=](const Data::ChatFilter &filter) {
-				saveAnd(filter, nullptr);
-			};
-			strong->uiShow()->show(
-				Box(EditFilterBox, strong, std::move(filter), send, saveAnd));
-		}, &st::menuIconShowInFolder);
-	}
+	AddCreateFilterAction(controller, menu, { history }, nullptr);
 
 	history->owner().chatsFilters().changed(
 	) | rpl::on_next([=] {
 		if (*suppressClose) {
 			return;
 		}
+		menu->hideMenu();
+	}, menu->lifetime());
+}
+
+void FillSelectedChatsFilterMenu(
+		not_null<Window::SessionController*> controller,
+		not_null<Ui::PopupMenu*> menu,
+		base::flat_set<not_null<History*>> histories,
+		Fn<void()> done) {
+	const auto session = &controller->session();
+	auto &filters = session->data().chatsFilters();
+	const auto selected = std::make_shared<decltype(histories)>(
+		std::move(histories));
+	for (const auto &filter : filters.list()) {
+		const auto id = filter.id();
+		if (!id) {
+			continue;
+		}
+		const auto all = ranges::all_of(*selected, [&](History *history) {
+			return filter.contains(history);
+		});
+		const auto check = all ? &st::mediaPlayerMenuCheck : nullptr;
+		const auto title = filter.titleText();
+		auto item = base::make_unique_q<FilterAction>(
+			menu->menu(),
+			menu->st().menu,
+			Ui::Text::FixAmpersandInAction(title.text),
+			nullptr,
+			check,
+			check);
+		item->setActionTriggered([=] {
+			ChangeSelectedChats(controller, *selected, id, !all, done);
+		});
+		item->setFolder(
+			session,
+			filters.tagsEnabled() ? filter : filter.withColorIndex({}));
+		menu->addAction(std::move(item));
+	}
+	AddCreateFilterAction(controller, menu, *selected, std::move(done));
+	filters.changed() | rpl::on_next([=] {
 		menu->hideMenu();
 	}, menu->lifetime());
 }

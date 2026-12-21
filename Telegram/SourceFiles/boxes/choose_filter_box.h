@@ -52,6 +52,12 @@ void FillChooseFilterMenu(
 	not_null<Ui::PopupMenu*> menu,
 	not_null<History*> history);
 
+void FillSelectedChatsFilterMenu(
+	not_null<Window::SessionController*> controller,
+	not_null<Ui::PopupMenu*> menu,
+	base::flat_set<not_null<History*>> histories,
+	Fn<void()> done);
+
 bool FillChooseFilterWithAdminedGroupsMenu(
 	not_null<Window::SessionController*> controller,
 	not_null<Ui::PopupMenu*> menu,
