@@ -310,7 +310,7 @@ std::optional<MaterializedMedia> MaterializeMedia(
 				data.vfirst_name(),
 				data.vlast_name(),
 				MTP_string(),
-				MTP_long(std::max(0, data.vuser_id().v))),
+				MTP_long(0)),
 		};
 	} else if (media->type()
 			== SecretApi::mtpc_decryptedMessageMediaGeoPoint) {

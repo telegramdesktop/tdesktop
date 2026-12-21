@@ -21,12 +21,11 @@ bool CanShareContact(const Data::SharedContact &contact) {
 
 SecretApi::MTPDecryptedMessageMedia ContactMedia(
 		const Data::SharedContact &contact) {
-	const auto id = contact.userId.bare;
 	return SecretApi::MTP_decryptedMessageMediaContact(
 		MTP_string(contact.phoneNumber),
 		MTP_string(contact.firstName),
 		MTP_string(contact.lastName),
-		MTP_int((id <= INT_MAX) ? int(id) : 0));
+		MTP_int(0));
 }
 
 Task<bool> Chat::sendContact(
