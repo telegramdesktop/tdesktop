@@ -7,11 +7,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/effects/thanos_effect_controller.h"
 
+#include "base/timer_rpl.h"
+#include "base/unixtime.h"
+#include "core/application.h"
 #include "data/data_media_types.h"
 #include "data/data_session.h"
 #include "history/view/history_view_element.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
+#include "secret_chats/secret_chats_file_access.h"
+#include "secret_chats/secret_chats_lifetime.h"
 #include "ui/chat/chat_style.h"
 #include "ui/effects/thanos_effect.h"
 
@@ -65,6 +70,7 @@ void ThanosEffectController::captureItemsBatch(
 	if (!anyFound) {
 		return;
 	}
+	_deferredLifetime.destroy();
 	_preCaptured.clear();
 	_announcedRemoval.clear();
 	ensureScrollBaseline();
@@ -72,19 +78,46 @@ void ThanosEffectController::captureItemsBatch(
 		if (const auto view = _delegate.viewForItem(item)) {
 			const auto top = _delegate.itemTop(view);
 			const auto height = view->height();
-			_announcedRemoval.emplace(item->fullId());
-			if (captureView(view, height, top)) {
-				_preCaptured.emplace(item->fullId(), PreCapturedView{
-					.height = height,
-					.top = top,
-					.dateHeight = view->displayedDateHeight(),
-				});
+			const auto id = item->fullId();
+			const auto secret = peerIsSecretChat(id.peer);
+			if (!secret) {
+				_announcedRemoval.emplace(id);
+			}
+			auto saved = PreCapturedView{
+				.height = height,
+				.top = top,
+				.dateHeight = view->displayedDateHeight(),
+			};
+			if (captureView(view, height, top, secret ? &saved : nullptr)) {
+				_preCaptured.emplace(id, std::move(saved));
+				if (secret && !_deferredLifetime) {
+					watchDeferredRemovals();
+				}
 			}
 		}
 	}
 }
 
+void ThanosEffectController::watchDeferredRemovals() {
+	base::timer_once(kMaxDuration) | rpl::on_next([=] {
+		clearPreCaptured();
+	}, _deferredLifetime);
+	Core::App().passcodeLockChanges() | rpl::on_next([=](bool locked) {
+		if (locked) {
+			clearPreCaptured();
+		}
+	}, _deferredLifetime);
+	_session->data().itemRepaintRequest() | rpl::on_next([=](
+			not_null<const HistoryItem*> item) {
+		const auto id = item->fullId();
+		if (_preCaptured.contains(id) && !SecretChats::ExpiredItem(item)) {
+			_preCaptured.remove(id);
+		}
+	}, _deferredLifetime);
+}
+
 void ThanosEffectController::clearPreCaptured() {
+	_deferredLifetime.destroy();
 	_preCaptured.clear();
 	_announcedRemoval.clear();
 	resetScrollBaseline();
@@ -127,8 +160,21 @@ void ThanosEffectController::captureOnRemoval(
 	_announcedRemoval.remove(item->fullId());
 	if (const auto it = _preCaptured.find(item->fullId());
 		it != end(_preCaptured)) {
-		const auto saved = it->second;
+		auto saved = std::move(it->second);
 		_preCaptured.erase(it);
+		if (!saved.snapshot.isNull()
+			&& !Core::App().passcodeLocked()
+			&& _delegate.scrollWidget()->isVisible()
+			&& !SecretChats::ExpiredAt(
+				item->ttlDestroyAt(),
+				base::unixtime::now())
+			&& _delegate.scrollTop() == _savedScrollTop
+			&& _delegate.contentWidth() == saved.geometry.width()) {
+			dissolve(std::move(saved.snapshot), saved.geometry);
+		}
+		if (_preCaptured.empty()) {
+			_deferredLifetime.destroy();
+		}
 		if (saved.top >= 0) {
 			ensureScrollBaseline();
 			notePendingRemoval(saved.height, saved.top, saved.dateHeight);
@@ -212,11 +258,10 @@ void ThanosEffectController::ensureScrollBaseline() {
 bool ThanosEffectController::captureView(
 		not_null<const HistoryView::Element*> view,
 		int viewHeight,
-		int viewTop) {
+		int viewTop,
+		PreCapturedView *defer) {
 	const auto item = view->data();
-	const auto secret = peerIsSecretChat(item->fullId().peer)
-		&& _announcedRemoval.contains(item->fullId());
-	if ((!secret && !item->isRegular() && !item->isEphemeral())
+	if ((!defer && !item->isRegular() && !item->isEphemeral())
 		|| (item->isService() && !IsStarGiftService(item))) {
 		return false;
 	}
@@ -275,20 +320,27 @@ bool ThanosEffectController::captureView(
 		return false;
 	}
 
+	const auto pos = _delegate.scrollWidget()->mapTo(
+		topLevel,
+		QPoint(0, adjustedScreenTop + captureTop));
+	const auto geometry = QRect(pos, QSize(viewWidth, captureHeight));
+	if (defer) {
+		defer->snapshot = std::move(image);
+		defer->geometry = geometry;
+	} else {
+		dissolve(std::move(image), geometry);
+	}
+	return true;
+}
+
+void ThanosEffectController::dissolve(QImage snapshot, QRect geometry) {
+	const auto topLevel = _delegate.window();
 	if (!_thanosEffect) {
 		_thanosEffect = std::make_unique<ThanosEffect>(topLevel);
 	}
 	_thanosEffect->setGeometry(QRect(QPoint(), topLevel->size()));
 	_thanosEffect->raise();
-
-	const auto scroll = _delegate.scrollWidget();
-	const auto globalPos = scroll->mapTo(
-		topLevel,
-		QPoint(0, adjustedScreenTop + captureTop));
-	_thanosEffect->addItem(
-		std::move(image),
-		QRect(globalPos, QSize(viewWidth, captureHeight)));
-	return true;
+	_thanosEffect->addItem(std::move(snapshot), geometry);
 }
 
 int CollapseDateShift(const std::vector<CollapseGap> &gaps, int itemTop) {
@@ -473,6 +525,7 @@ void ThanosEffectController::applyPrependBaseline(int contentHeight) {
 }
 
 void ThanosEffectController::handleEffectFailure() {
+	_deferredLifetime.destroy();
 	_preCaptured.clear();
 	_announcedRemoval.clear();
 	_pending.clear();

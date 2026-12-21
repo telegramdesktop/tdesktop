@@ -80,6 +80,8 @@ public:
 	}
 private:
 	struct PreCapturedView {
+		QImage snapshot;
+		QRect geometry;
 		int height = 0;
 		int top = 0;
 		int dateHeight = 0;
@@ -105,7 +107,10 @@ private:
 	[[nodiscard]] bool captureView(
 		not_null<const HistoryView::Element*> view,
 		int viewHeight,
-		int viewTop);
+		int viewTop,
+		PreCapturedView *defer = nullptr);
+	void dissolve(QImage snapshot, QRect geometry);
+	void watchDeferredRemovals();
 	void notePendingRemoval(int height, int top, int dateHeight);
 	void startCollapseAnimation(int height, int itemTop, int dateHeight);
 	void collapseAnimationCallback();
@@ -117,6 +122,7 @@ private:
 	const Delegate _delegate;
 
 	std::unique_ptr<ThanosEffect> _thanosEffect;
+	rpl::lifetime _deferredLifetime;
 	base::flat_map<FullMsgId, PreCapturedView> _preCaptured;
 	base::flat_set<FullMsgId> _announcedRemoval;
 	std::vector<CollapseGap> _renderGaps;
@@ -135,6 +141,7 @@ private:
 	int _savedScrollTop = 0;
 	bool _restoreScrollPending = false;
 	bool _wasAtBottom = false;
+
 };
 
 } // namespace Ui
