@@ -261,11 +261,11 @@ void Next(const std::shared_ptr<Batch> &batch) {
 		const auto content = source->media();
 		auto &instance = peer->session().secretChats();
 		if (!content || content->webpage()) {
-			step->accepted = co_await instance.sendText(
+			step->accepted = bool(co_await instance.sendText(
 				peer,
 				source->originalText(),
 				MsgId(),
-				step->silent);
+				step->silent));
 		} else if (content->location() || content->sharedContact()) {
 			if (const auto chat = instance.chatByRawId(peer->rawId())) {
 				const auto data = InlineMedia(content);

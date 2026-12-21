@@ -38,6 +38,10 @@ void SendSecretText(
 	const MessageToSend &message,
 	Fn<void(bool)> finished);
 
+void SendSecretTextWithId(
+	const MessageToSend &message,
+	Fn<void(MsgId)> finished);
+
 void SendExistingDocument(
 	MessageToSend &&message,
 	not_null<DocumentData*> document,

@@ -51,7 +51,9 @@ public:
 		Fn<Ui::ChatPaintContext()> paintContext;
 	};
 
-	void appendSending(MessageSendingAnimationFrom from);
+	void appendSending(
+		MessageSendingAnimationFrom from,
+		FullMsgId created = {});
 	[[nodiscard]] std::optional<MessageSendingReveal> startAnimation(
 		SendingTarget &&target,
 		bool textFlightOnly = false);
@@ -72,9 +74,10 @@ private:
 	};
 
 	void subscribeToDestructions();
+	void showPendingSnapshot(FullMsgId id);
 
 	const not_null<Window::SessionController*> _controller;
-	base::flat_map<MsgId, Pending> _itemSendPending;
+	base::flat_map<FullMsgId, Pending> _itemSendPending;
 
 	base::flat_map<
 		not_null<HistoryItem*>,

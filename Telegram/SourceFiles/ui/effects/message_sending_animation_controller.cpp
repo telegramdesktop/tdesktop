@@ -34,6 +34,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Ui {
 namespace {
 
+[[nodiscard]] FullMsgId PendingKey(FullMsgId id) {
+	return peerIsSecretChat(id.peer) ? id : FullMsgId(PeerId(), id.msg);
+}
+
 constexpr auto kSurroundingProgress = 0.5;
 
 inline float64 OffsetMid(int value, float64 min, float64 max = 1.) {
@@ -457,35 +461,45 @@ MessageSendingAnimationController::MessageSendingAnimationController(
 
 	_controller->session().data().newItemAdded(
 	) | rpl::on_next([=](not_null<HistoryItem*> item) {
-		const auto i = _itemSendPending.find(item->id);
-		if ((i != end(_itemSendPending)) && i->second.from.fieldText) {
-			i->second.snapshot = ShowSendingFieldText(
-				_controller->content(),
-				*i->second.from.fieldText);
-		}
+		showPendingSnapshot(PendingKey(item->fullId()));
 	}, _lifetime);
 }
 
 void MessageSendingAnimationController::subscribeToDestructions() {
 	_controller->session().data().itemIdChanged(
 	) | rpl::on_next([=](Data::Session::IdChange change) {
-		_itemSendPending.remove(change.oldId);
+		const auto key = PendingKey({ change.newId.peer, change.oldId });
+		_itemSendPending.remove(key);
 	}, _lifetime);
 
 	_controller->session().data().itemRemoved(
 	) | rpl::on_next([=](not_null<const HistoryItem*> item) {
-		_itemSendPending.remove(item->id);
+		_itemSendPending.remove(PendingKey(item->fullId()));
 		_processing.remove(item);
 	}, _lifetime);
 }
 
 void MessageSendingAnimationController::appendSending(
-		MessageSendingAnimationFrom from) {
+		MessageSendingAnimationFrom from,
+		FullMsgId created) {
 	if (anim::Disabled()) {
 		return;
 	}
-	if (from.localId) {
-		_itemSendPending[*from.localId].from = std::move(from);
+	if (created) {
+		const auto key = PendingKey(created);
+		_itemSendPending[key].from = std::move(from);
+		showPendingSnapshot(key);
+	} else if (from.localId) {
+		_itemSendPending[{ PeerId(), *from.localId }].from = std::move(from);
+	}
+}
+
+void MessageSendingAnimationController::showPendingSnapshot(FullMsgId id) {
+	const auto i = _itemSendPending.find(id);
+	if (i != end(_itemSendPending) && i->second.from.fieldText) {
+		i->second.snapshot = ShowSendingFieldText(
+			_controller->content(),
+			*i->second.from.fieldText);
 	}
 }
 
@@ -501,7 +515,7 @@ auto MessageSendingAnimationController::startAnimation(
 	const auto view = target.view();
 	const auto item = view->data();
 
-	const auto it = _itemSendPending.find(item->fullId().msg);
+	const auto it = _itemSendPending.find(PendingKey(item->fullId()));
 	if (it == end(_itemSendPending)) {
 		return std::nullopt;
 	}
@@ -567,7 +581,7 @@ void MessageSendingAnimationController::startPendingTextFlights(
 		Fn<void(not_null<HistoryItem*>)> start) {
 	for (const auto &view : views) {
 		const auto item = view->data();
-		const auto i = _itemSendPending.find(item->id);
+		const auto i = _itemSendPending.find(PendingKey(item->fullId()));
 		if ((i != end(_itemSendPending)) && i->second.from.fieldText) {
 			start(item);
 		}
@@ -576,8 +590,12 @@ void MessageSendingAnimationController::startPendingTextFlights(
 
 void MessageSendingAnimationController::dropPendingSnapshot(
 		not_null<HistoryItem*> item) {
-	const auto i = _itemSendPending.find(item->id);
-	if (i != end(_itemSendPending)) {
+	const auto i = _itemSendPending.find(PendingKey(item->fullId()));
+	if (i == end(_itemSendPending)) {
+		return;
+	} else if (peerIsSecretChat(item->fullId().peer)) {
+		_itemSendPending.erase(i);
+	} else {
 		i->second.from.fieldText = std::nullopt;
 		i->second.snapshot = nullptr;
 	}
@@ -590,7 +608,7 @@ void MessageSendingAnimationController::clear() {
 
 bool MessageSendingAnimationController::checkExpectedType(
 		not_null<HistoryItem*> item) {
-	const auto it = _itemSendPending.find(item->id);
+	const auto it = _itemSendPending.find(PendingKey(item->fullId()));
 	if (it == end(_itemSendPending)) {
 		return false;
 	}

@@ -723,6 +723,16 @@ bool IsEphemeralCommandMedia(const MessageToSend &message) {
 void SendSecretText(
 		const MessageToSend &message,
 		Fn<void(bool)> finished) {
+	SendSecretTextWithId(
+		message,
+		finished
+			? [done = std::move(finished)](MsgId id) { done(bool(id)); }
+			: Fn<void(MsgId)>());
+}
+
+void SendSecretTextWithId(
+		const MessageToSend &message,
+		Fn<void(MsgId)> finished) {
 	const auto history = message.action.history;
 	const auto peer = history->peer->asSecretChat();
 	Expects(peer != nullptr);
@@ -746,7 +756,7 @@ void SendSecretText(
 		bytes += sizeof(entity)
 			+ size_t(entity.data().size()) * sizeof(QChar);
 	}
-	const auto report = [finished = std::move(finished)](bool sent) {
+	const auto report = [finished = std::move(finished)](MsgId sent) {
 		if (finished) {
 			finished(sent);
 		} else if (!sent) {
@@ -781,7 +791,7 @@ void SendSecretText(
 	auto &chats = session.secretChats();
 	if (!chats.enqueue(submit, bytes)
 		&& !chats.postControl(std::move(submit), bytes)) {
-		report(false);
+		report(MsgId());
 	}
 }
 

@@ -453,7 +453,7 @@ QString LogoutWarningText(Main::Session *session) {
 		: QString();
 }
 
-Task<bool> Instance::sendText(
+Task<MsgId> Instance::sendText(
 		not_null<SecretChatData*> peer,
 		TextWithEntities text,
 		MsgId replyTo,
@@ -462,7 +462,7 @@ Task<bool> Instance::sendText(
 	if (!chat || chat->state().state != State::Ready) {
 		LOG(("SecretChats Error: sendText into a not-ready chat %1."
 			).arg(peer->rawId()));
-		co_return false;
+		co_return MsgId();
 	}
 	co_return co_await chat->sendText(std::move(text), replyTo, silent);
 }

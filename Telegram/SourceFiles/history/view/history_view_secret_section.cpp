@@ -49,6 +49,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/chat/chat_theme.h"
+#include "ui/effects/message_sending_text_flight.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/elastic_scroll.h"
 #include "ui/widgets/shadow.h"
@@ -218,7 +219,9 @@ SecretWidget::SecretWidget(
 	orderWidgets();
 }
 
-SecretWidget::~SecretWidget() = default;
+SecretWidget::~SecretWidget() {
+	controller()->sendingAnimation().clear();
+}
 
 void SecretWidget::setupComposeControls() {
 	auto writeRestriction
@@ -495,25 +498,53 @@ void SecretWidget::send(Api::SendOptions options) {
 		return;
 	}
 	_sendingText = true;
-	const auto done = [=, sentText = message.textWithTags,
-			reply = message.action.replyTo.messageId](bool sent) {
+	const auto sentText = message.textWithTags;
+	const auto reply = message.action.replyTo.messageId;
+	const auto done = [=](MsgId id) {
 		_sendingText = false;
-		if (!sent) {
+		if (!id) {
 			controller()->showToast(
 				tr::lng_secret_message_not_saved(tr::now));
 			return;
 		}
-		if (_composeControls->getTextWithAppliedMarkdown() == sentText
-			&& _composeControls->replyingToMessage().messageId == reply) {
-			_composeControls->clear();
-			session().sendProgressManager().update(
-				_history,
-				Api::SendProgressType::Typing,
-				-1);
-			finishSending();
+		if (_composeControls->getTextWithAppliedMarkdown() != sentText
+			|| _composeControls->replyingToMessage().messageId != reply) {
+			return;
+		}
+
+		const auto field = _composeControls->fieldForMention();
+		auto from = (field && isVisible())
+			? Ui::PrepareTextSending(
+				field,
+				sentText,
+				id,
+				options.scheduled != 0)
+			: std::nullopt;
+		const auto atBottom = from
+			&& from->fieldText
+			&& !_scroll->isHidden()
+			&& _inner->loadedAtBottom()
+			&& _scroll->scrollTop() >= _scroll->scrollTopMax();
+		const auto bottom = _scroll->y() + _scroll->height();
+		if (from) {
+			controller()->sendingAnimation().appendSending(
+				std::move(*from),
+				{ _peer->id, id });
+		}
+		_composeControls->clear();
+		session().sendProgressManager().update(
+			_history,
+			Api::SendProgressType::Typing,
+			-1);
+		finishSending();
+		const auto lift = _scroll->y() + _scroll->height() - bottom;
+		if (atBottom && lift > 0) {
+			if (const auto item = session().data().message(_peer, id)) {
+				_inner->liftItemReveal(item, lift);
+			}
 		}
 	};
-	Api::SendSecretText(message, crl::guard(this, done));
+	Api::SendSecretTextWithId(message, crl::guard(this, done));
 }
 
 void SecretWidget::sendVoice(const Controls::VoiceToSend &data) {

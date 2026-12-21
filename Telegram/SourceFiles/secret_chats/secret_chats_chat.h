@@ -119,7 +119,7 @@ public:
 	Task<> discard(bool deleteHistory);
 	[[nodiscard]] std::optional<bool> discardOnRemoval(bool revoke) const;
 
-	[[nodiscard]] Task<bool> sendText(
+	[[nodiscard]] Task<MsgId> sendText(
 		TextWithEntities text,
 		MsgId replyTo,
 		bool silent = false);

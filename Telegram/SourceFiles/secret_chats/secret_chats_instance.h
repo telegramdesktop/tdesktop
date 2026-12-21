@@ -145,7 +145,7 @@ public:
 		return *_stickerSets;
 	}
 
-	[[nodiscard]] Task<bool> sendText(
+	[[nodiscard]] Task<MsgId> sendText(
 		not_null<SecretChatData*> peer,
 		TextWithEntities text,
 		MsgId replyTo,

@@ -580,15 +580,15 @@ Task<bool> Chat::sendNotifyLayer() {
 			MTP_int(SecretApi::details::kCurrentLayer)));
 }
 
-Task<bool> Chat::sendText(
+Task<MsgId> Chat::sendText(
 		TextWithEntities text,
 		MsgId replyTo,
 		bool silent) {
 	Expects(_state.state == State::Ready);
 
 	constexpr auto kPartLimit = 4096;
+	auto first = MsgId();
 	const auto send = [&]() -> Task<bool> {
-		auto sent = false;
 		auto part = tr::marked();
 		while (TextUtilities::CutPart(part, text, kPartLimit)) {
 			TextUtilities::Trim(part);
@@ -600,11 +600,13 @@ Task<bool> Chat::sendText(
 				silent)) {
 				co_return false;
 			}
-			sent = true;
+			if (!first) {
+				first = MsgId(_state.lastMsgId);
+			}
 		}
-		co_return sent;
+		co_return bool(first);
 	};
-	co_return co_await commitProtocolState(send);
+	co_return (co_await commitProtocolState(send)) ? first : MsgId();
 }
 
 Task<bool> Chat::sendTextPart(
