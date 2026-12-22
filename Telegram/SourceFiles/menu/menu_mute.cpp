@@ -60,10 +60,26 @@ void IconWithText::setData(const QString &text, const QPoint &iconPosition) {
 void IconWithText::paintEvent(QPaintEvent *e) {
 	Ui::Menu::Action::paintEvent(e);
 
+	const auto &font = st::menuIconMuteForAnyTextFont;
+	const auto available = st().itemPadding.left()
+		- _iconPosition.x()
+		- st::menuIconMuteForAnyTextSkip;
+	auto text = _text;
+	if (font->width(text) > available) {
+		text.removeIf([](QChar ch) { return ch.isSpace(); });
+	}
+	const auto width = font->width(text);
+
 	auto p = QPainter(this);
-	p.setFont(st::menuIconMuteForAnyTextFont);
+	if (width > available && available > 0) {
+		const auto scale = available / float64(width);
+		p.translate(_iconPosition);
+		p.scale(scale, scale);
+		p.translate(-_iconPosition);
+	}
+	p.setFont(font);
 	p.setPen(st::menuIconColor);
-	p.drawText(_iconPosition, _text);
+	p.drawText(_iconPosition, text);
 }
 
 class MuteItem final : public Ui::Menu::Action {

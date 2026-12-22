@@ -1567,7 +1567,7 @@ OwnedItem InnerWidget::createGroupSummaryItem(
 		bool expanded) {
 	const auto admin = _history->owner().user(group.adminId);
 	const auto fromLink = admin->createOpenLink();
-	const auto fromLinkText = tr::link(admin->name(), QString());
+	const auto fromLinkText = tr::link(admin->name(), 1);
 
 	// Collect unique author names from content messages in the group.
 	constexpr auto kMaxNames = 4;
@@ -1613,7 +1613,7 @@ OwnedItem InnerWidget::createGroupSummaryItem(
 		lt_names,
 		{ names },
 		lt_link,
-		tr::link(toggleText, QString()),
+		tr::link(toggleText, 2),
 		tr::marked);
 
 	auto message = PreparedServiceText{ text };

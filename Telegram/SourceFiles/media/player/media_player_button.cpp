@@ -454,7 +454,9 @@ void SettingsButton::prepareFrame() {
 	const auto rounded = int(base::SafeRound(_speed * 10));
 	if (rounded != 10) {
 		const auto text = (rounded % 10)
-			? QString::number(rounded / 10.)
+			? QString::number(rounded / 10.).replace(
+				'.',
+				Lang::DecimalPoint())
 			: u"%1X"_q.arg(rounded / 10);
 		paintBadge(p, text, RectPart::TopLeft, color);
 	}

@@ -614,6 +614,7 @@ void Panel::initControls() {
 		refreshTopButton();
 	}, lifetime());
 
+	trackSideButton(_hangup.data());
 	_hangup->setClickedCallback([=] { endCall(); });
 	_hangup->setAccessibleName(tr::lng_group_call_leave(tr::now));
 
@@ -695,11 +696,13 @@ void Panel::refreshLeftButton() {
 	if (share) {
 		_settings.destroy();
 		_callShare.create(widget(), st::groupCallShare);
+		trackSideButton(_callShare.data());
 		_callShare->setClickedCallback(_callShareLinkCallback);
 		_callShare->setAccessibleName(tr::lng_group_call_invite(tr::now));
 	} else {
 		_callShare.destroy();
 		_settings.create(widget(), st::groupCallSettings);
+		trackSideButton(_settings.data());
 		_settings->setClickedCallback([=] {
 			uiShow()->showBox(Box(SettingsBox, _call));
 		});
@@ -745,6 +748,7 @@ void Panel::refreshVideoButtons(std::optional<bool> overrideWideMode) {
 			st::groupCallVideoSmall,
 			&st::groupCallVideoActiveSmall);
 		_video->show();
+		trackSideButton(_video.data());
 		_video->setClickedCallback([=] {
 			hideStickedTooltip(
 				StickedTooltip::Camera,
@@ -770,6 +774,7 @@ void Panel::refreshVideoButtons(std::optional<bool> overrideWideMode) {
 	if (!_screenShare) {
 		_screenShare.create(widget(), st::groupCallScreenShareSmall);
 		_screenShare->show();
+		trackSideButton(_screenShare.data());
 		_screenShare->setClickedCallback([=] {
 			const auto narrow = (mode() == PanelMode::Default);
 			// the wide row keeps the chooser while sharing
@@ -810,6 +815,7 @@ void Panel::createMessageButton() {
 			st::groupCallMessageSmall,
 			&st::groupCallMessageActiveSmall);
 		_message->show();
+		trackSideButton(_message.data());
 		_message->setClickedCallback([=] { toggleMessageTyping(); });
 		_message->setAccessibleName(tr::lng_group_call_message(tr::now));
 		_message->setColorOverrides(
@@ -2061,21 +2067,21 @@ void Panel::updateButtonsStyles() {
 			: tr::lng_group_call_screen());
 	}
 	if (_settings) {
-		_settings->setText(wide
-			? rpl::single(QString())
-			: tr::lng_group_call_settings());
 		_settings->setStyle(wide
 			? st::groupCallSettingsSmall
 			: st::groupCallSettings);
+		_settings->setText(wide
+			? rpl::single(QString())
+			: tr::lng_group_call_settings());
 	}
+	_hangup->setStyle(wide
+		? st::groupCallHangupSmall
+		: st::groupCallHangup);
 	_hangup->setText(wide
 		? rpl::single(QString())
 		: _call->scheduleDate()
 		? tr::lng_group_call_close()
 		: tr::lng_group_call_leave());
-	_hangup->setStyle(wide
-		? st::groupCallHangupSmall
-		: st::groupCallHangup);
 }
 
 void Panel::setupEmptyRtmp() {
@@ -2605,6 +2611,33 @@ void Panel::updateControlsGeometry() {
 	refreshTitle();
 }
 
+int Panel::sideButtonsLabelsExtra() const {
+	const auto video = !_callShare && videoButtonInNarrowMode();
+	const auto messages = !_callShare && _call->messagesEnabled();
+	auto result = 0;
+	const auto add = [&](Ui::CallButton *button, bool shown) {
+		if (button && shown) {
+			result = std::max(result, button->labelExtraHeight());
+		}
+	};
+	add(_callShare.data(), true);
+	add(_screenShare.data(), video);
+	add(_video.data(), video);
+	add(_settings.data(), !_callShare && !video);
+	add(_message.data(), messages);
+	add(_hangup.data(), true);
+	return result;
+}
+
+void Panel::trackSideButton(not_null<Ui::CallButton*> button) {
+	button->heightValue() | rpl::skip(1) | rpl::filter([=] {
+		return (mode() != PanelMode::Wide)
+			&& (sideButtonsLabelsExtra() != _sideButtonsLabelsExtra);
+	}) | rpl::on_next([=] {
+		crl::on_main(widget(), [=] { updateButtonsGeometry(); });
+	}, button->lifetime());
+}
+
 void Panel::updateButtonsGeometry() {
 	if (widget()->size().isEmpty() || (!_settings && !_callShare)) {
 		return;
@@ -2765,9 +2798,11 @@ void Panel::updateButtonsGeometry() {
 			_messageField->move(forMessagesLeft, y);
 		}
 
+		_sideButtonsLabelsExtra = sideButtonsLabelsExtra();
 		const auto buttonsTop = widget()->height()
 			- messagesBottomSkip
-			- st::groupCallButtonBottomSkip;
+			- st::groupCallButtonBottomSkip
+			- _sideButtonsLabelsExtra;
 		const auto muteTop = buttonsTop + addSkip;
 		//const auto muteTop = widget()->height()
 		//	- messagesBottomSkip

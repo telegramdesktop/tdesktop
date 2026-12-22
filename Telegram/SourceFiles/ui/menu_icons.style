@@ -234,6 +234,7 @@ menuIconTTL: icon {{ "menu/auto_delete", menuIconColor }};
 menuIconMuteForAny: icon {{ "menu/mute_for_plain", menuIconColor }};
 menuIconMuteForAnyTextPosition: point(14px, 9px);
 menuIconMuteForAnyTextFont: font(8px semibold);
+menuIconMuteForAnyTextSkip: 4px;
 
 menuBlueIconPhotoSet: icon {{ "menu/photo_set", lightButtonFg }};
 menuBlueIconPremium: icon{{ "menu/premium", lightButtonFg }};

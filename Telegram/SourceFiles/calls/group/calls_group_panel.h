@@ -152,6 +152,8 @@ private:
 	bool updateMode();
 	void updateControlsGeometry();
 	void updateButtonsGeometry();
+	void trackSideButton(not_null<Ui::CallButton*> button);
+	[[nodiscard]] int sideButtonsLabelsExtra() const;
 	void updateTooltipGeometry();
 	void updateButtonsStyles();
 	void updateMembersGeometry();
@@ -267,6 +269,7 @@ private:
 	object_ptr<Ui::CallButton> _message = { nullptr };
 	std::unique_ptr<Ui::CallMuteButton> _mute;
 	object_ptr<Ui::CallButton> _hangup;
+	int _sideButtonsLabelsExtra = 0;
 	object_ptr<Ui::ImportantTooltip> _niceTooltip = { nullptr };
 	QPointer<Ui::IconButton> _stickedTooltipClose;
 	QPointer<Ui::RpWidget> _niceTooltipControl;

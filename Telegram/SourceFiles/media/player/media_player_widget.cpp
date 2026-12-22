@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
+#include "lang/lang_tag.h"
 #include "main/main_session.h"
 #include "media/audio/media_audio.h"
 #include "media/player/media_player_button.h"
@@ -81,7 +82,10 @@ Widget::Widget(
 		_speedToggle->setAccessibleName(tr::lng_mediaview_playback_speed(
 			tr::now,
 			lt_speed,
-			QString::number(base::SafeRound(speed * 10) / 10.) + "x"));
+			(QString::number(base::SafeRound(speed * 10) / 10.).replace(
+				'.',
+				Lang::DecimalPoint())
+				+ 'x')));
 	}, _speedToggle->lifetime());
 	_speedToggle->finishAnimating();
 

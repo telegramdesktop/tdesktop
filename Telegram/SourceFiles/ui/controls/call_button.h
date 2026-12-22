@@ -35,6 +35,7 @@ public:
 	void setOuterValue(float64 value);
 	void setText(rpl::producer<QString> text);
 	[[nodiscard]] bool textFits() const;
+	[[nodiscard]] rpl::producer<bool> textFitsValue() const;
 	[[nodiscard]] int labelExtraHeight() const;
 	[[nodiscard]] rpl::producer<QString> textValue() const;
 	void setColorOverrides(rpl::producer<CallButtonColors> &&colors);
@@ -73,7 +74,7 @@ private:
 	rpl::variable<QString> _text;
 	object_ptr<FlatLabel> _label = { nullptr };
 	int _labelExtraHeight = 0;
-	bool _textFits = true;
+	rpl::variable<bool> _textFits = true;
 
 	std::optional<QColor> _bgOverride;
 	std::optional<QColor> _rippleOverride;

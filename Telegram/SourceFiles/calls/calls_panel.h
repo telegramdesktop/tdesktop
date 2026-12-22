@@ -197,6 +197,7 @@ private:
 	base::unique_qptr<Ui::FadeWrap<Ui::CallButton>> _decline;
 	base::unique_qptr<Ui::FadeWrap<Ui::CallButton>> _cancel;
 	bool _hangupShown = false;
+	int _bottomButtonsExtraHeight = 0;
 	bool _conferenceSupported = false;
 	bool _outgoingPreviewInBody = false;
 	std::optional<AnswerHangupRedialState> _answerHangupRedialState;

@@ -109,7 +109,11 @@ void CallButton::setText(rpl::producer<QString> text) {
 }
 
 bool CallButton::textFits() const {
-	return _textFits;
+	return _textFits.current();
+}
+
+rpl::producer<bool> CallButton::textFitsValue() const {
+	return _textFits.value();
 }
 
 int CallButton::labelExtraHeight() const {
@@ -128,14 +132,19 @@ void CallButton::refreshLabel() {
 		_label->naturalWidthValue()
 	) | rpl::on_next([=](int width, int naturalWidth) {
 		_label->resizeToWidth(std::min(width, naturalWidth));
+		_textFits = (naturalWidth <= width);
+	}, _label->lifetime());
+	rpl::combine(
+		widthValue(),
+		_label->sizeValue()
+	) | rpl::on_next([=] {
 		const auto line = _stFrom->label.style.font->height;
 		_labelExtraHeight = std::max(_label->height() - line, 0);
-		_textFits = (naturalWidth <= width);
-		resize(width, _stFrom->button.height + _labelExtraHeight);
+		resize(width(), _stFrom->button.height + _labelExtraHeight);
 		_label->moveToLeft(
-			(width - _label->width()) / 2,
+			(width() - _label->width()) / 2,
 			_stFrom->button.height - line,
-			width);
+			width());
 	}, _label->lifetime());
 }
 

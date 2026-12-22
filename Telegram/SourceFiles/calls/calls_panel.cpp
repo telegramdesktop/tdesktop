@@ -733,7 +733,11 @@ void Panel::reinitWithCall(Call *call) {
 			&& (_call->state() != State::WaitingUserConfirmation),
 			window()->isHidden() ? anim::type::instant : anim::type::normal);
 
-		updateHangupGeometry();
+		if (_bottomButtonsExtraHeight != bottomButtonsExtraHeight()) {
+			updateControlsGeometry();
+		} else {
+			updateHangupGeometry();
+		}
 	}, _callLifetime);
 
 	auto remoteMuted = _call->remoteAudioStateValue(
@@ -1461,9 +1465,10 @@ void Panel::updateControlsGeometry() {
 	const auto availableTop = st::callFingerprintTop
 		+ (_fingerprint ? _fingerprint->height() : 0)
 		+ st::callFingerprintBottom;
+	_bottomButtonsExtraHeight = bottomButtonsExtraHeight();
 	const auto available = widget()->height()
 		- st::callBottomControlsHeight
-		- bottomButtonsExtraHeight()
+		- _bottomButtonsExtraHeight
 		- availableTop;
 	const auto bodyContentHeight = _bodySt->height
 		+ (_conferenceParticipants
@@ -1643,10 +1648,20 @@ auto Panel::bottomButtons() const
 
 int Panel::bottomButtonsExtraHeight() const {
 	auto result = 0;
-	for (const auto &button : bottomButtons()) {
-		if (button->isVisibleTo(widget())) {
+	const auto add = [&](not_null<Ui::CallButton*> button, bool shown) {
+		if (shown) {
 			result = std::max(result, button->labelExtraHeight());
 		}
+	};
+	add(_answerHangupRedial.get(), true);
+	add(_decline->entity(), _decline->toggled());
+	add(_cancel->entity(), _cancel->toggled());
+	add(_screencast->entity(), _screencast->toggled());
+	add(_camera.get(), !_startVideo);
+	add(_mute->entity(), _mute->toggled());
+	add(_addPeople->entity(), _addPeople->toggled());
+	if (_startVideo) {
+		add(_startVideo.get(), true);
 	}
 	return result;
 }
@@ -1654,6 +1669,13 @@ int Panel::bottomButtonsExtraHeight() const {
 void Panel::setupBottomButton(not_null<Ui::CallButton*> button) {
 	button->heightValue() | rpl::skip(1) | rpl::on_next([=] {
 		updateControlsGeometry();
+	}, button->lifetime());
+	button->textFitsValue() | rpl::filter(
+		rpl::mappers::_1
+	) | rpl::on_next([=] {
+		if (_buttonTooltipFor == button) {
+			hideButtonTooltip();
+		}
 	}, button->lifetime());
 
 	const auto over = button->lifetime().make_state<bool>(false);
@@ -1837,6 +1859,7 @@ void Panel::stateChanged(State state) {
 		&& (state != State::Failed)) {
 		if (_startVideo && !isWaitingUser) {
 			_startVideo = nullptr;
+			updateControlsGeometry();
 		} else if (!_startVideo && isWaitingUser) {
 			_startVideo = base::make_unique_q<Ui::CallButton>(
 				widget(),
@@ -1868,6 +1891,9 @@ void Panel::stateChanged(State state) {
 			_screencast,
 			!(isBusy || isWaitingUser || incomingWaiting));
 		toggleButton(_addPeople, !isWaitingUser && _conferenceSupported);
+		if (_bottomButtonsExtraHeight != bottomButtonsExtraHeight()) {
+			updateControlsGeometry();
+		}
 		const auto hangupShown = !_decline->toggled()
 			&& !_cancel->toggled();
 		if (_hangupShown != hangupShown) {

@@ -40,10 +40,6 @@ struct RingText {
 	return (w * w + h * h) <= (diameter * diameter);
 }
 
-[[nodiscard]] float64 LinesSkip() {
-	return style::ConvertScaleExact(1.);
-}
-
 [[nodiscard]] QSizeF LinesSize(const RingText &text) {
 	const auto &a = text.first.ink;
 	if (text.second.text.isEmpty()) {
@@ -52,7 +48,7 @@ struct RingText {
 	const auto &b = text.second.ink;
 	return {
 		std::max(a.width(), b.width()),
-		a.height() + LinesSkip() + b.height(),
+		a.height() + st::dialogsTTLBadgeLinesSkip + b.height(),
 	};
 }
 
@@ -96,10 +92,14 @@ struct RingText {
 			: style::font(size, font->flags(), font->family());
 	};
 	const auto compact = WithoutSpaces(text);
+	const auto variants = (compact == text)
+		? std::vector<QString>{ text }
+		: std::vector<QString>{ text, compact };
+	auto result = RingText();
 	for (auto size = font->size(); size >= min; --size) {
 		const auto smaller = sized(size);
-		for (const auto &variant : { text, compact }) {
-			auto result = RingText{
+		for (const auto &variant : variants) {
+			result = RingText{
 				.font = smaller,
 				.first = MeasureLine(smaller, variant),
 			};
@@ -110,10 +110,8 @@ struct RingText {
 	}
 	const auto [number, unit] = SplitNumber(text);
 	if (number.isEmpty()) {
-		const auto smallest = sized(min);
-		return { .font = smallest, .first = MeasureLine(smallest, compact) };
+		return result;
 	}
-	auto result = RingText();
 	for (auto size = font->size(); size >= min; --size) {
 		const auto smaller = sized(size);
 		result = RingText{
@@ -144,6 +142,15 @@ void PaintRingText(
 	const auto size = LinesSize(fitted);
 	const auto top = center.y() - size.height() / 2.;
 	const auto &first = fitted.first;
+	const auto diagonal = std::hypot(size.width(), size.height());
+	const auto scaled = (diagonal > diameter);
+	if (scaled) {
+		const auto scale = diameter / diagonal;
+		p.save();
+		p.translate(center);
+		p.scale(scale, scale);
+		p.translate(-center);
+	}
 	p.setFont(fitted.font);
 	p.drawText(
 		QPointF(
@@ -154,8 +161,14 @@ void PaintRingText(
 		p.drawText(
 			QPointF(
 				center.x() - second.ink.center().x(),
-				top + first.ink.height() + LinesSkip() - second.ink.top()),
+				(top
+					+ first.ink.height()
+					+ st::dialogsTTLBadgeLinesSkip
+					- second.ink.top())),
 			second.text);
+	}
+	if (scaled) {
+		p.restore();
 	}
 }
 

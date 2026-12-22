@@ -729,7 +729,7 @@ QString FormatMuteForBadge(float64 sec) {
 	return (sec <= 60)
 		? QString()
 		: (sec <= 60 * 59)
-		? QString::number(int(std::round(sec / 60)))
+		? tr::lng_minutes_tiny(tr::now, lt_count, std::round(sec / 60))
 		: (sec <= 3600 * 23)
 		? tr::lng_hours_badge(tr::now, lt_count, std::round(sec / 3600))
 		: (sec <= 86400 * 6)
