@@ -4952,13 +4952,16 @@ void ComposeControls::initVoiceRecordBar() {
 		return Ui::AppInFocus();
 	}) | rpl::on_next([=](not_null<Shortcuts::Request*> request) {
 		using Command = Shortcuts::Command;
+		const auto layerShown = _regularWindow
+			&& _regularWindow->isLayerShown();
+		const auto coversChat = layerShown
+			&& (_currentDialogsEntryState.section
+				== Dialogs::EntryState::Section::ShortcutMessages);
 		const auto canRecord = _history
+			&& (!layerShown || coversChat)
 			&& _wrap->isVisible()
 			&& showRecordButton()
 			&& Data::CanSendAnything(_history->peer, !_topicRootId);
-		const auto coversChat = (_currentDialogsEntryState.section
-				== Dialogs::EntryState::Section::ShortcutMessages)
-			&& _regularWindow->isLayerShown();
 		const auto handle = _wrap->window()->windowHandle();
 		const auto focused = QGuiApplication::focusWindow();
 		const auto inFront = handle
