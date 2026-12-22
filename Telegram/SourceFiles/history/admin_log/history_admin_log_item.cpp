@@ -39,6 +39,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace AdminLog {
 namespace {
 
+constexpr auto kFromLinkIndex = 1;
+constexpr auto kTargetLinkIndex = 2;
+constexpr auto kApproverLinkIndex = 3;
+
 TextWithEntities PrepareText(
 		const QString &value,
 		const QString &emptyValue) {
@@ -506,7 +510,9 @@ bool HasInviteLink(const MTPExportedChatInvite &data) {
 
 TextWithEntities GenerateInviteLinkLink(const MTPExportedChatInvite &data) {
 	const auto text = GenerateInviteLinkText(data);
-	return HasInviteLink(data) ? tr::link(text, 2) : tr::marked(text);
+	return HasInviteLink(data)
+		? tr::link(text, kTargetLinkIndex)
+		: tr::marked(text);
 }
 
 TextWithEntities GenerateInviteLinkChangeText(
@@ -969,7 +975,7 @@ void GenerateItems(
 
 	const auto fromName = from->name();
 	const auto fromLink = from->createOpenLink();
-	const auto fromLinkText = tr::link(fromName, QString());
+	const auto fromLinkText = tr::link(fromName, kFromLinkIndex);
 
 	const auto addSimpleServiceMessage = [&](
 			const TextWithEntities &text,
@@ -1329,7 +1335,7 @@ void GenerateItems(
 				lt_sticker_set,
 				tr::link(
 					tr::lng_admin_log_changed_stickers_set(tr::now),
-					QString()),
+					kTargetLinkIndex),
 				tr::marked);
 			const auto setLink = std::make_shared<LambdaClickHandler>([=](
 					ClickContext context) {
@@ -1373,7 +1379,7 @@ void GenerateItems(
 				lt_sticker_set,
 				tr::link(
 					tr::lng_admin_log_changed_emoji_set(tr::now),
-					QString()),
+					kTargetLinkIndex),
 				tr::marked);
 			const auto setLink = std::make_shared<LambdaClickHandler>([=](
 					ClickContext context) {
@@ -1460,7 +1466,7 @@ void GenerateItems(
 					lt_from,
 					fromLinkText,
 					lt_chat,
-					tr::link(now->name(), QString()),
+					tr::link(now->name(), kTargetLinkIndex),
 					tr::marked);
 			const auto chatLink = std::make_shared<LambdaClickHandler>([=] {
 				if (const auto window = now->session().tryResolveWindow()) {
@@ -1592,7 +1598,7 @@ void GenerateItems(
 		const auto participantPeerLink = participantPeer->createOpenLink();
 		const auto participantPeerLinkText = tr::link(
 			participantPeer->name(),
-			QString());
+			kTargetLinkIndex);
 		const auto text = (broadcast
 			? tr::lng_admin_log_muted_participant_channel
 			: tr::lng_admin_log_muted_participant)(
@@ -1611,7 +1617,7 @@ void GenerateItems(
 		const auto participantPeerLink = participantPeer->createOpenLink();
 		const auto participantPeerLinkText = tr::link(
 			participantPeer->name(),
-			QString());
+			kTargetLinkIndex);
 		const auto text = (broadcast
 			? tr::lng_admin_log_unmuted_participant_channel
 			: tr::lng_admin_log_unmuted_participant)(
@@ -1718,7 +1724,7 @@ void GenerateItems(
 		const auto participantPeerLink = participantPeer->createOpenLink();
 		const auto participantPeerLinkText = tr::link(
 			participantPeer->name(),
-			QString());
+			kTargetLinkIndex);
 		const auto volume = data.vparticipant().match([&](
 				const MTPDgroupCallParticipant &data) {
 			return data.vvolume().value_or(10000);
@@ -1779,17 +1785,16 @@ void GenerateItems(
 			const LogJoinByRequest &data) {
 		const auto user = channel->owner().user(UserId(data.vapproved_by()));
 		const auto &invite = data.vinvite();
-		const auto participant = tr::link(fromName, 1);
 		const auto approver = tr::link(
 			user->name(),
-			HasInviteLink(invite) ? 3 : 2);
+			HasInviteLink(invite) ? kApproverLinkIndex : kTargetLinkIndex);
 		const auto text = (invite.type() == mtpc_chatInvitePublicJoinRequests)
 			? (channel->isMegagroup()
 				? tr::lng_admin_log_participant_approved_by_request
 				: tr::lng_admin_log_participant_approved_by_request_channel)(
 					tr::now,
 					lt_from,
-					participant,
+					fromLinkText,
 					lt_user,
 					approver,
 					tr::marked)
@@ -1798,7 +1803,7 @@ void GenerateItems(
 				: tr::lng_admin_log_participant_approved_by_link_channel)(
 					tr::now,
 					lt_from,
-					participant,
+					fromLinkText,
 					lt_link,
 					GenerateInviteLinkLink(invite),
 					lt_user,
@@ -2287,7 +2292,7 @@ void GenerateItems(
 		const auto participantPeerLink = participantPeer->createOpenLink();
 		const auto participantPeerLinkText = tr::link(
 			participantPeer->name(),
-			QString());
+			kTargetLinkIndex);
 		const auto parsed = base::unixtime::parse(
 			participant.subscriptionDate());
 		addServiceMessageWithLink(
@@ -2347,7 +2352,9 @@ void GenerateItems(
 					{ newRank },
 					tr::marked);
 			}
-			const auto userLinkText = tr::link(user->name(), QString());
+			const auto userLinkText = tr::link(
+				user->name(),
+				kTargetLinkIndex);
 			if (newRank.isEmpty()) {
 				return tr::lng_admin_log_removed_rank(
 					tr::now,
