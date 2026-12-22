@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwindow.h"
 #include "ui/controls/undo_button.h"
 #include "ui/toast/toast.h"
+#include "window/window_adaptive.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
@@ -51,36 +52,69 @@ UndoToast::~UndoToast() {
 
 void UndoToast::show(UndoAction action, QWidget *overlay) {
 	const auto weak = base::make_weak(this);
+	const auto session = base::make_weak(&_parent->session());
+	const auto source = QPointer<QWidget>(overlay);
 	finish(true);
 	if (!weak) {
-		if (action.commit) {
-			action.commit();
+		if (session && action.commit) {
+			crl::on_main(session, std::move(action.commit));
 		}
 		return;
 	}
 	_action = std::move(action);
-	const auto generation = ++_generation;
-	const auto duration = _action.duration ? _action.duration : kUndoDuration;
-	const auto deadline = crl::now() + duration;
-	_timer.callOnce(duration, Qt::PreciseTimer);
+	if (!_action.duration) {
+		_action.duration = kUndoDuration;
+	}
+	_deadline = crl::now() + _action.duration;
+	_timer.callOnce(_action.duration, Qt::PreciseTimer);
 
 	const auto controller = _parent->controller();
 	const auto initial = controller->activeChatCurrent();
-	const auto chat = (_action.chat && initial.peer() == _action.chat)
+	const auto chat = (!source
+		&& _action.chat
+		&& initial.peer() == _action.chat)
 		? _parent->chatColumn()
 		: nullptr;
-	const auto list = !overlay
-		&& !chat
-		&& _dialogs
-		&& _dialogs->isVisible()
-		&& _dialogs->width() >= st::columnMinimalWidthLeft;
-	const auto parent = overlay
-		? overlay
-		: chat
-		? static_cast<Ui::RpWidget*>(chat)
-		: list
-		? static_cast<Ui::RpWidget*>(_dialogs)
-		: _parent.get();
+	if (source) {
+		present(source.data(), nullptr);
+	} else if (chat) {
+		present(chat, chat);
+	} else if (!_dialogs) {
+		present(_parent, nullptr);
+	} else {
+		rpl::combine(
+			_dialogs->widthValue(),
+			_dialogs->shownValue()
+		) | rpl::map([](int width, bool shown) {
+			return shown && width >= st::columnMinimalWidthLeft;
+		}) | rpl::distinct_until_changed(
+		) | rpl::on_next([=](bool list) {
+			const auto column = _parent->chatColumn();
+			if (list) {
+				present(_dialogs, nullptr);
+			} else if (column && column->isVisible()) {
+				present(column, column);
+			} else {
+				present(_parent, nullptr);
+			}
+		}, _lifetime);
+	}
+	controller->activeChatChanges() | rpl::on_next([=](Dialogs::Key key) {
+		if (key != initial
+			&& (chat
+				|| !_dialogs
+				|| _dialogs->width() < st::columnMinimalWidthLeft
+				|| controller->adaptive().isOneColumn())) {
+			finish(true);
+		}
+	}, _lifetime);
+}
+
+void UndoToast::present(
+		not_null<QWidget*> parent,
+		AbstractSectionWidget *chat) {
+	hide(false);
+	const auto generation = ++_generation;
 	const auto &st = st::historyPremiumToast;
 	const auto undo = tr::lng_undo_action(tr::now);
 	const auto countdown = bool(_action.commit);
@@ -111,30 +145,39 @@ void UndoToast::show(UndoAction action, QWidget *overlay) {
 	Ui::AddUndoButton(
 		widget,
 		undo,
-		rpl::single(deadline),
-		countdown ? duration : 0,
+		rpl::single(_deadline),
+		countdown ? _action.duration : 0,
 		crl::guard(this, [=] {
 			if (_generation == generation) {
-				finish(crl::now() >= deadline);
+				finish(crl::now() >= _deadline);
 			}
 		}),
 		[] {});
-	if (list) {
+	if (parent == _dialogs) {
 		widget->heightValue() | rpl::on_next([=](int height) {
 			_dialogs->setUndoToastHeight(height + st.margin.bottom());
-		}, _lifetime);
+		}, _placement);
 	}
-	controller->activeChatChanges() | rpl::on_next([=](Dialogs::Key key) {
-		if (key != initial
-			&& (chat || !_dialogs || !_dialogs->isVisible())) {
-			finish(true);
-		}
-	}, _lifetime);
 }
 
 void UndoToast::raise() {
 	if (const auto toast = _toast.get()) {
 		toast->widget()->raise();
+	}
+}
+
+void UndoToast::hide(bool animated) {
+	_placement.destroy();
+	if (_dialogs) {
+		_dialogs->setUndoToastHeight(0);
+	}
+	if (const auto old = base::take(_toast).get()) {
+		old->widget()->setEnabled(false);
+		if (animated) {
+			old->hideAnimated();
+		} else {
+			old->hide();
+		}
 	}
 }
 
@@ -146,13 +189,7 @@ void UndoToast::finish(bool commit) {
 	_lifetime.destroy();
 	++_generation;
 	const auto action = base::take(_action);
-	if (_dialogs) {
-		_dialogs->setUndoToastHeight(0);
-	}
-	if (const auto old = base::take(_toast).get()) {
-		old->widget()->setEnabled(false);
-		old->hideAnimated();
-	}
+	hide(true);
 	if (const auto &callback = commit ? action.commit : action.undo) {
 		callback();
 	}

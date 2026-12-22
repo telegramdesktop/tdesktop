@@ -27,6 +27,8 @@ class Instance;
 
 namespace Window {
 
+class AbstractSectionWidget;
+
 struct UndoAction {
 	TextWithEntities text;
 	Fn<void()> commit;
@@ -45,6 +47,8 @@ public:
 	void raise();
 
 private:
+	void present(not_null<QWidget*> parent, AbstractSectionWidget *chat);
+	void hide(bool animated);
 	void finish(bool commit);
 
 	const not_null<MainWidget*> _parent;
@@ -52,7 +56,9 @@ private:
 	UndoAction _action;
 	base::weak_ptr<Ui::Toast::Instance> _toast;
 	base::Timer _timer;
+	crl::time _deadline = 0;
 	int _generation = 0;
+	rpl::lifetime _placement;
 	rpl::lifetime _lifetime;
 
 };
