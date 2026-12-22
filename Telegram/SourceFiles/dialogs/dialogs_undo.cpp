@@ -30,10 +30,10 @@ namespace {
 		return tr::lng_undo_chats_deleted(tr::now, lt_count, chats.size());
 	}
 	const auto &[peer, revoke] = chats.front();
+	const auto channel = peer->asChannel();
 	if (peer->isUser()) {
 		return tr::lng_undo_chat_deleted(tr::now);
-	} else if (const auto channel = peer->asChannel()
-		; channel && channel->isCommunity()) {
+	} else if (channel && channel->isCommunity()) {
 		return tr::lng_undo_community_deleted(tr::now);
 	} else if (peer->isBroadcast()) {
 		return (revoke
@@ -53,7 +53,9 @@ void DeleteChatsWithUndo(
 	Expects(!confirmed || chats.size() == 1);
 
 	std::erase_if(chats, [](const ChatToDelete &chat) {
-		return chat.peer->owner().history(chat.peer)->pendingRemoval();
+		const auto channel = chat.peer->asChannel();
+		return (!chat.revoke && channel && channel->isCommunity())
+			|| chat.peer->owner().history(chat.peer)->pendingRemoval();
 	});
 	if (chats.empty()) {
 		return;

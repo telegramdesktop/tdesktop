@@ -5727,7 +5727,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_undo_messages_deleted#other" = "{count} messages deleted";
 "lng_undo_dates_deleted#one" = "Messages from {count} day deleted";
 "lng_undo_dates_deleted#other" = "Messages from {count} days deleted";
-
 "lng_dialogs_delete_sure#one" = "Delete {count} selected chat? This cannot be undone.";
 "lng_dialogs_delete_sure#other" = "Delete {count} selected chats? This cannot be undone.";
 "lng_dialogs_delete_leave_sure#one" = "Leave and delete {count} selected chat? This cannot be undone.";
