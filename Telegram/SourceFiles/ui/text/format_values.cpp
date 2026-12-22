@@ -725,6 +725,33 @@ QString FormatMuteForTiny(float64 sec) {
 		: QString();
 }
 
+QString FormatMuteForBadge(float64 sec) {
+	return (sec <= 60)
+		? QString()
+		: (sec <= 60 * 59)
+		? QString::number(int(std::round(sec / 60)))
+		: (sec <= 3600 * 23)
+		? tr::lng_hours_badge(tr::now, lt_count, std::round(sec / 3600))
+		: (sec <= 86400 * 6)
+		? tr::lng_days_badge(tr::now, lt_count, std::round(sec / 86400))
+		: (sec <= (86400 * 7) * 3)
+		? tr::lng_weeks_badge(
+			tr::now,
+			lt_count,
+			std::round(sec / (86400 * 7)))
+		: (sec <= (86400 * 31) * 11)
+		? tr::lng_months_badge(
+			tr::now,
+			lt_count,
+			std::round(sec / (86400 * 31)))
+		: (sec <= 86400 * 366)
+		? tr::lng_years_badge(
+			tr::now,
+			lt_count,
+			std::round(sec / (86400 * 365)))
+		: QString();
+}
+
 QString FormatResetCloudPasswordIn(float64 sec) {
 	return (sec >= 3600) ? FormatTTL(sec) : FormatDurationText(sec);
 }

@@ -3012,7 +3012,7 @@ object_ptr<Ui::RpWidget> CreatePollBox::setupContent() {
 					state->closePeriod = seconds;
 					state->closeDate = TimeId(0);
 				},
-				Ui::FormatTTLTiny(seconds));
+				Ui::FormatTTLBadge(seconds));
 			state->durationMenu->addAction(std::move(item));
 		}
 		state->durationMenu->addAction(

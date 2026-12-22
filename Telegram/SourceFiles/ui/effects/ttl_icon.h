@@ -9,6 +9,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Ui {
 
+void PaintRingText(
+	QPainter &p,
+	const QRectF &circle,
+	const QString &text,
+	const style::font &font);
+
 void PaintTimerIcon(
 	QPainter &p,
 	const QRect &innerRect,

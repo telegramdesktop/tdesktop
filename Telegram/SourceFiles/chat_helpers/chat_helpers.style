@@ -1414,6 +1414,7 @@ historyMessagesTTL: IconButtonWithText {
 	textFgOver: historyComposeIconFgOver;
 	textPadding: margins(21px, 20px, 3px, 7px);
 	textAlign: align(left);
+	textInkTop: 25px;
 
 	font: font(10px semibold);
 	minFontSize: 7px;

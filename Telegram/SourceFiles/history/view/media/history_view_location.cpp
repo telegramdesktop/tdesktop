@@ -28,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/shadow.h"
 #include "ui/dynamic_image.h"
 #include "ui/dynamic_thumbnails.h"
+#include "ui/effects/ttl_icon.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
 
@@ -688,9 +689,12 @@ void Location::paintLiveRemaining(
 		}
 
 		p.setPen(stm->msgServiceFg);
-		p.setFont(st::semiboldFont);
-		const auto text = RemainingTimeText(_parent, _live->period);
-		p.drawText(rect, text, style::al_center);
+		const auto half = stroke / 2.;
+		Ui::PaintRingText(
+			p,
+			QRectF(rect).marginsRemoved({ half, half, half, half }),
+			RemainingTimeText(_parent, _live->period),
+			st::semiboldFont);
 		const auto each = std::clamp(_live->period / 360, 1, 86400);
 		_live->updateRemainingTimer.callOnce(each * crl::time(1000));
 	}

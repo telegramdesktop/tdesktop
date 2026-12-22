@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "ui/widgets/labels.h"
 #include "ui/arc_angles.h"
+#include "ui/effects/ttl_icon.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/rp_widget.h"
@@ -69,12 +70,13 @@ void TtlCountdownBadge::paintEvent(QPaintEvent *e) {
 		_countdown.deadline - crl::now(),
 		crl::time(0));
 	p.setPen(st::radialFg);
-	p.setFont(st::normalFont);
 	const auto seconds = int((left + 999) / 1000);
-	p.drawText(
-		circle,
-		Qt::AlignCenter,
-		tr::lng_seconds_tiny(tr::now, lt_count, seconds));
+	const auto inner = 2.5 * line;
+	PaintRingText(
+		p,
+		QRectF(circle).marginsRemoved({ inner, inner, inner, inner }),
+		tr::lng_seconds_tiny(tr::now, lt_count, seconds),
+		st::normalFont);
 }
 
 } // namespace

@@ -12,25 +12,152 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_dialogs.h"
 
+#include <QtGui/QFontMetricsF>
+
 namespace Ui {
 namespace {
 
-[[nodiscard]] style::font FittingFont(const QString &text, int width) {
-	const auto &font = st::dialogsScamFont;
-	if (font->width(text) <= width) {
-		return font;
+struct RingLine {
+	QString text;
+	QRectF ink;
+};
+
+struct RingText {
+	style::font font;
+	RingLine first;
+	RingLine second;
+};
+
+[[nodiscard]] RingLine MeasureLine(
+		const style::font &font,
+		const QString &text) {
+	return { text, QFontMetricsF(font->f).tightBoundingRect(text) };
+}
+
+[[nodiscard]] bool FitsCircle(QSizeF size, float64 diameter) {
+	const auto w = size.width();
+	const auto h = size.height();
+	return (w * w + h * h) <= (diameter * diameter);
+}
+
+[[nodiscard]] float64 LinesSkip() {
+	return style::ConvertScaleExact(1.);
+}
+
+[[nodiscard]] QSizeF LinesSize(const RingText &text) {
+	const auto &a = text.first.ink;
+	if (text.second.text.isEmpty()) {
+		return a.size();
 	}
-	const auto min = st::dialogsTTLBadgeMinFont->size();
-	for (auto size = font->size() - 1; size >= min; --size) {
-		auto smaller = style::font(size, font->flags(), font->family());
-		if (smaller->width(text) <= width) {
-			return smaller;
+	const auto &b = text.second.ink;
+	return {
+		std::max(a.width(), b.width()),
+		a.height() + LinesSkip() + b.height(),
+	};
+}
+
+[[nodiscard]] QString WithoutSpaces(const QString &text) {
+	auto result = QString();
+	result.reserve(text.size());
+	for (const auto &ch : text) {
+		if (!ch.isSpace()) {
+			result.append(ch);
 		}
 	}
-	return st::dialogsTTLBadgeMinFont;
+	return result;
+}
+
+[[nodiscard]] std::pair<QString, QString> SplitNumber(const QString &text) {
+	const auto digit = [](QChar ch) { return ch.isDigit(); };
+	const auto begin = ranges::find_if(text, digit);
+	if (begin == text.end()) {
+		return {};
+	}
+	const auto end = std::find_if_not(begin, text.end(), digit);
+	const auto from = int(begin - text.begin());
+	const auto till = int(end - text.begin());
+	auto unit = WithoutSpaces(text.mid(0, from) + text.mid(till));
+	if (unit.isEmpty()) {
+		return {};
+	}
+	return { text.mid(from, till - from), std::move(unit) };
+}
+
+[[nodiscard]] RingText FitRingText(
+		const QString &text,
+		const style::font &font,
+		float64 diameter) {
+	const auto min = std::min(
+		st::dialogsTTLBadgeMinFont->size(),
+		font->size());
+	const auto sized = [&](int size) {
+		return (size == font->size())
+			? font
+			: style::font(size, font->flags(), font->family());
+	};
+	const auto compact = WithoutSpaces(text);
+	for (auto size = font->size(); size >= min; --size) {
+		const auto smaller = sized(size);
+		for (const auto &variant : { text, compact }) {
+			auto result = RingText{
+				.font = smaller,
+				.first = MeasureLine(smaller, variant),
+			};
+			if (FitsCircle(LinesSize(result), diameter)) {
+				return result;
+			}
+		}
+	}
+	const auto [number, unit] = SplitNumber(text);
+	if (number.isEmpty()) {
+		const auto smallest = sized(min);
+		return { .font = smallest, .first = MeasureLine(smallest, compact) };
+	}
+	auto result = RingText();
+	for (auto size = font->size(); size >= min; --size) {
+		const auto smaller = sized(size);
+		result = RingText{
+			.font = smaller,
+			.first = MeasureLine(smaller, number),
+			.second = MeasureLine(smaller, unit),
+		};
+		if (FitsCircle(LinesSize(result), diameter)) {
+			break;
+		}
+	}
+	return result;
 }
 
 } // namespace
+
+void PaintRingText(
+		QPainter &p,
+		const QRectF &circle,
+		const QString &text,
+		const style::font &font) {
+	if (text.isEmpty()) {
+		return;
+	}
+	const auto diameter = std::min(circle.width(), circle.height());
+	const auto fitted = FitRingText(text, font, diameter);
+	const auto center = circle.center();
+	const auto size = LinesSize(fitted);
+	const auto top = center.y() - size.height() / 2.;
+	const auto &first = fitted.first;
+	p.setFont(fitted.font);
+	p.drawText(
+		QPointF(
+			center.x() - first.ink.center().x(),
+			top - first.ink.top()),
+		first.text);
+	if (const auto &second = fitted.second; !second.text.isEmpty()) {
+		p.drawText(
+			QPointF(
+				center.x() - second.ink.center().x(),
+				top + first.ink.height() + LinesSkip() - second.ink.top()),
+			second.text);
+	}
+}
 
 void PaintTimerIcon(
 		QPainter &p,
@@ -39,27 +166,18 @@ void PaintTimerIcon(
 		const QColor &color) {
 	constexpr auto kPenWidth = 1.5;
 	const auto penWidth = style::ConvertScaleExact(kPenWidth);
-	const auto available = innerRect.width() - 2 * penWidth;
-	if (available <= 0) {
+	if (innerRect.width() <= 2 * penWidth) {
 		return;
 	}
-	const auto font = FittingFont(text, int(available));
+
 	p.save();
-	p.setFont(font);
 	p.setPen(color);
-	const auto width = font->width(text);
-	if (width > available) {
-		p.save();
-		p.translate(innerRect.x() + penWidth, innerRect.y());
-		p.scale(available / width, 1.);
-		p.drawText(
-			QRect(0, 0, width, innerRect.height()),
-			text,
-			style::al_center);
-		p.restore();
-	} else {
-		p.drawText(innerRect, text, style::al_center);
-	}
+	const auto half = penWidth / 2.;
+	PaintRingText(
+		p,
+		QRectF(innerRect).marginsRemoved({ half, half, half, half }),
+		text,
+		st::dialogsScamFont);
 
 	auto pen = QPen(color);
 	pen.setJoinStyle(Qt::RoundJoin);

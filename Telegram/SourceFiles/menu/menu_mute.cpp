@@ -359,7 +359,7 @@ void FillMuteMenu(
 			callback,
 			&st::menuIconMuteForAny,
 			&st::menuIconMuteForAny);
-		item->setData(Ui::FormatMuteForTiny(muteFor), iconTextPosition);
+		item->setData(Ui::FormatMuteForBadge(muteFor), iconTextPosition);
 		menu->addAction(std::move(item));
 	}
 

@@ -34,6 +34,7 @@ inline const QString kCreditsCurrency = u"XTR"_q;
 [[nodiscard]] QString FormatTTLBadge(float64 ttl);
 [[nodiscard]] QString FormatMuteFor(float64 sec);
 [[nodiscard]] QString FormatMuteForTiny(float64 sec);
+[[nodiscard]] QString FormatMuteForBadge(float64 sec);
 [[nodiscard]] QString FormatResetCloudPasswordIn(float64 sec);
 [[nodiscard]] QString FormatDialogsDate(const QDateTime &lastTime);
 
