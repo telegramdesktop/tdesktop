@@ -104,6 +104,62 @@ constexpr auto kMaxInboundTextLength = 64 * 1024;
 	};
 }
 
+struct UnsupportedInboundMeta {
+	uint64 randomId = 0;
+	int32 ttl = 0;
+	bool hasTtl = false;
+	bool service = false;
+	bool silent = false;
+};
+
+[[nodiscard]] UnsupportedInboundMeta ReadUnsupportedInboundMeta(
+		const QByteArray &object) {
+	if (object.isEmpty() || (object.size() % int(sizeof(mtpPrime)))) {
+		return {};
+	}
+	auto from = reinterpret_cast<const mtpPrime*>(object.constData());
+	const auto end = from + (object.size() / int(sizeof(mtpPrime)));
+	const auto type = *from++;
+	if (type == SecretApi::mtpc_decryptedMessageService
+		|| type == SecretApi::mtpc_decryptedMessageService8) {
+		return { .service = true };
+	}
+	auto flags = MTPint();
+	auto randomId = MTPlong();
+	auto ttl = MTPint();
+	if (type == SecretApi::mtpc_decryptedMessage
+		|| type == SecretApi::mtpc_decryptedMessage46) {
+		if (!flags.read(from, end) || !randomId.read(from, end)) {
+			return {};
+		}
+		const auto hasTtl = ttl.read(from, end);
+		return {
+			.randomId = uint64(randomId.v),
+			.ttl = hasTtl ? ttl.v : 0,
+			.hasTtl = hasTtl,
+			.silent = (flags.v & (1 << 5)) != 0,
+		};
+	}
+	if (type == SecretApi::mtpc_decryptedMessage23) {
+		if (!randomId.read(from, end)) {
+			return {};
+		}
+		const auto hasTtl = ttl.read(from, end);
+		return {
+			.randomId = uint64(randomId.v),
+			.ttl = hasTtl ? ttl.v : 0,
+			.hasTtl = hasTtl,
+		};
+	}
+	if (type == SecretApi::mtpc_decryptedMessage8) {
+		if (!randomId.read(from, end)) {
+			return {};
+		}
+		return { .randomId = uint64(randomId.v) };
+	}
+	return {};
+}
+
 } // namespace
 
 namespace ChatHelpers {
@@ -1312,7 +1368,31 @@ Task<bool> Chat::applyInbound(const PendingInbound &message) {
 	if (!parsed) {
 		LOG(("SecretChats Error: could not parse content in chat %1."
 			).arg(_state.rawId));
-		co_return co_await commitInbound(message, nullptr);
+		const auto meta = ReadUnsupportedInboundMeta(message.object);
+		if (meta.service) {
+			co_return co_await commitInbound(message, nullptr);
+		}
+		if (meta.randomId) {
+			const auto duplicate = co_await hasSeenRandomId(meta.randomId);
+			if (!duplicate) {
+				co_return false;
+			} else if (*duplicate) {
+				co_return co_await commitInbound(message, nullptr);
+			}
+		}
+		auto record = HistoryRecord{
+			.msgId = _state.lastMsgId + 1,
+			.randomId = meta.randomId,
+			.unread = true,
+			.silent = meta.silent,
+			.ttl = Ttl::ForMessage(meta.hasTtl ? meta.ttl : _state.ttl),
+			.date = message.date,
+			.text = tr::lng_message_unsupported(
+				tr::now,
+				lt_link,
+				u"https://desktop.telegram.org"_q),
+		};
+		co_return co_await commitInbound(message, &record);
 	}
 	_unparsableLayerNotified = false;
 	auto applied = true;
@@ -1579,9 +1659,11 @@ Task<bool> Chat::commitInbound(
 		afterProtocolCommit([=] { cancelSendRequests(randomId); });
 	}
 	if (record) {
-		rememberRandomId(record->randomId);
-		if (!record->ttlChange && !record->screenshot) {
-			rememberItem(record->randomId, record->msgId);
+		if (record->randomId) {
+			rememberRandomId(record->randomId);
+			if (!record->ttlChange && !record->screenshot) {
+				rememberItem(record->randomId, record->msgId);
+			}
 		}
 		_history.push_back(std::move(*record));
 		if (_history.back().ttlChange || _history.back().screenshot) {

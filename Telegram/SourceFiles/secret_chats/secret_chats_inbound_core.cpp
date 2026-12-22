@@ -217,10 +217,6 @@ Task<InboundAdmission> Inbound::handleDecrypted(
 	auto content = from;
 	auto parsed = SecretApi::MTPDecryptedMessage();
 	const auto known = parsed.read(content, end);
-	if (!known && layer > SecretApi::details::kCurrentLayer) {
-		co_await _effects.notifyLayer();
-		co_return InboundAdmission::Accepted;
-	}
 	const auto [status, outRaw, inRaw] = CheckInboundSeqNo(
 		_state,
 		{ header.in.v, header.out.v },
@@ -251,6 +247,9 @@ Task<InboundAdmission> Inbound::handleDecrypted(
 	case SeqNoStatus::Ready:
 	case SeqNoStatus::Gap:
 		break;
+	}
+	if (!known && layer > SecretApi::details::kCurrentLayer) {
+		co_await _effects.notifyLayer();
 	}
 
 	auto message = PendingInbound{
