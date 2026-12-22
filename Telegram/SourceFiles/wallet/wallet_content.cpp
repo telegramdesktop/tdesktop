@@ -5428,6 +5428,7 @@ public:
 		QWidget *parent,
 		std::shared_ptr<Ui::Show> show,
 		UserData *user,
+		const QString &tonName,
 		rpl::producer<QString> address,
 		Fn<void()> about);
 
@@ -5541,6 +5542,7 @@ SendRecipientCard::SendRecipientCard(
 	QWidget *parent,
 	std::shared_ptr<Ui::Show> show,
 	UserData *user,
+	const QString &tonName,
 	rpl::producer<QString> address,
 	Fn<void()> about)
 : RpWidget(parent)
@@ -5565,6 +5567,8 @@ SendRecipientCard::SendRecipientCard(
 
 	auto name = user
 		? Info::Profile::NameValue(user)
+		: !tonName.isEmpty()
+		? rpl::single(tonName)
 		: tr::lng_wallet_send_gram_wallet();
 	std::move(name) | rpl::on_next([this](const QString &value) {
 		_name.setText(_nameStyle, value, Ui::NameTextOptions());
@@ -7546,7 +7550,7 @@ void WalletSendBox(
 			window->window().activate();
 		})
 		: nullptr;
-	box->setTitle(tr::lng_wallet_send_user_title());
+	box->setTitle(tr::lng_wallet_send_to_title());
 	AddBoxCloseButton(box);
 
 	const auto session = &show->session();
@@ -7837,6 +7841,7 @@ void WalletSendBox(
 			inner,
 			box->uiShow(),
 			recipient,
+			initial ? initial->tonName : QString(),
 			std::move(address),
 			(recipient
 				? Fn<void()>([=] {
