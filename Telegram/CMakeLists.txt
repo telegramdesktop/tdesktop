@@ -468,14 +468,14 @@ PRIVATE
     boxes/self_destruction_box.h
     boxes/send_credits_box.cpp
     boxes/send_credits_box.h
-    boxes/send_files_box_undo.cpp
-    boxes/send_files_box_undo.h
-    boxes/send_gif_with_caption_box.cpp
-    boxes/send_gif_with_caption_box.h
     boxes/send_files_box.cpp
     boxes/send_files_box.h
     boxes/send_files_box_reply_header.cpp
     boxes/send_files_box_reply_header.h
+    boxes/send_files_box_undo.cpp
+    boxes/send_files_box_undo.h
+    boxes/send_gif_with_caption_box.cpp
+    boxes/send_gif_with_caption_box.h
     boxes/send_story_box.cpp
     boxes/send_story_box.h
     boxes/send_story_row.cpp
@@ -1041,6 +1041,8 @@ PRIVATE
     dialogs/ui/dialogs_video_userpic.h
     dialogs/dialogs_loading_skeleton.cpp
     dialogs/dialogs_loading_skeleton.h
+    dialogs/dialogs_archive.cpp
+    dialogs/dialogs_archive.h
     dialogs/dialogs_archive_slide.cpp
     dialogs/dialogs_archive_slide.h
     dialogs/dialogs_community_chats_list.cpp
@@ -1049,8 +1051,6 @@ PRIVATE
     dialogs/dialogs_community_requestable_list.h
     dialogs/dialogs_community_rows_view.cpp
     dialogs/dialogs_community_rows_view.h
-    dialogs/dialogs_archive.cpp
-    dialogs/dialogs_archive.h
     dialogs/dialogs_entry.cpp
     dialogs/dialogs_entry.h
     dialogs/dialogs_folder_undo.cpp
@@ -1529,11 +1529,11 @@ PRIVATE
     history/history_inner_widget_accessibility.h
     history/history_location_manager.cpp
     history/history_location_manager.h
+    history/history_paid_send.cpp
+    history/history_paid_send.h
     history/history_reply_keyboard.cpp
     history/history_streamed_drafts.cpp
     history/history_streamed_drafts.h
-    history/history_paid_send.cpp
-    history/history_paid_send.h
     history/history_top_message_hint.cpp
     history/history_top_message_hint.h
     history/history_translation.cpp
