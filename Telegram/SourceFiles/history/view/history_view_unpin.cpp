@@ -108,6 +108,7 @@ void UnpinWithUndo(
 		return;
 	}
 	const auto count = int(selected->size());
+	const auto peer = session->data().peer(selected->front().peer);
 	auto action = Window::UndoAction{
 		.text = (count == 1)
 			? tr::lng_undo_unpinned(tr::now, tr::marked)
@@ -122,7 +123,7 @@ void UnpinWithUndo(
 				pending->restorePin(&session->data(), id, selected);
 			}
 		},
-		.chat = session->data().peer(selected->front().peer),
+		.chat = peer->migrateToOrMe(),
 		.iconLottie = u"toast/unpin"_q,
 	};
 	Window::ShowUndoToast(session, std::move(action));

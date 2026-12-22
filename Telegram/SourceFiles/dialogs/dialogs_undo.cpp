@@ -17,6 +17,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "window/window_controller.h"
+#include "window/window_separate_id.h"
 #include "window/window_session_controller.h"
 #include "window/window_undo_toast.h"
 
@@ -97,7 +99,7 @@ void DeleteManagedChatWithUndo(
 	const auto session = &peer->session();
 	show->hideLayer();
 	if (!channel) {
-		Dialogs::DeleteChatsWithUndo({ { peer, true } });
+		DeleteChatsWithUndo({ { peer, true } });
 		return;
 	}
 	const auto migrated = channel->migrateFrom();
@@ -125,7 +127,7 @@ void DeleteManagedChatWithUndo(
 		Core::App().closeChatFromWindows(peer);
 		remove();
 	} else {
-		Dialogs::DeleteChatsWithUndo({ { peer, true } }, remove);
+		DeleteChatsWithUndo({ { peer, true } }, remove);
 	}
 }
 
@@ -137,11 +139,24 @@ void DeleteThreadWithUndo(not_null<Data::Thread*> thread) {
 	}
 	const auto session = &thread->session();
 	const auto weak = base::make_weak(thread);
-	const auto controller = ranges::find_if(session->windows(), [&](auto w) {
-		return w->activeChatCurrent().thread() == thread;
-	});
-	if (controller != end(session->windows())) {
-		(*controller)->showBackFromStack();
+	auto windows = std::vector<base::weak_ptr<Window::SessionController>>();
+	for (const auto &window : session->windows()) {
+		windows.push_back(base::make_weak(window));
+	}
+	for (const auto &window : windows) {
+		if (!weak || !window) {
+			continue;
+		}
+		if (window->windowId().thread == thread) {
+			Core::App().closeWindow(&window->window());
+		} else if (window->activeChatCurrent().thread() == thread) {
+			window->showBackFromStack();
+			if (weak
+				&& window
+				&& window->activeChatCurrent().thread() == thread) {
+				window->showByInitialId();
+			}
+		}
 	}
 	if (!weak) {
 		return;
