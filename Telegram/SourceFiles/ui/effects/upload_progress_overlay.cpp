@@ -15,11 +15,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Ui {
 
-UploadProgressOverlay::UploadProgressOverlay(
-	not_null<QWidget*> parent,
-	Fn<void()> update)
-: _parent(parent)
-, _update(std::move(update))
+UploadProgressOverlay::UploadProgressOverlay(Fn<void()> update)
+: _update(std::move(update))
 , _radial([=](crl::time now) { radialAnimationCallback(now); }) {
 }
 
@@ -47,7 +44,7 @@ void UploadProgressOverlay::stop(Fn<void()> done) {
 	_update();
 
 	const auto catchUp = st::radialDuration * 2;
-	base::call_delayed(catchUp, _parent, [=] {
+	base::call_delayed(catchUp, this, [=] {
 		if (!_stopping) {
 			return;
 		}
@@ -68,7 +65,7 @@ void UploadProgressOverlay::fail(Fn<void()> done) {
 	_update();
 
 	const auto catchUp = st::radialDuration * 2;
-	base::call_delayed(catchUp, _parent, [=] {
+	base::call_delayed(catchUp, this, [=] {
 		if (!_stopping) {
 			return;
 		}
@@ -83,7 +80,7 @@ void UploadProgressOverlay::proceedWithStop() {
 	const auto elapsed = crl::now() - _startedAt;
 	const auto minDuration = st::radialDuration * 3;
 	const auto delay = std::max(minDuration - elapsed, crl::time(0));
-	base::call_delayed(delay, _parent, [=] {
+	base::call_delayed(delay, this, [=] {
 		if (_uploading) {
 			return;
 		}

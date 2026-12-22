@@ -1206,7 +1206,6 @@ void UserpicButton::showUploadProgress() {
 	Expects(_peer != nullptr);
 
 	_uploadOverlay = std::make_unique<UploadProgressOverlay>(
-		this,
 		[=] { update(); });
 	_uploadOverlay->start();
 

@@ -7,12 +7,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/weak_ptr.h"
 #include "ui/effects/animations.h"
 #include "ui/effects/radial_animation.h"
 
 namespace Ui {
 
-class UploadProgressOverlay final {
+class UploadProgressOverlay final : public base::has_weak_ptr {
 public:
 	struct PaintArgs {
 		int lineWidth = 3;
@@ -23,9 +24,7 @@ public:
 		float64 roundRadius = 0.;
 	};
 
-	UploadProgressOverlay(
-		not_null<QWidget*> parent,
-		Fn<void()> update);
+	explicit UploadProgressOverlay(Fn<void()> update);
 
 	void start();
 	void stop(Fn<void()> done = nullptr);
@@ -43,7 +42,6 @@ private:
 	void finish(Fn<void()> done);
 	void proceedWithStop();
 
-	const not_null<QWidget*> _parent;
 	const Fn<void()> _update;
 	RadialAnimation _radial;
 	Animations::Simple _cancelShown;

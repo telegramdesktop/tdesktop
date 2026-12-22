@@ -465,12 +465,12 @@ not_null<Ui::VerticalLayout*> CreateUserpicBuilder(
 					ShowGradientEditor(
 						controller,
 						state->gradientEditorStartData,
-						[=](std::vector<QColor> colors) {
+						crl::guard(button, [=](std::vector<QColor> colors) {
 							state->editorColors = std::move(colors);
 							button->setBrush(
 								GenerateSpecial(size, state->editorColors));
 							button->clicked({}, Qt::LeftButton);
-						});
+						}));
 				})
 				: nullptr;
 
