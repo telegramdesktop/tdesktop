@@ -13,11 +13,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_forum_topic.h"
 #include "data/data_saved_messages.h"
 #include "data/data_saved_sublist.h"
+#include "history/history.h"
 #include "main/main_session.h"
 
 namespace Api {
+namespace {
 
-void DeleteThread(not_null<Data::Thread*> thread) {
+void DeleteThreadPage(not_null<Data::Thread*> thread, MsgId tillId) {
 	const auto peer = thread->peer();
 	const auto api = &thread->session().api();
 	const auto weak = base::make_weak(thread);
@@ -27,11 +29,18 @@ void DeleteThread(not_null<Data::Thread*> thread) {
 		if (!strong) {
 			return;
 		} else if (offset > 0) {
-			DeleteThread(strong);
+			DeleteThreadPage(strong, tillId);
 		} else if (const auto topic = strong->asTopic()) {
 			topic->forum()->applyTopicDeleted(topic->rootId());
 		} else if (const auto list = strong->asSublist()) {
-			list->parent()->applySublistDeleted(list->sublistPeer());
+			if (tillId && list->lastKnownServerMessageId() > tillId) {
+				list->setPendingRemoval(false);
+				list->owningHistory()->destroyMessagesBySublist(
+					list->sublistPeer(),
+					tillId);
+			} else {
+				list->parent()->applySublistDeleted(list->sublistPeer());
+			}
 		}
 	};
 	const auto fail = [=] {
@@ -51,11 +60,18 @@ void DeleteThread(not_null<Data::Thread*> thread) {
 			MTP_flags(parent ? Flag::f_parent_peer : Flag(0)),
 			parent ? parent->input() : MTPInputPeer(),
 			list->sublistPeer()->input(),
-			MTP_int(0), // max_id
+			MTP_int(tillId),
 			MTP_int(0), // min_date
 			MTP_int(0)); // max_date
 		api->request(std::move(request)).done(done).fail(fail).send();
 	}
+}
+
+} // namespace
+
+void DeleteThread(not_null<Data::Thread*> thread) {
+	const auto list = thread->asSublist();
+	DeleteThreadPage(thread, list ? list->lastKnownServerMessageId() : 0);
 }
 
 } // namespace Api

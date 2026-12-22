@@ -805,12 +805,15 @@ void History::destroyMessagesByTopic(MsgId topicRootId) {
 	}
 }
 
-void History::destroyMessagesBySublist(not_null<PeerData*> sublistPeer) {
+void History::destroyMessagesBySublist(
+		not_null<PeerData*> sublistPeer,
+		MsgId tillId) {
 	auto toDestroy = std::vector<not_null<HistoryItem*>>();
 	toDestroy.reserve(_items.size());
 	const auto peerId = sublistPeer->id;
 	for (const auto &message : _items) {
-		if (message->sublistPeerId() == peerId) {
+		if (message->sublistPeerId() == peerId
+			&& (!tillId || (message->isRegular() && message->id <= tillId))) {
 			toDestroy.push_back(message.get());
 		}
 	}

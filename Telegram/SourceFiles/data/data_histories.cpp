@@ -856,7 +856,7 @@ void Histories::deleteAllMessages(
 		MsgId deleteTillId,
 		bool justClear,
 		bool revoke) {
-	sendRequest(history, RequestType::Delete, [=](Fn<void()> finish) {
+	const auto remove = [=](Fn<void()> finish) {
 		const auto peer = history->peer;
 		const auto chat = peer->asChat();
 		const auto channel = peer->asChannel();
@@ -865,11 +865,12 @@ void Histories::deleteAllMessages(
 				channel->inputChannel()
 			)).done([=](const MTPUpdates &result) {
 				session().api().applyUpdates(result);
+				finish();
 			//}).fail([=](const MTP::Error &error) {
 			//	if (error.type() == u"CHANNEL_TOO_LARGE"_q) {
 			//		Ui::show(Box<Ui::InformBox>(tr::lng_cant_delete_channel(tr::now)));
 			//	}
-			}).send();
+			}).fail(finish).send();
 		} else if (channel) {
 			using Flag = MTPchannels_DeleteHistory::Flag;
 			return session().api().request(MTPchannels_DeleteHistory(
@@ -908,7 +909,7 @@ void Histories::deleteAllMessages(
 			return session().api().request(MTPmessages_DeleteHistory(
 				MTP_flags(flags),
 				peer->input(),
-				MTP_int(0),
+				MTP_int(deleteTillId),
 				MTPint(), // min_date
 				MTPint() // max_date
 			)).done([=](const MTPmessages_AffectedHistory &result) {
@@ -925,7 +926,8 @@ void Histories::deleteAllMessages(
 				finish();
 			}).fail(finish).send();
 		}
-	});
+	};
+	sendRequest(history, RequestType::Delete, remove);
 }
 
 void Histories::deleteMessagesByDates(

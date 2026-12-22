@@ -2486,6 +2486,8 @@ void ApiWrap::deleteHistory(
 			return;
 		}
 		deleteTillId = history->lastMessage()->id;
+	} else if (const auto last = history->lastServerMessage()) {
+		deleteTillId = last->id;
 	}
 	if (const auto channel = peer->asChannel()) {
 		if (!justClear && !revoke) {
