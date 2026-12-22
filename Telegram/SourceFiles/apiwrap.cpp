@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_agent_providers.h"
 #include "api/api_ai_compose_styles.h"
+#include "api/api_archive.h"
 #include "api/api_attached_stickers.h"
 #include "api/api_authorizations.h"
 #include "api/api_blocked_peers.h"
@@ -638,16 +639,7 @@ void ApiWrap::toggleHistoriesArchived(
 	const auto id = request(MTPfolders_EditPeerFolders(edit)).done([=](
 			const MTPUpdates &result,
 			mtpRequestId id) {
-		auto reversed = std::vector<not_null<History*>>();
-		for (const auto &history : histories) {
-			if (bool(history->folder()) != archived) {
-				reversed.push_back(history);
-			}
-		}
-		applyUpdates(result);
-		for (const auto &history : reversed) {
-			move(history, !archived);
-		}
+		applyUpdates(Api::FilterArchiveUpdates(result, histories, archived));
 		finish(id, true);
 	}).fail([=](const MTP::Error &error, mtpRequestId id) {
 		finish(id, false);

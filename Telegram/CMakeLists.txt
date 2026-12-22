@@ -148,6 +148,8 @@ PRIVATE
     api/api_agent_providers.h
     api/api_ai_compose_styles.cpp
     api/api_ai_compose_styles.h
+    api/api_archive.cpp
+    api/api_archive.h
     api/api_attached_stickers.cpp
     api/api_attached_stickers.h
     api/api_authorizations.cpp
