@@ -303,8 +303,9 @@ void Controller::submit(Fn<void(EditPeerTypeData)> done) {
 		}
 	}
 
-	const auto channel = _peer->asBroadcast();
+	const auto channel = _peer->asChannel();
 	if (!channel
+		|| channel->hasLocation()
 		|| !_dataSavedValue
 		|| _dataSavedValue->privacy != Privacy::HasUsername
 		|| privacy != Privacy::NoUsername
@@ -318,20 +319,26 @@ void Controller::submit(Fn<void(EditPeerTypeData)> done) {
 	const auto proceed = crl::guard(this, [=] {
 		continueSubmit(done);
 	});
+	const auto deactivateText = _isGroup
+		? tr::lng_manage_peer_make_private_hide_link_group
+		: tr::lng_manage_peer_make_private_hide_link;
+	const auto removeText = _isGroup
+		? tr::lng_manage_peer_make_private_text_group
+		: tr::lng_manage_peer_make_private_text;
 	_show->showBox(Ui::MakeConfirmBox({
-		.text = (editable.isEmpty()
-			? tr::lng_manage_peer_make_private_hide_link
-			: tr::lng_manage_peer_make_private_text)(
-				tr::now,
-				lt_link,
-				tr::bold(link),
-				tr::marked),
+		.text = (editable.isEmpty() ? deactivateText : removeText)(
+			tr::now,
+			lt_link,
+			tr::bold(link),
+			tr::marked),
 		.confirmed = [=](Fn<void()> close) {
 			close();
 			proceed();
 		},
 		.confirmText = tr::lng_continue(),
-		.title = tr::lng_manage_peer_make_private_title(),
+		.title = (_isGroup
+			? tr::lng_manage_peer_make_private_title_group
+			: tr::lng_manage_peer_make_private_title)(),
 	}));
 }
 
