@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unixtime.h"
 #include "base/weak_ptr.h"
 #include "lang/lang_keys.h"
+#include "lang/lang_tag.h"
 #include "main/session/session_show.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
@@ -572,7 +573,9 @@ void StakingCountdown::walletChanged() {
 }
 
 QString StakingRate(double apr) {
-	return QString::number(base::SafeRound(apr * 1000.) / 10.);
+	return QString::number(
+		base::SafeRound(apr * 1000.) / 10.
+	).replace('.', Lang::DecimalPoint());
 }
 
 QString StakingGrams(int64 nanos) {

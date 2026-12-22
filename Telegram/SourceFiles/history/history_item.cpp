@@ -7051,9 +7051,9 @@ void HistoryItem::setServiceMessageByAction(const MTPmessageAction &action) {
 			}
 		}, [&](const MTPDchatThemeUniqueGift &data) {
 			data.vgift().match([&](const MTPDstarGiftUnique &data) {
-				const auto giftName = tr::bold(qs(data.vtitle())
-					+ u" #"_q
-					+ QString::number(data.vnum().v));
+				const auto giftName = tr::bold(Data::UniqueGiftName(
+					qs(data.vtitle()),
+					data.vnum().v));
 				if (_from->isSelf()) {
 					result.text = tr::lng_action_you_gift_theme_changed(
 						tr::now,
@@ -7982,9 +7982,9 @@ void HistoryItem::setServiceMessageByAction(const MTPmessageAction &action) {
 		action.vgift().match([&](const MTPDstarGiftUnique &data) {
 			const auto amount = CreditsAmountFromTL(action.vprice());
 			const auto cost = tr::marked(PrepareCreditsAmountText(amount));
-			const auto giftName = tr::bold(qs(data.vtitle())
-				+ u" #"_q
-				+ QString::number(data.vnum().v));
+			const auto giftName = tr::bold(Data::UniqueGiftName(
+				qs(data.vtitle()),
+				data.vnum().v));
 			if (_from->isSelf()) {
 				result.text = tr::lng_action_gift_offer_you(
 					tr::now,
@@ -8010,9 +8010,9 @@ void HistoryItem::setServiceMessageByAction(const MTPmessageAction &action) {
 		action.vgift().match([&](const MTPDstarGiftUnique &data) {
 			const auto amount = CreditsAmountFromTL(action.vprice());
 			const auto cost = tr::marked(PrepareCreditsAmountText(amount));
-			const auto giftName = tr::bold(qs(data.vtitle())
-				+ u" #"_q
-				+ QString::number(data.vnum().v));
+			const auto giftName = tr::bold(Data::UniqueGiftName(
+				qs(data.vtitle()),
+				data.vnum().v));
 			const auto expired = action.is_expired();
 			if (_from->isSelf()) {
 				result.links.push_back(_history->peer->createOpenLink());

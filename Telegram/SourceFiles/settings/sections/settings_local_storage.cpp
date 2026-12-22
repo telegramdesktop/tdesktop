@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/call_delayed.h"
 #include "data/data_session.h"
 #include "lang/lang_keys.h"
+#include "lang/lang_tag.h"
 #include "lottie/lottie_icon.h"
 #include "main/main_session.h"
 #include "settings/settings_common.h"
@@ -268,7 +269,7 @@ not_null<Ui::SlideWrap<Ui::VerticalLayout>*> AddIslandWrap(
 	}
 	const auto ratio = part / float64(whole);
 	if (ratio < 0.001) {
-		return u"<0.1%"_q;
+		return u"<0"_q + Lang::DecimalPoint() + u"1%"_q;
 	}
 	const auto percent = int(base::SafeRound(ratio * 100.));
 	return (percent <= 0)

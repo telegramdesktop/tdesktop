@@ -35,6 +35,7 @@ struct ShortenedCount {
 	CreditsAmount amount);
 [[nodiscard]] QString FormatCreditsAmountDecimal(CreditsAmount amount);
 [[nodiscard]] QString FormatCreditsAmountRounded(CreditsAmount amount);
+[[nodiscard]] QString DecimalPoint();
 
 struct PluralResult {
 	int keyShift = 0;

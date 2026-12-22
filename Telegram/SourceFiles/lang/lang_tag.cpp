@@ -925,7 +925,9 @@ ShortenedCount FormatCountToShort(int64 number, bool onlyK) {
 		const auto rounded = abs / (divider / 10);
 		result.string = QString::number(sign * rounded / 10);
 		if (rounded % 10) {
-			result.string += '.' + QString::number(rounded % 10) + multiplier;
+			result.string += DecimalPoint()
+				+ QString::number(rounded % 10)
+				+ multiplier;
 		} else {
 			result.string += multiplier;
 		}
@@ -981,6 +983,10 @@ QString FormatCreditsAmountDecimal(CreditsAmount amount) {
 	return FormatExactCountDecimal(amount.value());
 }
 
+QString DecimalPoint() {
+	return QLocale().decimalPoint();
+}
+
 QString FormatCreditsAmountRounded(CreditsAmount amount) {
 	const auto value = amount.value();
 	return FormatExactCountDecimal(base::SafeRound(value * 100.) / 100.);
@@ -1023,7 +1029,7 @@ PluralResult Plural(
 		}
 		return { shift, QString::number(round) };
 	}
-	return { shift, FormatDouble(value).replace('.', QLocale().decimalPoint()) };
+	return { shift, FormatDouble(value).replace('.', DecimalPoint()) };
 }
 
 void UpdatePluralRules(const QString &languageId) {

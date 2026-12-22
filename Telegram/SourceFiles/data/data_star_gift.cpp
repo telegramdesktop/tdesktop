@@ -86,8 +86,9 @@ QString UniqueGiftAttributeText(const UniqueGiftAttribute &attribute) {
 	}
 	const auto permille = attribute.rarityPermille();
 	return (permille > 0)
-		? (QString::number(permille / 10.) + '%')
-		: u"< 0.1%"_q;
+		? (QString::number(permille / 10.).replace('.', Lang::DecimalPoint())
+			+ '%')
+		: (u"< 0"_q + Lang::DecimalPoint() + u"1%"_q);
 }
 
 bool UniqueGiftAttributeHasSpecialRarity(const UniqueGiftAttribute &attribute) {

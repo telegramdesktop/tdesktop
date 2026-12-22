@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/invoke_queued.h"
 #include "base/timer.h"
 #include "lang/lang_keys.h"
+#include "lang/lang_tag.h"
 #include "media/player/media_player_button.h"
 #include "ui/widgets/menu/menu.h"
 #include "ui/widgets/menu/menu_action.h"
@@ -157,7 +158,11 @@ SpeedSliderItem::SpeedSliderItem(
 
 	_last.value(
 	) | rpl::on_next([=](float64 value) {
-		const auto text = QString::number(value, 'f', 1) + 'x';
+		const auto text = QString::number(
+			value,
+			'f',
+			1
+		).replace('.', Lang::DecimalPoint()) + 'x';
 		if (_text.toString() != text) {
 			_text.setText(_st.sliderStyle, text);
 			update();

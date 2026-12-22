@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/player/media_player_button.h"
 
 #include "media/media_common.h"
+#include "lang/lang_tag.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/painter.h"
 
@@ -28,7 +29,9 @@ struct Shape {
 };
 
 [[nodiscard]] QString SpeedText(float64 speed) {
-	return QString::number(base::SafeRound(speed * 10) / 10.) + 'X';
+	return QString::number(
+		base::SafeRound(speed * 10) / 10.
+	).replace('.', Lang::DecimalPoint()) + 'X';
 }
 
 [[nodiscard]] QPointF Normalized(QPointF value) {

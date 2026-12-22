@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/channel_statistics/earn/earn_format.h"
 #include "info/channel_statistics/earn/earn_icons.h"
 #include "lang/lang_keys.h"
+#include "lang/lang_tag.h"
 #include "lottie/lottie_icon.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
@@ -108,7 +109,9 @@ namespace {
 	};
 	const auto state = raw->lifetime().make_state<State>();
 	const auto serialize = [&](int milliReward) {
-		return QString(QChar(0xD7)) + QString::number(milliReward / 1000.);
+		return QString(QChar(0xD7)) + QString::number(
+			milliReward / 1000.
+		).replace('.', Lang::DecimalPoint());
 	};
 	const auto esize = st::stakeEmojiSize;
 	for (auto i = 0; i != 6; ++i) {
