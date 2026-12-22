@@ -45,27 +45,43 @@ void PendingMessages::remove(const Batch &batch) {
 	}
 }
 
-void PendingMessages::unpin(not_null<HistoryItem*> item) {
+void PendingMessages::unpin(
+		not_null<HistoryItem*> item,
+		const std::shared_ptr<MessageIdsList> &selection) {
 	const auto id = item->fullId();
 	item->setIsPinned(false);
-	_unpinned.emplace(id);
+	_unpinned.emplace(id, selection);
 }
 
-bool PendingMessages::forgetUnpin(FullMsgId id) {
-	return _unpinned.remove(id);
+bool PendingMessages::unpinning(
+		FullMsgId id,
+		const std::shared_ptr<MessageIdsList> &selection) const {
+	const auto i = _unpinned.find(id);
+	return (i != end(_unpinned)) && (i->second.lock() == selection);
 }
 
-void PendingMessages::restorePin(not_null<Session*> owner, FullMsgId id) {
-	if (forgetUnpin(id)) {
-		if (const auto item = owner->message(id)) {
-			item->setIsPinned(true);
-		}
+void PendingMessages::forgetUnpin(FullMsgId id) {
+	_unpinned.remove(id);
+}
+
+void PendingMessages::restorePin(
+		not_null<Session*> owner,
+		FullMsgId id,
+		const std::shared_ptr<MessageIdsList> &selection) {
+	if (!unpinning(id, selection)) {
+		return;
+	}
+	forgetUnpin(id);
+	if (const auto item = owner->message(id)) {
+		item->setIsPinned(true);
 	}
 }
 
 bool PendingMessages::hidden(not_null<const HistoryItem*> item) const {
-	if (_pending.empty() || !item->isRegular()) {
+	if (!item->isRegular() || !item->history()->hasPendingMessageRemoval()) {
 		return false;
+	} else if (item->history()->pendingClear()) {
+		return true;
 	}
 	for (const auto &batch : _pending) {
 		for (const auto &entry : *batch) {

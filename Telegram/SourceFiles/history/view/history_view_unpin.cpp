@@ -29,9 +29,12 @@ void SendUnpin(
 	const auto pending = &session->data().histories().pendingMessages();
 	while (index < ids->size()) {
 		const auto id = (*ids)[index++];
+		if (!pending->unpinning(id, ids)) {
+			continue;
+		}
 		const auto item = session->data().message(id);
 		if (!item || !item->canPin()) {
-			pending->restorePin(&session->data(), id);
+			pending->restorePin(&session->data(), id, ids);
 			continue;
 		}
 		auto request = MTPmessages_UpdatePinnedMessage(
@@ -41,11 +44,13 @@ void SendUnpin(
 		session->api().request(
 			std::move(request)
 		).done([=](const MTPUpdates &result) {
-			pending->forgetUnpin(id);
+			if (pending->unpinning(id, ids)) {
+				pending->forgetUnpin(id);
+			}
 			session->api().applyUpdates(result);
 			SendUnpin(session, ids, index);
 		}).fail([=] {
-			pending->restorePin(&session->data(), id);
+			pending->restorePin(&session->data(), id, ids);
 			SendUnpin(session, ids, index);
 		}).send();
 		return;
@@ -96,7 +101,7 @@ void UnpinWithUndo(
 		const auto item = session->data().message(id);
 		if (item && item->isPinned() && item->canPin()) {
 			selected->push_back(id);
-			pending->unpin(item);
+			pending->unpin(item, selected);
 		}
 	}
 	if (selected->empty()) {
@@ -114,7 +119,7 @@ void UnpinWithUndo(
 		.commit = [=] { SendUnpin(session, selected, 0); },
 		.undo = [=] {
 			for (const auto &id : *selected) {
-				pending->restorePin(&session->data(), id);
+				pending->restorePin(&session->data(), id, selected);
 			}
 		},
 		.chat = session->data().peer(selected->front().peer),

@@ -30,9 +30,17 @@ public:
 
 	[[nodiscard]] Batch add(std::vector<PendingMessageRemoval> removals);
 	void remove(const Batch &batch);
-	void unpin(not_null<HistoryItem*> item);
-	bool forgetUnpin(FullMsgId id);
-	void restorePin(not_null<Session*> owner, FullMsgId id);
+	void unpin(
+		not_null<HistoryItem*> item,
+		const std::shared_ptr<MessageIdsList> &selection);
+	[[nodiscard]] bool unpinning(
+		FullMsgId id,
+		const std::shared_ptr<MessageIdsList> &selection) const;
+	void forgetUnpin(FullMsgId id);
+	void restorePin(
+		not_null<Session*> owner,
+		FullMsgId id,
+		const std::shared_ptr<MessageIdsList> &selection);
 	[[nodiscard]] bool hidden(not_null<const HistoryItem*> item) const;
 	[[nodiscard]] rpl::producer<not_null<History*>> changes() const;
 
@@ -40,7 +48,7 @@ private:
 	void refresh(const PendingMessageRemoval &removal);
 
 	std::vector<Batch> _pending;
-	base::flat_set<FullMsgId> _unpinned;
+	base::flat_map<FullMsgId, std::weak_ptr<MessageIdsList>> _unpinned;
 	rpl::event_stream<not_null<History*>> _changes;
 
 };
