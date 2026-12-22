@@ -813,8 +813,8 @@ Webrtc::VideoTrack *AddCameraSubsection(
 					Core::App().saveSettingsDelayed();
 				}
 				if (*capturerOwner) {
-					(*capturerOwner)->switchToDevice(
-						id.toStdString(),
+					*capturerOwner = Core::App().calls().getVideoCapture(
+						id,
 						false);
 				}
 			})));

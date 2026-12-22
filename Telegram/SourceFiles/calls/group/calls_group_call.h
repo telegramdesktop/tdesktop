@@ -452,6 +452,7 @@ public:
 	[[nodiscard]] rpl::producer<bool> isSharingCameraValue() const;
 	[[nodiscard]] bool isCameraPaused() const;
 	[[nodiscard]] const std::string &cameraSharingEndpoint() const;
+	[[nodiscard]] bool hasCameraCapture() const;
 	[[nodiscard]] QString screenSharingDeviceId() const;
 	[[nodiscard]] bool screenSharingWithAudio() const;
 	void toggleVideo(bool active);

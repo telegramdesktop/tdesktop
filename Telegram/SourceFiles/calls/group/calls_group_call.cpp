@@ -787,6 +787,13 @@ const std::string &GroupCall::cameraSharingEndpoint() const {
 	return isSharingCamera() ? _cameraEndpoint : EmptyString();
 }
 
+bool GroupCall::hasCameraCapture() const {
+	return _cameraCapture
+		|| (_startConferenceInfo
+			&& _startConferenceInfo->videoCapture
+			&& _startConferenceInfo->videoCaptureScreenId.isEmpty());
+}
+
 QString GroupCall::screenSharingDeviceId() const {
 	return isSharingScreen() ? _screenDeviceId : QString();
 }

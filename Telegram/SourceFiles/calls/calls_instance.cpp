@@ -199,7 +199,11 @@ auto Instance::Delegate::callGetVideoCapture(
 	const QString &deviceId,
 	bool isScreenCapture)
 -> std::shared_ptr<tgcalls::VideoCaptureInterface> {
-	return _instance->getVideoCapture(deviceId, isScreenCapture);
+	auto result = _instance->getVideoCapture(deviceId, isScreenCapture);
+	if (!isScreenCapture) {
+		recorderCameraId = std::nullopt;
+	}
+	return result;
 }
 
 void Instance::Delegate::groupCallFinished(not_null<GroupCall*> call) {
@@ -235,7 +239,7 @@ void Instance::Delegate::groupCallPlaySound(GroupCallSound sound) {
 
 auto Instance::Delegate::groupCallGetVideoCapture(const QString &deviceId)
 -> std::shared_ptr<tgcalls::VideoCaptureInterface> {
-	return _instance->getVideoCapture(deviceId, false);
+	return callGetVideoCapture(deviceId, false);
 }
 
 FnMut<void()> Instance::Delegate::groupCallAddAsyncWaiter() {
@@ -1285,39 +1289,35 @@ void Instance::requestPermissionOrFail(Platform::PermissionType type, Fn<void()>
 std::shared_ptr<tgcalls::VideoCaptureInterface> Instance::getVideoCapture(
 		std::optional<QString> deviceId,
 		bool isScreenCapture) {
-	if (deviceId && !isScreenCapture) {
-		_delegate->recorderCameraId = std::nullopt;
-	}
+	const auto startDeviceId = (deviceId && !deviceId->isEmpty())
+		? *deviceId
+		: Core::App().settings().cameraDeviceId();
+	const auto key = startDeviceId.isEmpty()
+		? Webrtc::kDefaultDeviceId
+		: startDeviceId;
 	if (auto result = isScreenCapture ? nullptr : _videoCapture.lock()) {
-		const auto group = _startingGroupCall || _currentGroupCall;
+		const auto group = (_startingGroupCall
+				&& _startingGroupCall->hasCameraCapture())
+			|| (_currentGroupCall && _currentGroupCall->hasCameraCapture());
 		const auto sharing = _currentCall && _currentCall->isSharingScreen();
 		const auto idle = !group
 			&& (_currentCall
 				? !_currentCall->peekVideoCapture()
-				: _delegate->recorderCameraId.has_value());
-		if (!deviceId && (sharing || idle)) {
-			const auto id = Core::App().settings().cameraDeviceId();
-			if (_delegate->recorderCameraId != id) {
-				if (group) {
-					_delegate->recorderCameraId = std::nullopt;
-				} else {
-					_delegate->recorderCameraId = id;
-				}
-				deviceId = id;
+				: (_currentGroupCall
+					|| _delegate->recorderCameraId.has_value()));
+		if (deviceId
+			|| ((sharing || idle) && _delegate->recorderCameraId != key)) {
+			if (group) {
+				_delegate->recorderCameraId = std::nullopt;
+			} else {
+				_delegate->recorderCameraId = key;
 			}
-		}
-		if (deviceId) {
 			result->switchToDevice(
-				(deviceId->isEmpty()
-					? Core::App().settings().cameraDeviceId()
-					: *deviceId).toStdString(),
+				startDeviceId.toStdString(),
 				isScreenCapture);
 		}
 		return result;
 	}
-	const auto startDeviceId = (deviceId && !deviceId->isEmpty())
-		? *deviceId
-		: Core::App().settings().cameraDeviceId();
 	auto result = std::shared_ptr<tgcalls::VideoCaptureInterface>(
 		tgcalls::VideoCaptureInterface::Create(
 			tgcalls::StaticThreads::getThreads(),
@@ -1331,9 +1331,7 @@ std::shared_ptr<tgcalls::VideoCaptureInterface> Instance::getVideoCapture(
 				result.get());
 		}
 		_videoCapture = result;
-		if (!deviceId) {
-			_delegate->recorderCameraId = startDeviceId;
-		}
+		_delegate->recorderCameraId = key;
 	}
 	return result;
 }
