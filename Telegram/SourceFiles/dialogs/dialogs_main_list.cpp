@@ -142,7 +142,10 @@ void MainList::unreadStateChanged(
 	const auto updateCloudUnread = _cloudUnreadState.known
 		&& wasState.known
 		&& nowState.known;
-	const auto notify = !useClouded || wasState.known;
+	const auto notify = !useClouded
+		|| wasState.known
+		|| wasState.marks != nowState.marks
+		|| (nowState.known && !_hiddenBadges.empty());
 	const auto notifier = unreadStateChangeNotifier(notify);
 	_unreadState += nowState - wasState;
 	if (_unreadState.chatsMuted > _unreadState.chats
@@ -167,7 +170,10 @@ void MainList::unreadEntryChanged(
 		return;
 	}
 	const auto updateCloudUnread = _cloudUnreadState.known && state.known;
-	const auto notify = !_cloudUnreadState.known || loaded() || state.known;
+	const auto notify = !_cloudUnreadState.known
+		|| loaded()
+		|| state.known
+		|| state.marks;
 	const auto notifier = unreadStateChangeNotifier(notify);
 	if (added) {
 		_unreadState += state;
