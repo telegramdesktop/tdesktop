@@ -91,6 +91,22 @@ bool Store::checkLogoutMarker() {
 	if (expected.size() == 32 && !current.isEmpty() && expected != current) {
 		return true;
 	}
+	if (expected.size() == 32
+		&& (expected == current
+			|| (current.isEmpty()
+				&& !QFile::exists(_basePath + u"scmk"_q)
+				&& !QFile::exists(_basePath + u"scmkb"_q)))) {
+		_logoutAnchor = expected;
+		const auto erased = eraseLocked();
+		_logoutAnchor.reset();
+		if (erased) {
+			return true;
+		}
+		_interruptedLogout = expected;
+		_secretChatsIndexUnreadable = _existing = true;
+		_secretChatResetAllowed = true;
+		return false;
+	}
 	_interruptedLogout = (expected.size() == 32)
 		? expected
 		: readError ? QByteArray() : current;
@@ -258,7 +274,9 @@ SecretChatOpening Store::opening() {
 		.resetAllowed = _secretChatDatabaseVersionUnsupported
 			|| _secretChatResetAllowed,
 		.recovery = _interruptedLogout
-			? SecretChatRecovery::InterruptedLogout
+			? (_secretChatDatabaseVersionUnsupported
+				? SecretChatRecovery::InterruptedLogout
+				: SecretChatRecovery::Automatic)
 			: _secretChatDatabaseVersionUnsupported
 			? SecretChatRecovery::Reset
 			: !_secretChatsIndexUnreadable
