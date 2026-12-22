@@ -108,7 +108,10 @@ void AddUndoButton(
 			inner.y() + (inner.height() - st::toastUndoFont->height) / 2,
 			width);
 
-		const auto progress = (state->finish - crl::now()) / float64(total);
+		const auto progress = std::clamp(
+			(state->finish - crl::now()) / float64(total),
+			0.,
+			1.);
 		const auto len = int(base::SafeRound(arc::kFullLength * progress));
 		if (len > 0) {
 			const auto from = arc::kFullLength / 4;

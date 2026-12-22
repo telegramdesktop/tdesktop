@@ -16,11 +16,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwindow.h"
 #include "ui/controls/undo_button.h"
 #include "ui/toast/toast.h"
+#include "ui/widgets/labels.h"
 #include "window/window_adaptive.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
+#include "styles/style_premium.h"
 #include "styles/style_widgets.h"
 #include "styles/style_window.h"
 
@@ -121,7 +123,7 @@ void UndoToast::show(UndoAction action, QWidget *overlay) {
 			const auto column = _parent->chatColumn();
 			if (list) {
 				present(_dialogs, nullptr);
-			} else if (column && column->isVisible()) {
+			} else if (column && !column->isHidden()) {
 				present(column, column);
 			} else {
 				present(_parent, nullptr);
@@ -149,15 +151,20 @@ void UndoToast::present(
 	const auto countdown = bool(_action.commit);
 	const auto buttonWidth = Ui::UndoButtonWidth(undo, countdown);
 	auto bottom = BottomRowHeight(parent, _action, buttonWidth);
+	auto label = object_ptr<Ui::FlatLabel>(nullptr, st::paidReactToastLabel);
+	label->setMarkedText(_action.text);
 	const auto skip = buttonWidth - st.padding.right();
+	const auto extra = std::max(
+		skip - st.padding.left() - label->naturalWidth(),
+		0);
 	auto padding = rpl::duplicate(bottom) | rpl::map([=](int row) {
 		return row
-			? QMargins(0, 0, 0, row - st.padding.bottom())
+			? QMargins(0, 0, extra, row - st.padding.bottom())
 			: QMargins(0, 0, skip, 0);
 	});
 	const auto atTop = chat && _action.atTop;
 	auto config = Ui::Toast::Config{
-		.text = _action.text,
+		.content = std::move(label),
 		.iconLottie = _action.iconLottie,
 		.iconLottieSize = st::toastLottieIconSize,
 		.padding = std::move(padding),
@@ -167,20 +174,44 @@ void UndoToast::present(
 		.infinite = true,
 	};
 	if (chat) {
-		config.addToAttachSide = rpl::merge(
-			chat->sizeValue() | rpl::to_empty,
-			_parent->floatPlayerAreaUpdates()
-		) | rpl::map([=] {
+		const auto compute = [=] {
 			const auto rect = chat->mapFromGlobal(
 				chat->floatPlayerAvailableRect());
 			const auto skip = atTop
 				? rect.y()
 				: (chat->height() - rect.y() - rect.height());
 			return std::max(skip, 0);
-		}) | rpl::distinct_until_changed();
+		};
+		const auto offset = _placement.make_state<rpl::variable<int>>(
+			compute());
+		const auto weak = QPointer<AbstractSectionWidget>(chat);
+		const auto update = crl::guard(this, [=] {
+			if (weak && generation == _generation) {
+				*offset = compute();
+			}
+		});
+		rpl::merge(
+			chat->sizeValue() | rpl::to_empty,
+			_parent->floatPlayerAreaUpdates()
+		) | rpl::on_next([=] { crl::on_main(update); }, _placement);
+		config.addToAttachSide = offset->value();
 	}
 	_toast = Ui::Toast::Show(parent, std::move(config));
 	const auto widget = _toast->widget();
+	if (parent != _parent) {
+		widget->death() | rpl::on_next([=] {
+			crl::on_main(this, [=] {
+				if (generation != _generation || !_timer.isActive()) {
+					return;
+				}
+				if (crl::now() >= _deadline || (!chat && !_action.commit)) {
+					finish(true);
+				} else {
+					present(_parent, nullptr);
+				}
+			});
+		}, _placement);
+	}
 	Ui::AddUndoButton(
 		widget,
 		undo,
