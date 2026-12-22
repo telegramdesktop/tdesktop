@@ -137,7 +137,7 @@ void PrepareProfileVideo(
 			.duration = info.duration,
 			.data = editorData,
 		},
-		std::move(applyModifications));
+		crl::guard(parent, std::move(applyModifications)));
 }
 
 void PrepareProfileMediaFromFile(

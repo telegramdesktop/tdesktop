@@ -317,16 +317,16 @@ void UserpicButton::choosePhotoLocally() {
 		}
 	}
 	const auto callback = [=](ChosenType type) {
-		return [=](QImage &&image) {
+		return crl::guard(this, [=](QImage &&image) {
 			_chosenImages.fire({ std::move(image), type });
-		};
+		});
 	};
 	const auto mediaCallback = [=](ChosenType type) {
-		return [=](Editor::ProfileMedia &&media) {
+		return crl::guard(this, [=](Editor::ProfileMedia &&media) {
 			auto chosen = ChosenImage{ std::move(media.image), type };
 			chosen.video = std::move(media.video);
 			_chosenImages.fire(std::move(chosen));
-		};
+		});
 	};
 	const auto editorData = [=](ChosenType type) {
 		const auto user = _peer ? _peer->asUser() : nullptr;
@@ -399,7 +399,7 @@ void UserpicButton::choosePhotoLocally() {
 			_controller->session().api().peerPhoto().emojiListValue(user
 				? Api::PeerPhoto::EmojiListType::Profile
 				: Api::PeerPhoto::EmojiListType::Group),
-			done,
+			crl::guard(this, done),
 			useForumShape());
 	};
 	const auto addFromClipboard = [=](ChosenType type, tr::phrase<> text) {
@@ -462,7 +462,7 @@ void UserpicButton::choosePhotoLocally() {
 						_window,
 						_peer,
 						(_shape == PeerUserpicShape::Forum),
-						crl::guard(this, callback(ChosenType::Set))));
+						callback(ChosenType::Set)));
 				}, &st::menuIconPhotoSet);
 			}
 			addFromClipboard(

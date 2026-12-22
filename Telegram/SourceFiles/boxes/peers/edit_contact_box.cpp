@@ -836,9 +836,9 @@ void Controller::showPhotoMenu(bool suggest) {
 						.cropType = Editor::EditorData::CropType::Ellipse,
 						.keepAspectRatio = true,
 					},
-					[=](QImage &&editedImage) {
+					crl::guard(_box, [=](QImage &&editedImage) {
 						processChosenPhoto(std::move(editedImage), suggest);
-					},
+					}),
 					QGuiApplication::clipboard()->image());
 			};
 			_photoMenu->addAction(
@@ -853,9 +853,9 @@ void Controller::showPhotoMenu(bool suggest) {
 		_photoMenu.get(),
 		_window->session().api().peerPhoto().emojiListValue(
 			Api::PeerPhoto::EmojiListType::Profile),
-		[=](UserpicBuilder::Result data) {
+		crl::guard(_box, [=](UserpicBuilder::Result data) {
 			processChosenPhotoWithMarkup(std::move(data), suggest);
-		},
+		}),
 		false);
 
 	_photoMenu->popup(QCursor::pos());
@@ -883,9 +883,9 @@ void Controller::choosePhotoFile(bool suggest) {
 			.cropType = Editor::EditorData::CropType::Ellipse,
 			.keepAspectRatio = true,
 		},
-		[=](QImage &&image) {
+		crl::guard(_box, [=](QImage &&image) {
 			processChosenPhoto(std::move(image), suggest);
-		});
+		}));
 }
 
 void Controller::processChosenPhoto(QImage &&image, bool suggest) {
@@ -940,7 +940,7 @@ void Controller::executeWithDelay(
 	}
 
 	if (icon && icon->valid() && icon->animating()) {
-		base::call_delayed(50, [=] {
+		base::call_delayed(50, _box, [=] {
 			executeWithDelay(callback, suggest, false);
 		});
 	} else {
