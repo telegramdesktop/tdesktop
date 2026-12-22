@@ -24,10 +24,20 @@ struct Batch {
 	bool cancelled = false;
 };
 
+[[nodiscard]] bool SameRestrictions(
+		ChatRestrictionsInfo a,
+		ChatRestrictionsInfo b) {
+	return a.flags == b.flags
+		&& (a.until == b.until
+			|| (ChannelData::IsRestrictedForever(a.until)
+				&& ChannelData::IsRestrictedForever(b.until)));
+}
+
 void ReadParticipant(
 		not_null<ChannelData*> channel,
 		not_null<PeerData*> peer,
-		Fn<void(std::optional<Api::ChatParticipant>)> done) {
+		Fn<void(std::optional<Api::ChatParticipant>)> done,
+		Fn<void()> failed = nullptr) {
 	auto request = MTPchannels_GetParticipant(
 		channel->inputChannel(),
 		peer->input());
@@ -35,7 +45,13 @@ void ReadParticipant(
 		std::move(request)
 	).done([=](const MTPchannels_ChannelParticipant &result) {
 		done(Api::ChatParticipant(result.data().vparticipant(), peer));
-	}).fail([=] { done(std::nullopt); }).send();
+	}).fail([=](const MTP::Error &error) {
+		if (!failed) {
+			done(std::nullopt);
+		} else if (!MTP::IgnoreError(error)) {
+			failed();
+		}
+	}).send();
 }
 
 void RestorePermissions(
@@ -43,13 +59,8 @@ void RestorePermissions(
 		not_null<PeerData*> peer,
 		ChatRestrictionsInfo previous,
 		ChatRestrictionsInfo applied,
-		Fn<void(bool)> changed) {
-	const auto failed = [=] {
-		if (!channel->session().windows().empty()) {
-			const auto window = channel->session().tryResolveWindow();
-			window->showToast(tr::lng_undo_restrictions_changed(tr::now));
-		}
-	};
+		Fn<void(bool)> changed,
+		Fn<void()> failed) {
 	const auto restore = [=](std::optional<Api::ChatParticipant> current) {
 		if (!current
 			|| current->id() != peer->id
@@ -59,10 +70,7 @@ void RestorePermissions(
 			return;
 		}
 		const auto rights = current->restrictions();
-		const auto sameUntil = rights.until == applied.until
-			|| (ChannelData::IsRestrictedForever(rights.until)
-				&& ChannelData::IsRestrictedForever(applied.until));
-		if (!sameUntil || rights.flags != applied.flags) {
+		if (!SameRestrictions(rights, applied)) {
 			failed();
 			return;
 		}
@@ -80,14 +88,18 @@ void RestorePermissions(
 			rights,
 			target,
 			done,
-			[=](const QString &) { failed(); });
+			[=](const MTP::Error &error) {
+				if (!MTP::IgnoreError(error)) {
+					failed();
+				}
+			});
 	};
-	ReadParticipant(channel, peer, restore);
+	ReadParticipant(channel, peer, restore, failed);
 }
 
 void OfferUndo(
 		const std::shared_ptr<Batch> &batch,
-		not_null<ChannelData*> channel,
+		not_null<PeerData*> origin,
 		bool ban,
 		Fn<void()> undo) {
 	if (batch->cancelled) {
@@ -108,17 +120,26 @@ void OfferUndo(
 				restore();
 			}
 		},
-		.chat = channel,
+		.chat = origin,
 	};
-	ShowUndoToast(&channel->session(), std::move(action));
+	ShowUndoToast(&origin->session(), std::move(action));
 }
 
 } // namespace
 
 ModerationAction MakeModerationAction(
+		not_null<PeerData*> origin,
 		std::optional<ChatRestrictions> restrictions,
 		Fn<void(bool)> changed) {
 	const auto batch = std::make_shared<Batch>();
+	const auto notified = std::make_shared<bool>(false);
+	const auto failed = [=] {
+		if (!*notified && !origin->session().windows().empty()) {
+			*notified = true;
+			const auto window = origin->session().tryResolveWindow();
+			window->showToast(tr::lng_undo_restrictions_changed(tr::now));
+		}
+	};
 	return [=](not_null<PeerData*> peer, not_null<ChannelData*> chat) {
 		const auto channel = (!restrictions && chat->isMonoforum())
 			? chat->monoforumBroadcast()
@@ -141,7 +162,7 @@ ModerationAction MakeModerationAction(
 				&& !before->isCreatorOrAdmin()
 				&& !before->isKicked()
 				&& rights.flags
-				&& (old.flags != rights.flags || old.until != rights.until);
+				&& !SameRestrictions(old, rights);
 			const auto done = [=] {
 				if (changed) {
 					changed(bool(rights.flags));
@@ -153,9 +174,10 @@ ModerationAction MakeModerationAction(
 							peer,
 							old,
 							rights,
-							changed);
+							changed,
+							failed);
 					};
-					OfferUndo(batch, channel, !restrictions, restore);
+					OfferUndo(batch, origin, !restrictions, restore);
 				}
 			};
 			if (restrictions) {

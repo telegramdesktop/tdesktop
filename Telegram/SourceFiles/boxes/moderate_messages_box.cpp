@@ -1516,6 +1516,7 @@ void CreateModerateMessagesBox(
 					? computeRestrictions()
 					: ChatRestrictions();
 				const auto apply = Window::MakeModerationAction(
+					peer,
 					kick ? std::nullopt : std::optional(restrictions));
 				const auto request = [=](
 						not_null<PeerData*> peer,

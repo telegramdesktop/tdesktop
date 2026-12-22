@@ -19,6 +19,7 @@ using ModerationAction = Fn<void(
 	not_null<ChannelData*>)>;
 
 [[nodiscard]] ModerationAction MakeModerationAction(
+	not_null<PeerData*> origin,
 	std::optional<ChatRestrictions> restrictions,
 	Fn<void(bool)> changed = nullptr);
 

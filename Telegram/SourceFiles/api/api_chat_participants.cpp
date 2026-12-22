@@ -677,7 +677,7 @@ void ChatParticipants::Restrict(
 		ChatRestrictionsInfo oldRights,
 		ChatRestrictionsInfo newRights,
 		Fn<void()> onDone,
-		Fn<void(const QString&)> onFail) {
+		Fn<void(const MTP::Error&)> onFail) {
 	channel->session().api().request(MTPchannels_EditBanned(
 		channel->inputChannel(),
 		participant->input(),
@@ -700,7 +700,7 @@ void ChatParticipants::Restrict(
 		}
 	}).fail([=](const MTP::Error &error) {
 		if (onFail) {
-			onFail(error.type());
+			onFail(error);
 		}
 	}).send();
 }

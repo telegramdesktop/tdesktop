@@ -2856,9 +2856,11 @@ void InnerWidget::suggestRestrictParticipant(
 			const auto changed = crl::guard(this, [=](bool banned) {
 				setParticipantBanned(participant, banned);
 			});
-			Window::MakeModerationAction(std::nullopt, changed)(
-				participant,
-				_channel);
+			const auto apply = Window::MakeModerationAction(
+				_channel,
+				std::nullopt,
+				changed);
+			apply(participant, _channel);
 		};
 		const auto addAction = Ui::Menu::CreateAddActionCallback(_menu);
 		addAction({
