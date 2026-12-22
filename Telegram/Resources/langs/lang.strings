@@ -5047,6 +5047,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_stickers_group_from_featured" = "Choose from trending stickers";
 "lng_stickers_nothing_found" = "No stickers found";
 "lng_stickers_remove_pack_confirm" = "Remove";
+"lng_undo_pack_removed" = "**{name}** removed";
+"lng_undo_pack_archived" = "**{name}** archived";
+"lng_undo_packs_removed#one" = "{count} pack removed";
+"lng_undo_packs_removed#other" = "{count} packs removed";
+"lng_undo_packs_archived#one" = "{count} pack archived";
+"lng_undo_packs_archived#other" = "{count} packs archived";
 "lng_stickers_archive_pack" = "Archive Stickers";
 "lng_stickers_has_been_archived" = "Sticker set has been archived.";
 "lng_emoji_group_set" = "Group emoji set";

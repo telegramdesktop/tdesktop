@@ -232,7 +232,6 @@ public:
 		Removal removal);
 	void deleteLocally(StickersType type, uint64 setId);
 	[[nodiscard]] rpl::producer<uint64> setDeleted() const;
-	void archiveLocally(uint64 setId);
 	void installLocally(uint64 setId);
 	void undoInstallLocally(uint64 setId);
 	[[nodiscard]] bool isFaved(not_null<const DocumentData*> document) const;

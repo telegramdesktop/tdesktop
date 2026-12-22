@@ -7,15 +7,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_sticker_pack_selection.h"
 
-#include "apiwrap.h"
 #include "boxes/share_box.h"
+#include "chat_helpers/sticker_pack_undo.h"
 #include "data/stickers/data_stickers.h"
 #include "data/data_session.h"
 #include "info/info_wrap_widget.h"
 #include "lang/lang_keys.h"
 #include "lang/lang_numbers_animation.h"
 #include "main/main_session.h"
-#include "mtproto/mtproto_response.h"
 #include "ui/boxes/confirm_box.h"
 #include "window/window_session_controller.h"
 
@@ -24,12 +23,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Settings {
 namespace {
 
-using Removal = Data::Stickers::Removal;
 using Flag = Data::StickersSetFlag;
 
 struct ChosenPacks {
 	Data::StickersSetsOrder ids;
-	QVector<MTPInputStickerSet> inputs;
 	QStringList links;
 	bool removable = true;
 };
@@ -62,7 +59,6 @@ ChosenPacks CollectPacks(
 		}
 		const auto set = i->second.get();
 		result.ids.push_back(id);
-		result.inputs.push_back(set->mtpInput());
 		if (!set->shortName.isEmpty()) {
 			result.links.push_back(
 				session->createInternalLinkFull(prefix + set->shortName));
@@ -119,9 +115,6 @@ auto StickerPackSelection::rowStateValue(uint64 id) const
 }
 
 void StickerPackSelection::toggle(uint64 id) {
-	if (_sending.current()) {
-		return;
-	}
 	auto selected = _selected.current();
 	if (!selected.remove(id)) {
 		selected.emplace(id);
@@ -130,18 +123,13 @@ void StickerPackSelection::toggle(uint64 id) {
 }
 
 void StickerPackSelection::clear() {
-	if (!_sending.current()) {
-		_selected = base::flat_set<uint64>();
-	}
+	_selected = base::flat_set<uint64>();
 }
 
 auto StickerPackSelection::selectedItemsValue() const
 -> rpl::producer<Info::SelectedItems> {
 	const auto session = &_controller->session();
-	return rpl::combine(
-		_selected.value(),
-		_sending.value()
-	) | rpl::map([=](const base::flat_set<uint64> &selected, bool sending) {
+	return _selected.value() | rpl::map([=](const auto &selected) {
 		const auto packs = CollectPacks(session, _type, selected);
 		auto result = Info::SelectedItems();
 		result.title = [](int count) {
@@ -155,16 +143,12 @@ auto StickerPackSelection::selectedItemsValue() const
 			.count = int(packs.ids.size()),
 			.canShare = (packs.links.size() == packs.ids.size()),
 			.canRemove = packs.removable,
-			.sending = sending,
 		};
 		return result;
 	});
 }
 
 void StickerPackSelection::selectionAction(Info::SelectionAction action) {
-	if (_sending.current()) {
-		return;
-	}
 	using Action = Info::SelectionAction;
 	switch (action) {
 	case Action::Clear: clear(); break;
@@ -193,7 +177,6 @@ void StickerPackSelection::confirmChange(bool archive) {
 	if (packs.ids.empty() || (!archive && !packs.removable)) {
 		return;
 	}
-	const auto show = _controller->uiShow();
 	auto box = Ui::MakeConfirmBox({
 		.text = (archive
 			? tr::lng_settings_archive_packs_sure
@@ -201,43 +184,15 @@ void StickerPackSelection::confirmChange(bool archive) {
 				lt_count,
 				rpl::single(float64(packs.ids.size()))),
 		.confirmed = crl::guard(_owner, [=] {
-			if (_sending.current()) {
-				return;
-			}
 			const auto packs = CollectPacks(session, type, selected);
 			if (packs.ids.empty() || (!archive && !packs.removable)) {
 				return;
 			}
-			_sending = true;
-			const auto reset = crl::guard(_owner, [=](bool done) {
-				_sending = false;
-				if (done) {
-					clear();
-				}
-			});
-			using Flag = MTPmessages_ToggleStickerSets::Flag;
-			const auto flags = archive ? Flag::f_archive : Flag::f_uninstall;
-			auto request = MTPmessages_ToggleStickerSets(
-				MTP_flags(flags),
-				MTP_vector(packs.inputs));
-			auto call = session->api().request(std::move(request));
-			call.done([=, ids = packs.ids](const MTPBool &result) {
-				const auto done = mtpIsTrue(result);
-				if (done) {
-					session->data().stickers().removeFromInstalled(
-						type,
-						ids,
-						archive ? Removal::Archive : Removal::Uninstall);
-				} else {
-					show->showToast(Lang::Hard::ServerError());
-				}
-				reset(done);
-			}).fail([=](const MTP::Error &error) {
-				reset(false);
-				if (!MTP::IgnoreError(error)) {
-					show->showToast(Lang::Hard::ServerError());
-				}
-			}).send();
+			clear();
+			ChatHelpers::RemoveStickerPacksWithUndo(
+				session,
+				packs.ids,
+				archive);
 		}),
 		.confirmText = archive
 			? tr::lng_archived_add()

@@ -695,13 +695,6 @@ rpl::producer<uint64> Stickers::setDeleted() const {
 	return _setDeleted.events();
 }
 
-void Stickers::archiveLocally(uint64 setId) {
-	const auto i = sets().find(setId);
-	if (i != sets().end()) {
-		removeFromInstalled(i->second->type(), { setId }, Removal::Archive);
-	}
-}
-
 void Stickers::installLocally(uint64 setId) {
 	auto &sets = setsRef();
 	auto it = sets.find(setId);

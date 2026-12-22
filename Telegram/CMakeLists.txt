@@ -684,6 +684,8 @@ PRIVATE
     chat_helpers/spellchecker_common.h
     chat_helpers/spellchecker_locale_ids.cpp
     chat_helpers/spellchecker_locale_ids.h
+    chat_helpers/sticker_pack_undo.cpp
+    chat_helpers/sticker_pack_undo.h
     chat_helpers/stickers_dice_pack.cpp
     chat_helpers/stickers_dice_pack.h
     chat_helpers/stickers_emoji_pack.cpp
