@@ -659,6 +659,7 @@ private:
 	rpl::producer<Webrtc::DeviceResolvedId> captureMuteDeviceId() override;
 
 	void setupMediaDevices();
+	void trackCaptureMute();
 	void setupOutgoingVideo();
 	void initConferenceE2E();
 	void setupConferenceCall();

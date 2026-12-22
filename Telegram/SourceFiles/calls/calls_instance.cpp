@@ -333,6 +333,15 @@ void Instance::startOrJoinGroupCall(
 void Instance::startOrJoinConferenceCall(StartConferenceInfo args) {
 	Expects(args.call || args.show);
 
+	const auto source = base::make_weak((args.migrating && !args.call)
+		? currentCall()
+		: nullptr);
+	if (source
+		&& _startingGroupCall
+		&& _startingGroupCallSource.get() == source.get()) {
+		return;
+	}
+
 	const auto migrationInfo = (args.migrating
 		&& args.call
 		&& _currentCallPanel)
@@ -368,6 +377,18 @@ void Instance::startOrJoinConferenceCall(StartConferenceInfo args) {
 			destroyGroupCall(was.get());
 		}
 		_startingGroupCall = std::move(call);
+		_startingGroupCallSource = source;
+		if (source) {
+			rpl::combine(
+				source->mutedValue(),
+				source->stateValue()
+			) | rpl::filter([=](bool muted, Call::State state) {
+				return (_startingGroupCall.get() == raw)
+					&& (muted || state != Call::State::Established);
+			}) | rpl::on_next([=] {
+				raw->setMuted(MuteState::Muted);
+			}, raw->lifetime());
+		}
 	}
 }
 

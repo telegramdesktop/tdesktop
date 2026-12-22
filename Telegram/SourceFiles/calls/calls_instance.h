@@ -239,6 +239,7 @@ private:
 
 	std::unique_ptr<GroupCall> _currentGroupCall;
 	std::unique_ptr<GroupCall> _startingGroupCall;
+	base::weak_ptr<Call> _startingGroupCallSource;
 	rpl::event_stream<GroupCall*> _currentGroupCallChanges;
 	std::unique_ptr<Group::Panel> _currentGroupCallPanel;
 

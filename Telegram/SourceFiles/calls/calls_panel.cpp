@@ -495,12 +495,7 @@ void Panel::addPeople() {
 		return;
 	}
 	const auto call = _call;
-	const auto creating = std::make_shared<bool>();
 	const auto create = [=](std::vector<InviteRequest> users) {
-		if (*creating) {
-			return;
-		}
-		*creating = true;
 		const auto sharingLink = users.empty();
 		Core::App().calls().startOrJoinConferenceCall({
 			.show = sessionShow(),

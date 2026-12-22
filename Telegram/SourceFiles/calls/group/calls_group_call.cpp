@@ -573,6 +573,9 @@ GroupCall::GroupCall(
 	}
 
 	setupMediaDevices();
+	if (!startInfo.migrating || _sharedCall) {
+		trackCaptureMute();
+	}
 	setupOutgoingVideo();
 	if (_sharedCall && conference()) {
 		setupConferenceCall();
@@ -1725,6 +1728,9 @@ void GroupCall::joinDone(
 		? State::Connecting
 		: State::Joined);
 	applyMeInCallLocally();
+	if (justCreated && _startConferenceInfo->migrating) {
+		trackCaptureMute();
+	}
 	maybeSendMutedUpdate(wasMuteState);
 	_systemMuteReconciled = true;
 	if (!_rtmp && !videoStream()) {
@@ -2674,7 +2680,9 @@ void GroupCall::setupMediaDevices() {
 	}) | rpl::on_next([=](const Webrtc::DeviceResolvedId &deviceId) {
 		_cameraCapture->switchToDevice(deviceId.value.toStdString(), false);
 	}, _lifetime);
+}
 
+void GroupCall::trackCaptureMute() {
 	if (!_rtmp && !videoStream()) {
 		_muted.value() | rpl::on_next([=](MuteState state) {
 			const auto devices = &Core::App().mediaDevices();
