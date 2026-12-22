@@ -63,6 +63,7 @@ struct SecretChatOpening {
 	bool existing = false;
 	bool unreadable = false;
 	bool incompatible = false;
+	bool resetAllowed = false;
 	SecretChatRecovery recovery = SecretChatRecovery::None;
 	std::optional<QByteArray> interruptedLogout;
 };
@@ -338,6 +339,7 @@ private:
 
 	bool _secretChatsIndexUnreadable = false;
 	bool _secretChatDatabaseVersionUnsupported = false;
+	bool _secretChatResetAllowed = false;
 
 	int32 _secretChatsQts = -1;
 

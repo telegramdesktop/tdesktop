@@ -255,6 +255,8 @@ SecretChatOpening Store::opening() {
 		.existing = _existing,
 		.unreadable = _secretChatsIndexUnreadable,
 		.incompatible = _secretChatDatabaseVersionUnsupported,
+		.resetAllowed = _secretChatDatabaseVersionUnsupported
+			|| _secretChatResetAllowed,
 		.recovery = _interruptedLogout
 			? SecretChatRecovery::InterruptedLogout
 			: _secretChatDatabaseVersionUnsupported
@@ -298,6 +300,7 @@ void Store::close() {
 	_previousDeletions.reset();
 	_secretChatMasterTried = false;
 	_secretChatDatabaseVersionUnsupported = false;
+	_secretChatResetAllowed = false;
 	_secretChatsIndexUnreadable = false;
 	_secretChatsMap.clear();
 	_secretChatsTombstones.clear();
@@ -389,8 +392,13 @@ bool Store::ensureSecretChatMaster() {
 		hasSecretChatDatabase());
 	if (!master->loadOrCreate(secret, &_requireKeystore)) {
 		_openingCancelled = master->cancelled();
-		if (!_openingCancelled && master->permanentFailure()) {
-			_secretChatDatabaseVersionUnsupported = true;
+		if (!_openingCancelled) {
+			if (master->permanentFailure()) {
+				_secretChatDatabaseVersionUnsupported = true;
+			}
+			if (master->resetAllowed()) {
+				_secretChatResetAllowed = true;
+			}
 		}
 		LOG(("SecretChats Error: could not open the master key."));
 		return false;
@@ -410,6 +418,7 @@ void Store::retrySecretChatMaster() {
 	_secretChatDatabase.reset();
 	_secretChatMaster.reset();
 	_secretChatDatabaseVersionUnsupported = false;
+	_secretChatResetAllowed = false;
 	_secretChatMasterTried = false;
 	if (_secretChatsIndexUnreadable) {
 		_secretChatsIndexUnreadable = !readSecretChats();

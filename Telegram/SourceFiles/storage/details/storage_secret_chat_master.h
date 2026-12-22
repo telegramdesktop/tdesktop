@@ -43,6 +43,10 @@ public:
 		return confirmsAbsent(element);
 	}
 
+	[[nodiscard]] virtual bool allowsReset(const QByteArray &element) {
+		return permanentlyUnavailable(element);
+	}
+
 	[[nodiscard]] virtual bool remove(const QByteArray &element) = 0;
 
 protected:
@@ -92,6 +96,7 @@ public:
 		bool *requireKeystore = nullptr);
 	[[nodiscard]] SecretChatMasterMode mode() const;
 	[[nodiscard]] bool permanentFailure() const;
+	[[nodiscard]] bool resetAllowed() const;
 	[[nodiscard]] bool cancelled() const {
 		return _keystore && _keystore->cancelled();
 	}
@@ -109,6 +114,7 @@ private:
 	std::unique_ptr<SecretChatKeystore> _keystore;
 	bool _requireExisting = false;
 	bool _permanentFailure = false;
+	bool _resetAllowed = false;
 	SecretChatMasterMode _mode = SecretChatMasterMode::Locked;
 	QByteArray _key;
 

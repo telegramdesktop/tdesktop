@@ -332,6 +332,10 @@ public:
 	[[nodiscard]] bool secretChatDatabaseVersionUnsupported() const {
 		return _secretChatDatabaseVersionUnsupported;
 	}
+	[[nodiscard]] bool canResetSecretChats() const {
+		return _secretChatDatabaseVersionUnsupported
+			|| _secretChatResetAllowed;
+	}
 
 	[[nodiscard]] int32 secretChatsQts() const {
 		return _secretChatsQts;
@@ -695,6 +699,7 @@ private:
 	base::flat_map<QString, FileKey> _walletEngineStoragesMap;
 	bool _secretChatsIndexUnreadable = false;
 	bool _secretChatDatabaseVersionUnsupported = false;
+	bool _secretChatResetAllowed = false;
 	SecretChatRecovery _secretChatRecovery = SecretChatRecovery::None;
 
 	int32 _secretChatsQts = -1;

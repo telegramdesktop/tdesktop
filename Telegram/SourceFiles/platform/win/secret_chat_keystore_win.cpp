@@ -101,6 +101,7 @@ public:
 
 	bool confirmsAbsent(const QByteArray &element) override;
 	bool permanentlyUnavailable(const QByteArray &element) override;
+	bool allowsReset(const QByteArray &element) override;
 
 	bool remove(const QByteArray &element) override;
 
@@ -218,6 +219,21 @@ inline bool DpapiKeystore::permanentlyUnavailable(const QByteArray &element) {
 	return (check.error == ERROR_INVALID_DATA)
 		|| (check.error == ERROR_INVALID_PARAMETER)
 		|| (check.error == DWORD(NTE_BAD_DATA))
+		|| (check.error == DWORD(NTE_BAD_KEYSET));
+}
+
+inline bool DpapiKeystore::allowsReset(const QByteArray &element) {
+	if (confirmsAbsent(element)) {
+		return true;
+	}
+	auto check = unprotect(element);
+	if (check.secret) {
+		SecretChats::WipeAndClear(*check.secret);
+	}
+	return (check.error == ERROR_INVALID_DATA)
+		|| (check.error == ERROR_INVALID_PARAMETER)
+		|| (check.error == DWORD(NTE_BAD_DATA))
+		|| (check.error == DWORD(NTE_BAD_KEY_STATE))
 		|| (check.error == DWORD(NTE_BAD_KEYSET));
 }
 

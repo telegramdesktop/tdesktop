@@ -62,6 +62,7 @@ void Account::resetSecretChatState(bool logout) {
 	_secretChatsDhVerified.clear();
 	_secretChatsQts = -1;
 	_secretChatDatabaseVersionUnsupported = false;
+	_secretChatResetAllowed = false;
 	_secretChatRecovery = SecretChatRecovery::None;
 	_secretChatsIndexUnreadable = false;
 	_secretChatTransaction = false;
@@ -108,6 +109,7 @@ Task<> Account::applySecretChatOpening(SecretChatOpening result) {
 	_secretChatInitialized = true;
 	_secretChatExisting = result.existing;
 	_secretChatDatabaseVersionUnsupported = result.incompatible;
+	_secretChatResetAllowed = result.resetAllowed;
 	_secretChatRecovery = result.recovery;
 	_secretChatsIndexUnreadable = result.unreadable;
 	_secretChatProtection = result.protection;
@@ -219,7 +221,7 @@ Task<> Account::retrySecretChatMaster(SecretChatUnlock mode) {
 }
 
 Task<bool> Account::resetIncompatibleSecretChats() {
-	if (!_secretChatDatabaseVersionUnsupported
+	if (!canResetSecretChats()
 		|| !_secretChatsIndexUnreadable) {
 		co_return false;
 	}

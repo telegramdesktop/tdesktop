@@ -81,7 +81,7 @@ void FinishRetry(
 			co_return;
 		} else if (unlocked) {
 			weak->showToast(tr::lng_secret_chats_locked_unlocked(tr::now));
-		} else if (local.secretChatDatabaseVersionUnsupported()) {
+		} else if (local.canResetSecretChats()) {
 			ShowLockedBox(weak.get());
 		} else {
 			weak->show(
@@ -132,7 +132,7 @@ void Retry(not_null<Window::SessionController*> controller) {
 
 void ShowLockedBox(not_null<Window::SessionController*> controller) {
 	const auto &local = controller->session().local();
-	const auto canReset = local.secretChatDatabaseVersionUnsupported();
+	const auto canReset = local.canResetSecretChats();
 	const auto weak = base::make_weak(controller);
 	const auto box = controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		Ui::ConfirmBox(

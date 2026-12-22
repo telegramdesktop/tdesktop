@@ -44,12 +44,12 @@ details::SecretChatDatabase *Store::secretChatDatabase() {
 }
 
 bool Store::resetIncompatibleSecretChats() {
-	if (!_secretChatDatabaseVersionUnsupported
+	if ((!_secretChatDatabaseVersionUnsupported && !_secretChatResetAllowed)
 		|| !_secretChatsIndexUnreadable) {
 		return false;
 	}
 	retrySecretChatMaster();
-	if (!_secretChatDatabaseVersionUnsupported) {
+	if (!_secretChatDatabaseVersionUnsupported && !_secretChatResetAllowed) {
 		return false;
 	}
 	_secretChatDatabase.reset();

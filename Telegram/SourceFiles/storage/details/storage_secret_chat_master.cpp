@@ -270,6 +270,10 @@ bool SecretChatMasterKey::permanentFailure() const {
 	return _permanentFailure;
 }
 
+bool SecretChatMasterKey::resetAllowed() const {
+	return _permanentFailure || _resetAllowed;
+}
+
 QByteArray SecretChatMasterKey::subkey(const QByteArray &identity) const {
 	Expects(!_key.isEmpty());
 	return Derive(_key, "tprivate scmk subkey " + identity, 64);
@@ -383,6 +387,7 @@ bool SecretChatMasterKey::loadOrCreate(
 		bool *requireKeystore) {
 	SecretChats::WipeAndClear(_key);
 	_permanentFailure = false;
+	_resetAllowed = false;
 	if (profileSecret.size() != kKeySize) {
 		return false;
 	}
@@ -472,12 +477,28 @@ bool SecretChatMasterKey::loadOrCreate(
 			}
 			return _keystore && _keystore->permanentlyUnavailable(element);
 		};
+		const auto recordResetAllowed = [&](
+				const QByteArray &record,
+				const QByteArray &element) {
+			if (RecordType(record) != kSystem || element.isEmpty()) {
+				return true;
+			}
+			return _keystore && _keystore->allowsReset(element);
+		};
 		if ((firstLoaded || recordPermanent(first, firstElement))
 			&& (first == second
 				|| (loadedElement == secondElement
 					&& osSecret.size() == kKeySize)
 				|| recordPermanent(second, secondElement))) {
 			_permanentFailure = true;
+		}
+		if (!_permanentFailure
+			&& (firstLoaded || recordResetAllowed(first, firstElement))
+			&& (first == second
+				|| (loadedElement == secondElement
+					&& osSecret.size() == kKeySize)
+				|| recordResetAllowed(second, secondElement))) {
+			_resetAllowed = true;
 		}
 		return false;
 	}
