@@ -22,7 +22,7 @@ struct ChatToDelete {
 
 void DeleteChatsWithUndo(
 	std::vector<ChatToDelete> chats,
-	Fn<void()> beforeDelete = nullptr);
+	Fn<void()> confirmed = nullptr);
 
 void DeleteThreadWithUndo(not_null<Data::Thread*> thread);
 

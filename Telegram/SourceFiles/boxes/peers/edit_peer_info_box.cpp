@@ -53,8 +53,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_premium_limits.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
+#include "dialogs/dialogs_undo.h"
 #include "history/admin_log/history_admin_log_section.h"
 #include "history/view/history_view_welcome_messages_section.h"
+#include "history/history.h"
 #include "history/history_item.h"
 #include "info/bot/earn/info_bot_earn_widget.h"
 #include "info/bot/starref/info_bot_starref_join_widget.h"
@@ -3117,30 +3119,35 @@ void Controller::deletePeer() {
 	Expects(_peer->isChat() || _peer->isChannel());
 
 	const auto peer = _peer;
-	const auto chat = peer->asChat();
 	const auto channel = peer->asChannel();
-	const auto migrated = channel ? channel->migrateFrom() : nullptr;
-
 	const auto session = &peer->session();
-
 	_navigation->parentController()->hideLayer();
-	Core::App().closeChatFromWindows(peer);
-	if (chat) {
-		session->api().deleteConversation(chat, true);
+	if (!channel) {
+		Dialogs::DeleteChatsWithUndo({ { peer, true } });
 		return;
 	}
-	if (migrated) {
-		session->api().deleteConversation(migrated, false);
+	const auto migrated = channel->migrateFrom();
+	const auto remove = [=] {
+		const auto finish = [=] {
+			session->data().history(peer)->setPendingRemoval(false);
+		};
+		if (migrated) {
+			session->api().deleteConversation(migrated, false);
+		}
+		auto request = MTPchannels_DeleteChannel(channel->inputChannel());
+		session->api().request(
+			std::move(request)
+		).done([=](const MTPUpdates &result) {
+			session->api().applyUpdates(result);
+			finish();
+		}).fail(finish).send();
+	};
+	if (channel->isForum()) {
+		Core::App().closeChatFromWindows(peer);
+		remove();
+	} else {
+		Dialogs::DeleteChatsWithUndo({ { peer, true } }, remove);
 	}
-	session->api().request(MTPchannels_DeleteChannel(
-		channel->inputChannel()
-	)).done([=](const MTPUpdates &result) {
-		session->api().applyUpdates(result);
-	//}).fail([=](const MTP::Error &error) {
-	//	if (error.type() == u"CHANNEL_TOO_LARGE"_q) {
-	//		Ui::show(Box<Ui::InformBox>(tr::lng_cant_delete_channel(tr::now)));
-	//	}
-	}).send();
 }
 
 } // namespace

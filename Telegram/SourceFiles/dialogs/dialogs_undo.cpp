@@ -10,6 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_delete_thread.h"
 #include "apiwrap.h"
 #include "core/application.h"
+#include "data/data_channel.h"
+#include "data/data_chat.h"
 #include "data/data_session.h"
 #include "history/history.h"
 #include "lang/lang_keys.h"
@@ -41,7 +43,9 @@ namespace {
 
 void DeleteChatsWithUndo(
 		std::vector<ChatToDelete> chats,
-		Fn<void()> beforeDelete) {
+		Fn<void()> confirmed) {
+	Expects(!confirmed || chats.size() == 1);
+
 	std::erase_if(chats, [](const ChatToDelete &chat) {
 		return chat.peer->owner().history(chat.peer)->pendingRemoval();
 	});
@@ -56,11 +60,19 @@ void DeleteChatsWithUndo(
 	auto action = Window::UndoAction{
 		.text = tr::marked(DeleteText(chats)),
 		.commit = [=] {
-			if (beforeDelete) {
-				beforeDelete();
-			}
 			for (const auto &[peer, revoke] : chats) {
-				session->api().deleteConversation(peer, revoke);
+				const auto channel = peer->asChannel();
+				const auto chat = peer->asChat();
+				const auto allowed = channel
+					? channel->canDelete()
+					: !chat || chat->amCreator();
+				if (revoke && !allowed) {
+					session->data().history(peer)->setPendingRemoval(false);
+				} else if (confirmed) {
+					confirmed();
+				} else {
+					session->api().deleteConversation(peer, revoke);
+				}
 			}
 		},
 		.undo = [=] {

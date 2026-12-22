@@ -1726,6 +1726,7 @@ void DeleteChatBox(
 			if (removeFromChats) {
 				RemoveChatFromFilters(peer);
 			}
+			peer->session().api().deleteConversation(peer, revoke);
 		});
 	};
 	const auto close = crl::guard(box, [=] { box->closeBox(); });
