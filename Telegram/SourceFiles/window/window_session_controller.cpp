@@ -160,6 +160,13 @@ base::options::toggle OptionExternalMediaViewer({
 			|| !item->history()->peer->allowsForwarding());
 }
 
+[[nodiscard]] not_null<SessionController*> ActivatePrimaryForList(
+		not_null<Main::Account*> account) {
+	const auto window = Core::App().ensureSeparateWindowFor(account);
+	window->hideSettingsAndLayer();
+	return window->sessionController();
+}
+
 class MainWindowShow final : public ChatHelpers::Show {
 public:
 	explicit MainWindowShow(not_null<SessionController*> controller);
@@ -2295,6 +2302,10 @@ void SessionController::activateFirstChatsFilter() {
 		return;
 	}
 	_filtersActivated = true;
+	if (_openedFolder.current() || _openedCommunity.current()) {
+		// Not the user's choice, so an open Archive or community stays.
+		return;
+	}
 	const auto id = session().data().chatsFilters().defaultId();
 	const auto main = widget()->sessionContent();
 	if (main && main->firstSection()) {
@@ -2333,13 +2344,17 @@ bool SessionController::openFolderInDifferentWindow(
 		separate->sessionController()->showByInitialId();
 		separate->activate();
 		return true;
+	} else if (isPrimary() || windowId().type == SeparateType::Archive) {
+		return false;
+	} else if (windowId().type == SeparateType::News) {
+		return true;
 	}
-	return false;
+	ActivatePrimaryForList(&session().account())->openFolder(folder);
+	return true;
 }
 
 void SessionController::openFolder(not_null<Data::Folder*> folder) {
-	if (openFolderInDifferentWindow(folder)
-		|| (windowId().type == SeparateType::News)) {
+	if (openFolderInDifferentWindow(folder)) {
 		return;
 	} else if (_openedFolder.current() != folder) {
 		resetFakeUnreadWhileOpened();
@@ -2351,6 +2366,7 @@ void SessionController::openFolder(not_null<Data::Folder*> folder) {
 		clearSectionStack(SectionShow::Way::ClearStack);
 	}
 	closeForum();
+	closeCommunity();
 	_openedFolder = folder.get();
 }
 
@@ -2374,8 +2390,11 @@ bool SessionController::openCommunityInDifferentWindow(
 		separate->sessionController()->showByInitialId();
 		separate->activate();
 		return true;
+	} else if (isPrimary() || windowId().type == SeparateType::Community) {
+		return false;
 	}
-	return false;
+	ActivatePrimaryForList(&session().account())->openCommunity(info);
+	return true;
 }
 
 void SessionController::openCommunity(not_null<Data::CommunityInfo*> info) {
