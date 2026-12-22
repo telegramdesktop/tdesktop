@@ -321,6 +321,8 @@ private:
 		mtpRequestId requestId = 0;
 	};
 	struct ProfileSet : Set {
+		[[nodiscard]] bool covers(StoryId id) const;
+
 		std::vector<StoryId> pinOrder;
 		mtpRequestId toggleRequestId = 0;
 	};

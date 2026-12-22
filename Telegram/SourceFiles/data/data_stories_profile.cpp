@@ -131,6 +131,7 @@ Fn<void(bool)> Stories::stageInProfileList(
 			return;
 		}
 		auto list = QVector<MTPint>();
+		list.reserve(ids.size());
 		for (const auto &id : ids) {
 			const auto i = _profileChanges.find(id);
 			if (i != end(_profileChanges)

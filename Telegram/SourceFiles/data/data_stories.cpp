@@ -708,14 +708,19 @@ void Stories::unregisterDependentMessage(
 	}
 }
 
+bool Stories::ProfileSet::covers(StoryId id) const {
+	return loaded
+		|| (lastId && (id >= lastId || total == int(ids.list.size())))
+		|| ranges::contains(pinOrder, id);
+}
+
 void Stories::savedStateChanged(not_null<Story*> story) {
 	const auto id = story->id();
 	const auto peer = story->peer()->id;
 	const auto inProfile = story->inProfile();
 	if (inProfile) {
 		auto &saved = _saved[peer];
-		const auto added = InsertSorted(saved.ids.list, id);
-		if (added) {
+		if (saved.covers(id) && InsertSorted(saved.ids.list, id)) {
 			if (saved.total >= 0 && id > saved.lastId) {
 				++saved.total;
 			}
@@ -1891,19 +1896,22 @@ void Stories::albumIdsLoadMore(PeerId peerId, int albumId, bool reload) {
 				}
 			}
 		}
+		set->loaded = data.vstories().v.empty();
 		if (albumId == kStoriesAlbumIdSaved) {
+			const auto &saved = _saved.at(peerId);
 			for (const auto &[id, state] : _profileChanges) {
 				if (id.peer != peerId) {
 					continue;
 				}
 				if (!state.current()) {
 					RemoveSorted(set->ids.list, id.story);
+				} else if (saved.covers(id.story)) {
+					InsertSorted(set->ids.list, id.story);
 				}
 				set->total += state.countDelta();
 			}
 		}
 		const auto count = int(set->ids.list.size());
-		set->loaded = data.vstories().v.empty();
 		set->total = set->loaded ? count : std::max(set->total, count);
 		if (albumId == kStoriesAlbumIdSaved) {
 			setPinnedToTop(peerId, std::move(pinnedToTop));
@@ -2199,17 +2207,20 @@ void Stories::applyInProfileList(
 	const auto peerId = ids.front().peer;
 	auto &saved = _saved[peerId];
 	for (const auto &id : ids) {
-		if (const auto maybeStory = lookup(id)) {
-			(*maybeStory)->setInProfile(inProfile);
-			if (inProfile) {
-				if (InsertSorted(saved.ids.list, id.story)
-					&& saved.total >= 0) {
-					++saved.total;
-				}
-			} else if (RemoveSorted(saved.ids.list, id.story)
-				&& saved.total > 0) {
-				--saved.total;
-			}
+		const auto story = lookup(id);
+		if (!story || (*story)->inProfile() == inProfile) {
+			continue;
+		}
+		(*story)->setInProfile(inProfile);
+		if (!inProfile) {
+			RemoveSorted(saved.ids.list, id.story);
+		} else if (saved.covers(id.story)) {
+			InsertSorted(saved.ids.list, id.story);
+		}
+		if (saved.total >= 0) {
+			saved.total = std::max(
+				saved.total + (inProfile ? 1 : -1),
+				int(saved.ids.list.size()));
 		}
 	}
 	refreshProfilePins(peerId);
