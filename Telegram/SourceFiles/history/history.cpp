@@ -477,6 +477,11 @@ void History::startSavingCloudDraft(
 		PeerId monoforumPeerId) {
 	const auto key = Data::DraftKey::Local(topicRootId, monoforumPeerId);
 	++_savingCloudDraftRequests[key];
+	if (const auto batch = owner().histories().collectingPaidSend(peer->id)) {
+		batch->onCancel([=] {
+			finishSavingCloudDraft(topicRootId, monoforumPeerId, 0);
+		});
+	}
 }
 
 void History::finishSavingCloudDraft(

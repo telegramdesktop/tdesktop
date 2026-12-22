@@ -1134,6 +1134,20 @@ bool Histories::isCreatingTopic(
 	return forum && forum->creating(rootId);
 }
 
+PaidSend *Histories::collectingPaidSend(PeerId peerId) const {
+	return (_collectingPaidSend && _collectingPaidSend->peerId() == peerId)
+		? _collectingPaidSend
+		: nullptr;
+}
+
+void Histories::collectPaidSend(
+		not_null<PaidSend*> batch,
+		Fn<void()> prepare) {
+	const auto was = std::exchange(_collectingPaidSend, batch.get());
+	const auto guard = gsl::finally([&] { _collectingPaidSend = was; });
+	prepare();
+}
+
 int Histories::sendPreparedMessage(
 		not_null<History*> history,
 		FullReplyTo replyTo,
@@ -1141,6 +1155,18 @@ int Histories::sendPreparedMessage(
 		Fn<PreparedMessage(not_null<History*>, FullReplyTo)> message,
 		Fn<void(const MTPUpdates&, const MTP::Response&)> done,
 		Fn<void(const MTP::Error&, const MTP::Response&)> fail) {
+	if (const auto batch = collectingPaidSend(history->peer->id)) {
+		batch->postpone([=] {
+			sendPreparedMessage(
+				history,
+				replyTo,
+				randomId,
+				message,
+				done,
+				fail);
+		});
+		return 0;
+	}
 	if (isCreatingTopic(history, replyTo.topicRootId)) {
 		const auto id = ++_requestAutoincrement;
 		const auto creatingId = FullMsgId(

@@ -7168,6 +7168,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_slowmode_seconds#other" = "{count} seconds";
 
 "lng_payment_confirm_title" = "Confirm payment";
+"lng_undo_paid_messages#one" = "Sending {count} message for {amount}";
+"lng_undo_paid_messages#other" = "Sending {count} messages for {amount}";
 "lng_payment_confirm_text#one" = "{name} charges **{count}** Star per message.";
 "lng_payment_confirm_text#other" = "{name} charges **{count}** Stars per message.";
 "lng_payment_confirm_amount#one" = "**{count}** Star";

@@ -938,6 +938,8 @@ PRIVATE
     data/data_message_reactions.cpp
     data/data_message_reactions.h
     data/data_msg_id.h
+    data/data_paid_send.cpp
+    data/data_paid_send.h
     data/data_pending_messages.cpp
     data/data_pending_messages.h
     data/data_peer.cpp
@@ -1528,6 +1530,8 @@ PRIVATE
     history/history_reply_keyboard.cpp
     history/history_streamed_drafts.cpp
     history/history_streamed_drafts.h
+    history/history_paid_send.cpp
+    history/history_paid_send.h
     history/history_top_message_hint.cpp
     history/history_top_message_hint.h
     history/history_translation.cpp

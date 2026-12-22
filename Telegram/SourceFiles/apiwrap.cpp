@@ -4595,6 +4595,21 @@ void ApiWrap::sendVoiceMessage(
 		Api::RoundVideoSource videoSource,
 		rpl::producer<HistoryTranscription> transcription,
 		const SendAction &action) {
+	const auto peerId = action.history->peer->id;
+	if (const auto batch = _session->data().histories().collectingPaidSend(
+			peerId)) {
+		batch->postpone([=] {
+			sendVoiceMessage(
+				result,
+				waveform,
+				duration,
+				video,
+				videoSource,
+				rpl::duplicate(transcription),
+				action);
+		});
+		return;
+	}
 	const auto to = FileLoadTaskOptions(action);
 	_transcribes->whenSent(std::move(transcription), action, [=](
 			HistoryTranscription transcription) {
@@ -4660,6 +4675,16 @@ void ApiWrap::sendFiles(
 		SendMediaType type,
 		std::shared_ptr<SendingAlbum> album,
 		SendAction action) {
+	const auto peerId = action.history->peer->id;
+	if (const auto batch = _session->data().histories().collectingPaidSend(
+			peerId)) {
+		const auto files = std::make_shared<Ui::PreparedList>(
+			std::move(list));
+		batch->postpone([=] {
+			sendFiles(std::move(*files), type, album, action);
+		});
+		return;
+	}
 	const auto &ephemeral = _session->ephemeralMessages();
 	if (album && !ephemeral.isEphemeralBotReply(action.replyTo.messageId)) {
 		const auto peer = action.history->peer;
@@ -4738,6 +4763,12 @@ void ApiWrap::sendFile(
 		const QByteArray &fileContent,
 		SendMediaType type,
 		const SendAction &action) {
+	const auto peerId = action.history->peer->id;
+	if (const auto batch = _session->data().histories().collectingPaidSend(
+			peerId)) {
+		batch->postpone([=] { sendFile(fileContent, type, action); });
+		return;
+	}
 	const auto to = FileLoadTaskOptions(action);
 	auto caption = TextWithTags();
 	const auto spoiler = false;
@@ -5113,6 +5144,11 @@ void ApiWrap::sendMessage(
 			callback(sent);
 		}
 	};
+
+	if (const auto batch = history->owner().histories().collectingPaidSend(
+			peer->id)) {
+		batch->onCancel([=] { report(false); });
+	}
 
 	auto action = message.action;
 	action.generateLocal = true;
