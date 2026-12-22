@@ -1961,7 +1961,9 @@ Task<bool> Chat::outboxLogClear() {
 }
 
 void Chat::rememberItem(uint64 randomId, int64 msgId) {
-	_randomIdToMsgId[randomId] = msgId;
+	if (randomId) {
+		_randomIdToMsgId[randomId] = msgId;
+	}
 }
 
 void Chat::startDestroyCountdown(HistoryRecord &record, TimeId destroyAt) {
@@ -2004,7 +2006,8 @@ Task<std::optional<bool>> Chat::hasSeenRandomId(uint64 randomId) const {
 }
 
 bool Chat::rememberRandomId(uint64 randomId) {
-	if (_seenRandomIds.contains(randomId)
+	if (!randomId
+		|| _seenRandomIds.contains(randomId)
 		|| _olderSeenRandomIds.contains(randomId)) {
 		return false;
 	}

@@ -484,7 +484,7 @@ int Chat::cacheHead(HistoryRecord record) {
 		&HistoryRecord::msgId);
 	const auto index = int(i - begin(_history));
 	if (i == end(_history) || i->msgId != record.msgId) {
-		if (!record.ttlChange && !record.screenshot) {
+		if (record.randomId && !record.ttlChange && !record.screenshot) {
 			_randomIdToMsgId[record.randomId] = record.msgId;
 		}
 		_history.insert(i, std::move(record));

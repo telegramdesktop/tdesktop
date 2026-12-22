@@ -132,13 +132,14 @@ void Retry(not_null<Window::SessionController*> controller) {
 
 void ShowLockedBox(not_null<Window::SessionController*> controller) {
 	const auto &local = controller->session().local();
+	const auto incompatible = local.secretChatDatabaseVersionUnsupported();
 	const auto canReset = local.canResetSecretChats();
 	const auto weak = base::make_weak(controller);
 	const auto box = controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		Ui::ConfirmBox(
 			box,
 			{
-				.text = canReset
+				.text = incompatible
 					? tr::lng_secret_chats_locked_version()
 					: tr::lng_secret_chats_locked_about(),
 				.confirmed = [weak](Fn<void()> close) {
