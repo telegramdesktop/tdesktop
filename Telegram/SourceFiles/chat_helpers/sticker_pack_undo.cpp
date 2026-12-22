@@ -78,22 +78,27 @@ void CommitRemoval(
 		return;
 	}
 	const auto done = [=] {
-		if (archive) {
-			for (const auto id : ids) {
-				const auto i = stickers->sets().find(id);
-				if (i != stickers->sets().end()) {
-					i->second->flags |= Flag::Installed;
-				}
+		auto removed = Data::StickersSetsOrder();
+		for (const auto id : ids) {
+			const auto i = stickers->sets().find(id);
+			if (i == stickers->sets().end()
+				|| (i->second->flags & Flag::Installed)) {
+				continue;
 			}
+			if (archive) {
+				i->second->flags |= Flag::Installed;
+			}
+			removed.push_back(id);
 		}
 		stickers->removeFromInstalled(
 			type,
-			ids,
+			removed,
 			archive ? Removal::Archive : Removal::Uninstall);
 	};
 	const auto fail = [=](const MTP::Error &error) {
 		RestorePacks(*stickers, type, packs);
-		if (const auto window = session->tryResolveWindow()) {
+		if (!session->windows().empty()) {
+			const auto window = session->tryResolveWindow();
 			MTP::ShowErrorFallback(window->uiShow(), error);
 		}
 	};

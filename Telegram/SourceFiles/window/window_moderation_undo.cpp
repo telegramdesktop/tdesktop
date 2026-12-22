@@ -45,7 +45,8 @@ void RestorePermissions(
 		ChatRestrictionsInfo applied,
 		Fn<void(bool)> changed) {
 	const auto failed = [=] {
-		if (const auto window = channel->session().tryResolveWindow()) {
+		if (!channel->session().windows().empty()) {
+			const auto window = channel->session().tryResolveWindow();
 			window->showToast(tr::lng_undo_restrictions_changed(tr::now));
 		}
 	};
