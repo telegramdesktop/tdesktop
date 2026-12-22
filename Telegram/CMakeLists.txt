@@ -713,6 +713,16 @@ PRIVATE
     core/base_integration.h
     core/changelogs.cpp
     core/changelogs.h
+    core/cli/cli_options.h
+    core/cli/cli_output.cpp
+    core/cli/cli_output.h
+    core/cli/cli_parser.cpp
+    core/cli/cli_parser.h
+    platform/linux/cli_linux.cpp
+    platform/mac/cli_mac.cpp
+    platform/posix/cli_posix.cpp
+    platform/win/cli_win.cpp
+    platform/platform_cli.h
     core/click_handler_types.cpp
     core/click_handler_types.h
     core/core_cloud_password.cpp

@@ -733,25 +733,8 @@ QString UpdateInstallLogPath(const QString &executableDirectory) {
 		u"DebugLogs/update-install.txt"_q);
 }
 
-std::optional<int> InstallUpdateIfRequested(const QStringList &arguments) {
-	auto requested = false;
-	for (auto i = 1; i < arguments.size(); ++i) {
-		if (arguments[i] == u"-installupdate"_q) {
-			requested = true;
-			break;
-		}
-	}
-	if (!requested) {
-		return std::nullopt;
-	}
+int RunUpdateInstaller(const QString &package, bool beta) {
 	base::Platform::InitDynamicLibraries();
-	if ((arguments.size() != 3 && arguments.size() != 4)
-		|| arguments[1] != u"-installupdate"_q
-		|| !QDir::isAbsolutePath(arguments[2])
-		|| arguments[2].contains(QChar(0))
-		|| (arguments.size() == 4 && arguments[3] != u"-beta"_q)) {
-		return 1;
-	}
 	auto error = QString();
 	if (!ProtectedModeSupported(error)) {
 		return 1;
@@ -760,7 +743,7 @@ std::optional<int> InstallUpdateIfRequested(const QStringList &arguments) {
 	if (!ProcessElevated()) {
 		return 1;
 	}
-	return InstallUpdate(arguments[2], arguments.size() == 4);
+	return InstallUpdate(package, beta);
 #else // !TDESKTOP_DISABLE_AUTOUPDATE
 	return 1;
 #endif // TDESKTOP_DISABLE_AUTOUPDATE

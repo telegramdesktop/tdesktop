@@ -1263,25 +1263,7 @@ bool ClearUpdateData(
 #endif // TDESKTOP_DISABLE_AUTOUPDATE
 }
 
-std::optional<int> InstallUpdateIfRequested(const QStringList &arguments) {
-	auto requested = false;
-	for (auto i = 1; i < arguments.size(); ++i) {
-		if (arguments[i] == u"-installupdate"_q) {
-			requested = true;
-			break;
-		}
-	}
-	if (!requested) {
-		return std::nullopt;
-	}
-	if ((arguments.size() != 3 && arguments.size() != 4)
-		|| arguments[1] != u"-installupdate"_q
-		|| !arguments[2].startsWith('/')
-		|| arguments[2].contains(QChar(0))
-		|| (arguments.size() == 4 && arguments[3] != u"-beta"_q)) {
-		return ReportError(u"Usage: -installupdate <absolute-package-path> "
-			u"[-beta]. No other arguments are accepted."_q);
-	}
+int RunUpdateInstaller(const QString &package, bool beta) {
 	auto error = QString();
 	if (!RootModeSupported(error)) {
 		return ReportError(error);
@@ -1290,7 +1272,7 @@ std::optional<int> InstallUpdateIfRequested(const QStringList &arguments) {
 	if (getuid() != 0 || geteuid() != 0) {
 		return ReportError(u"Update installation requires root."_q);
 	}
-	return InstallUpdate(arguments[2], arguments.size() == 4);
+	return InstallUpdate(package, beta);
 #else // !TDESKTOP_DISABLE_AUTOUPDATE
 	return ReportError(error);
 #endif // !TDESKTOP_DISABLE_AUTOUPDATE

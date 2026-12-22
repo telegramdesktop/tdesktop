@@ -1,0 +1,101 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#pragma once
+
+#include <QtCore/QStringList>
+
+#include <optional>
+#include <variant>
+
+namespace Core::Cli {
+
+inline constexpr auto kMaxArgumentLength = 8192;
+
+// Passed to the instance relaunched from its original location after an
+// App Translocation fix, so a relaunch that is still translocated stops
+// instead of trying again.
+inline constexpr auto kUntranslocatedArgument = "-untranslocated";
+
+struct StartupOptions {
+	QString workingDirectory;
+	QString dataKey;
+	std::optional<int> scale;
+	bool debug = false;
+	bool testAgent = false;
+	bool autoStart = false;
+	bool startInTray = false;
+	bool noUpdate = false;
+	bool untranslocated = false;
+};
+
+struct Show {};
+struct ShowSettings {};
+struct Quit {};
+struct Cleanup {};
+struct FixPrevious {};
+struct Open {
+	QStringList targets;
+};
+
+using Action = std::variant<
+	Show,
+	ShowSettings,
+	Quit,
+	Cleanup,
+	FixPrevious,
+	Open>;
+
+struct Launch {
+	StartupOptions options;
+	Action action;
+};
+
+struct Help {};
+struct Version {};
+struct InstallUpdate {
+	QString package;
+	bool beta = false;
+};
+struct WebviewHelper {
+	QString socket;
+};
+
+enum class Error {
+	UnknownOption,
+	MissingValue,
+	UnexpectedValue,
+	DuplicateOption,
+	InvalidKey,
+	InvalidScale,
+	InvalidTarget,
+	MixedTargets,
+	TooLong,
+	Conflict,
+	InvalidInstall,
+	InvalidHelper,
+};
+
+struct ParseError {
+	Error error = Error::UnknownOption;
+	qsizetype argument = 0;
+};
+
+using ParseResult = std::variant<
+	Launch,
+	Help,
+	Version,
+	InstallUpdate,
+	WebviewHelper,
+	ParseError>;
+
+[[nodiscard]] ParseResult ParseArguments(const QStringList &arguments);
+[[nodiscard]] QString HelpText();
+[[nodiscard]] QString ErrorText(ParseError error);
+[[nodiscard]] QString LogSummary(const Launch &launch);
+
+} // namespace Core::Cli

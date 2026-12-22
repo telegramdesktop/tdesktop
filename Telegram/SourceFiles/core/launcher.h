@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "core/cli/cli_parser.h"
 #include "core/base_integration.h"
 
 namespace Core {
@@ -27,9 +28,10 @@ public:
 		return *InstanceSetter::Instance;
 	}
 
-	virtual int exec();
+	int exec();
 
-	const QStringList &arguments() const;
+	[[nodiscard]] const Cli::Launch &launchRequest() const;
+	[[nodiscard]] const QStringList &arguments() const;
 	QString initialWorkingDir() const;
 	bool customWorkingDir() const;
 
@@ -54,12 +56,9 @@ private:
 	void prepareSettings();
 	void initQtMessageLogging();
 	void initFFmpegMessageLogging();
-	void processArguments();
 
-	QStringList readArguments(int argc, char *argv[]) const;
-	virtual std::optional<QStringList> readArgumentsHook(
-			int argc,
-			char *argv[]) const {
+	[[nodiscard]] QStringList readArguments() const;
+	virtual std::optional<QStringList> readArgumentsHook() const {
 		return std::nullopt;
 	}
 
@@ -86,6 +85,7 @@ private:
 	int _argc;
 	char **_argv;
 	QStringList _arguments;
+	Cli::Launch _launch;
 	// Never freed: background threads may still be inside a log call at exit.
 	const not_null<BaseIntegration*> _baseIntegration;
 

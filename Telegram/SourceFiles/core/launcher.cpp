@@ -7,21 +7,23 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/launcher.h"
 
+#include "base/platform/base_platform_file_utilities.h"
+#include "base/platform/base_platform_info.h"
+#include "base/concurrent_timer.h"
+#include "base/options.h"
+#include "core/cli/cli_output.h"
+#include "core/crash_reports.h"
+#include "core/sandbox.h"
+#include "core/update_checker.h"
+#include "core/version.h"
+#include "platform/platform_cli.h"
 #include "platform/platform_launcher.h"
 #include "platform/platform_specific.h"
-#include "base/options.h"
-#include "base/platform/base_platform_info.h"
-#include "base/platform/base_platform_file_utilities.h"
 #include "ui/main_queue_processor.h"
-#include "core/crash_reports.h"
-#include "core/update_checker.h"
-#include "core/sandbox.h"
-#include "core/version.h"
-#include "base/concurrent_timer.h"
 
+#include <QtCore/QLibraryInfo>
 #include <QtCore/QLoggingCategory>
 #include <QtCore/QStandardPaths>
-#include <QtCore/QLibraryInfo>
 
 extern "C" {
 #include <libavutil/log.h>
@@ -63,8 +65,6 @@ public:
 	char **values();
 
 private:
-	static constexpr auto kForwardArgumentCount = 1;
-
 	int _count = 0;
 	std::vector<QByteArray> _owned;
 	std::vector<char*> _arguments;
@@ -74,12 +74,10 @@ private:
 };
 
 FilteredCommandLineArguments::FilteredCommandLineArguments(
-	int argc,
-	char **argv) {
+		int argc,
+		char **argv) {
 	// For now just pass only the first argument, the executable path.
-	for (auto i = 0; i != kForwardArgumentCount; ++i) {
-		pushArgument(argv[i]);
-	}
+	pushArgument(argc ? argv[0] : "");
 
 #if defined Q_OS_WIN || defined Q_OS_MACOS
 	if (OptionFreeType.value() || OptionHighDpiDownscale.value()) {
@@ -92,7 +90,7 @@ FilteredCommandLineArguments::FilteredCommandLineArguments(
 	}
 #endif // Q_OS_WIN || Q_OS_MACOS
 
-	pushArgument(nullptr);
+	_arguments.push_back(nullptr);
 }
 
 int &FilteredCommandLineArguments::count() {
@@ -326,7 +324,6 @@ std::unique_ptr<Launcher> Launcher::Create(int argc, char *argv[]) {
 Launcher::Launcher(int argc, char *argv[])
 : _argc(argc)
 , _argv(argv)
-, _arguments(readArguments(_argc, _argv))
 , _baseIntegration(new BaseIntegration(_argc, _argv))
 , _initialWorkingDir(QDir::currentPath() + '/') {
 	crl::toggle_fp_exceptions(true);
@@ -384,6 +381,23 @@ void Launcher::initHighDpi() {
 }
 
 int Launcher::exec() {
+	_arguments = readArguments();
+	auto request = Cli::ParseArguments(_arguments.mid(1));
+	if (const auto error = std::get_if<Cli::ParseError>(&request)) {
+		return Cli::PrintError(*error);
+	} else if (std::holds_alternative<Cli::Help>(request)) {
+		return Cli::PrintHelp();
+	} else if (std::holds_alternative<Cli::Version>(request)) {
+		return Cli::PrintVersion();
+	}
+	const auto launch = std::get_if<Cli::Launch>(&request);
+	if (!launch) {
+		if (const auto result = Platform::RunCliCommand(request)) {
+			return *result;
+		}
+		return Cli::PrintError({ Cli::Error::UnknownOption, 1 });
+	}
+	_launch = std::move(*launch);
 	init();
 
 	if (cLaunchMode() == LaunchModeFixPrevious) {
@@ -480,19 +494,21 @@ bool Launcher::checkPortableVersionFolder() {
 	return CheckPortableVersionFolder();
 }
 
-QStringList Launcher::readArguments(int argc, char *argv[]) const {
-	Expects(argc >= 0);
-
-	if (const auto native = readArgumentsHook(argc, argv)) {
+QStringList Launcher::readArguments() const {
+	if (const auto native = readArgumentsHook()) {
 		return *native;
 	}
 
 	auto result = QStringList();
-	result.reserve(argc);
-	for (auto i = 0; i != argc; ++i) {
-		result.push_back(base::FromUtf8Safe(argv[i]));
+	result.reserve(_argc);
+	for (auto i = 0; i != _argc; ++i) {
+		result.push_back(base::FromUtf8Safe(_argv[i]));
 	}
 	return result;
+}
+
+const Cli::Launch &Launcher::launchRequest() const {
+	return _launch;
 }
 
 const QStringList &Launcher::arguments() const {
@@ -514,7 +530,36 @@ void Launcher::prepareSettings() {
 		LOG(("WARNING: Could not compute executable path, some features will be disabled."));
 	}
 
-	processArguments();
+	const auto &options = _launch.options;
+	const auto &action = _launch.action;
+	gTestAgent = options.testAgent;
+	gDebugMode = options.debug;
+	gKeyFile = options.dataKey;
+	gLaunchMode = options.autoStart ? LaunchModeAutoStart
+		: std::holds_alternative<Cli::FixPrevious>(action)
+		? LaunchModeFixPrevious
+		: std::holds_alternative<Cli::Cleanup>(action)
+		? LaunchModeCleanup
+		: LaunchModeNormal;
+	gNoStartUpdate = options.noUpdate;
+	gStartToSettings = std::holds_alternative<Cli::ShowSettings>(action);
+	gStartInTray = options.startInTray;
+	gQuit = std::holds_alternative<Cli::Quit>(action);
+	_customWorkingDir = options.workingDirectory;
+	if (!_customWorkingDir.isEmpty()) {
+		_customWorkingDir = QDir(_customWorkingDir).absolutePath() + '/';
+	}
+	if (const auto open = std::get_if<Cli::Open>(&action)) {
+		for (const auto &target : open->targets) {
+			const auto url = QUrl::fromUserInput(target, _initialWorkingDir);
+			if (url.isValid()) {
+				gStartUrls.push_back(url);
+			}
+		}
+	}
+	if (options.scale) {
+		gConfigScale = *options.scale;
+	}
 }
 
 void Launcher::initQtMessageLogging() {
@@ -587,93 +632,6 @@ QByteArray Launcher::instanceHash() const {
 		return h;
 	}();
 	return Result;
-}
-
-void Launcher::processArguments() {
-	enum class KeyFormat {
-		NoValues,
-		OneValue,
-		AllLeftValues,
-	};
-	auto parseMap = std::map<QByteArray, KeyFormat> {
-		{ "-debug"          , KeyFormat::NoValues },
-		{ "-testagent"      , KeyFormat::NoValues },
-		{ Platform::kUntranslocatedArgument, KeyFormat::NoValues },
-		{ "-key"            , KeyFormat::OneValue },
-		{ "-autostart"      , KeyFormat::NoValues },
-		{ "-fixprevious"    , KeyFormat::NoValues },
-		{ "-cleanup"        , KeyFormat::NoValues },
-		{ "-noupdate"       , KeyFormat::NoValues },
-		{ "-tosettings"     , KeyFormat::NoValues },
-		{ "-startintray"    , KeyFormat::NoValues },
-		{ "-quit"           , KeyFormat::NoValues },
-		{ "-workdir"        , KeyFormat::OneValue },
-		{ "--"              , KeyFormat::AllLeftValues },
-		{ "-scale"          , KeyFormat::OneValue },
-	};
-	auto parseResult = QMap<QByteArray, QStringList>();
-	auto parsingKey = QByteArray();
-	auto parsingFormat = KeyFormat::NoValues;
-	for (auto i = _arguments.cbegin(); i != _arguments.cend(); ++i) {
-		if (i == _arguments.cbegin()) {
-			continue;
-		}
-		const auto &argument = *i;
-		switch (parsingFormat) {
-		case KeyFormat::OneValue: {
-			parseResult[parsingKey] = QStringList(argument.mid(0, 8192));
-			parsingFormat = KeyFormat::NoValues;
-		} break;
-		case KeyFormat::AllLeftValues: {
-			parseResult[parsingKey].push_back(argument.mid(0, 8192));
-		} break;
-		case KeyFormat::NoValues: {
-			parsingKey = argument.toLatin1();
-			auto it = parseMap.find(parsingKey);
-			if (it != parseMap.end()) {
-				parsingFormat = it->second;
-				parseResult[parsingKey] = QStringList();
-				continue;
-			}
-			parseResult["--"].push_back(argument.mid(0, 8192));
-		} break;
-		}
-	}
-
-	static const auto RegExp = QRegularExpression("[^a-z0-9\\-_]");
-	gTestAgent = parseResult.contains("-testagent");
-	gDebugMode = parseResult.contains("-debug") || gTestAgent;
-	gKeyFile = parseResult
-		.value("-key", {})
-		.join(QString())
-		.toLower()
-		.replace(RegExp, {});
-	gLaunchMode = parseResult.contains("-autostart") ? LaunchModeAutoStart
-		: parseResult.contains("-fixprevious") ? LaunchModeFixPrevious
-		: parseResult.contains("-cleanup") ? LaunchModeCleanup
-		: LaunchModeNormal;
-	gNoStartUpdate = parseResult.contains("-noupdate");
-	gStartToSettings = parseResult.contains("-tosettings");
-	gStartInTray = parseResult.contains("-startintray");
-	gQuit = parseResult.contains("-quit");
-	_customWorkingDir = parseResult.value("-workdir", {}).join(QString());
-	if (!_customWorkingDir.isEmpty()) {
-		_customWorkingDir = QDir(_customWorkingDir).absolutePath() + '/';
-	}
-
-	const auto startUrls = parseResult.value("--", {});
-	gStartUrls = startUrls | ranges::views::transform([&](const QString &url) {
-		return QUrl::fromUserInput(url, _initialWorkingDir);
-	}) | ranges::views::filter(&QUrl::isValid) | ranges::to<QList<QUrl>>;
-
-	const auto scaleKey = parseResult.value("-scale", {});
-	if (scaleKey.size() > 0) {
-		using namespace style;
-		const auto value = scaleKey[0].toInt();
-		gConfigScale = ((value < kScaleMin) || (value > kScaleMax))
-			? kScaleAuto
-			: value;
-	}
 }
 
 int Launcher::executeApplication() {

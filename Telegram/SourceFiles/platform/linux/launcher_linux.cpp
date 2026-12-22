@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/crash_reports.h"
 #include "core/update_checker.h"
 #include "platform/linux/update_install_linux.h"
+#include "platform/platform_cli.h"
 #include "webview/platform/linux/webview_linux_webkitgtk.h"
 
 #include <QtCore/QDateTime>
@@ -116,25 +117,23 @@ void ReportLaunchError(const QString &error) {
 
 } // namespace
 
+std::optional<int> RunCliCommand(const Core::Cli::ParseResult &request) {
+	using Core::Cli::InstallUpdate;
+	if (const auto install = std::get_if<InstallUpdate>(&request)) {
+		return RunUpdateInstaller(install->package, install->beta);
+	}
+	if (const auto helper = std::get_if<Core::Cli::WebviewHelper>(&request)) {
+		Webview::WebKitGTK::SetSocketPath(helper->socket.toStdString());
+		return Webview::WebKitGTK::Exec();
+	}
+	return std::nullopt;
+}
+
 Launcher::Launcher(int argc, char *argv[])
 : Core::Launcher(argc, argv) {
 #ifdef __GLIBC__
 	mallopt(M_ARENA_MAX, 1);
 #endif // __GLIBC__
-}
-
-int Launcher::exec() {
-	if (const auto result = InstallUpdateIfRequested(arguments())) {
-		return *result;
-	}
-	for (auto i = arguments().begin(), e = arguments().end(); i != e; ++i) {
-		if (*i == u"-webviewhelper"_q && std::distance(i, e) > 1) {
-			Webview::WebKitGTK::SetSocketPath((i + 1)->toStdString());
-			return Webview::WebKitGTK::Exec();
-		}
-	}
-
-	return Core::Launcher::exec();
 }
 
 bool Launcher::launchUpdater(UpdaterLaunch action) {

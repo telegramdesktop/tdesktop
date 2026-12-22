@@ -226,7 +226,7 @@ using SecTranslocateCreateOriginalPathForURLFn = CFURLRef(*)(
 [[nodiscard]] bool RelaunchUntranslocated(const QString &bundle) {
 	NSDictionary *conf = @{
 		NSWorkspaceLaunchConfigurationArguments: @[
-			[NSString stringWithUTF8String:Platform::kUntranslocatedArgument]
+			[NSString stringWithUTF8String:Core::Cli::kUntranslocatedArgument]
 		],
 	};
 	NSError *error = nil;
@@ -305,8 +305,8 @@ bool CheckAppTranslocation() {
 		).arg(bundle
 		).arg(state.original));
 
-	const auto relaunched = Core::Launcher::Instance().arguments().contains(
-		QString::fromLatin1(kUntranslocatedArgument));
+	const auto relaunched = Core::Launcher::Instance().launchRequest()
+		.options.untranslocated;
 	const auto portable = !state.original.isEmpty()
 		&& QFileInfo(state.original + u"/Contents/Info.plist"_q).isFile()
 		&& QDir(QFileInfo(state.original).path()

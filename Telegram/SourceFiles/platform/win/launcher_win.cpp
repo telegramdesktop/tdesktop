@@ -7,10 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "platform/win/launcher_win.h"
 
+#include "base/platform/base_platform_file_utilities.h"
 #include "core/crash_reports.h"
 #include "core/update_checker.h"
-#include "base/platform/base_platform_file_utilities.h"
 #include "platform/win/update_install_win.h"
+#include "platform/platform_cli.h"
 
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
@@ -148,30 +149,27 @@ void InstallTestAgentCrashHandling() {
 
 } // namespace
 
+std::optional<int> RunCliCommand(const Core::Cli::ParseResult &request) {
+	using Core::Cli::InstallUpdate;
+	if (const auto install = std::get_if<InstallUpdate>(&request)) {
+		return RunUpdateInstaller(install->package, install->beta);
+	}
+	return std::nullopt;
+}
+
 Launcher::Launcher(int argc, char *argv[])
 : Core::Launcher(argc, argv) {
 }
 
-int Launcher::exec() {
-	const auto native = readArgumentsHook(0, nullptr);
-	if (const auto result = InstallUpdateIfRequested(
-			native ? *native : arguments())) {
-		return *result;
-	}
-	return Core::Launcher::exec();
-}
-
 void Launcher::initHook() {
-	if (cTestAgent()) {
+	if (launchRequest().options.testAgent) {
 		InstallTestAgentCrashHandling();
 	}
 }
 
-std::optional<QStringList> Launcher::readArgumentsHook(
-		int argc,
-		char *argv[]) const {
+std::optional<QStringList> Launcher::readArgumentsHook() const {
 	auto count = 0;
-	if (const auto list = CommandLineToArgvW(GetCommandLine(), &count)) {
+	if (const auto list = CommandLineToArgvW(GetCommandLineW(), &count)) {
 		const auto guard = gsl::finally([&] { LocalFree(list); });
 		if (count > 0) {
 			auto result = QStringList();

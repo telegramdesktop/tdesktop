@@ -15,12 +15,8 @@ class Launcher : public Core::Launcher {
 public:
 	Launcher(int argc, char *argv[]);
 
-	int exec() override;
-
 private:
-	std::optional<QStringList> readArgumentsHook(
-		int argc,
-		char *argv[]) const override;
+	std::optional<QStringList> readArgumentsHook() const override;
 
 	void initHook() override;
 
