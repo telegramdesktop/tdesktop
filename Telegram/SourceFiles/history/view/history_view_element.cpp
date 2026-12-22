@@ -1759,13 +1759,23 @@ void Element::refreshMedia(Element *replacing) {
 	if (const auto media = item->media()) {
 		if (media->canBeGrouped()) {
 			if (const auto group = history()->owner().groups().find(item)) {
-				if (group->items.front() != item) {
+				const auto filter = history()->hasPendingMessageRemoval()
+					&& !history()->pendingClear();
+				auto visible = HistoryItemsList();
+				if (filter) {
+					ranges::remove_copy_if(
+						group->items,
+						ranges::back_inserter(visible),
+						PendingRemoval);
+				}
+				const auto &items = filter ? visible : group->items;
+				if (items.empty() || items.front() != item) {
 					_media = nullptr;
 					_flags |= Flag::HiddenByGroup;
+				} else if (items.size() == 1) {
+					_media = media->createView(this, replacing);
 				} else {
-					_media = std::make_unique<GroupedMedia>(
-						this,
-						group->items);
+					_media = std::make_unique<GroupedMedia>(this, items);
 					if (!pendingResize()) {
 						history()->owner().requestViewResize(this);
 					}

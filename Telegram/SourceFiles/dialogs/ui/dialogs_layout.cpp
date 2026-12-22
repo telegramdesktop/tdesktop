@@ -1181,9 +1181,7 @@ void RowPainter::Paint(
 		: entry->chatListBadgesState();
 	entry->chatListPreloadData(); // Allow chat list message resolve.
 	const auto canonicalItem = entry->chatListMessage();
-	const auto item = cleared
-		? nullptr
-		: history
+	const auto item = history
 		? history->chatListPreviewMessage()
 		: canonicalItem;
 	const auto cloudDraft = [&]() -> const Data::Draft*{
@@ -1240,9 +1238,6 @@ void RowPainter::Paint(
 			: Flag(0))
 		| (row->topicJumpRipple() ? Flag::TopicJumpRipple : Flag(0));
 	const auto paintItemCallback = [&](int nameleft, int namewidth) {
-		if (cleared) {
-			return;
-		}
 		const auto texttop = context.st->textTop;
 		const auto availableWidth = PaintWideCounter(
 			p,

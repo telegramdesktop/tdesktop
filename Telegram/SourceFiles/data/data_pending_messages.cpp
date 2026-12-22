@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_pending_messages.h"
 
+#include "data/data_groups.h"
 #include "data/data_session.h"
 #include "history/view/history_view_element.h"
 #include "history/history.h"
@@ -32,7 +33,7 @@ PendingMessages::Batch PendingMessages::add(
 		std::move(removals));
 	_pending.push_back(batch);
 	for (const auto &entry : *batch) {
-		refresh(entry.history);
+		refresh(entry);
 	}
 	return batch;
 }
@@ -40,7 +41,7 @@ PendingMessages::Batch PendingMessages::add(
 void PendingMessages::remove(const Batch &batch) {
 	_pending.erase(ranges::find(_pending, batch));
 	for (const auto &entry : *batch) {
-		refresh(entry.history);
+		refresh(entry);
 	}
 }
 
@@ -81,7 +82,8 @@ auto PendingMessages::changes() const
 	return _changes.events();
 }
 
-void PendingMessages::refresh(not_null<History*> history) {
+void PendingMessages::refresh(const PendingMessageRemoval &removal) {
+	const auto history = removal.history;
 	auto pending = false;
 	auto cleared = false;
 	for (const auto &batch : _pending) {
@@ -96,6 +98,18 @@ void PendingMessages::refresh(not_null<History*> history) {
 	}
 	history->setPendingMessageRemoval(pending);
 	history->setPendingClear(cleared);
+	if (!removal.ids.empty()) {
+		auto &groups = history->owner().groups();
+		auto refreshed = base::flat_set<MessageGroupId>();
+		for (const auto id : removal.ids) {
+			const auto item = history->owner().message(history->peer, id);
+			if (item
+				&& groups.find(item)
+				&& refreshed.emplace(item->groupId()).second) {
+				groups.refreshMessage(item, true);
+			}
+		}
+	}
 	for (const auto &block : history->blocks) {
 		for (const auto &view : block->messages) {
 			view->setPendingResize();

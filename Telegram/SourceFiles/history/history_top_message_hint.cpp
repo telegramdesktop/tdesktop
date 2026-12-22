@@ -8,7 +8,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_top_message_hint.h"
 
 #include "data/data_channel.h"
+#include "data/data_histories.h"
 #include "data/data_session.h"
+#include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
@@ -290,8 +292,19 @@ TimeId History::topMessageHintDate() const {
 }
 
 HistoryItem *History::chatListPreviewMessage() const {
-	const auto item = _topMessageHint ? _topMessageHint->item() : nullptr;
-	return item ? item : chatListMessage();
+	if (pendingClear()) {
+		return nullptr;
+	}
+	const auto hint = _topMessageHint ? _topMessageHint->item() : nullptr;
+	const auto item = hint ? hint : chatListMessage();
+	if (!item
+		|| !hasPendingMessageRemoval()
+		|| !owner().histories().pendingMessages().hidden(item)) {
+		return item;
+	}
+	const auto view = item->mainView();
+	const auto previous = view ? view->previousDisplayedInBlocks() : nullptr;
+	return previous ? previous->data().get() : nullptr;
 }
 
 bool History::chatListPreviewMessageUnread(

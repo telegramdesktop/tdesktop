@@ -37,7 +37,7 @@ public:
 	[[nodiscard]] rpl::producer<not_null<History*>> changes() const;
 
 private:
-	void refresh(not_null<History*> history);
+	void refresh(const PendingMessageRemoval &removal);
 
 	std::vector<Batch> _pending;
 	base::flat_set<FullMsgId> _unpinned;
