@@ -6474,12 +6474,10 @@ void HistoryItem::setServiceMessageByAction(const MTPmessageAction &action) {
 			}
 		} else if (users.isEmpty()) {
 			result.links.push_back(fromLink());
-			result.text = tr::lng_action_add_user(
+			result.text = tr::lng_action_add_somebody(
 				tr::now,
 				lt_from,
 				fromLinkText(), // Link 1.
-				lt_user,
-				{ .text = u"somebody"_q },
 				tr::marked);
 		} else {
 			result.links.push_back(fromLink());
@@ -8742,12 +8740,10 @@ PreparedServiceText HistoryItem::prepareInvitedToCallText(
 			chatText,
 			tr::marked);
 	} else if (users.empty()) {
-		result.text = tr::lng_action_invite_user(
+		result.text = tr::lng_action_invite_somebody(
 			tr::now,
 			lt_from,
 			fromLinkText(), // Link 1.
-			lt_user,
-			{ .text = u"somebody"_q },
 			lt_chat,
 			chatText,
 			tr::marked);

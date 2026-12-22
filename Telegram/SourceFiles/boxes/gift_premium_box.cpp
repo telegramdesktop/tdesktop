@@ -1396,7 +1396,11 @@ void GiveawayInfoBox(
 				tr::rich));
 		} else if (info.participating) {
 			text.append("\n\n").append((many
-				? tr::lng_prizes_how_yes_joined_many
+				? (group
+					? tr::lng_prizes_how_yes_joined_many_group
+					: tr::lng_prizes_how_yes_joined_many)
+				: group
+				? tr::lng_prizes_how_yes_joined_one_group
 				: tr::lng_prizes_how_yes_joined_one)(
 					tr::now,
 					lt_channel,
@@ -1404,7 +1408,11 @@ void GiveawayInfoBox(
 					tr::rich));
 		} else {
 			text.append("\n\n").append((many
-				? tr::lng_prizes_how_participate_many
+				? (group
+					? tr::lng_prizes_how_participate_many_group
+					: tr::lng_prizes_how_participate_many)
+				: group
+				? tr::lng_prizes_how_participate_one_group
 				: tr::lng_prizes_how_participate_one)(
 					tr::now,
 					lt_channel,

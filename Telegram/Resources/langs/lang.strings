@@ -221,17 +221,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_readtime_premium_button" = "Subscribe to Telegram Premium";
 "lng_readtime_shown_toast" = "Your read times are now visible.";
 
-"lng_channels_limit_title" = "Too Many Communities";
+"lng_channels_limit_title" = "Too Many Groups and Channels";
 "lng_channels_limit1#one" = "You are a member of **{count}** group or channel.";
 "lng_channels_limit1#other" = "You are a member of **{count}** groups and channels.";
 "lng_channels_limit2#one" = "Please leave some before joining a new one — or upgrade to **Telegram Premium** to double the limit to **{count}** group or channel.";
 "lng_channels_limit2#other" = "Please leave some before joining a new one — or upgrade to **Telegram Premium** to double the limit to **{count}** groups and channels.";
 "lng_channels_limit2_final" = "Please leave some before joining a new one.";
-"lng_channels_leave_title" = "Least active communities";
+"lng_channels_leave_title" = "Least active groups and channels";
 "lng_channels_leave_status" = "{type}, inactive {time}";
-"lng_channels_leave#one" = "Leave {count} community";
-"lng_channels_leave#other" = "Leave {count} communities";
-"lng_channels_leave_done" = "You've left the selected communities.";
+"lng_channels_leave#one" = "Leave {count} chat";
+"lng_channels_leave#other" = "Leave {count} chats";
+"lng_channels_leave_done" = "You've left the selected groups and channels.";
 
 "lng_links_limit_title" = "Too Many Public Links";
 "lng_links_limit1#one" = "You have reserved **{count}** public link.";
@@ -1976,8 +1976,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_profile_set_personal_sure" = "Only you will see this photo and it will replace any photo {user} sets for themselves.";
 "lng_profile_accept_photo_sure" = "{user} suggests this photo for your Telegram profile.";
 "lng_profile_set_photo_button" = "Set Photo";
-"lng_profile_accept_video_sure" = "{user} suggests this photo for your Telegram profile.";
-"lng_profile_set_video_button" = "Set Photo";
+"lng_profile_accept_video_sure" = "{user} suggests this video for your Telegram profile.";
+"lng_profile_set_video_button" = "Set Video";
 "lng_profile_video_confirm_button" = "Set Video";
 "lng_video_quality_original" = "Original";
 "lng_profile_choose_frame" = "Choose a frame for your profile photo";
@@ -2726,6 +2726,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_duration_minutes_seconds" = "{minutes_count} {seconds_count}";
 
 "lng_action_invite_user" = "{from} invited {user} to {chat}";
+"lng_action_invite_somebody" = "{from} invited somebody to {chat}";
 "lng_action_invite_users_many" = "{from} invited {users} to {chat}";
 "lng_action_invite_user_chat" = "the video chat";
 "lng_action_invite_users_and_one" = "{accumulated}, {user}";
@@ -2737,6 +2738,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_action_group_call_finished" = "Live stream finished ({duration})";
 "lng_action_group_call_finished_group" = "{from} ended the video chat ({duration})";
 "lng_action_add_user" = "{from} added {user}";
+"lng_action_add_somebody" = "{from} added somebody";
 "lng_action_add_users_many" = "{from} added {users}";
 "lng_action_add_users_and_one" = "{accumulated}, {user}";
 "lng_action_add_users_and_last" = "{accumulated} and {user}";
@@ -2950,9 +2952,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_action_suggested_photo_me" = "You suggested this photo for {user}'s Telegram profile.";
 "lng_action_suggested_photo" = "{user} suggests this photo for your Telegram profile.";
 "lng_action_suggested_photo_button" = "View Photo";
-"lng_action_suggested_video_me" = "You suggested this photo for {user}'s Telegram profile.";
-"lng_action_suggested_video" = "{user} suggests this photo for your Telegram profile.";
-"lng_action_suggested_video_button" = "View Photo";
+"lng_action_suggested_video_me" = "You suggested this video for {user}'s Telegram profile.";
+"lng_action_suggested_video" = "{user} suggests this video for your Telegram profile.";
+"lng_action_suggested_video_button" = "View Video";
 "lng_action_suggested_birthday_me" = "You suggest {user} add a date of birth:";
 "lng_action_suggested_birthday" = "{user} suggests you add your date of birth:";
 "lng_action_attach_menu_bot_allowed" = "You allowed this bot to message you when you added it to your attachment menu.";
@@ -3495,8 +3497,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_premium_summary_subtitle_gift_days#other" = "{user} has gifted you a {count}-days subscription to Telegram Premium.";
 "lng_premium_summary_subtitle_gift_me#one" = "You gifted {user} a {count}-month subscription to Telegram Premium.";
 "lng_premium_summary_subtitle_gift_me#other" = "You gifted {user} a {count}-months subscription to Telegram Premium.";
-"lng_premium_summary_subtitle_gift_days_me#one" = "You gifted {user} a {count}-month subscription to Telegram Premium.";
-"lng_premium_summary_subtitle_gift_days_me#other" = "You gifted {user} a {count}-months subscription to Telegram Premium.";
+"lng_premium_summary_subtitle_gift_days_me#one" = "You gifted {user} a {count}-day subscription to Telegram Premium.";
+"lng_premium_summary_subtitle_gift_days_me#other" = "You gifted {user} a {count}-day subscription to Telegram Premium.";
 "lng_premium_summary_subtitle_wallpapers" = "Wallpapers for Both Sides";
 "lng_premium_summary_about_wallpapers" = "Set custom wallpapers for you and your chat partner.";
 "lng_premium_summary_subtitle_stories" = "Stories";
@@ -4299,14 +4301,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_prizes_winners_new_of_many#one" = "{count} random user that joined {channel} and other listed groups and channels after {start_date}";
 "lng_prizes_winners_new_of_many#other" = "{count} random users that joined {channel} and other listed groups and channels after {start_date}";
 "lng_prizes_how_participate_one" = "To take part in this giveaway please join the channel {channel} before {date}.";
-"lng_prizes_how_participate_many" = "To take part in this giveaway please join channel {channel} and other listed groups and channels before {date}.";
+"lng_prizes_how_participate_one_group" = "To take part in this giveaway please join the group {channel} before {date}.";
+"lng_prizes_how_participate_many" = "To take part in this giveaway please join the channel {channel} and other listed groups and channels before {date}.";
+"lng_prizes_how_participate_many_group" = "To take part in this giveaway please join the group {channel} and other listed groups and channels before {date}.";
 "lng_prizes_how_no_admin" = "You are not eligible to participate in this giveaway because you are an admin of a participating channel ({channel}).";
 "lng_prizes_how_no_admin_group" = "You are not eligible to participate in this giveaway, because you are an admin of participating group ({channel}).";
 "lng_prizes_how_no_joined" = "You are not eligible to participate in this giveaway because you joined this channel on {date}, which is before the giveaway started.";
 "lng_prizes_how_no_joined_group" = "You are not eligible to participate in this giveaway, because you joined this group on {date}, which is before the contest started.";
 "lng_prizes_how_no_country" = "You are not eligible to participate in this giveaway because your country is not included in the terms of the giveaway.";
 "lng_prizes_how_yes_joined_one" = "You are participating in this giveaway because you joined the channel {channel}.";
+"lng_prizes_how_yes_joined_one_group" = "You are participating in this giveaway because you joined the group {channel}.";
 "lng_prizes_how_yes_joined_many" = "You are participating in this giveaway because you joined the channel {channel} (and other listed groups and channels).";
+"lng_prizes_how_yes_joined_many_group" = "You are participating in this giveaway because you joined the group {channel} (and other listed groups and channels).";
 "lng_prizes_you_won" = "You won a prize in this giveaway {cup}";
 "lng_prizes_you_won_credits" = "You won {amount} in this giveaway {cup}";
 "lng_prizes_you_won_credits_amount#one" = "{count} Star";
@@ -4964,8 +4970,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_auction_bar_active" = "Active Auction";
 "lng_auction_bar_active_many#one" = "{count} Active Auction";
 "lng_auction_bar_active_many#other" = "{count} Active Auctions";
-"lng_auction_bar_winning#one" = "You're winning ({count}st place).";
-"lng_auction_bar_winning#other" = "You're winning ({count}th place).";
+"lng_auction_bar_winning#one" = "You're winning (place #{count}).";
+"lng_auction_bar_winning#other" = "You're winning (place #{count}).";
 "lng_auction_bar_outbid" = "You've been outbid.";
 "lng_auction_bar_winning_all" = "You're winning in all of them.";
 "lng_auction_bar_outbid_some#one" = "You've been outbid in {count} of them.";
@@ -5893,9 +5899,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_context_seen_listened#one" = "{count} Listened";
 "lng_context_seen_listened#other" = "{count} Listened";
 "lng_context_seen_listened_none" = "Nobody Listened";
-"lng_context_seen_watched#one" = "{count} Listened";
-"lng_context_seen_watched#other" = "{count} Listened";
-"lng_context_seen_watched_none" = "Nobody Listened";
+"lng_context_seen_watched#one" = "{count} Watched";
+"lng_context_seen_watched#other" = "{count} Watched";
+"lng_context_seen_watched_none" = "Nobody Watched";
 "lng_context_seen_reacted#one" = "{count} Reacted";
 "lng_context_seen_reacted#other" = "{count} Reacted";
 "lng_context_seen_reactions_count#one" = "{count} Reaction";
@@ -8992,13 +8998,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_limit_download_subscribe" = "Subscribe to {link} to increase download speed {increase}.";
 "lng_limit_download_increase_times#one" = "**{count}** time";
 "lng_limit_download_increase_times#other" = "**{count}** times";
-"lng_limit_download_increase_speed" = "by **{percent}**";
+"lng_limit_download_increase_speed" = "by **{percent}%**";
 "lng_limit_download_subscribe_link" = "Telegram Premium";
 "lng_limit_upload_title" = "Upload speed limited";
 "lng_limit_upload_subscribe" = "Subscribe to {link} to increase upload speed {increase}.";
 "lng_limit_upload_increase_times#one" = "**{count}** time";
 "lng_limit_upload_increase_times#other" = "**{count}** times";
-"lng_limit_upload_increase_speed" = "by **{percent}**";
+"lng_limit_upload_increase_speed" = "by **{percent}%**";
 "lng_limit_upload_subscribe_link" = "Telegram Premium";
 
 "lng_recent_frequent" = "Frequent contacts";
@@ -9010,7 +9016,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_recent_remove" = "Remove from Recent";
 "lng_recent_clear_all" = "Clear all";
 "lng_recent_hide_top" = "Remove all & Disable";
-"lng_recent_hide_sure" = "Are you sure you want to clear and disable frequent contacts list?\n\nYou can always turn this feature back on in Settings > Privacy > Suggest Frequent Contacts.";
+"lng_recent_hide_sure" = "Are you sure you want to clear and disable frequent contacts list?\n\nYou can always turn this feature back on in Settings > Privacy and Security > Suggest frequent contacts.";
 "lng_recent_none" = "Recent search results\nwill appear here.";
 "lng_recent_chats" = "Chats";
 "lng_recent_channels" = "Channels";
