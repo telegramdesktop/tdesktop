@@ -108,6 +108,14 @@ void UndoToast::show(UndoAction action, QWidget *overlay) {
 		: nullptr;
 	if (source) {
 		present(source.data(), nullptr);
+		if (source == controller->widget()->bodyWidget()) {
+			controller->widget()->ui_layerShownValue(
+			) | rpl::on_next([=](bool shown) {
+				if (shown) {
+					raise();
+				}
+			}, _placement);
+		}
 	} else if (chat) {
 		present(chat, chat);
 	} else if (!_dialogs) {
