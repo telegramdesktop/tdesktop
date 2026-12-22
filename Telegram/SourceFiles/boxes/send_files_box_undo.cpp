@@ -27,8 +27,9 @@ void RemovedFile::take(
 		}
 		_previousId = last.id;
 		_caption = base::take(last.caption);
-		_promoted = field->getTextWithTags().empty() && !last.isSticker();
-		if (_promoted) {
+		if (!last.isSticker()
+			&& (field->isHidden() || field->getTextWithTags().empty())) {
+			_previousField = field->getTextWithTags();
 			field->setTextWithTags(_caption);
 		}
 	}
@@ -46,9 +47,9 @@ void RemovedFile::restore(
 			&Ui::PreparedFile::id);
 		if (i != end(files) && i->caption.empty()) {
 			i->caption = _caption;
-			if (_promoted && field->getTextWithTags() == _caption) {
-				field->setTextWithTags({});
-			}
+		}
+		if (_previousField && field->getTextWithTags() == _caption) {
+			field->setTextWithTags(*_previousField);
 		}
 	}
 	files.insert(begin(files) + index, std::move(_files.files.front()));

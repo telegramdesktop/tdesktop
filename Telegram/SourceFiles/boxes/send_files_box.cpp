@@ -1083,16 +1083,20 @@ void SendFilesBox::removeFileWithUndo(int index) {
 		removed->take(_list, index, _caption.data());
 	});
 	const auto restore = crl::guard(this, [=] {
-		if (_confirmed || _stashed || _whenReadySend || !isVisible()) {
+		if (_confirmed || _stashed || _whenReadySend || isHidden()) {
 			return;
 		}
 		const auto &added = removed->files();
 		if (!checkWith(added, _sendWay.current())) {
 			return;
-		} else if ((_limits & SendFilesAllow::OnlyOne)
-			&& !_list.canBeSentInSlowmodeWith(added)) {
-			showToast(tr::lng_slowmode_no_many(tr::now));
-			return;
+		} else if (_limits & SendFilesAllow::OnlyOne) {
+			auto queued = base::take(_list.filesToProcess);
+			const auto allowed = _list.canBeSentInSlowmodeWith(added);
+			_list.filesToProcess = std::move(queued);
+			if (!allowed) {
+				showToast(tr::lng_slowmode_no_many(tr::now));
+				return;
+			}
 		}
 		const auto at = std::min(index, int(_list.files.size()));
 		refreshAllAfterChanges(at, [&] {

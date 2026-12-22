@@ -34,7 +34,7 @@ private:
 	Ui::PreparedList _files;
 	int64 _previousId = 0;
 	TextWithTags _caption;
-	bool _promoted = false;
+	std::optional<TextWithTags> _previousField;
 
 };
 
