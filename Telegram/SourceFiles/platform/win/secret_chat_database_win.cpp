@@ -89,13 +89,25 @@ int OpenNoFollow(
 	if (vfs->szOsFile < int(sizeof(OpenedFile))) {
 		return SQLITE_CANTOPEN;
 	}
+	const auto probeName = tdesktop_sqlite3_create_filename(
+		"NUL",
+		"",
+		"",
+		0,
+		nullptr);
+	if (!probeName) {
+		return SQLITE_NOMEM;
+	}
+	const auto freeProbeName = gsl::finally([&] {
+		tdesktop_sqlite3_free_filename(probeName);
+	});
 	auto probeOut = 0;
 	auto probe = std::vector<char>(std::size_t(vfs->szOsFile), 0);
 	const auto probeFile = reinterpret_cast<tdesktop_sqlite3_file*>(
 		probe.data());
 	if (platform->xOpen(
 			platform,
-			"NUL",
+			probeName,
 			probeFile,
 			SQLITE_OPEN_READONLY | SQLITE_OPEN_MAIN_DB,
 			&probeOut) != SQLITE_OK
