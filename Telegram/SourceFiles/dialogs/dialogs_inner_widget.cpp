@@ -669,6 +669,8 @@ InnerWidget::InnerWidget(
 		const auto entry = update.entry;
 		if (update.flags & Data::EntryUpdate::Flag::Visibility) {
 			if (_state == WidgetState::Filtered) {
+				setFilteredPressed(-1, false, false);
+				_filteredSelected = -1;
 				refreshFilterResults();
 			}
 			if (communityModeShown()) {
@@ -5051,10 +5053,13 @@ void InnerWidget::appendToFiltered(Key key) {
 	auto row = std::make_unique<Row>(key, 0, 0);
 	row->recountHeight(_narrowRatio, _filterId);
 	const auto &[i, ok] = _filterResultsGlobal.emplace(key, std::move(row));
+	trackResultsHistory(key.owningHistory());
+	if (key.entry()->pendingRemoval()) {
+		return;
+	}
 	const auto height = filteredHeight();
 	_filterResults.emplace_back(i->second.get());
 	_filterResults.back().top = height;
-	trackResultsHistory(key.owningHistory());
 }
 
 InnerWidget::~InnerWidget() {
