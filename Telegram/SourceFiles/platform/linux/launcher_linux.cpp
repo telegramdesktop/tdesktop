@@ -176,32 +176,17 @@ bool Launcher::launchUpdater(UpdaterLaunch action) {
 		argumentsList.push_back(cExeDir().toStdString() + "Updater");
 	}
 
-	if (Logs::DebugEnabled()) {
-		argumentsList.push_back("-debug");
-	}
-
 	if (justRelaunch) {
-		if (cLaunchMode() == LaunchModeAutoStart) {
-			argumentsList.push_back("-autostart");
-		}
-		if (cStartInTray()) {
-			argumentsList.push_back("-startintray");
-		}
-		if (cDataFile() != u"data"_q) {
-			argumentsList.push_back("-key");
-			argumentsList.push_back(cDataFile().toStdString());
-		}
-		if (!_updating || _updateFailed) {
-			argumentsList.push_back("-noupdate");
-		}
-		if (!_updating) {
-			argumentsList.push_back("-tosettings");
-		}
-		if (customWorkingDir()) {
-			argumentsList.push_back("-workdir");
-			argumentsList.push_back(cWorkingDir().toStdString());
+		const auto args = restartArguments(
+			Core::Cli::RestartTarget::Application,
+			!_updating || _updateFailed);
+		for (const auto &argument : args) {
+			argumentsList.push_back(argument.toStdString());
 		}
 	} else {
+		if (Logs::DebugEnabled()) {
+			argumentsList.push_back("-debug");
+		}
 		// Don't relaunch Telegram.
 		argumentsList.push_back("-justupdate");
 

@@ -461,6 +461,19 @@ int Launcher::exec() {
 	return result;
 }
 
+QStringList Launcher::restartArguments(
+		Cli::RestartTarget target,
+		bool noUpdate) const {
+	const auto restart = Cli::Restart{
+		.target = target,
+		.workingDirectory = customWorkingDir() ? cWorkingDir() : QString(),
+		.debug = Logs::DebugEnabled(),
+		.noUpdate = noUpdate,
+		.settings = cRestartingToSettings(),
+	};
+	return Cli::RestartArguments(_launch.options, restart);
+}
+
 bool Launcher::validateCustomWorkingDir() {
 	if (customWorkingDir()) {
 		if (_customWorkingDir == cWorkingDir()) {

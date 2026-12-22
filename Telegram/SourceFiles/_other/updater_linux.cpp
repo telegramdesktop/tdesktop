@@ -429,10 +429,7 @@ int main(int argc, char *argv[]) {
 	}
 	openLog();
 
-	writeLog("Updater started, new argments formatting..");
-	for (int i = 0; i < argc; ++i) {
-		writeLog("Argument: '%s'", argv[i]);
-	}
+	writeLog("Updater started.");
 	if (needupdate) writeLog("Need to update!");
 	if (autostart) writeLog("From autostart!");
 	if (writeprotected) writeLog("Write Protected folder!");
@@ -517,7 +514,9 @@ int main(int argc, char *argv[]) {
 		if (debug) push("-debug");
 		if (startintray) push("-startintray");
 		if (tosettings) push("-tosettings");
-		if (key) {
+		if (key && *key == '-') {
+			push(string("-key=") + key);
+		} else if (key) {
 			push("-key");
 			push(key);
 		}

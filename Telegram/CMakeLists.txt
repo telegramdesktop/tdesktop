@@ -713,11 +713,15 @@ PRIVATE
     core/base_integration.h
     core/changelogs.cpp
     core/changelogs.h
+    core/cli/cli_activation.cpp
+    core/cli/cli_activation.h
     core/cli/cli_options.h
     core/cli/cli_output.cpp
     core/cli/cli_output.h
     core/cli/cli_parser.cpp
     core/cli/cli_parser.h
+    core/cli/cli_restart.cpp
+    core/cli/cli_restart.h
     platform/linux/cli_linux.cpp
     platform/mac/cli_mac.cpp
     platform/posix/cli_posix.cpp
@@ -2135,6 +2139,7 @@ PRIVATE
     platform/posix/widget_reaping_posix.h
     platform/posix/widget_stderr_posix.cpp
     platform/posix/widget_stderr_posix.h
+    platform/win/command_line_win.h
     platform/win/file_utilities_win.cpp
     platform/win/file_utilities_win.h
     platform/win/launcher_win.cpp
@@ -3464,7 +3469,7 @@ if (NOT DESKTOP_APP_DISABLE_AUTOUPDATE AND NOT build_macstore AND NOT build_wins
             base/platform/win/base_windows_safe_library.cpp
             base/platform/win/base_windows_safe_library.h
         )
-        target_include_directories(Updater PRIVATE ${lib_base_loc})
+        target_include_directories(Updater PRIVATE ${lib_base_loc} ${src_loc})
         if (MSVC)
             target_link_libraries(Updater
             PRIVATE

@@ -5,12 +5,12 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
-#include "platform/platform_widget_helper.h"
-
 #include "base/random.h"
+#include "platform/win/command_line_win.h"
 #include "platform/win/widget_channel_win.h"
 #include "platform/win/widget_helper_image_win.h"
 #include "platform/win/widget_sandbox_win.h"
+#include "platform/platform_widget_helper.h"
 
 #include <aclapi.h>
 #include <bcrypt.h>
@@ -230,28 +230,6 @@ void DesktopCloser::operator()(HDESK desktop) const {
 	return { .value = std::move(result) };
 }
 
-[[nodiscard]] std::wstring QuotedArgument(const QString &argument) {
-	const auto value = argument.toStdWString();
-	if (!value.empty()
-		&& value.find_first_of(L" \t\n\v\"") == std::wstring::npos) {
-		return value;
-	}
-	auto result = std::wstring(1, L'"');
-	auto slashes = std::size_t();
-	for (const auto ch : value) {
-		if (ch == L'\\') {
-			++slashes;
-			continue;
-		}
-		result.append((ch == L'"') ? (slashes * 2 + 1) : slashes, L'\\');
-		slashes = 0;
-		result.push_back(ch);
-	}
-	result.append(slashes * 2, L'\\');
-	result.push_back(L'"');
-	return result;
-}
-
 [[nodiscard]] Inheritable InheritableCopy(HANDLE source) {
 	auto copy = HANDLE();
 	if (!DuplicateHandle(
@@ -409,7 +387,7 @@ void DesktopCloser::operator()(HDESK desktop) const {
 	auto commandLine = L"\"" + spawn.path + L"\" "
 		+ std::to_wstring(reinterpret_cast<uintptr_t>(pipe.handle.get()));
 	for (const auto &argument : spawn.arguments) {
-		commandLine += L' ' + QuotedArgument(argument);
+		commandLine += L' ' + QuotedArgument(argument.toStdWString());
 	}
 	auto information = PROCESS_INFORMATION();
 	if (!CreateProcessAsUserW(

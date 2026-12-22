@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "core/cli/cli_parser.h"
+#include "core/cli/cli_restart.h"
 #include "core/base_integration.h"
 
 namespace Core {
@@ -51,6 +52,10 @@ protected:
 		PerformUpdate,
 		JustRelaunch,
 	};
+
+	[[nodiscard]] QStringList restartArguments(
+		Cli::RestartTarget target,
+		bool noUpdate) const;
 
 private:
 	void prepareSettings();
