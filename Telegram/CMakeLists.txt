@@ -932,6 +932,8 @@ PRIVATE
     data/data_message_reactions.cpp
     data/data_message_reactions.h
     data/data_msg_id.h
+    data/data_pending_messages.cpp
+    data/data_pending_messages.h
     data/data_peer.cpp
     data/data_peer.h
     data/data_peer_bot_command.cpp
@@ -1096,6 +1098,8 @@ PRIVATE
     dialogs/suggestions/suggestion_premium_offer.cpp
     dialogs/suggestions/suggestion_unreviewed_auth.cpp
     dialogs/suggestions/suggestion_userpic_setup.cpp
+    dialogs/dialogs_undo.cpp
+    dialogs/dialogs_undo.h
     dialogs/dialogs_widget.cpp
     dialogs/dialogs_widget.h
     editor/audio_track_timeline.cpp
@@ -1516,6 +1520,8 @@ PRIVATE
     history/history_top_message_hint.h
     history/history_translation.cpp
     history/history_translation.h
+    history/history_undo.cpp
+    history/history_undo.h
     history/history_unread_things.cpp
     history/history_unread_things.h
     history/history_view_highlight_manager.cpp
@@ -3006,6 +3012,8 @@ PRIVATE
     window/window_text_drop.cpp
     window/window_text_drop.h
     window/window_top_bar_wrap.h
+    window/window_undo_toast.cpp
+    window/window_undo_toast.h
     window/window_unlock_passcode_box.cpp
     window/window_unlock_passcode_box.h
     window/themes/window_theme.cpp

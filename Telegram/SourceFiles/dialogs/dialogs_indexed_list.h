@@ -24,6 +24,7 @@ public:
 	IndexedList(SortMode sortMode, FilterId filterId = 0);
 
 	RowsByLetter addToEnd(Key key);
+	void setHidden(not_null<Row*> row, bool hidden);
 	Row *addByName(Key key);
 	void adjustByDate(const RowsByLetter &links);
 	void moveToTop(Key key);
@@ -67,7 +68,10 @@ public:
 	[[nodiscard]] bool contains(Key key) const {
 		return all().contains(key);
 	}
-	[[nodiscard]] Row *getRow(Key key) const { return all().getRow(key); }
+	[[nodiscard]] Row *getRow(Key key) const {
+		const auto row = all().getRow(key);
+		return (row && row->index() >= 0) ? row : nullptr;
+	}
 	[[nodiscard]] Row *rowAtY(int y) const { return all().rowAtY(y); }
 
 	using iterator = List::iterator;

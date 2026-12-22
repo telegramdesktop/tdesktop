@@ -37,7 +37,7 @@ MainList::MainList(
 }
 
 bool MainList::empty() const {
-	return _all.empty();
+	return !_all.all().fullSize();
 }
 
 bool MainList::loaded() const {
@@ -108,7 +108,9 @@ void MainList::removeEntry(Key key) {
 }
 
 void MainList::recomputeFullListSize() {
-	_fullListSize = std::max(_all.size(), loaded() ? 0 : _cloudListSize);
+	_fullListSize = std::max(
+		_all.all().fullSize(),
+		loaded() ? 0 : _cloudListSize);
 }
 
 void MainList::unreadStateChanged(

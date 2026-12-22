@@ -1817,6 +1817,7 @@ void Session::deleteConversationLocally(not_null<PeerData*> peer) {
 		history->clear(peer->isChannel()
 			? History::ClearType::Unload
 			: History::ClearType::DeleteChat);
+		history->setPendingRemoval(false);
 	} else {
 		markLeft();
 	}

@@ -23,7 +23,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "dialogs/dialogs_indexed_list.h"
 #include "dialogs/dialogs_inner_widget.h"
+#include "dialogs/dialogs_undo.h"
 #include "history/history.h"
+#include "history/history_undo.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "menu/menu_mark_as_read.h"
@@ -767,18 +769,24 @@ void Selection::confirm(Operation operation) {
 			return;
 		}
 		clear();
-		for (const auto history : selected) {
-			const auto peer = history->peer;
-			auto &api = peer->session().api();
-			if (operation == Operation::Clear) {
-				api.clearHistory(peer, false);
-			} else if (operation == Operation::Block) {
-				api.blockedPeers().block(peer);
-			} else {
-				Core::App().closeChatFromWindows(peer);
-				api.deleteConversation(
+		if (operation == Operation::Delete) {
+			auto chats = std::vector<ChatToDelete>();
+			chats.reserve(selected.size());
+			for (const auto history : selected) {
+				const auto peer = history->peer;
+				chats.push_back({
 					peer,
-					revoke && peer->canRevokeFullHistory());
+					revoke && peer->canRevokeFullHistory(),
+				});
+			}
+			DeleteChatsWithUndo(std::move(chats));
+		} else if (operation == Operation::Clear) {
+			HistoryView::ClearWithUndo(
+				{ begin(selected), end(selected) },
+				false);
+		} else {
+			for (const auto history : selected) {
+				history->session().api().blockedPeers().block(history->peer);
 			}
 		}
 	});

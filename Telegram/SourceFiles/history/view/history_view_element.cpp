@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_channel.h"
 #include "data/data_forum.h"
 #include "data/data_forum_topic.h"
+#include "data/data_histories.h"
 #include "data/data_message_reactions.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
@@ -1660,7 +1661,8 @@ bool Element::isHiddenByGroup() const {
 }
 
 bool Element::isHidden() const {
-	return isHiddenByGroup();
+	return isHiddenByGroup()
+		|| history()->owner().histories().pendingMessages().hidden(data());
 }
 
 void Element::overrideMedia(std::unique_ptr<Media> media) {
@@ -2735,6 +2737,10 @@ QSize Element::countOptimalSize() {
 }
 
 QSize Element::countCurrentSize(int newWidth) {
+	if (history()->owner().histories().pendingMessages().hidden(data())) {
+		_flags &= ~Flag::NeedsResize;
+		return QSize(newWidth, 0);
+	}
 	if (_flags & Flag::NeedsResize) {
 		initDimensions();
 	}

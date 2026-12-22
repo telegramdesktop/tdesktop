@@ -5690,6 +5690,22 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_dialogs_clear_sure#one" = "Clear the history of {count} selected chat for yourself? This cannot be undone.";
 "lng_dialogs_clear_sure#other" = "Clear the history of {count} selected chats for yourself? This cannot be undone.";
 "lng_dialogs_delete_for_all" = "Delete for everyone where possible";
+"lng_undo_action" = "Undo";
+"lng_undo_chat_deleted" = "Chat deleted";
+"lng_undo_group_deleted" = "Group deleted";
+"lng_undo_channel_deleted" = "Channel deleted";
+"lng_undo_group_left" = "You left the group";
+"lng_undo_channel_left" = "You left the channel";
+"lng_undo_chats_deleted#one" = "{count} chat deleted";
+"lng_undo_chats_deleted#other" = "{count} chats deleted";
+"lng_undo_history_cleared" = "History cleared";
+"lng_undo_histories_cleared#one" = "History cleared in {count} chat";
+"lng_undo_histories_cleared#other" = "History cleared in {count} chats";
+"lng_undo_messages_deleted#one" = "{count} message deleted";
+"lng_undo_messages_deleted#other" = "{count} messages deleted";
+"lng_undo_dates_deleted#one" = "Messages from {count} day deleted";
+"lng_undo_dates_deleted#other" = "Messages from {count} days deleted";
+
 "lng_dialogs_delete_sure#one" = "Delete {count} selected chat? This cannot be undone.";
 "lng_dialogs_delete_sure#other" = "Delete {count} selected chats? This cannot be undone.";
 "lng_dialogs_delete_leave_sure#one" = "Leave and delete {count} selected chat? This cannot be undone.";

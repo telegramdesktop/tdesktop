@@ -1,0 +1,42 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#pragma once
+
+class History;
+class HistoryItem;
+
+namespace Data {
+
+struct PendingMessageRemoval {
+	not_null<History*> history;
+	base::flat_set<MsgId> ids;
+	TimeId from = 0;
+	TimeId till = 0;
+
+	[[nodiscard]] bool full() const;
+	[[nodiscard]] bool contains(not_null<const HistoryItem*> item) const;
+};
+
+class PendingMessages final {
+public:
+	using Batch = std::shared_ptr<const std::vector<PendingMessageRemoval>>;
+
+	[[nodiscard]] Batch add(std::vector<PendingMessageRemoval> removals);
+	void remove(const Batch &batch);
+	[[nodiscard]] bool hidden(not_null<const HistoryItem*> item) const;
+	[[nodiscard]] rpl::producer<not_null<History*>> changes() const;
+
+private:
+	void refresh(not_null<History*> history);
+
+	std::vector<Batch> _pending;
+	rpl::event_stream<not_null<History*>> _changes;
+
+};
+
+} // namespace Data

@@ -86,6 +86,7 @@ struct SectionShow;
 enum class Column;
 enum class SlideDirection;
 class HistoryHider;
+class UndoToast;
 struct SeparateId;
 struct SavedChat;
 } // namespace Window
@@ -134,6 +135,10 @@ public:
 	void handleStartFiles(QStringList paths);
 
 	void windowShown();
+
+	[[nodiscard]] Window::UndoToast &undoToast() const {
+		return *_undoToast;
+	}
 
 	void dialogsToUp();
 	void checkActivation();
@@ -367,6 +372,7 @@ private:
 
 	const base::unique_qptr<Dialogs::Widget> _dialogs;
 	const base::unique_qptr<HistoryWidget> _history;
+	const std::unique_ptr<Window::UndoToast> _undoToast;
 	object_ptr<Window::SectionWidget> _firstSection = { nullptr };
 	object_ptr<Window::SectionWidget> _mainSection = { nullptr };
 	object_ptr<Window::SectionWidget> _thirdSection = { nullptr };

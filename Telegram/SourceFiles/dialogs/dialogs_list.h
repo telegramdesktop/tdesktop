@@ -29,6 +29,9 @@ public:
 		_rows.clear();
 		_rowByKey.clear();
 	}
+	[[nodiscard]] int fullSize() const {
+		return _rowByKey.size();
+	}
 	[[nodiscard]] int size() const {
 		return _rows.size();
 	}
@@ -58,6 +61,7 @@ public:
 	void unfreeze();
 	bool updateHeight(Key key, float64 narrowRatio);
 	bool updateHeights(float64 narrowRatio);
+	void setHidden(not_null<Row*> row, bool hidden);
 	bool remove(Key key, Row *replacedBy = nullptr);
 	void sortByDate();
 	[[nodiscard]] uint64 dateOrderVersion() const {
@@ -84,6 +88,7 @@ public:
 	[[nodiscard]] iterator findByY(int y) const;
 
 private:
+	void detach(not_null<Row*> row, Row *replacedBy);
 	void adjustByName(not_null<Row*> row);
 	[[nodiscard]] bool sortedByDate() const;
 	void rotate(

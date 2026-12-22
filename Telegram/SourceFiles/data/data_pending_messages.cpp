@@ -1,0 +1,87 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#include "data/data_pending_messages.h"
+
+#include "data/data_session.h"
+#include "history/view/history_view_element.h"
+#include "history/history.h"
+#include "history/history_item.h"
+
+namespace Data {
+
+bool PendingMessageRemoval::full() const {
+	return ids.empty() && !till;
+}
+
+bool PendingMessageRemoval::contains(
+		not_null<const HistoryItem*> item) const {
+	return (item->history() == history)
+		&& (till
+			? (item->date() > from && item->date() < till)
+			: (ids.empty() || ids.contains(item->id)));
+}
+
+PendingMessages::Batch PendingMessages::add(
+		std::vector<PendingMessageRemoval> removals) {
+	const auto batch = std::make_shared<std::vector<PendingMessageRemoval>>(
+		std::move(removals));
+	_pending.push_back(batch);
+	for (const auto &entry : *batch) {
+		refresh(entry.history);
+	}
+	return batch;
+}
+
+void PendingMessages::remove(const Batch &batch) {
+	_pending.erase(ranges::find(_pending, batch));
+	for (const auto &entry : *batch) {
+		refresh(entry.history);
+	}
+}
+
+bool PendingMessages::hidden(not_null<const HistoryItem*> item) const {
+	if (_pending.empty() || !item->isRegular()) {
+		return false;
+	}
+	for (const auto &batch : _pending) {
+		for (const auto &entry : *batch) {
+			if (entry.contains(item)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+auto PendingMessages::changes() const
+-> rpl::producer<not_null<History*>> {
+	return _changes.events();
+}
+
+void PendingMessages::refresh(not_null<History*> history) {
+	const auto cleared = ranges::any_of(_pending, [&](const Batch &batch) {
+		return ranges::any_of(*batch, [&](const auto &entry) {
+			return entry.history == history && entry.full();
+		});
+	});
+	history->setPendingClear(cleared);
+	for (const auto &block : history->blocks) {
+		for (const auto &view : block->messages) {
+			view->setPendingResize();
+			if (view->isHidden()) {
+				view->setDisplayDate(false);
+			} else {
+				view->previousInBlocksChanged();
+			}
+		}
+	}
+	history->owner().notifyHistoryChangeDelayed(history);
+	_changes.fire_copy(history);
+}
+
+} // namespace Data

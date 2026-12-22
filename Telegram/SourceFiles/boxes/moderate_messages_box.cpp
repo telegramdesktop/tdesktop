@@ -33,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
+#include "dialogs/dialogs_undo.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
@@ -1728,20 +1729,20 @@ void DeleteChatBox(
 			bool revoke,
 			bool stopBot,
 			bool removeFromChats) {
-		Core::App().closeChatFromWindows(peer);
-		if (stopBot) {
-			peer->session().api().blockedPeers().block(peer);
-		}
-		if (removeFromChats) {
-			RemoveChatFromFilters(peer);
-		}
 		// Don't delete old history by default,
 		// because Android app doesn't.
 		//
 		//if (const auto from = peer->migrateFrom()) {
 		//	peer->session().api().deleteConversation(from, false);
 		//}
-		peer->session().api().deleteConversation(peer, revoke);
+		Dialogs::DeleteChatsWithUndo({ { peer, revoke } }, [=] {
+			if (stopBot) {
+				peer->session().api().blockedPeers().block(peer);
+			}
+			if (removeFromChats) {
+				RemoveChatFromFilters(peer);
+			}
+		});
 	};
 	const auto close = crl::guard(box, [=] { box->closeBox(); });
 	box->addButton(std::move(buttonText), [=] {

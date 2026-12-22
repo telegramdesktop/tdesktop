@@ -19,7 +19,7 @@ List::List(SortMode sortMode, FilterId filterId)
 }
 
 List::const_iterator List::cfind(Row *value) const {
-	return value
+	return (value && value->index() >= 0)
 		? (cbegin() + value->index())
 		: cend();
 }
@@ -83,6 +83,9 @@ void List::adjustByName(not_null<Row*> row) {
 
 void List::adjustByDate(not_null<Row*> row) {
 	Expects(_sortMode == SortMode::Date);
+	if (row->index() < 0) {
+		return;
+	}
 	Expects(row->index() >= 0 && row->index() < _rows.size());
 
 	if (_frozen) {
@@ -173,6 +176,9 @@ bool List::updateHeight(Key key, float64 narrowRatio) {
 	}
 	const auto row = i->second.get();
 	const auto index = row->index();
+	if (index < 0) {
+		return false;
+	}
 	auto top = row->top();
 	const auto was = row->height();
 	row->recountHeight(narrowRatio, _filterId);
@@ -204,6 +210,9 @@ bool List::moveToTop(Key key) {
 		return false;
 	}
 	const auto index = i->second->index();
+	if (index < 0) {
+		return false;
+	}
 	const auto begin = _rows.begin();
 	rotate(begin, begin + index, begin + index + 1);
 	return true;
@@ -233,6 +242,30 @@ bool List::remove(Key key, Row *replacedBy) {
 	}
 
 	const auto row = i->second.get();
+	if (row->index() >= 0) {
+		detach(row, replacedBy);
+	}
+	_rowByKey.erase(i);
+	return true;
+}
+
+void List::setHidden(not_null<Row*> row, bool hidden) {
+	Expects(row == getRow(row->key()));
+
+	if (hidden == (row->index() < 0)) {
+		return;
+	} else if (hidden) {
+		detach(row, nullptr);
+	} else {
+		row->_index = _rows.size();
+		row->_top = height();
+		row->recountHeight(_narrowRatio, _filterId);
+		_rows.push_back(row);
+		adjustByDate(row);
+	}
+}
+
+void List::detach(not_null<Row*> row, Row *replacedBy) {
 	_pendingAdjust.remove(row);
 	row->entry()->owner().dialogsRowReplaced({ row, replacedBy });
 
@@ -245,8 +278,8 @@ bool List::remove(Key key, Row *replacedBy) {
 		row->_top = top;
 		top += row->height();
 	}
-	_rowByKey.erase(i);
-	return true;
+	row->_index = -1;
+	row->_top = -row->height();
 }
 
 Row *List::rowAtY(int y) const {

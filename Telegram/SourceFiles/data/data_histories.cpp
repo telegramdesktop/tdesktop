@@ -929,24 +929,6 @@ void Histories::deleteAllMessages(
 }
 
 void Histories::deleteMessagesByDates(
-		not_null<History*> history,
-		QDate firstDayToDelete,
-		QDate lastDayToDelete,
-		bool revoke) {
-	const auto firstSecondToDelete = base::unixtime::serialize(
-		{ firstDayToDelete, QTime(0, 0) }
-	);
-	const auto lastSecondToDelete = base::unixtime::serialize(
-		{ lastDayToDelete, QTime(23, 59, 59) }
-	);
-	deleteMessagesByDates(
-		history,
-		firstSecondToDelete - 1,
-		lastSecondToDelete + 1,
-		revoke);
-}
-
-void Histories::deleteMessagesByDates(
 	not_null<History*> history,
 	TimeId minDate,
 	TimeId maxDate,

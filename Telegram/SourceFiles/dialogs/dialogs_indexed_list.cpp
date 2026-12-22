@@ -35,6 +35,9 @@ RowsByLetter IndexedList::addToEnd(Key key) {
 	}
 
 	auto result = RowsByLetter{ _list.addToEnd(key) };
+	if (key.entry()->pendingRemoval()) {
+		_list.setHidden(result.main, true);
+	}
 	for (const auto &ch : key.entry()->chatListFirstLetters()) {
 		auto j = _index.find(ch);
 		if (j == _index.cend()) {
@@ -60,6 +63,11 @@ Row *IndexedList::addByName(Key key) {
 		j->second.addByName(key);
 	}
 	return result;
+}
+
+void IndexedList::setHidden(not_null<Row*> row, bool hidden) {
+	_list.setHidden(row, hidden);
+	++_dateVersion;
 }
 
 void IndexedList::adjustByDate(const RowsByLetter &links) {
@@ -275,7 +283,8 @@ std::vector<not_null<Row*>> IndexedList::filtered(
 	}
 	result.reserve(minimal->size());
 	for (const auto &row : *minimal) {
-		if (MatchesNameWords(row->entry(), words)) {
+		if (!row->entry()->pendingRemoval()
+			&& MatchesNameWords(row->entry(), words)) {
 			result.push_back(row);
 		}
 	}

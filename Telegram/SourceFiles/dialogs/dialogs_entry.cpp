@@ -494,6 +494,43 @@ void Entry::addChatListEntryByLetter(
 	}
 }
 
+void Entry::setPendingClear(bool pending) {
+	if (pending) {
+		_flags |= Flag::PendingClear;
+	} else {
+		_flags &= ~Flag::PendingClear;
+	}
+	updateChatListEntry();
+}
+
+bool Entry::pendingClear() const {
+	return (_flags & Flag::PendingClear);
+}
+
+void Entry::setPendingRemoval(bool pending) {
+	if (pending == pendingRemoval()) {
+		return;
+	}
+	if (pending) {
+		_flags |= Flag::PendingRemoval;
+	} else {
+		_flags &= ~Flag::PendingRemoval;
+	}
+	for (const auto &[id, links] : _chatListLinks) {
+		const auto list = id
+			? owner().chatsFilters().chatsList(id)
+			: owner().chatsListFor(this);
+		list->indexed()->setHidden(links.main, pending);
+	}
+	session().changes().entryUpdated(
+		this,
+		Data::EntryUpdate::Flag::Visibility);
+}
+
+bool Entry::pendingRemoval() const {
+	return (_flags & Flag::PendingRemoval);
+}
+
 void Entry::updateChatListEntry() {
 	_flags &= ~Flag::UpdatePostponed;
 	session().changes().entryUpdated(this, Data::EntryUpdate::Flag::Repaint);
