@@ -1045,6 +1045,8 @@ PRIVATE
     dialogs/dialogs_archive.h
     dialogs/dialogs_entry.cpp
     dialogs/dialogs_entry.h
+    dialogs/dialogs_folder_undo.cpp
+    dialogs/dialogs_folder_undo.h
     dialogs/dialogs_indexed_list.cpp
     dialogs/dialogs_indexed_list.h
     dialogs/dialogs_inner_widget.cpp

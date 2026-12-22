@@ -5700,6 +5700,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_undo_archived_many#one" = "{count} chat archived";
 "lng_undo_archived_many#other" = "{count} chats archived";
 "lng_undo_archive_hidden" = "Archive moved to the main menu";
+"lng_undo_folder_removed" = "Folder {folder} removed";
 "lng_undo_topic_deleted" = "Topic deleted";
 "lng_undo_sublist_deleted" = "Chat deleted";
 "lng_undo_chat_deleted" = "Chat deleted";
