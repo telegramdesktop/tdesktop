@@ -143,7 +143,7 @@ nothing.
 
 Update checker. `-noupdate`, which `test-run` always passes, only skips
 installing an already-ready (downloaded) update at startup
-(`Sandbox::socketError()`); it does not stop the checker. A `-testagent`
+(`Sandbox::startPrimary()`); it does not stop the checker. A `-testagent`
 process suppresses update checks instead (`checker=off`): every
 `Core::Updater::start()` returns before it computes a delay, probes for an
 update file, starts the HTTP or MTP checker or arms its timer, whether a
