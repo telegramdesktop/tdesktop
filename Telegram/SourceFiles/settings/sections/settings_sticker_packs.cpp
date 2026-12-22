@@ -1185,6 +1185,9 @@ void PackList::showPack(uint64 id, bool edit) {
 }
 
 void PackList::addPack(uint64 id) {
+	if (_session->data().stickers().undoRemoval(id)) {
+		return;
+	}
 	const auto set = lookup(id);
 	if (!set) {
 		return;

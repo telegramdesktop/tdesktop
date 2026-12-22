@@ -139,6 +139,11 @@ void UndoToast::show(UndoAction action, QWidget *overlay) {
 			finish(true);
 		}
 	}, _lifetime);
+	if (_action.dismissRequests) {
+		std::move(_action.dismissRequests) | rpl::on_next([=] {
+			finish(true);
+		}, _lifetime);
+	}
 }
 
 void UndoToast::present(

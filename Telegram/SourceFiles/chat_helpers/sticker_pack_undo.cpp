@@ -29,6 +29,11 @@ struct Pack {
 	int index = 0;
 };
 
+struct Pending {
+	std::vector<Pack> packs;
+	rpl::event_stream<> empty;
+};
+
 [[nodiscard]] Data::StickersSetsOrder &InstalledOrder(
 		Data::Stickers &stickers,
 		Type type) {
@@ -144,33 +149,58 @@ void RemoveStickerPacksWithUndo(
 		bool archive) {
 	auto &stickers = session->data().stickers();
 	const auto &sets = stickers.sets();
-	const auto first = ids.empty() ? end(sets) : sets.find(ids.front());
-	if (first == end(sets)) {
+	const auto eligible = [&](uint64 id) {
+		const auto i = sets.find(id);
+		return i != end(sets)
+			&& (i->second->flags & Flag::Installed)
+			&& !(i->second->flags & (Flag::Special | Flag::Archived));
+	};
+	const auto first = ranges::find_if(ids, eligible);
+	if (first == ids.end()) {
 		return;
 	}
-	const auto type = first->second->type();
-	const auto title = first->second->title;
+	const auto set = sets.find(*first)->second.get();
+	const auto type = set->type();
+	const auto title = set->title;
 	auto &order = InstalledOrder(stickers, type);
-	auto packs = std::vector<Pack>();
+	const auto pending = std::make_shared<Pending>();
+	auto &packs = pending->packs;
 	for (const auto id : ids) {
-		const auto i = sets.find(id);
-		if (i == end(sets)
-			|| i->second->type() != type
-			|| !(i->second->flags & Flag::Installed)
-			|| (i->second->flags & (Flag::Special | Flag::Archived))) {
+		if (!eligible(id)) {
+			continue;
+		}
+		const auto pack = sets.find(id)->second.get();
+		if (pack->type() != type) {
 			continue;
 		}
 		packs.push_back({ id, int(order.indexOf(id)) });
-		i->second->flags &= ~Flag::Installed;
-	}
-	if (packs.empty()) {
-		return;
+		pack->flags &= ~Flag::Installed;
 	}
 	ranges::sort(packs, ranges::less(), &Pack::index);
 	for (const auto &pack : packs) {
 		order.removeOne(pack.id);
+		const auto undo = [=, &stickers] {
+			auto &left = pending->packs;
+			const auto i = ranges::find(left, pack.id, &Pack::id);
+			const auto earlier = ranges::count_if(
+				begin(left),
+				i,
+				[](const Pack &pack) { return pack.index >= 0; });
+			const auto position = pack.index - int(earlier);
+			left.erase(i);
+			RestorePacks(stickers, type, { { pack.id, position } });
+			if (left.empty()) {
+				pending->empty.fire({});
+			}
+		};
+		stickers.setRemovalUndo(pack.id, undo);
 	}
-	stickers.notifyUpdated(type);
+	const auto take = [=, &stickers] {
+		for (const auto &pack : pending->packs) {
+			stickers.setRemovalUndo(pack.id, nullptr);
+		}
+		return base::take(pending->packs);
+	};
 	const auto single = archive
 		? tr::lng_undo_pack_archived
 		: tr::lng_undo_pack_removed;
@@ -181,11 +211,15 @@ void RemoveStickerPacksWithUndo(
 		.text = (packs.size() == 1)
 			? single(tr::now, lt_name, tr::marked(title), tr::rich)
 			: many(tr::now, lt_count, packs.size(), tr::marked),
-		.commit = [=] { CommitRemoval(session, type, packs, archive); },
-		.undo = [=, &stickers] { RestorePacks(stickers, type, packs); },
+		.commit = [=] { CommitRemoval(session, type, take(), archive); },
+		.undo = [=, &stickers] { RestorePacks(stickers, type, take()); },
 		.duration = kPackUndoDuration,
+		.dismissRequests = pending->empty.events(),
 	};
-	const auto window = session->tryResolveWindow();
+	stickers.notifyUpdated(type);
+	const auto window = session->windows().empty()
+		? nullptr
+		: session->tryResolveWindow();
 	Window::ShowUndoToast(
 		session,
 		std::move(action),

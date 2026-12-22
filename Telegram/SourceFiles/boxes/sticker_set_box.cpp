@@ -2538,6 +2538,13 @@ void StickerSetBox::Inner::install() {
 	if (_installRequest) {
 		return;
 	}
+	const auto weak = base::make_weak(this);
+	if (_session->data().stickers().undoRemoval(_setId)) {
+		if (weak) {
+			_setInstalled.fire_copy(_setId);
+		}
+		return;
+	}
 	_installRequest = _api.request(MTPmessages_InstallStickerSet(
 		Data::InputStickerSet(_input),
 		MTP_bool(false)

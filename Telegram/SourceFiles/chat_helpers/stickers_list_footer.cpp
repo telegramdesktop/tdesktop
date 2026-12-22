@@ -1528,6 +1528,9 @@ LocalStickersManager::LocalStickersManager(not_null<Main::Session*> session)
 }
 
 void LocalStickersManager::install(uint64 setId) {
+	if (_session->data().stickers().undoRemoval(setId)) {
+		return;
+	}
 	const auto &sets = _session->data().stickers().sets();
 	const auto it = sets.find(setId);
 	if (it == sets.cend()) {

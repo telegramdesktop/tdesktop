@@ -37,6 +37,7 @@ struct UndoAction {
 	QString iconLottie;
 	crl::time duration = 0;
 	bool atTop = false;
+	rpl::producer<> dismissRequests;
 };
 
 class UndoToast final : public base::has_weak_ptr {
