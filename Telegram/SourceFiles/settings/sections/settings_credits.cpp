@@ -778,11 +778,10 @@ base::weak_qptr<Ui::RpWidget> Credits::createPinnedToTop(
 	content->resize(content->width(), content->maximumHeight());
 	content->additionalHeight(
 	) | rpl::on_next([=](int additionalHeight) {
-		const auto wasMaximum = content->maximumHeight();
-		const auto wasMax = (content->height() == wasMaximum);
+		const auto wasMax = (content->height() == content->maximumHeight());
 		content->setMaximumHeight(st::settingsPremiumTopHeight
 			+ additionalHeight);
-		if (wasMax || content->maximumHeight() > wasMaximum) {
+		if (wasMax) {
 			content->resize(content->width(), content->maximumHeight());
 		}
 	}, content->lifetime());

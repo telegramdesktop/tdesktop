@@ -50,6 +50,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_giveaway.h"
 #include "styles/style_info.h"
 #include "styles/style_layers.h"
+#include "styles/style_premium.h"
 #include "styles/style_settings.h"
 
 #include <xxhash.h> // XXH64.
@@ -217,12 +218,18 @@ void AddPremiumTopBarWithDefaultTitleBar(
 		style::margins());
 	bar->setPaused(true);
 	bar->setRoundEdges(false);
+	bar->setMaximumHeight(st::giveawayGiftCodeTopHeight);
 	bar->setMinimumHeight(st::infoLayerTopBarHeight);
+	bar->resize(bar->width(), bar->maximumHeight());
 	bar->additionalHeight(
-	) | rpl::on_next([=](int additional) {
-		bar->setMaximumHeight(st::giveawayGiftCodeTopHeight + additional);
+	) | rpl::filter([=] {
+		return bar->width() > 0;
+	}) | rpl::on_next([=](int additional) {
+		const auto line = st::startGiveawayCover.about.style.lineHeight;
+		const auto extra = std::max(additional - line, 0);
+		bar->setMaximumHeight(st::giveawayGiftCodeTopHeight + extra);
 		bar->resize(bar->width(), bar->maximumHeight());
-		divider->resize(divider->width(), dividerHeight + additional);
+		divider->resize(divider->width(), dividerHeight + extra);
 	}, bar->lifetime());
 	box->widthValue(
 	) | rpl::on_next([=](int w) {

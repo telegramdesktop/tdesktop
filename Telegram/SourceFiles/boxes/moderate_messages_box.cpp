@@ -874,7 +874,9 @@ void CreateModerateMessagesBox(
 				const auto check = deleteOptions->checkRect();
 				button->moveToRight(
 					st::moderateBoxExpandRight,
-					rect.top() + check.center().y() - button->height() / 2,
+					(rect.top()
+						+ deleteOptions->getMargins().top()
+						+ (check.height() - button->height()) / 2),
 					inner->width());
 				button->raise();
 			}, button->lifetime());

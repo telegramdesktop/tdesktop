@@ -27,6 +27,7 @@ creditsPremiumCover: PremiumCover(defaultPremiumCover) {
 	titleFont: font(15px semibold);
 	about: FlatLabel(userPremiumCoverAbout) {
 		textFg: boxTitleFg;
+		minWidth: 1px;
 	}
 	aboutMaxWidth: 236px;
 	additionalShadowForDarkThemes: false;

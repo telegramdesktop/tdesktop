@@ -110,17 +110,18 @@ giveawayGiftCodeUserpic: UserpicButton(defaultUserpicButton) {
 	photoPosition: point(-1px, -1px);
 }
 giveawayGiftCodeNamePosition: point(32px, 4px);
+giveawayGiftCodeCoverAbout: FlatLabel(userPremiumCoverAbout) {
+	textFg: windowBoldFg;
+	style: TextStyle(premiumAboutTextStyle) {
+		lineHeight: 17px;
+	}
+}
 giveawayGiftCodeCover: PremiumCover(userPremiumCover) {
 	starSize: size(92px, 90px);
 	starTopSkip: 20px;
 	titlePadding: margins(0px, 15px, 0px, 17px);
 	titleFont: font(15px semibold);
-	about: FlatLabel(userPremiumCoverAbout) {
-		textFg: windowBoldFg;
-		style: TextStyle(premiumAboutTextStyle) {
-			lineHeight: 17px;
-		}
-	}
+	about: giveawayGiftCodeCoverAbout;
 }
 giveawayGiftCodeCoverClosePosition: point(5px, 0px);
 giveawayGiftCodeCoverDividerPadding: margins(0px, 11px, 0px, 5px);
@@ -207,6 +208,9 @@ startGiveawayBoxTitleClose: IconButton(boxTitleClose) {
 }
 startGiveawayCover: PremiumCover(giveawayGiftCodeCover) {
 	bg: boxDividerBg;
+	about: FlatLabel(giveawayGiftCodeCoverAbout) {
+		minWidth: 1px;
+	}
 	additionalShadowForDarkThemes: false;
 }
 
