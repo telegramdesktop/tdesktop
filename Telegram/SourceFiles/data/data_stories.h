@@ -21,10 +21,6 @@ namespace Main {
 class Session;
 } // namespace Main
 
-namespace Ui {
-class Show;
-} // namespace Ui
-
 namespace Data {
 
 inline constexpr auto kStoriesAlbumIdSaved = 0;
@@ -209,10 +205,7 @@ public:
 	void setViewedSelfTill(StoryId tillId);
 	[[nodiscard]] rpl::producer<> viewedSelfTillChanged() const;
 
-	void toggleHidden(
-		PeerId peerId,
-		bool hidden,
-		std::shared_ptr<Ui::Show> show);
+	bool toggleHidden(PeerId peerId, bool hidden);
 
 	static constexpr auto kViewsPerPage = 50;
 	void loadViewsSlice(

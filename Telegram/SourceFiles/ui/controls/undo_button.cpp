@@ -18,10 +18,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Ui {
 
-int UndoButtonWidth(const QString &text) {
+int UndoButtonWidth(const QString &text, bool countdown) {
 	return st::historyPremiumViewSet.style.font->width(text)
-		+ 2 * st::toastUndoSpace
-		+ st::toastUndoDiameter
+		+ st::toastUndoSpace
+		+ (countdown ? st::toastUndoSpace + st::toastUndoDiameter : 0)
 		+ st::toastUndoSkip;
 }
 
@@ -36,7 +36,7 @@ void AddUndoButton(
 	button->setAccessibleName(text);
 	button->setFocusPolicy(Qt::TabFocus);
 	button->setClickedCallback(std::move(click));
-	const auto width = UndoButtonWidth(text);
+	const auto width = UndoButtonWidth(text, total > 0);
 	parent->sizeValue() | rpl::on_next([=](QSize size) {
 		button->resize(width, size.height());
 		button->moveToRight(0, 0, size.width());
@@ -84,6 +84,9 @@ void AddUndoButton(
 			font->height,
 			width).x();
 		p.drawText(x, top + font->ascent, text);
+		if (!total) {
+			return;
+		}
 
 		const auto inner = QRect(
 			width - st::toastUndoSkip - st::toastUndoDiameter,
@@ -107,6 +110,9 @@ void AddUndoButton(
 		}
 	});
 	button->show();
+	if (!total) {
+		return;
+	}
 	std::move(finish) | rpl::on_next([=](crl::time value) {
 		state->finish = value;
 		if (!anim::Disabled() && !state->animation.animating()) {

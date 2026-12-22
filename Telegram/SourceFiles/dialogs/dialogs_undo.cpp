@@ -7,12 +7,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_undo.h"
 
+#include "api/api_delete_thread.h"
 #include "apiwrap.h"
 #include "core/application.h"
 #include "data/data_session.h"
 #include "history/history.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "window/window_session_controller.h"
 #include "window/window_undo_toast.h"
 
 namespace Dialogs {
@@ -52,7 +54,7 @@ void DeleteChatsWithUndo(
 		session->data().history(peer)->setPendingRemoval(true);
 	}
 	auto action = Window::UndoAction{
-		.text = DeleteText(chats),
+		.text = tr::marked(DeleteText(chats)),
 		.commit = [=] {
 			if (beforeDelete) {
 				beforeDelete();
@@ -64,6 +66,42 @@ void DeleteChatsWithUndo(
 		.undo = [=] {
 			for (const auto &[peer, revoke] : chats) {
 				session->data().history(peer)->setPendingRemoval(false);
+			}
+		},
+	};
+	Window::ShowUndoToast(session, std::move(action));
+}
+
+void DeleteThreadWithUndo(not_null<Data::Thread*> thread) {
+	Expects(thread->asTopic() || thread->asSublist());
+
+	if (thread->pendingRemoval()) {
+		return;
+	}
+	const auto session = &thread->session();
+	const auto weak = base::make_weak(thread);
+	const auto controller = ranges::find_if(session->windows(), [&](auto w) {
+		return w->activeChatCurrent().thread() == thread;
+	});
+	if (controller != end(session->windows())) {
+		(*controller)->showBackFromStack();
+	}
+	if (!weak) {
+		return;
+	}
+	thread->setPendingRemoval(true);
+	auto action = Window::UndoAction{
+		.text = (thread->asTopic()
+			? tr::lng_undo_topic_deleted
+			: tr::lng_undo_sublist_deleted)(tr::now, tr::marked),
+		.commit = [=] {
+			if (const auto strong = weak.get()) {
+				Api::DeleteThread(strong);
+			}
+		},
+		.undo = [=] {
+			if (const auto strong = weak.get()) {
+				strong->setPendingRemoval(false);
 			}
 		},
 	};

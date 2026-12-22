@@ -24,11 +24,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "history/history.h"
 #include "history/history_item.h"
-#include "lang/lang_keys.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "storage/storage_account.h"
-#include "ui/layers/show.h"
 
 namespace Data {
 namespace {
@@ -1372,10 +1370,7 @@ bool Stories::bumpReadTill(PeerId peerId, StoryId maxReadTill) {
 	return true;
 }
 
-void Stories::toggleHidden(
-		PeerId peerId,
-		bool hidden,
-		std::shared_ptr<Ui::Show> show) {
+bool Stories::toggleHidden(PeerId peerId, bool hidden) {
 	const auto peer = _owner->peer(peerId);
 	const auto byHints = peer->isUser()
 		&& !peer->asUser()->isBot()
@@ -1397,28 +1392,14 @@ void Stories::toggleHidden(
 		}
 	}
 
-	const auto name = peer->shortName();
-	const auto guard = gsl::finally([&] {
-		if (show && !justRemove) {
-			const auto phrase = hidden
-				? tr::lng_stories_hidden_to_contacts
-				: tr::lng_stories_shown_in_chats;
-			show->showToast(phrase(
-				tr::now,
-				lt_user,
-				tr::bold(name),
-				tr::rich));
-		}
-	});
-
 	if (justRemove) {
 		apply(peer, nullptr);
-		return;
+		return false;
 	}
 
 	const auto i = _all.find(peerId);
 	if (i == end(_all)) {
-		return;
+		return true;
 	}
 	i->second.hidden = hidden;
 	const auto info = i->second.info();
@@ -1454,6 +1435,7 @@ void Stories::toggleHidden(
 		}
 		sort(StorySourcesList::NotHidden);
 	}
+	return true;
 }
 
 void Stories::sendMarkAsReadRequest(

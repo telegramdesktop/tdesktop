@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/weak_ptr.h"
 
 class MainWidget;
+class PeerData;
 
 namespace Dialogs {
 class Widget;
@@ -27,10 +28,12 @@ class Instance;
 namespace Window {
 
 struct UndoAction {
-	QString text;
+	TextWithEntities text;
 	Fn<void()> commit;
 	Fn<void()> undo;
-	bool inChat = false;
+	PeerData *chat = nullptr;
+	QString iconLottie;
+	crl::time duration = 0;
 };
 
 class UndoToast final : public base::has_weak_ptr {

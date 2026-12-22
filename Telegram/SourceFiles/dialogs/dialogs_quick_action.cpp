@@ -153,13 +153,10 @@ void PerformQuickDialogAction(
 		}
 	} else if (action == Dialogs::Ui::QuickDialogAction::Archive) {
 		const auto isArchived = Window::IsArchived(history);
-		controller->showToast(isArchived
-			? tr::lng_quick_dialog_action_toast_unarchive_success(tr::now)
-			: tr::lng_quick_dialog_action_toast_archive_success(tr::now));
-		history->session().api().toggleHistoryArchived(
+		Window::ToggleHistoryArchived(
+			controller->uiShow(),
 			history,
-			!isArchived,
-			[] {});
+			!isArchived);
 	} else if (action == Dialogs::Ui::QuickDialogAction::Delete) {
 		Window::DeleteAndLeaveHandler(controller, peer)();
 	}

@@ -11,7 +11,9 @@ namespace Ui {
 
 class RpWidget;
 
-[[nodiscard]] int UndoButtonWidth(const QString &text);
+[[nodiscard]] int UndoButtonWidth(
+	const QString &text,
+	bool countdown = true);
 
 void AddUndoButton(
 	not_null<RpWidget*> parent,

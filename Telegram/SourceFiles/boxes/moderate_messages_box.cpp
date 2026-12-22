@@ -1799,15 +1799,13 @@ void DeleteSublistBox(
 	Ui::AddSkip(container);
 
 	const auto close = crl::guard(box, [=] { box->closeBox(); });
-	box->addButton(tr::lng_box_delete(), [=] {
-		const auto strong = weak.get();
-		const auto parentChat = strong ? strong->parentChat() : nullptr;
-		if (!parentChat) {
-			return;
-		}
-		peer->session().api().deleteSublistHistory(parentChat, peer);
+	const auto remove = [=] {
 		close();
-	}, st::attentionBoxButton);
+		if (const auto strong = weak.get()) {
+			Dialogs::DeleteThreadWithUndo(strong);
+		}
+	};
+	box->addButton(tr::lng_box_delete(), remove, st::attentionBoxButton);
 	box->addButton(tr::lng_cancel(), close);
 }
 

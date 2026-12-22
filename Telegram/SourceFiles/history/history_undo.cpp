@@ -30,7 +30,9 @@ void Schedule(
 
 	const auto session = &removals.front().history->session();
 	const auto pending = &session->data().histories().pendingMessages();
-	const auto inChat = removals.size() == 1;
+	const auto chat = (removals.size() == 1)
+		? removals.front().history->peer.get()
+		: nullptr;
 	const auto batch = pending->add(std::move(removals));
 	session->data().sendHistoryChangeNotifications();
 
@@ -39,13 +41,13 @@ void Schedule(
 		session->data().sendHistoryChangeNotifications();
 	};
 	auto action = Window::UndoAction{
-		.text = text,
+		.text = tr::marked(text),
 		.commit = [=] {
 			commit();
 			restore();
 		},
 		.undo = restore,
-		.inChat = inChat,
+		.chat = chat,
 	};
 	Window::ShowUndoToast(session, std::move(action));
 }

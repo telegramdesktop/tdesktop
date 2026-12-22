@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
+#include "styles/style_chat_helpers.h"
 #include "styles/style_window.h"
 
 namespace Window {
@@ -37,7 +38,7 @@ UndoToast::UndoToast(
 }
 
 UndoToast::~UndoToast() {
-	if (_timer.isActive()) {
+	if (_timer.isActive() && _action.commit) {
 		auto &session = _parent->session();
 		if (!Core::Quitting() && !session.account().destroyingSession()) {
 			crl::on_main(&session, std::move(_action.commit));
@@ -49,39 +50,63 @@ void UndoToast::show(UndoAction action) {
 	const auto weak = base::make_weak(this);
 	finish(true);
 	if (!weak) {
-		action.commit();
+		if (action.commit) {
+			action.commit();
+		}
 		return;
 	}
 	_action = std::move(action);
 	const auto generation = ++_generation;
-	const auto deadline = crl::now() + kUndoDuration;
-	_timer.callOnce(kUndoDuration, Qt::PreciseTimer);
+	const auto duration = _action.duration ? _action.duration : kUndoDuration;
+	const auto deadline = crl::now() + duration;
+	_timer.callOnce(duration, Qt::PreciseTimer);
 
-	const auto list = !_action.inChat
+	const auto controller = _parent->controller();
+	const auto initial = controller->activeChatCurrent();
+	const auto chat = (_action.chat && initial.peer() == _action.chat)
+		? _parent->chatColumn()
+		: nullptr;
+	const auto list = !chat
 		&& _dialogs
 		&& _dialogs->isVisible()
 		&& _dialogs->width() >= st::columnMinimalWidthLeft;
-	const auto parent = list
+	const auto parent = chat
+		? static_cast<Ui::RpWidget*>(chat)
+		: list
 		? static_cast<Ui::RpWidget*>(_dialogs)
 		: _parent.get();
 	const auto &st = st::historyPremiumToast;
 	const auto undo = tr::lng_undo_action(tr::now);
-	const auto skip = Ui::UndoButtonWidth(undo) - st.padding.right();
+	const auto countdown = bool(_action.commit);
+	const auto skip = Ui::UndoButtonWidth(undo, countdown)
+		- st.padding.right();
 	auto config = Ui::Toast::Config{
-		.text = tr::marked(_action.text),
+		.text = _action.text,
+		.iconLottie = _action.iconLottie,
+		.iconLottieSize = st::toastLottieIconSize,
 		.padding = rpl::single(QMargins(0, 0, skip, 0)),
 		.st = &st,
 		.attach = RectPart::Bottom,
 		.acceptinput = true,
 		.infinite = true,
 	};
+	if (chat) {
+		config.addToAttachSide = rpl::merge(
+			chat->sizeValue() | rpl::to_empty,
+			_parent->floatPlayerAreaUpdates()
+		) | rpl::map([=] {
+			const auto rect = chat->mapFromGlobal(
+				chat->floatPlayerAvailableRect());
+			return std::max(chat->height() - rect.y() - rect.height(), 0);
+		}) | rpl::distinct_until_changed();
+	}
 	_toast = Ui::Toast::Show(parent, std::move(config));
 	const auto widget = _toast->widget();
 	Ui::AddUndoButton(
 		widget,
 		undo,
 		rpl::single(deadline),
-		kUndoDuration,
+		countdown ? duration : 0,
 		crl::guard(this, [=] {
 			if (_generation == generation) {
 				finish(crl::now() >= deadline);
@@ -93,11 +118,9 @@ void UndoToast::show(UndoAction action) {
 			_dialogs->setUndoToastHeight(height + st.margin.bottom());
 		}, _lifetime);
 	}
-	const auto controller = _parent->controller();
-	const auto initial = controller->activeChatCurrent();
 	controller->activeChatChanges() | rpl::on_next([=](Dialogs::Key key) {
 		if (key != initial
-			&& (_action.inChat || !_dialogs || !_dialogs->isVisible())) {
+			&& (chat || !_dialogs || !_dialogs->isVisible())) {
 			finish(true);
 		}
 	}, _lifetime);
@@ -110,7 +133,7 @@ void UndoToast::raise() {
 }
 
 void UndoToast::finish(bool commit) {
-	if (!_toast && !_action.commit) {
+	if (!_action.undo && !_action.commit) {
 		return;
 	}
 	_timer.cancel();
@@ -152,7 +175,7 @@ void ShowUndoToast(
 	}
 	if (target) {
 		target->undoToast().show(std::move(action));
-	} else {
+	} else if (action.commit) {
 		action.commit();
 	}
 }

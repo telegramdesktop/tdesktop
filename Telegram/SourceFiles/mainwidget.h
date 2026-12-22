@@ -232,7 +232,9 @@ public:
 
 	bool notify_switchInlineBotButtonReceived(const QString &query, UserData *samePeerBot, MsgId samePeerReplyTo);
 
+	[[nodiscard]] Window::AbstractSectionWidget *chatColumn() const;
 	using FloatDelegate::floatPlayerAreaUpdated;
+	using FloatDelegate::floatPlayerAreaUpdates;
 
 	void stopAndClosePlayer();
 

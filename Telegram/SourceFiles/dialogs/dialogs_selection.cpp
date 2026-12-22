@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_histories.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
+#include "dialogs/dialogs_archive.h"
 #include "dialogs/dialogs_indexed_list.h"
 #include "dialogs/dialogs_inner_widget.h"
 #include "dialogs/dialogs_undo.h"
@@ -621,9 +622,13 @@ std::vector<Ui::ActionBarItem> Selection::actions() {
 					}
 				}
 				clear();
-				_controller->session().api().toggleHistoriesArchived(
-					change,
-					archive);
+				if (archive) {
+					ArchiveChats(_controller->uiShow(), change);
+				} else {
+					_controller->session().api().toggleHistoriesArchived(
+						change,
+						false);
+				}
 			},
 		});
 	}

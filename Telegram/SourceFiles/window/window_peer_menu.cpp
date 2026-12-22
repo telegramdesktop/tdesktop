@@ -72,7 +72,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
+#include "dialogs/dialogs_archive.h"
 #include "dialogs/dialogs_key.h"
+#include "dialogs/dialogs_undo.h"
 #include "export/export_manager.h"
 #include "history/view/controls/history_view_forward_panel.h"
 #include "history/view/history_view_context_menu.h"
@@ -131,6 +133,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_peer_menu_contact.h"
 #include "window/window_separate_id.h"
 #include "window/window_session_controller.h"
+#include "window/window_undo_toast.h"
 
 #include "styles/style_boxes.h"
 #include "styles/style_chat.h"
@@ -203,7 +206,7 @@ const char kOptionViewProfileInChatsListContextMenu[]
 
 namespace {
 
-constexpr auto kArchivedToastDuration = crl::time(5000);
+constexpr auto kHideArchiveToastDuration = crl::time(3000);
 
 [[nodiscard]] bool InsideCollapsedCommunity(History *history) {
 	// A member chat hidden inside a collapsed community lives in that
@@ -2137,20 +2140,29 @@ void Filler::fillArchiveActions() {
 			const auto text = inmenu
 				? tr::lng_context_archive_to_list(tr::now)
 				: tr::lng_context_archive_to_menu(tr::now);
-			_addAction(text, [=] {
+			const auto toggle = [=] {
 				if (!inmenu) {
-					controller->showToast({
-						.text = {
-							tr::lng_context_archive_to_menu_info(tr::now)
+					const auto session = &controller->session();
+					auto action = Window::UndoAction{
+						.text = tr::lng_undo_archive_hidden(
+							tr::now,
+							tr::marked),
+						.undo = [=] {
+							session->settings().setArchiveInMainMenu(false);
+							session->saveSettingsDelayed();
 						},
-						.st = &st::windowArchiveToast,
-						.duration = kArchivedToastDuration,
-					});
+						.duration = kHideArchiveToastDuration,
+					};
+					Window::ShowUndoToast(session, std::move(action));
 				}
 				controller->session().settings().setArchiveInMainMenu(!inmenu);
 				controller->session().saveSettingsDelayed();
 				controller->window().hideSettingsAndLayer();
-			}, inmenu ? &st::menuIconFromMainMenu : &st::menuIconToMainMenu);
+			};
+			_addAction(
+				text,
+				toggle,
+				inmenu ? &st::menuIconFromMainMenu : &st::menuIconToMainMenu);
 		}
 
 		MarkAsReadMenu::AddChatListAction(
@@ -2185,6 +2197,7 @@ void Filler::fillArchiveActions() {
 void Filler::fillSavedSublistActions() {
 	addNewWindow(false);
 	addTogglePin();
+	addDeleteChat();
 }
 
 void Filler::fillMonoforumPeerActions() {
@@ -2341,7 +2354,7 @@ void PeerMenuDeleteTopicWithConfirmation(
 	const auto callback = [=](Fn<void()> &&close) {
 		close();
 		if (const auto strong = weak.get()) {
-			PeerMenuDeleteTopic(navigation, strong);
+			Dialogs::DeleteThreadWithUndo(strong);
 		}
 	};
 	const auto controller = navigation->parentController();
@@ -2372,30 +2385,6 @@ void PeerMenuDeleteTopicWithConfirmation(
 			.labelPadding = st::boxRowPadding,
 		});
 	}));
-}
-
-void PeerMenuDeleteTopic(
-		not_null<Window::SessionNavigation*> navigation,
-		not_null<PeerData*> peer,
-		MsgId rootId) {
-	const auto api = &peer->session().api();
-	api->request(MTPmessages_DeleteTopicHistory(
-		peer->input(),
-		MTP_int(rootId)
-	)).done([=](const MTPmessages_AffectedHistory &result) {
-		const auto offset = api->applyAffectedHistory(peer, result);
-		if (offset > 0) {
-			PeerMenuDeleteTopic(navigation, peer, rootId);
-		} else if (const auto forum = peer->forum()) {
-			forum->applyTopicDeleted(rootId);
-		}
-	}).send();
-}
-
-void PeerMenuDeleteTopic(
-		not_null<Window::SessionNavigation*> navigation,
-		not_null<Data::ForumTopic*> topic) {
-	PeerMenuDeleteTopic(navigation, topic->peer(), topic->rootId());
 }
 
 void PeerMenuCreatePoll(
@@ -4278,25 +4267,20 @@ void ToggleHistoryArchived(
 		std::shared_ptr<ChatHelpers::Show> show,
 		not_null<History*> history,
 		bool archived) {
-	const auto callback = [=] {
-		show->showToast(Ui::Toast::Config{
-			.text = { (archived
-				? tr::lng_archived_added(tr::now)
-				: tr::lng_archived_removed(tr::now)) },
-			.iconLottie = (archived
-				? u"toast/chats_archived"_q
-				: QString()),
-			.iconLottieSize = st::toastLottieIconSize,
-			.st = &st::windowArchiveToast,
-			.duration = (archived
-				? kArchivedToastDuration
-				: Ui::Toast::kDefaultDuration),
-		});
-	};
-	history->session().api().toggleHistoryArchived(
-		history,
-		archived,
-		callback);
+	if (archived) {
+		Dialogs::ArchiveChats(std::move(show), { history });
+	} else {
+		const auto callback = [=] {
+			show->showToast({
+				.text = tr::lng_archived_removed(tr::now, tr::marked),
+				.st = &st::windowArchiveToast,
+			});
+		};
+		history->session().api().toggleHistoryArchived(
+			history,
+			false,
+			callback);
+	}
 }
 
 Fn<void()> ClearHistoryHandler(

@@ -3209,6 +3209,13 @@ void MainWidget::updateDialogsWidthAnimated() {
 	}
 }
 
+Window::AbstractSectionWidget *MainWidget::chatColumn() const {
+	if (_mainSection) {
+		return _mainSection.data();
+	}
+	return _history->peer() ? _history.get() : nullptr;
+}
+
 Window::AbstractSectionWidget *MainWidget::firstColumn() const {
 	if (_firstSection) {
 		return _firstSection.data();

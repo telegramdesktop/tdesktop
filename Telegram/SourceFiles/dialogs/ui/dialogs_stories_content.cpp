@@ -30,6 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/dynamic_image.h"
 #include "ui/dynamic_thumbnails.h"
 #include "window/window_session_controller.h"
+#include "window/window_undo_toast.h"
 
 #include "styles/style_menu_icons.h"
 
@@ -383,10 +384,25 @@ void FillSourceMenu(
 				&Data::StoriesSourceInfo::id);
 		};
 		const auto toggle = [=](bool shown) {
-			owner->stories().toggleHidden(
-				peer->id,
-				!shown,
-				controller->uiShow());
+			if (!owner->stories().toggleHidden(peer->id, !shown)) {
+				return;
+			}
+			const auto phrase = shown
+				? tr::lng_stories_shown_in_chats
+				: tr::lng_stories_hidden_to_contacts;
+			auto action = Window::UndoAction{
+				.text = phrase(
+					tr::now,
+					lt_user,
+					tr::bold(peer->shortName()),
+					tr::rich),
+				.undo = [=] {
+					if (peer->hasStoriesHidden() != shown) {
+						owner->stories().toggleHidden(peer->id, shown);
+					}
+				},
+			};
+			Window::ShowUndoToast(&peer->session(), std::move(action));
 		};
 		if (in(Data::StorySourcesList::NotHidden)) {
 			add(tr::lng_stories_archive(tr::now), [=] {

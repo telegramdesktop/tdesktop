@@ -188,6 +188,8 @@ PRIVATE
     api/api_credits.h
     api/api_credits_history_entry.cpp
     api/api_credits_history_entry.h
+    api/api_delete_thread.cpp
+    api/api_delete_thread.h
     api/api_earn.cpp
     api/api_earn.h
     api/api_album_order.cpp
@@ -1039,6 +1041,8 @@ PRIVATE
     dialogs/dialogs_community_requestable_list.h
     dialogs/dialogs_community_rows_view.cpp
     dialogs/dialogs_community_rows_view.h
+    dialogs/dialogs_archive.cpp
+    dialogs/dialogs_archive.h
     dialogs/dialogs_entry.cpp
     dialogs/dialogs_entry.h
     dialogs/dialogs_indexed_list.cpp
