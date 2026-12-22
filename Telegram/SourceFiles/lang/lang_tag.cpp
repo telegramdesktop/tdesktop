@@ -7,16 +7,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "lang/lang_tag.h"
 
+#include "base/flat_set.h"
+#include "base/qt/qt_common_adapters.h"
+#include "base/qt/qt_string_view.h"
 #include "core/credits_amount.h"
 #include "lang/lang_keys.h"
 #include "ui/text/text.h"
-#include "base/qt/qt_common_adapters.h"
-#include "base/qt/qt_string_view.h"
 
 #include <QtCore/QLocale>
 
 namespace Lang {
 namespace {
+
+auto TextDirectionRightToLeft = false;
 
 //
 // http://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html
@@ -1031,6 +1034,44 @@ PluralResult Plural(
 		return { shift, QString::number(round) };
 	}
 	return { shift, FormatDouble(value).replace('.', DecimalPoint()) };
+}
+
+bool IsRightToLeftLanguage(const QString &languageId) {
+	static const auto kRightToLeft = base::flat_set<QString>{
+		u"ar"_q,
+		u"ckb"_q,
+		u"dv"_q,
+		u"fa"_q,
+		u"he"_q,
+		u"iw"_q,
+		u"ps"_q,
+		u"sd"_q,
+		u"ug"_q,
+		u"ur"_q,
+		u"yi"_q,
+	};
+	auto base = languageId.toLower();
+	for (const auto separator : { QChar('-'), QChar('_') }) {
+		if (const auto index = base.indexOf(separator); index >= 0) {
+			base = base.left(index);
+		}
+	}
+	return kRightToLeft.contains(base);
+}
+
+void UpdateTextDirection(const QString &languageId) {
+	TextDirectionRightToLeft = IsRightToLeftLanguage(languageId);
+}
+
+bool TextRightToLeft() {
+	return TextDirectionRightToLeft;
+}
+
+QString IsolatedReplacement(const QString &replacement) {
+	if (!TextDirectionRightToLeft || replacement.isEmpty()) {
+		return replacement;
+	}
+	return QChar(0x2068) + replacement + QChar(0x2069);
 }
 
 void UpdatePluralRules(const QString &languageId) {

@@ -19,10 +19,10 @@ Ui::StringWithNumbers ReplaceTag<Ui::StringWithNumbers>::Call(
 	if (original.offset < 0) {
 		return std::move(original);
 	}
-	original.text = ReplaceTag<QString>::Call(
+	original.text = ReplaceTag<QString>::Replace(
 		std::move(original.text),
-		tag,
-		replacement.text);
+		replacement.text,
+		original.offset);
 	original.length = replacement.text.size();
 	return std::move(original);
 }

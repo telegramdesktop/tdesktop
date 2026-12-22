@@ -17,6 +17,11 @@ inline constexpr auto kTextCommand = 0x10;
 inline constexpr auto kTextCommandLangTag = 0x20;
 constexpr auto kTagReplacementSize = 4;
 
+[[nodiscard]] bool IsRightToLeftLanguage(const QString &languageId);
+void UpdateTextDirection(const QString &languageId);
+[[nodiscard]] bool TextRightToLeft();
+[[nodiscard]] QString IsolatedReplacement(const QString &replacement);
+
 [[nodiscard]] int FindTagReplacementPosition(
 	const QString &original,
 	ushort tag);
@@ -68,7 +73,10 @@ struct ReplaceTag<QString> {
 		if (replacementPosition < 0) {
 			return std::move(original);
 		}
-		return Replace(std::move(original), replacement, replacementPosition);
+		return Replace(
+			std::move(original),
+			IsolatedReplacement(replacement),
+			replacementPosition);
 	}
 	static QString Replace(QString &&original, const QString &replacement, int start);
 

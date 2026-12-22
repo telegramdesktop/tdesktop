@@ -215,6 +215,55 @@ void ParseKeyValue(
 	}
 }
 
+[[nodiscard]] QString WithRightToLeftMarks(QString value) {
+	auto result = QString();
+	result.reserve(value.size() + 1);
+	auto paragraph = 0;
+	const auto size = int(value.size());
+	for (auto i = 0; i <= size; ++i) {
+		if (i < size && value[i] != QChar('\n')) {
+			continue;
+		}
+		auto hasRightToLeft = false;
+		auto hasLeftToRight = false;
+		auto decided = false;
+		auto needsMark = false;
+		for (auto j = paragraph; j < i; ++j) {
+			const auto ch = value[j];
+			if (ch.unicode() == kTextCommand
+				&& j + 3 < i
+				&& value[j + 3].unicode() == kTextCommand) {
+				needsMark = needsMark || !decided;
+				decided = true;
+				j += 3;
+				continue;
+			}
+			const auto direction = ch.direction();
+			const auto rtl = (direction == QChar::DirR)
+				|| (direction == QChar::DirAL);
+			const auto ltr = (direction == QChar::DirL);
+			hasRightToLeft = hasRightToLeft || rtl;
+			hasLeftToRight = hasLeftToRight || ltr;
+			if (decided) {
+				continue;
+			} else if (ch == QChar(0x200E) || ch == QChar(0x200F) || rtl) {
+				decided = true;
+			} else if (ltr) {
+				decided = needsMark = true;
+			}
+		}
+		if (needsMark && (hasRightToLeft || !hasLeftToRight)) {
+			result.append(QChar(0x200F));
+		}
+		result.append(base::StringViewMid(value, paragraph, i - paragraph));
+		if (i < size) {
+			result.append(value[i]);
+		}
+		paragraph = i + 1;
+	}
+	return result;
+}
+
 } // namespace
 
 QString CloudLangPackName() {
@@ -732,7 +781,12 @@ QString Instance::getNonDefaultValue(const QByteArray &key) const {
 
 void Instance::applyValue(const QByteArray &key, const QByteArray &value) {
 	_nonDefaultValues[key] = value;
+	const auto rightToLeft = IsRightToLeftLanguage(
+		_pluralId.isEmpty() ? LanguageIdOrDefault(_id) : _pluralId);
 	ParseKeyValue(key, value, [&](ushort key, QString &&value) {
+		if (rightToLeft) {
+			value = WithRightToLeftMarks(std::move(value));
+		}
 		_nonDefaultSet[key] = 1;
 		if (!_derived) {
 			_values[key] = std::move(value);
@@ -759,6 +813,7 @@ void Instance::updatePluralRules() {
 			: LanguageIdOrDefault(_id);
 	}
 	UpdatePluralRules(_pluralId);
+	UpdateTextDirection(_pluralId);
 	Ui::Text::SetUpperLanguage(_pluralId);
 }
 
