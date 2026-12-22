@@ -22,12 +22,8 @@ void List::forEachRow(Fn<void(not_null<Row*>)> callback) const {
 	for (const auto &row : _rows) {
 		callback(row);
 	}
-	if (size() != fullSize()) {
-		for (const auto &[key, row] : _rowByKey) {
-			if (row->index() < 0) {
-				callback(row.get());
-			}
-		}
+	for (const auto &row : _hidden) {
+		callback(row);
 	}
 }
 
@@ -257,6 +253,8 @@ bool List::remove(Key key, Row *replacedBy) {
 	const auto row = i->second.get();
 	if (row->index() >= 0) {
 		detach(row, replacedBy);
+	} else {
+		_hidden.remove(row);
 	}
 	_rowByKey.erase(i);
 	return true;
@@ -269,7 +267,9 @@ void List::setHidden(not_null<Row*> row, bool hidden) {
 		return;
 	} else if (hidden) {
 		detach(row, nullptr);
+		_hidden.emplace(row);
 	} else {
+		_hidden.remove(row);
 		const auto frozen = _frozen;
 		if (frozen) {
 			unfreeze();

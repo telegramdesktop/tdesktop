@@ -107,6 +107,11 @@ void MainList::removeEntry(Key key) {
 	recomputeFullListSize();
 }
 
+void MainList::setHidden(not_null<Row*> row, bool hidden) {
+	const auto notifier = unreadStateChangeNotifier(true);
+	_all.setHidden(row, hidden);
+}
+
 void MainList::recomputeFullListSize() {
 	_fullListSize = std::max(
 		_all.all().fullSize(),
@@ -222,13 +227,11 @@ UnreadState MainList::unreadState() const {
 
 UnreadState MainList::visibleUnreadState() const {
 	auto result = unreadState();
-	const auto &rows = _all.all();
-	if (rows.size() != rows.fullSize()) {
-		rows.forEachRow([&](not_null<Row*> row) {
-			if (row->index() < 0) {
-				result -= row->entry()->chatListUnreadState();
-			}
-		});
+	const auto &hidden = _all.all().hiddenRows();
+	if (!hidden.empty()) {
+		for (const auto &row : hidden) {
+			result -= row->entry()->chatListUnreadState();
+		}
 		if (_allAreMuted) {
 			result.messagesMuted = result.messages;
 			result.chatsMuted = result.chats;

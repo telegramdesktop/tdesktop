@@ -338,6 +338,32 @@ void EnumerateStaticMediaPhotos(
 	}
 }
 
+[[nodiscard]] Dialogs::UnreadState VisibleBadgeState(
+		not_null<const Session*> session,
+		Dialogs::Key ignore = {}) {
+	auto result = session->chatsList()->visibleUnreadState();
+	const auto folder = session->folderLoaded(Folder::kId);
+	if (folder && folder->inChatList()) {
+		result -= folder->chatListUnreadState();
+		if (ignore.folder() != folder) {
+			result += folder->chatsList()->visibleUnreadState();
+		}
+	}
+	if (ignore && !ignore.folder()) {
+		const auto entry = ignore.entry();
+		if (entry->inChatList() && !entry->pendingRemoval()) {
+			auto state = entry->chatListUnreadState();
+			if (entry->folder()) {
+				state.messagesMuted = state.messages;
+				state.chatsMuted = state.chats;
+				state.marksMuted = state.marks;
+			}
+			result -= state;
+		}
+	}
+	return result;
+}
+
 } // namespace
 
 Session::Session(not_null<Main::Session*> session)
@@ -3761,11 +3787,11 @@ HistoryItem *Session::addNewMessage(
 }
 
 int Session::unreadBadge() const {
-	return computeUnreadBadge(_chatsList.unreadState());
+	return computeUnreadBadge(VisibleBadgeState(this));
 }
 
 int Session::unreadWithMentionsBadge() const {
-	auto state = _chatsList.unreadState();
+	auto state = VisibleBadgeState(this);
 	if (state.mentions) {
 		state.messages -= state.mentions;
 	}
@@ -3773,29 +3799,23 @@ int Session::unreadWithMentionsBadge() const {
 }
 
 bool Session::unreadBadgeMuted() const {
-	return computeUnreadBadgeMuted(_chatsList.unreadState());
+	return computeUnreadBadgeMuted(VisibleBadgeState(this));
 }
 
 bool Session::unreadWithMentionsBadgeMuted() const {
-	const auto state = _chatsList.unreadState();
+	const auto state = VisibleBadgeState(this);
 	return !state.mentions && computeUnreadBadgeMuted(state);
 }
 
 int Session::unreadBadgeIgnoreOne(Dialogs::Key key) const {
-	const auto remove = (key && key.entry()->inChatList())
-		? key.entry()->chatListUnreadState()
-		: Dialogs::UnreadState();
-	return computeUnreadBadge(_chatsList.unreadState() - remove);
+	return computeUnreadBadge(VisibleBadgeState(this, key));
 }
 
 bool Session::unreadBadgeMutedIgnoreOne(Dialogs::Key key) const {
 	if (!Core::App().settings().includeMutedCounter()) {
 		return false;
 	}
-	const auto remove = (key && key.entry()->inChatList())
-		? key.entry()->chatListUnreadState()
-		: Dialogs::UnreadState();
-	return computeUnreadBadgeMuted(_chatsList.unreadState() - remove);
+	return computeUnreadBadgeMuted(VisibleBadgeState(this, key));
 }
 
 rpl::producer<> Session::unreadBadgeChanges() const {

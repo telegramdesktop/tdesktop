@@ -27,9 +27,13 @@ public:
 		_frozen = false;
 		_pendingAdjust.clear();
 		_rows.clear();
+		_hidden.clear();
 		_rowByKey.clear();
 	}
 	void forEachRow(Fn<void(not_null<Row*>)> callback) const;
+	[[nodiscard]] const base::flat_set<not_null<Row*>> &hiddenRows() const {
+		return _hidden;
+	}
 	[[nodiscard]] int fullSize() const {
 		return _rowByKey.size();
 	}
@@ -105,6 +109,7 @@ private:
 	std::vector<not_null<Row*>> _rows;
 	std::map<Key, std::unique_ptr<Row>> _rowByKey;
 	base::flat_set<not_null<Row*>> _pendingAdjust;
+	base::flat_set<not_null<Row*>> _hidden;
 
 };
 

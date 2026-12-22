@@ -22,9 +22,7 @@ rpl::producer<Dialogs::UnreadState> MainListUnreadState(
 		not_null<Dialogs::MainList*> list) {
 	return rpl::single(rpl::empty) | rpl::then(
 		list->unreadStateChanges() | rpl::to_empty
-	) | rpl::map([=] {
-		return list->unreadState();
-	});
+	) | rpl::map([=] { return list->visibleUnreadState(); });
 }
 
 } // namespace

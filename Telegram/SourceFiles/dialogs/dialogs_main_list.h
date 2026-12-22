@@ -36,6 +36,7 @@ public:
 
 	RowsByLetter addEntry(Key key);
 	void removeEntry(Key key);
+	void setHidden(not_null<Row*> row, bool hidden);
 
 	void unreadStateChanged(
 		const UnreadState &wasState,

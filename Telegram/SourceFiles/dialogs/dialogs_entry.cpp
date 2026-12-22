@@ -522,7 +522,7 @@ void Entry::setPendingRemoval(bool pending) {
 		const auto list = id
 			? owner().chatsFilters().chatsList(id)
 			: owner().chatsListFor(this);
-		list->indexed()->setHidden(links.main, pending);
+		list->setHidden(links.main, pending);
 	}
 	if (const auto topic = asTopic()) {
 		topic->forum()->topicVisibilityChanged();
