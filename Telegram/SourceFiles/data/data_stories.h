@@ -389,6 +389,7 @@ private:
 	void preloadFinished(FullStoryId id, bool markAsPreloaded = false);
 	void preloadListsMore();
 
+	void moveSource(PeerId peerId, bool hidden);
 	void notifySourcesChanged(StorySourcesList list);
 	void pushHiddenCountsToFolder();
 	void setPinnedToTop(
@@ -441,6 +442,7 @@ private:
 	bool _sourcesLoaded[kStorySourcesListCount] = { false };
 	QString _sourcesStates[kStorySourcesListCount];
 	Folder *_folderForHidden = nullptr;
+	base::flat_map<PeerId, mtpRequestId> _toggleHiddenRequests;
 
 	mtpRequestId _loadMoreRequestId[kStorySourcesListCount] = { 0 };
 

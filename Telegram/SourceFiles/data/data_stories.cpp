@@ -1383,10 +1383,33 @@ bool Stories::toggleHidden(PeerId peerId, bool hidden) {
 		} else if (!justRemove) {
 			peer->setStoriesHidden(hidden);
 		}
-		session().api().request(MTPstories_TogglePeerStoriesHidden(
+		const auto after = _toggleHiddenRequests[peerId];
+		const auto finish = [=](mtpRequestId id, bool success) {
+			const auto i = _toggleHiddenRequests.find(peerId);
+			if (i == end(_toggleHiddenRequests) || i->second != id) {
+				return;
+			}
+			_toggleHiddenRequests.erase(i);
+			if (!success
+				&& !justRemove
+				&& peer->hasStoriesHidden() == hidden) {
+				peer->setStoriesHidden(!hidden);
+				moveSource(peerId, !hidden);
+				if (after) {
+					peer->updateFullForced();
+				}
+			}
+		};
+		auto request = MTPstories_TogglePeerStoriesHidden(
 			peer->input(),
-			MTP_bool(hidden)
-		)).send();
+			MTP_bool(hidden));
+		_toggleHiddenRequests[peerId] = session().api().request(
+			std::move(request)
+		).done([=](const MTPBool &result, mtpRequestId id) {
+			finish(id, mtpIsTrue(result));
+		}).fail([=](const MTP::Error &, mtpRequestId id) {
+			finish(id, false);
+		}).afterRequest(after).send();
 		if (byHints) {
 			peer->session().topPeers().remove(peer);
 		}
@@ -1397,45 +1420,37 @@ bool Stories::toggleHidden(PeerId peerId, bool hidden) {
 		return false;
 	}
 
+	moveSource(peerId, hidden);
+	return true;
+}
+
+void Stories::moveSource(PeerId peerId, bool hidden) {
 	const auto i = _all.find(peerId);
 	if (i == end(_all)) {
-		return true;
+		return;
 	}
 	i->second.hidden = hidden;
 	const auto info = i->second.info();
-	const auto main = static_cast<int>(StorySourcesList::NotHidden);
-	const auto other = static_cast<int>(StorySourcesList::Hidden);
+	const auto main = StorySourcesList::NotHidden;
+	const auto other = StorySourcesList::Hidden;
+	const auto from = hidden ? main : other;
+	const auto to = hidden ? other : main;
+	auto &remove = _sources[static_cast<int>(from)];
+	auto &add = _sources[static_cast<int>(to)];
 	const auto proj = &StoriesSourceInfo::id;
-	if (hidden) {
-		const auto i = ranges::find(_sources[main], peerId, proj);
-		if (i != end(_sources[main])) {
-			_sources[main].erase(i);
-			notifySourcesChanged(StorySourcesList::NotHidden);
-			preloadSourcesChanged(StorySourcesList::NotHidden);
-		}
-		const auto j = ranges::find(_sources[other], peerId, proj);
-		if (j == end(_sources[other])) {
-			_sources[other].push_back(info);
-		} else {
-			*j = info;
-		}
-		sort(StorySourcesList::Hidden);
-	} else {
-		const auto i = ranges::find(_sources[other], peerId, proj);
-		if (i != end(_sources[other])) {
-			_sources[other].erase(i);
-			notifySourcesChanged(StorySourcesList::Hidden);
-			preloadSourcesChanged(StorySourcesList::Hidden);
-		}
-		const auto j = ranges::find(_sources[main], peerId, proj);
-		if (j == end(_sources[main])) {
-			_sources[main].push_back(info);
-		} else {
-			*j = info;
-		}
-		sort(StorySourcesList::NotHidden);
+	const auto was = ranges::find(remove, peerId, proj);
+	if (was != end(remove)) {
+		remove.erase(was);
+		notifySourcesChanged(from);
+		preloadSourcesChanged(from);
 	}
-	return true;
+	const auto now = ranges::find(add, peerId, proj);
+	if (now == end(add)) {
+		add.push_back(info);
+	} else {
+		*now = info;
+	}
+	sort(to);
 }
 
 void Stories::sendMarkAsReadRequest(
