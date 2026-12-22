@@ -285,20 +285,57 @@ public:
 			BeforeCreate beforeCreate) override;
 
 	bool confirmsAbsent(const QByteArray &element) override;
+	bool allowsReset(const QByteArray &element) override;
 
 	bool remove(const QByteArray &element) override;
 
+private:
+	struct DefaultCollectionState {
+		QString path;
+		bool allowsLocalKey = false;
+	};
+
+	const DefaultCollectionState &defaultCollection() const;
+
+	mutable std::optional<DefaultCollectionState> _defaultCollection;
+	QByteArray _probedElement;
+	std::optional<bool> _probedAbsent;
+
 };
 
-inline bool SecretServiceKeystore::allowsLocalKey() const {
+inline const SecretServiceKeystore::DefaultCollectionState &
+SecretServiceKeystore::defaultCollection() const {
+	if (_defaultCollection) {
+		return *_defaultCollection;
+	}
+	RegisterSecretServiceTypes();
+	if (!QDBusConnection::sessionBus().isConnected()) {
+		_defaultCollection = DefaultCollectionState{
+			.allowsLocalKey = true,
+		};
+		return *_defaultCollection;
+	}
 	const auto reply = ReadDefaultCollection();
 	if (reply.type() == QDBusMessage::ReplyMessage) {
-		return CollectionPath(reply) == u"/"_q;
+		const auto path = CollectionPath(reply);
+		_defaultCollection = DefaultCollectionState{
+			.path = path,
+			.allowsLocalKey = (path == u"/"_q),
+		};
+		return *_defaultCollection;
 	}
 	const auto error = reply.errorName();
-	return (error == u"org.freedesktop.DBus.Error.ServiceUnknown"_q)
-		|| (KSandbox::isSnap()
-			&& error == u"org.freedesktop.DBus.Error.AccessDenied"_q);
+	_defaultCollection = DefaultCollectionState{
+		.allowsLocalKey =
+			(error == u"org.freedesktop.DBus.Error.ServiceUnknown"_q)
+			|| (KSandbox::isSnap()
+				&& error == u"org.freedesktop.DBus.Error.AccessDenied"_q),
+	};
+	return *_defaultCollection;
+}
+
+inline bool SecretServiceKeystore::allowsLocalKey() const {
+	return defaultCollection().allowsLocalKey;
 }
 
 inline std::optional<QByteArray> SecretServiceKeystore::loadOrCreate(
@@ -377,7 +414,7 @@ inline std::optional<QByteArray> SecretServiceKeystore::loadOrCreate(
 	if (!allowCreate) {
 		return std::nullopt;
 	}
-	const auto collection = CollectionPath(ReadDefaultCollection());
+	const auto &collection = defaultCollection().path;
 	if (collection.isEmpty() || collection == u"/"_q) {
 		LOG(
 			("SecretChats Error: Secret Service has no "
@@ -401,6 +438,7 @@ inline std::optional<QByteArray> SecretServiceKeystore::loadOrCreate(
 		SecretChats::WipeAndClear(fresh);
 		return std::nullopt;
 	}
+	_probedAbsent.reset();
 	LOG(
 		("SecretChats Info: created the secret chats element "
 			"in the "
@@ -409,22 +447,34 @@ inline std::optional<QByteArray> SecretServiceKeystore::loadOrCreate(
 }
 
 inline bool SecretServiceKeystore::confirmsAbsent(const QByteArray &element) {
-	RegisterSecretServiceTypes();
-	if (!QDBusConnection::sessionBus().isConnected()) {
-		return false;
+	if (_probedAbsent && _probedElement == element) {
+		return *_probedAbsent;
+	}
+	const auto cache = [&](bool value) {
+		_probedElement = element;
+		_probedAbsent = value;
+		return value;
+	};
+	const auto &state = defaultCollection();
+	if (state.allowsLocalKey
+		|| state.path.isEmpty()
+		|| state.path == u"/"_q) {
+		return cache(false);
 	}
 	const auto found = SearchSecretServiceItems(
 		SecretServiceAttributes(element));
 	if (!found || !found->unlocked.isEmpty() || !found->locked.isEmpty()) {
-		return false;
+		return cache(false);
 	}
-	const auto collection = CollectionPath(ReadDefaultCollection());
-	return !collection.isEmpty()
-		&& collection != u"/"_q
-		&& CollectionLocked(collection) == false;
+	return cache(CollectionLocked(state.path) == false);
+}
+
+inline bool SecretServiceKeystore::allowsReset(const QByteArray &element) {
+	return allowsLocalKey() || confirmsAbsent(element);
 }
 
 inline bool SecretServiceKeystore::remove(const QByteArray &element) {
+	_probedAbsent.reset();
 	RegisterSecretServiceTypes();
 	if (!QDBusConnection::sessionBus().isConnected()) {
 		return false;

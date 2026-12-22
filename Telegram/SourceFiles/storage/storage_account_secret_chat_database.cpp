@@ -94,7 +94,7 @@ bool Store::resetIncompatibleSecretChats() {
 			return false;
 		}
 		if (!details::RemoveSecretChatKeystoreElements(_basePath, elements)) {
-			return false;
+			LOG(("SecretChats Warning: keystore cleanup incomplete."));
 		}
 		_generation.reset();
 		_existing = false;

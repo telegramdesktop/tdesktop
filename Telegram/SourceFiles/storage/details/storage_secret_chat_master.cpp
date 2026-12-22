@@ -483,7 +483,7 @@ bool SecretChatMasterKey::loadOrCreate(
 			if (RecordType(record) != kSystem || element.isEmpty()) {
 				return true;
 			}
-			return _keystore && _keystore->allowsReset(element);
+			return !_keystore || _keystore->allowsReset(element);
 		};
 		if ((firstLoaded || recordPermanent(first, firstElement))
 			&& (first == second
