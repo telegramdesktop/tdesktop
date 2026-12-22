@@ -155,7 +155,7 @@ void Folder::indexNameParts() {
 }
 
 void Folder::registerOne(not_null<History*> history) {
-	if (_chatsList.indexed()->size() == 1) {
+	if (_chatsList.indexed()->all().fullSize() == 1) {
 		updateChatListSortPosition();
 		if (!_chatsList.cloudUnreadKnown()) {
 			owner().histories().requestDialogEntry(this);

@@ -18,6 +18,19 @@ List::List(SortMode sortMode, FilterId filterId)
 , _filterId(filterId) {
 }
 
+void List::forEachRow(Fn<void(not_null<Row*>)> callback) const {
+	for (const auto &row : _rows) {
+		callback(row);
+	}
+	if (size() != fullSize()) {
+		for (const auto &[key, row] : _rowByKey) {
+			if (row->index() < 0) {
+				callback(row.get());
+			}
+		}
+	}
+}
+
 List::const_iterator List::cfind(Row *value) const {
 	return (value && value->index() >= 0)
 		? (cbegin() + value->index())
@@ -257,11 +270,16 @@ void List::setHidden(not_null<Row*> row, bool hidden) {
 	} else if (hidden) {
 		detach(row, nullptr);
 	} else {
+		const auto frozen = _frozen;
+		if (frozen) {
+			unfreeze();
+		}
 		row->_index = _rows.size();
 		row->_top = height();
 		row->recountHeight(_narrowRatio, _filterId);
 		_rows.push_back(row);
 		adjustByDate(row);
+		_frozen = frozen;
 	}
 }
 

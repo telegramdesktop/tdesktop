@@ -5850,9 +5850,9 @@ void Session::refreshChatListEntry(Dialogs::Key key) {
 void Session::refreshChatListUnreadOnTop() {
 	auto entries = std::vector<not_null<Dialogs::Entry*>>();
 	const auto collect = [&](not_null<Dialogs::MainList*> list) {
-		for (const auto &row : list->indexed()->all()) {
+		list->indexed()->all().forEachRow([&](not_null<Dialogs::Row*> row) {
 			entries.push_back(row->entry());
-		}
+		});
 	};
 	collect(&_chatsList);
 	if (const auto folder = folderLoaded(Data::Folder::kId)) {

@@ -759,15 +759,15 @@ bool ChatFilters::applyChange(ChatFilter &filter, ChatFilter &&updated) {
 			}
 		};
 		const auto feedList = [&](not_null<const Dialogs::MainList*> list) {
-			for (const auto &entry : *list->indexed()) {
-				if (const auto history = entry->history()) {
-					const auto wasTags = tagsExistence(entry);
+			list->indexed()->all().forEachRow([&](auto row) {
+				if (const auto history = row->history()) {
+					const auto wasTags = tagsExistence(row);
 					feedHistory(history);
-					if (wasTags != tagsExistence(entry)) {
-						entryToRefreshHeight = entry->entry();
+					if (wasTags != tagsExistence(row)) {
+						entryToRefreshHeight = row->entry();
 					}
 				}
-			}
+			});
 		};
 		feedList(_owner->chatsList());
 		if (const auto folder = _owner->folderLoaded(Data::Folder::kId)) {

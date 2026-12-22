@@ -29,6 +29,7 @@ public:
 		_rows.clear();
 		_rowByKey.clear();
 	}
+	void forEachRow(Fn<void(not_null<Row*>)> callback) const;
 	[[nodiscard]] int fullSize() const {
 		return _rowByKey.size();
 	}
