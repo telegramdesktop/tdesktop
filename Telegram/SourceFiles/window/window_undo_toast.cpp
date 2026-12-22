@@ -15,14 +15,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwidget.h"
 #include "mainwindow.h"
 #include "ui/controls/undo_button.h"
+#include "ui/text/text.h"
 #include "ui/toast/toast.h"
-#include "ui/widgets/labels.h"
 #include "window/window_adaptive.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
-#include "styles/style_premium.h"
 #include "styles/style_widgets.h"
 #include "styles/style_window.h"
 
@@ -41,17 +40,16 @@ void CommitLater(not_null<Main::Session*> session, Fn<void()> commit) {
 
 [[nodiscard]] rpl::producer<int> BottomRowHeight(
 		not_null<QWidget*> parent,
-		const UndoAction &action,
+		bool hasIcon,
+		int textWidth,
 		int buttonWidth) {
 	const auto &st = st::historyPremiumToast;
-	const auto left = action.iconLottie.isEmpty()
-		? st.padding.left()
-		: (st::defaultToastIconPadding.left()
+	const auto left = hasIcon
+		? (st::defaultToastIconPadding.left()
 			+ st::toastLottieIconSize.width()
-			+ st::defaultToastIconPadding.right());
-	const auto minWidth = left
-		+ buttonWidth
-		+ st.style.font->width(action.text.text) / 2;
+			+ st::defaultToastIconPadding.right())
+		: st.padding.left();
+	const auto minWidth = left + buttonWidth + textWidth / 2;
 	const auto rp = dynamic_cast<Ui::RpWidgetWrap*>(parent.get());
 	auto width = rp ? rp->widthValue() : rpl::single(parent->width());
 	return std::move(width) | rpl::map([=](int width) {
@@ -163,13 +161,16 @@ void UndoToast::present(
 	const auto undo = tr::lng_undo_action(tr::now);
 	const auto countdown = bool(_action.commit);
 	const auto buttonWidth = Ui::UndoButtonWidth(undo, countdown);
-	auto bottom = BottomRowHeight(parent, _action, buttonWidth);
-	auto label = object_ptr<Ui::FlatLabel>(nullptr, st::paidReactToastLabel);
-	label->setMarkedText(_action.text);
+	const auto textWidth = Ui::Text::String(
+		st.style,
+		_action.text).maxWidth();
+	auto bottom = BottomRowHeight(
+		parent,
+		!_action.iconLottie.isEmpty(),
+		textWidth,
+		buttonWidth);
 	const auto skip = buttonWidth - st.padding.right();
-	const auto extra = std::max(
-		skip - st.padding.left() - label->naturalWidth(),
-		0);
+	const auto extra = std::max(skip - st.padding.left() - textWidth, 0);
 	auto padding = rpl::duplicate(bottom) | rpl::map([=](int row) {
 		return row
 			? QMargins(0, 0, extra, row - st.padding.bottom())
@@ -177,7 +178,7 @@ void UndoToast::present(
 	});
 	const auto atTop = chat && _action.atTop;
 	auto config = Ui::Toast::Config{
-		.content = std::move(label),
+		.text = _action.text,
 		.iconLottie = _action.iconLottie,
 		.iconLottieSize = st::toastLottieIconSize,
 		.padding = std::move(padding),
