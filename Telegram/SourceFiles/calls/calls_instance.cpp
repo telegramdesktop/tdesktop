@@ -1289,10 +1289,16 @@ std::shared_ptr<tgcalls::VideoCaptureInterface> Instance::getVideoCapture(
 		_delegate->recorderCameraId = std::nullopt;
 	}
 	if (auto result = isScreenCapture ? nullptr : _videoCapture.lock()) {
-		if (!deviceId && _currentCall && _currentCall->isSharingScreen()) {
+		const auto group = _startingGroupCall || _currentGroupCall;
+		const auto sharing = _currentCall && _currentCall->isSharingScreen();
+		const auto idle = !group
+			&& (_currentCall
+				? !_currentCall->peekVideoCapture()
+				: _delegate->recorderCameraId.has_value());
+		if (!deviceId && (sharing || idle)) {
 			const auto id = Core::App().settings().cameraDeviceId();
 			if (_delegate->recorderCameraId != id) {
-				if (_startingGroupCall || _currentGroupCall) {
+				if (group) {
 					_delegate->recorderCameraId = std::nullopt;
 				} else {
 					_delegate->recorderCameraId = id;
