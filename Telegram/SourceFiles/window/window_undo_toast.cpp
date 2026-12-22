@@ -29,6 +29,14 @@ namespace {
 
 constexpr auto kUndoDuration = crl::time(5000);
 
+void CommitLater(not_null<Main::Session*> session, Fn<void()> commit) {
+	if (commit
+		&& !Core::Quitting()
+		&& !session->account().destroyingSession()) {
+		crl::on_main(session, std::move(commit));
+	}
+}
+
 [[nodiscard]] rpl::producer<int> BottomRowHeight(
 		not_null<QWidget*> parent,
 		const UndoAction &action,
@@ -66,11 +74,8 @@ UndoToast::~UndoToast() {
 	if (const auto toast = _toast.get()) {
 		toast->hide();
 	}
-	if (_timer.isActive() && _action.commit) {
-		auto &session = _parent->session();
-		if (!Core::Quitting() && !session.account().destroyingSession()) {
-			crl::on_main(&session, std::move(_action.commit));
-		}
+	if (_timer.isActive()) {
+		CommitLater(&_parent->session(), std::move(_action.commit));
 	}
 }
 
@@ -79,9 +84,9 @@ void UndoToast::show(UndoAction action, QWidget *overlay) {
 	const auto session = base::make_weak(&_parent->session());
 	const auto source = QPointer<QWidget>(overlay);
 	finish(true);
-	if (!weak) {
-		if (session && action.commit) {
-			crl::on_main(session, std::move(action.commit));
+	if (!weak || _timer.isActive()) {
+		if (session) {
+			CommitLater(session.get(), std::move(action.commit));
 		}
 		return;
 	}
