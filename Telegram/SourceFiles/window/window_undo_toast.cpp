@@ -21,12 +21,36 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
+#include "styles/style_widgets.h"
 #include "styles/style_window.h"
 
 namespace Window {
 namespace {
 
 constexpr auto kUndoDuration = crl::time(5000);
+
+[[nodiscard]] rpl::producer<int> BottomRowHeight(
+		not_null<QWidget*> parent,
+		const UndoAction &action,
+		int buttonWidth) {
+	const auto &st = st::historyPremiumToast;
+	const auto left = action.iconLottie.isEmpty()
+		? st.padding.left()
+		: (st::defaultToastIconPadding.left()
+			+ st::toastLottieIconSize.width()
+			+ st::defaultToastIconPadding.right());
+	const auto minWidth = left
+		+ buttonWidth
+		+ st.style.font->width(action.text.text) / 2;
+	const auto rp = dynamic_cast<Ui::RpWidgetWrap*>(parent.get());
+	auto width = rp ? rp->widthValue() : rpl::single(parent->width());
+	return std::move(width) | rpl::map([=](int width) {
+		const auto available = width - st.margin.left() - st.margin.right();
+		return (std::min(st.maxWidth, available) < minWidth)
+			? st::historyPremiumViewSet.height
+			: 0;
+	}) | rpl::distinct_until_changed();
+}
 
 } // namespace
 
@@ -118,13 +142,19 @@ void UndoToast::present(
 	const auto &st = st::historyPremiumToast;
 	const auto undo = tr::lng_undo_action(tr::now);
 	const auto countdown = bool(_action.commit);
-	const auto skip = Ui::UndoButtonWidth(undo, countdown)
-		- st.padding.right();
+	const auto buttonWidth = Ui::UndoButtonWidth(undo, countdown);
+	auto bottom = BottomRowHeight(parent, _action, buttonWidth);
+	const auto skip = buttonWidth - st.padding.right();
+	auto padding = rpl::duplicate(bottom) | rpl::map([=](int row) {
+		return row
+			? QMargins(0, 0, 0, row - st.padding.bottom())
+			: QMargins(0, 0, skip, 0);
+	});
 	auto config = Ui::Toast::Config{
 		.text = _action.text,
 		.iconLottie = _action.iconLottie,
 		.iconLottieSize = st::toastLottieIconSize,
-		.padding = rpl::single(QMargins(0, 0, skip, 0)),
+		.padding = std::move(padding),
 		.st = &st,
 		.attach = RectPart::Bottom,
 		.acceptinput = true,
@@ -152,7 +182,8 @@ void UndoToast::present(
 				finish(crl::now() >= _deadline);
 			}
 		}),
-		[] {});
+		[] {},
+		std::move(bottom));
 	if (parent == _dialogs) {
 		widget->heightValue() | rpl::on_next([=](int height) {
 			_dialogs->setUndoToastHeight(height + st.margin.bottom());

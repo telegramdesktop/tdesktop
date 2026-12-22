@@ -21,6 +21,7 @@ void AddUndoButton(
 	rpl::producer<crl::time> finish,
 	crl::time total,
 	Fn<void()> click,
-	Fn<void()> timeout);
+	Fn<void()> timeout,
+	rpl::producer<int> bottomRowHeight = rpl::single(0));
 
 } // namespace Ui

@@ -31,15 +31,20 @@ void AddUndoButton(
 		rpl::producer<crl::time> finish,
 		crl::time total,
 		Fn<void()> click,
-		Fn<void()> timeout) {
+		Fn<void()> timeout,
+		rpl::producer<int> bottomRowHeight) {
 	const auto button = CreateChild<AbstractButton>(parent);
 	button->setAccessibleName(text);
 	button->setFocusPolicy(Qt::TabFocus);
 	button->setClickedCallback(std::move(click));
-	const auto width = UndoButtonWidth(text, total > 0);
-	parent->sizeValue() | rpl::on_next([=](QSize size) {
-		button->resize(width, size.height());
-		button->moveToRight(0, 0, size.width());
+	const auto natural = UndoButtonWidth(text, total > 0);
+	rpl::combine(
+		parent->sizeValue(),
+		std::move(bottomRowHeight)
+	) | rpl::on_next([=](QSize size, int row) {
+		const auto height = row ? row : size.height();
+		button->resize(std::min(natural, size.width()), height);
+		button->moveToRight(0, size.height() - height, size.width());
 	}, button->lifetime());
 
 	struct State {
@@ -73,17 +78,21 @@ void AddUndoButton(
 
 	button->paintOn([=](QPainter &p) {
 		const auto font = st::historyPremiumViewSet.style.font;
+		const auto width = button->width();
+		const auto label = (width < natural)
+			? font->elided(text, font->width(text) - (natural - width))
+			: text;
 		const auto top = (button->height() - font->height) / 2;
 		auto pen = st::historyPremiumViewSet.textFg->p;
 		p.setPen(pen);
-		p.setFont(font);
+		p.setFont(font->underline(button->hasFocus() || button->isOver()));
 		const auto x = style::rtlrect(
 			st::toastUndoSpace,
 			top,
-			font->width(text),
+			font->width(label),
 			font->height,
 			width).x();
-		p.drawText(x, top + font->ascent, text);
+		p.drawText(x, top + font->ascent, label);
 		if (!total) {
 			return;
 		}
