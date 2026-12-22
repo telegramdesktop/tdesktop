@@ -9,7 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/broadcast/calls_broadcast_controller.h"
 #include "calls/broadcast/calls_broadcast_handoff.h"
 #include "calls/broadcast/calls_broadcast_unified_part.h"
-#include "tests/test_named_checks.hpp"
+#include "tests/test_named_checks.h"
 
 #include <algorithm>
 #include <map>

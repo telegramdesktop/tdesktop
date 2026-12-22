@@ -22,7 +22,7 @@ if (WIN32 AND NOT DESKTOP_APP_USE_PACKAGED)
     target_precompile_headers(test_core_settings
     PRIVATE
         ${src_loc}/ui/ui_pch.h
-        ${src_loc}/tests/test_core_settings_pch.hpp
+        ${src_loc}/tests/test_core_settings_pch.h
     )
     nice_target_sources(test_core_settings ${src_loc}
     PRIVATE
@@ -39,10 +39,10 @@ if (WIN32 AND NOT DESKTOP_APP_USE_PACKAGED)
         platform/platform_notifications_manager.h
         storage/serialize_common.cpp
         storage/serialize_common.h
-        tests/test_core_settings.cc
-        tests/test_core_settings_app_symbols.cc
-        tests/test_core_settings_pch.hpp
-        tests/test_named_checks.hpp
+        tests/test_core_settings.cpp
+        tests/test_core_settings_app_symbols.cpp
+        tests/test_core_settings_pch.h
+        tests/test_named_checks.h
         window/themes/window_theme.h
         window/themes/window_themes_embedded.cpp
         window/themes/window_themes_embedded.h

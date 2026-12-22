@@ -14,8 +14,8 @@ if (WIN32 AND NOT DESKTOP_APP_USE_PACKAGED
 
     nice_target_sources(test_text_contracts ${src_loc}
     PRIVATE
-        tests/test_named_checks.hpp
-        tests/test_text_contracts.cc
+        tests/test_named_checks.h
+        tests/test_text_contracts.cpp
     )
 
     target_include_directories(test_text_contracts

@@ -16,7 +16,7 @@ PRIVATE
     calls/broadcast/calls_broadcast_unified_part.cpp
     calls/broadcast/calls_broadcast_unified_part.h
     tests/test_calls_broadcast.cpp
-    tests/test_named_checks.hpp
+    tests/test_named_checks.h
 )
 
 target_include_directories(test_calls_broadcast

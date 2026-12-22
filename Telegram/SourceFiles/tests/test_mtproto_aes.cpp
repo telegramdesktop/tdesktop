@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "mtproto/mtproto_auth_key.h"
 #include "storage/storage_encryption.h"
-#include "tests/test_named_checks.hpp"
+#include "tests/test_named_checks.h"
 
 #include <openssl/aes.h>
 #include <openssl/modes.h>

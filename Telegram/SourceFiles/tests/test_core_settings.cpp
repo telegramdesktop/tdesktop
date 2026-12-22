@@ -5,12 +5,11 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
-#include "core/core_settings.h"
-
 #include "base/platform/base_platform_info.h"
 #include "chat_helpers/spellchecker_locale_ids.h"
+#include "core/core_settings.h"
 #include "spellcheck/spellcheck_types.h"
-#include "tests/test_named_checks.hpp"
+#include "tests/test_named_checks.h"
 #include "window/themes/window_themes_embedded.h"
 
 #include <initializer_list>

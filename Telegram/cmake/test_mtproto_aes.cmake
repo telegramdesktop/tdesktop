@@ -16,7 +16,7 @@ PRIVATE
     mtproto/mtproto_auth_key.h
     mtproto/mtproto_pch.h
     tests/test_mtproto_aes.cpp
-    tests/test_named_checks.hpp
+    tests/test_named_checks.h
 )
 
 target_include_directories(test_mtproto_aes

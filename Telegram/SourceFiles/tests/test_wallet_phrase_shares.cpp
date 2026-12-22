@@ -5,10 +5,9 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
-#include "wallet/wallet_phrase_shares.h"
-
 #include "tde2e/tde2e_api.h"
-#include "tests/test_named_checks.hpp"
+#include "tests/test_named_checks.h"
+#include "wallet/wallet_phrase_shares.h"
 
 namespace {
 

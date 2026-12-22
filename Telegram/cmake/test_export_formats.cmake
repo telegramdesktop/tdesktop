@@ -44,10 +44,10 @@ PRIVATE
     mtproto/details/mtproto_dump_to_text.cpp
     mtproto/details/mtproto_dump_to_text.h
     platform/platform_specific.h
-    tests/test_export_formats.cc
-    tests/test_export_formats.hpp
-    tests/test_export_formats_actions.cc
-    tests/test_export_formats_rich.cc
+    tests/test_export_formats.cpp
+    tests/test_export_formats.h
+    tests/test_export_formats_actions.cpp
+    tests/test_export_formats_rich.cpp
     ui/text/format_values.cpp
     ui/text/format_values.h
     ui/grouped_layout.cpp

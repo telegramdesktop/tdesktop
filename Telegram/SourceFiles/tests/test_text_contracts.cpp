@@ -6,7 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "base/integration.h"
-#include "tests/test_named_checks.hpp"
+#include "tests/test_named_checks.h"
 #include "ui/effects/animations.h"
 #include "ui/style/style_core.h"
 #include "ui/style/style_core_font.h"

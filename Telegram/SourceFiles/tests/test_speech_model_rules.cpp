@@ -7,8 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "speech/speech_model_rules.h"
 #include "speech/speech_routing.h"
-
-#include "tests/test_named_checks.hpp"
+#include "tests/test_named_checks.h"
 
 #include <QtCore/QStringList>
 
