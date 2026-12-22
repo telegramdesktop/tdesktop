@@ -257,11 +257,8 @@ public:
 	void notifyAlbumUpdate(StoryAlbumUpdate &&update);
 
 	void deleteList(const std::vector<FullStoryId> &ids);
-	void applyInProfileList(
-		const std::vector<FullStoryId> &ids,
-		bool inProfile);
-	void toggleInProfileList(
-		const std::vector<FullStoryId> &ids,
+	[[nodiscard]] Fn<void(bool)> stageInProfileList(
+		std::vector<FullStoryId> ids,
 		bool inProfile);
 	[[nodiscard]] bool canTogglePinnedList(
 		const std::vector<FullStoryId> &ids,
@@ -320,6 +317,11 @@ private:
 		base::flat_map<int, Set> sets;
 		uint64 hash = 0;
 		mtpRequestId requestId = 0;
+	};
+	struct ProfileState {
+		base::flat_map<uint64, bool> edits;
+		uint64 sent = 0;
+		bool confirmed = false;
 	};
 	struct RecentState {
 		StoryId maxId = 0;
@@ -392,6 +394,9 @@ private:
 	void moveSource(PeerId peerId, bool hidden);
 	void notifySourcesChanged(StorySourcesList list);
 	void pushHiddenCountsToFolder();
+	void applyInProfileList(
+		const std::vector<FullStoryId> &ids,
+		bool inProfile);
 	void setPinnedToTop(
 		PeerId peerId,
 		std::vector<StoryId> &&pinnedToTop);
@@ -452,6 +457,9 @@ private:
 
 	std::unordered_map<PeerId, Set> _archive;
 	std::unordered_map<PeerId, Set> _saved;
+	base::flat_map<FullStoryId, ProfileState> _profileChanges;
+	base::flat_map<PeerId, mtpRequestId> _profileRequests;
+	uint64 _profileSequence = 0;
 	std::unordered_map<PeerId, Albums> _albums;
 	rpl::event_stream<StoryAlbumIdsKey> _albumIdsChanged;
 

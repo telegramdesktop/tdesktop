@@ -2199,39 +2199,101 @@ void Stories::deleteList(const std::vector<FullStoryId> &ids) {
 	}).send();
 }
 
-void Stories::toggleInProfileList(
-		const std::vector<FullStoryId> &ids,
+Fn<void(bool)> Stories::stageInProfileList(
+		std::vector<FullStoryId> ids,
 		bool inProfile) {
-	if (ids.empty()) {
-		return;
-	}
-	const auto peer = session().data().peer(ids.front().peer);
-	auto list = QVector<MTPint>();
-	list.reserve(ids.size());
+	Expects(!ids.empty());
+
+	const auto peer = _owner->peer(ids.front().peer);
+	const auto sequence = ++_profileSequence;
 	for (const auto &id : ids) {
-		if (id.peer == peer->id) {
+		Expects(id.peer == peer->id);
+
+		auto &state = _profileChanges[id];
+		if (state.edits.empty()) {
+			state.confirmed = !inProfile;
+		}
+		state.edits.emplace(sequence, inProfile);
+	}
+	applyInProfileList(ids, inProfile);
+
+	return [=, ids = std::move(ids)](bool commit) {
+		const auto finish = [=](const QVector<MTPint> &accepted) {
+			auto restore = std::vector<FullStoryId>();
+			for (const auto &id : ids) {
+				const auto i = _profileChanges.find(id);
+				if (i == end(_profileChanges)) {
+					continue;
+				}
+				auto &state = i->second;
+				auto &edits = state.edits;
+				const auto j = edits.find(sequence);
+				if (j == end(edits)) {
+					continue;
+				}
+				const auto latest = (j + 1 == end(edits));
+				if (ranges::contains(accepted, id.story, &MTPint::v)) {
+					state.confirmed = inProfile;
+					edits.erase(begin(edits), j + 1);
+				} else {
+					edits.erase(j);
+				}
+				const auto value = edits.empty()
+					? state.confirmed
+					: edits.back().second;
+				if (latest && value != inProfile) {
+					restore.push_back(id);
+				}
+				if (edits.empty()) {
+					_profileChanges.erase(i);
+				}
+			}
+			applyInProfileList(restore, !inProfile);
+		};
+		if (!commit) {
+			finish({});
+			return;
+		}
+		auto list = QVector<MTPint>();
+		for (const auto &id : ids) {
+			const auto i = _profileChanges.find(id);
+			if (i == end(_profileChanges)
+				|| !i->second.edits.contains(sequence)) {
+				continue;
+			}
+			auto &state = i->second;
+			if (state.sent > sequence && state.edits.contains(state.sent)) {
+				state.edits.remove(sequence);
+				continue;
+			}
+			state.sent = sequence;
 			list.push_back(MTP_int(id.story));
 		}
-	}
-	if (list.empty()) {
-		return;
-	}
-	const auto api = &_owner->session().api();
-	auto request = MTPstories_TogglePinned(
-		peer->input(),
-		MTP_vector<MTPint>(list),
-		MTP_bool(inProfile));
-	api->request(
-		std::move(request)
-	).done([=](const MTPVector<MTPint> &result) {
-		auto rejected = std::vector<FullStoryId>();
-		for (const auto &id : ids) {
-			if (!ranges::contains(result.v, id.story, &MTPint::v)) {
-				rejected.push_back(id);
-			}
+		if (list.empty()) {
+			return;
 		}
-		applyInProfileList(rejected, !inProfile);
-	}).fail([=] { applyInProfileList(ids, !inProfile); }).send();
+		const auto resolve = [=](
+				mtpRequestId id,
+				const QVector<MTPint> &accepted) {
+			const auto i = _profileRequests.find(peer->id);
+			if (i != end(_profileRequests) && i->second == id) {
+				_profileRequests.erase(i);
+			}
+			finish(accepted);
+		};
+		auto request = MTPstories_TogglePinned(
+			peer->input(),
+			MTP_vector(std::move(list)),
+			MTP_bool(inProfile));
+		auto &last = _profileRequests[peer->id];
+		last = session().api().request(
+			std::move(request)
+		).done([=](const MTPVector<MTPint> &result, mtpRequestId id) {
+			resolve(id, result.v);
+		}).fail([=](const MTP::Error &, mtpRequestId id) {
+			resolve(id, {});
+		}).afterRequest(last).send();
+	};
 }
 
 void Stories::applyInProfileList(

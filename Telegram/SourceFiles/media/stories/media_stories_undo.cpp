@@ -73,17 +73,20 @@ void ToggleInProfileWithUndo(
 	if (ids.empty()) {
 		return;
 	}
-	stories->applyInProfileList(ids, inProfile);
+	const auto text = ToggleText(peerIsChannel(peer), ids.size(), inProfile);
+	const auto finish = stories->stageInProfileList(
+		std::move(ids),
+		inProfile);
 	auto action = Window::UndoAction{
-		.text = ToggleText(peerIsChannel(peer), ids.size(), inProfile),
-		.commit = [=] { stories->toggleInProfileList(ids, inProfile); },
-		.undo = [=] { stories->applyInProfileList(ids, !inProfile); },
+		.text = text,
+		.commit = [=] { finish(true); },
+		.undo = [=] { finish(false); },
 		.duration = Data::Stories::kInProfileToastDuration,
 	};
 	Window::ShowUndoToast(
 		session,
 		std::move(action),
-		(parent && parent->isVisible()) ? parent.data() : nullptr);
+		(parent && !parent->isHidden()) ? parent.data() : nullptr);
 }
 
 void OfferAlbumUndo(
