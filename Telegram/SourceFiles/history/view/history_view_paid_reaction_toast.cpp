@@ -19,7 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "lottie/lottie_single_player.h"
-#include "ui/effects/numbers_animation.h"
+#include "ui/controls/undo_button.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
@@ -29,111 +29,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_premium.h"
 
 namespace HistoryView {
-namespace {
-
-[[nodiscard]] not_null<Ui::AbstractButton*> MakeUndoButton(
-		not_null<QWidget*> parent,
-		int width,
-		const QString &text,
-		rpl::producer<crl::time> finish,
-		crl::time total,
-		Fn<void()> click,
-		Fn<void()> timeout) {
-	const auto result = Ui::CreateChild<Ui::AbstractButton>(parent);
-	result->setClickedCallback(std::move(click));
-
-	struct State {
-		explicit State(not_null<QWidget*> button)
-		: countdown(
-			st::toastUndoFont,
-			[=] { button->update(); }) {
-		}
-
-		Ui::NumbersAnimation countdown;
-		crl::time finish = 0;
-		int secondsLeft = 0;
-		Ui::Animations::Basic animation;
-		Fn<void()> update;
-		base::Timer timer;
-	};
-	const auto state = result->lifetime().make_state<State>(result);
-	const auto updateLeft = [=] {
-		const auto now = crl::now();
-		const auto left = state->finish - now;
-		if (left > 0) {
-			const auto seconds = int((left + 999) / 1000);
-			if (state->secondsLeft != seconds) {
-				state->secondsLeft = seconds;
-				state->countdown.setText(QString::number(seconds), seconds);
-			}
-			state->timer.callOnce((left % 1000) + 1);
-		} else {
-			state->animation.stop();
-			state->timer.cancel();
-			timeout();
-		}
-		if (anim::Disabled()) {
-		}
-	};
-	state->update = [=] {
-		if (anim::Disabled()) {
-			state->animation.stop();
-		} else {
-			if (!state->animation.animating()) {
-				state->animation.start();
-			}
-			state->timer.cancel();
-		}
-		updateLeft();
-		result->update();
-	};
-
-	result->paintRequest() | rpl::on_next([=] {
-		auto p = QPainter(result);
-
-		const auto font = st::historyPremiumViewSet.style.font;
-		const auto top = (result->height() - font->height) / 2;
-		auto pen = st::historyPremiumViewSet.textFg->p;
-		p.setPen(pen);
-		p.setFont(font);
-		p.drawText(0, top + font->ascent, text);
-
-		const auto inner = QRect(
-			width - st::toastUndoSkip - st::toastUndoDiameter,
-			(result->height() - st::toastUndoDiameter) / 2,
-			st::toastUndoDiameter,
-			st::toastUndoDiameter);
-		state->countdown.paint(
-			p,
-			inner.x() + (inner.width() - state->countdown.countWidth()) / 2,
-			inner.y() + (inner.height() - st::toastUndoFont->height) / 2,
-			width);
-
-		const auto progress = (state->finish - crl::now()) / float64(total);
-		const auto len = int(base::SafeRound(arc::kFullLength * progress));
-		if (len > 0) {
-			const auto from = arc::kFullLength / 4;
-			auto hq = PainterHighQualityEnabler(p);
-			pen.setWidthF(st::toastUndoStroke);
-			p.setPen(pen);
-			p.drawArc(inner, from, len);
-		}
-	}, result->lifetime());
-	result->resize(width, st::historyPremiumViewSet.height);
-
-	std::move(finish) | rpl::on_next([=](crl::time value) {
-		state->finish = value;
-		state->update();
-	}, result->lifetime());
-	state->animation.init(state->update);
-	state->timer.setCallback(state->update);
-	state->update();
-
-	result->show();
-	return result;
-}
-
-} // namespace
 
 PaidReactionToast::PaidReactionToast(
 	not_null<Ui::RpWidget*> parent,
@@ -282,12 +177,7 @@ void PaidReactionToast::showFor(
 	child->show();
 
 	const auto leftSkip = skip + size + skip - st.padding.left();
-	const auto undoFont = st::historyPremiumViewSet.style.font;
-
-	const auto rightSkip = undoFont->width(undoText)
-		+ st::toastUndoSpace
-		+ st::toastUndoDiameter
-		+ st::toastUndoSkip
+	const auto rightSkip = Ui::UndoButtonWidth(undoText)
 		- st.padding.right();
 	_weak = Ui::Toast::Show(_parent, Ui::Toast::Config{
 		.content = std::move(content),
@@ -342,24 +232,13 @@ void PaidReactionToast::showFor(
 		}
 		hideToast();
 	};
-	const auto button = MakeUndoButton(
-		widget.get(),
-		rightSkip + st.padding.right(),
+	Ui::AddUndoButton(
+		widget,
 		undoText,
 		_timeFinish.value(),
 		total,
 		undo,
 		hideToast);
-
-	rpl::combine(
-		widget->sizeValue(),
-		button->sizeValue()
-	) | rpl::on_next([=](QSize outer, QSize inner) {
-		button->moveToRight(
-			0,
-			(outer.height() - inner.height()) / 2,
-			outer.width());
-	}, widget->lifetime());
 	const auto preview = Ui::CreateChild<Ui::RpWidget>(widget.get());
 	preview->moveToLeft(skip, skip);
 	preview->resize(size, size);

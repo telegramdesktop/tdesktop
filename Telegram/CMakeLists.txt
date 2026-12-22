@@ -2710,6 +2710,8 @@ PRIVATE
     ui/controls/silent_toggle.h
     ui/controls/table_rows.cpp
     ui/controls/table_rows.h
+    ui/controls/undo_button.cpp
+    ui/controls/undo_button.h
     ui/controls/userpic_button.cpp
     ui/controls/userpic_button.h
     ui/effects/animated_string.cpp
