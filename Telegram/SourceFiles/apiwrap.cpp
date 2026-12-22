@@ -5205,8 +5205,6 @@ void ApiWrap::sendMessage(
 		: Ui::ItemTextOptions(history, _session->user()).flags;
 	TextUtilities::PrepareForSending(left, prepareFlags);
 
-	auto lastMessage = (HistoryItem*)nullptr;
-
 	auto &histories = history->owner().histories();
 	const auto messageLengthLimit = Data::PremiumLimits(
 		&history->session()
@@ -5360,7 +5358,7 @@ void ApiWrap::sendMessage(
 			sendFlags |= MTPmessages_SendMessage::Flag::f_allow_paid_stars;
 			mediaFlags |= MTPmessages_SendMedia::Flag::f_allow_paid_stars;
 		}
-		lastMessage = history->addNewLocalMessage({
+		auto fields = HistoryItemCommonFields{
 			.id = newId.msg,
 			.flags = flags,
 			.from = NewMessageFromId(action),
@@ -5372,7 +5370,8 @@ void ApiWrap::sendMessage(
 			.postAuthor = NewMessagePostAuthor(action),
 			.effectId = action.options.effectId,
 			.suggest = HistoryMessageSuggestInfo(action.options),
-		}, sending, media);
+		};
+		history->addNewLocalMessage(std::move(fields), sending, media);
 		const auto done = [=](
 				const MTPUpdates &result,
 				const MTP::Response &response) {
@@ -5390,7 +5389,9 @@ void ApiWrap::sendMessage(
 				const MTP::Error &error,
 				const MTP::Response &response) {
 			if (error.type() == u"MESSAGE_EMPTY"_q) {
-				lastMessage->destroy();
+				if (const auto item = _session->data().message(newId)) {
+					item->destroy();
+				}
 			} else {
 				sendMessageFail(error, peer, randomId, newId);
 				if (!commandOnly && !action.options.scheduled
