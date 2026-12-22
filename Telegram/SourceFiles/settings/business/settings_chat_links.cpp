@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/peers/edit_peer_invite_links.h"
 #include "boxes/peer_list_box.h"
 #include "boxes/premium_preview_box.h"
+#include "chat_helpers/compose/compose_show.h"
 #include "chat_helpers/emoji_suggestions_widget.h"
 #include "chat_helpers/message_field.h"
 #include "chat_helpers/tabbed_panel.h"
@@ -41,6 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rect.h"
 #include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
+#include "window/window_undo_toast.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
@@ -291,6 +293,7 @@ private:
 	void appendRow(const ChatLinkData &data);
 	void prependRow(const ChatLinkData &data);
 	void updateRow(const ChatLinkData &data);
+	void deleteLink(const QString &link);
 	bool removeRow(const QString &link);
 
 	void showRowMenu(
@@ -624,16 +627,22 @@ base::unique_qptr<Ui::PopupMenu> LinksController::createRowContextMenu(
 	result->addAction(tr::lng_group_invite_context_edit(tr::now), [=] {
 		EditChatLink(_window, _session, data);
 	}, &st::menuIconEdit);
-	result->addAction(tr::lng_group_invite_context_delete(tr::now), [=] {
+	const auto confirmDelete = [=] {
+		const auto remove = crl::guard(this, [=] { deleteLink(link); });
 		const auto sure = [=](Fn<void()> &&close) {
-			_window->session().api().chatLinks().destroy(link, close);
+			close();
+			remove();
 		};
 		_window->show(Ui::MakeConfirmBox({
 			.text = tr::lng_chat_link_delete_sure(tr::now),
 			.confirmed = sure,
 			.confirmText = tr::lng_box_delete(tr::now),
 		}));
-	}, &st::menuIconDelete);
+	};
+	result->addAction(
+		tr::lng_group_invite_context_delete(tr::now),
+		confirmDelete,
+		&st::menuIconDelete);
 	return result;
 }
 
@@ -657,6 +666,28 @@ void LinksController::updateRow(const ChatLinkData &data) {
 		real->update(data);
 		delegate()->peerListUpdateRow(row);
 	}
+}
+
+void LinksController::deleteLink(const QString &link) {
+	const auto toggle = crl::guard(this, [=](bool hidden) {
+		const auto id = UniqueRowIdFromString(link);
+		if (const auto row = delegate()->peerListFindRow(id)) {
+			delegate()->peerListSetRowHidden(row, hidden);
+			delegate()->peerListRefreshRows();
+		}
+	});
+	toggle(true);
+	const auto restore = [=] { toggle(false); };
+	const auto links = &_session->api().chatLinks();
+	auto action = Window::UndoAction{
+		.text = tr::lng_undo_chat_link_deleted(tr::now, tr::marked),
+		.commit = [=] { links->destroy(link, restore); },
+		.undo = restore,
+	};
+	Window::ShowUndoToast(
+		_session,
+		std::move(action),
+		_window->uiShow()->toastParent());
 }
 
 bool LinksController::removeRow(const QString &link) {

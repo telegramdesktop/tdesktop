@@ -38,6 +38,9 @@ UndoToast::UndoToast(
 }
 
 UndoToast::~UndoToast() {
+	if (const auto toast = _toast.get()) {
+		toast->hide();
+	}
 	if (_timer.isActive() && _action.commit) {
 		auto &session = _parent->session();
 		if (!Core::Quitting() && !session.account().destroyingSession()) {
@@ -46,7 +49,7 @@ UndoToast::~UndoToast() {
 	}
 }
 
-void UndoToast::show(UndoAction action) {
+void UndoToast::show(UndoAction action, QWidget *overlay) {
 	const auto weak = base::make_weak(this);
 	finish(true);
 	if (!weak) {
@@ -66,11 +69,14 @@ void UndoToast::show(UndoAction action) {
 	const auto chat = (_action.chat && initial.peer() == _action.chat)
 		? _parent->chatColumn()
 		: nullptr;
-	const auto list = !chat
+	const auto list = !overlay
+		&& !chat
 		&& _dialogs
 		&& _dialogs->isVisible()
 		&& _dialogs->width() >= st::columnMinimalWidthLeft;
-	const auto parent = chat
+	const auto parent = overlay
+		? overlay
+		: chat
 		? static_cast<Ui::RpWidget*>(chat)
 		: list
 		? static_cast<Ui::RpWidget*>(_dialogs)
@@ -174,7 +180,7 @@ void ShowUndoToast(
 		}
 	}
 	if (target) {
-		target->undoToast().show(std::move(action));
+		target->undoToast().show(std::move(action), source);
 	} else if (action.commit) {
 		action.commit();
 	}

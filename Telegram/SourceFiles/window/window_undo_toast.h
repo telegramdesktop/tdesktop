@@ -41,7 +41,7 @@ public:
 	UndoToast(not_null<MainWidget*> parent, Dialogs::Widget *dialogs);
 	~UndoToast();
 
-	void show(UndoAction action);
+	void show(UndoAction action, QWidget *overlay);
 	void raise();
 
 private:

@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "base/qt/qt_key_modifiers.h"
 #include "boxes/peer_list_controllers.h"
+#include "chat_helpers/compose/compose_show.h"
 #include "data/data_user.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
@@ -20,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/popup_menu.h"
 #include "window/window_separate_id.h"
 #include "window/window_session_controller.h"
+#include "window/window_undo_toast.h"
 
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
@@ -323,18 +325,40 @@ void ContactsListController::deleteSelected() {
 	const auto confirmed = crl::guard(this, [=](Fn<void()> close) {
 		close();
 		clearSelection();
-		auto inputs = QVector<MTPInputUser>();
-		inputs.reserve(users.size());
-		for (const auto &user : users) {
-			inputs.push_back(user->inputUser());
-		}
-		const auto api = &session().api();
-		api->request(MTPcontacts_DeleteContacts(
-			MTP_vector<MTPInputUser>(std::move(inputs))
-		)).done(crl::guard(this, [=](const MTPUpdates &result) {
-			removeRows(users);
-			api->applyUpdates(result);
-		})).send();
+		removeRows(users);
+		const auto owner = &session();
+		const auto restore = crl::guard(this, [=] { rebuildRows(); });
+		auto action = Window::UndoAction{
+			.text = tr::lng_undo_contacts_deleted(
+				tr::now,
+				lt_count,
+				count,
+				tr::marked),
+			.commit = [=] {
+				auto inputs = QVector<MTPInputUser>();
+				for (const auto &user : users) {
+					if (user->isContact()) {
+						inputs.push_back(user->inputUser());
+					}
+				}
+				if (inputs.empty()) {
+					return;
+				}
+				const auto api = &owner->api();
+				auto request = MTPcontacts_DeleteContacts(
+					MTP_vector<MTPInputUser>(std::move(inputs)));
+				api->request(
+					std::move(request)
+				).done([=](const MTPUpdates &result) {
+					api->applyUpdates(result);
+				}).fail(restore).send();
+			},
+			.undo = restore,
+		};
+		Window::ShowUndoToast(
+			owner,
+			std::move(action),
+			_window->uiShow()->toastParent());
 	});
 	delegate()->peerListUiShow()->showBox(Ui::MakeConfirmBox({
 		.text = text,
