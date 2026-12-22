@@ -69,9 +69,10 @@ void AddExpandablePeerList(
 		overlay->raise();
 
 		if (button) {
+			const auto check = checkbox->checkRect();
 			button->moveToRight(
 				st::moderateBoxExpandRight,
-				rect.top() + (rect.height() - button->height()) / 2,
+				rect.top() + check.center().y() - button->height() / 2,
 				inner->width());
 			button->raise();
 		}

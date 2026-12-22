@@ -265,12 +265,14 @@ void ShowDeleteMessageConfirmation(
 				const auto added = QMargins(0, add.top(), 0, add.bottom());
 				const auto margin = st::boxRowPadding + added;
 
-				return box->addRow(object_ptr<Ui::Checkbox>(
+				const auto checkbox = box->addRow(object_ptr<Ui::Checkbox>(
 					box,
 					std::move(text),
 					false,
 					st::groupCallCheckbox
-				), margin)->checkedValue();
+				), margin);
+				checkbox->setAllowTextLines();
+				return checkbox->checkedValue();
 			};
 			state->report = check(tr::lng_report_spam());
 			state->all = check(tr::lng_delete_all_from_user(

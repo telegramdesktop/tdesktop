@@ -782,6 +782,7 @@ void CreateModerateMessagesBox(
 				options.reportSpam,
 				st::defaultBoxCheckbox),
 			st::boxRowPadding + buttonPadding);
+		report->setAllowTextLines();
 		const auto controller = box->lifetime().make_state<Controller>(
 			Controller::Data{
 				.participants = participants,
@@ -863,15 +864,17 @@ void CreateModerateMessagesBox(
 					options.deleteAll,
 					st::defaultBoxCheckbox),
 				st::boxRowPadding + deleteOptionsPadding);
+			deleteOptions->setAllowTextLines();
 			const auto button = Ui::CreateChild<Ui::ExpanderButton>(
 				inner,
 				DeleteOptionsExpanderText(2, 2));
 			button->resize(deleteOptionsSize);
 			deleteOptions->geometryValue(
 			) | rpl::on_next([=](const QRect &rect) {
+				const auto check = deleteOptions->checkRect();
 				button->moveToRight(
 					st::moderateBoxExpandRight,
-					rect.top() + (rect.height() - button->height()) / 2,
+					rect.top() + check.center().y() - button->height() / 2,
 					inner->width());
 				button->raise();
 			}, button->lifetime());
@@ -909,6 +912,7 @@ void CreateModerateMessagesBox(
 					options.deleteAll,
 					st::defaultBoxCheckbox),
 				childOptionPadding);
+			deleteMessages->setAllowTextLines();
 			Ui::AddSkip(container);
 			Ui::AddSkip(container);
 			deleteReactions = container->add(
@@ -918,6 +922,7 @@ void CreateModerateMessagesBox(
 					options.deleteAll,
 					st::defaultBoxCheckbox),
 				childOptionPadding);
+			deleteReactions->setAllowTextLines();
 			deleteMessagesController->collectRequests = [=] {
 				return deleteMessages->checked()
 					? Participants{ participant }
@@ -1008,6 +1013,7 @@ void CreateModerateMessagesBox(
 						options.deleteAll,
 						st::defaultBoxCheckbox),
 					st::boxRowPadding + buttonPadding);
+				deleteMessages->setAllowTextLines();
 				Ui::AddExpandablePeerList(
 					not_null{ deleteMessages },
 					not_null{ deleteMessagesController },
@@ -1041,6 +1047,7 @@ void CreateModerateMessagesBox(
 						options.deleteAll,
 						st::defaultBoxCheckbox),
 					st::boxRowPadding + buttonPadding);
+				deleteReactions->setAllowTextLines();
 				Ui::AddExpandablePeerList(
 					not_null{ deleteReactions },
 					not_null{ deleteReactionsController },
@@ -1322,9 +1329,7 @@ void CreateModerateMessagesBox(
 				options.banUser,
 				st::defaultBoxCheckbox),
 			st::boxRowPadding + buttonPadding);
-		if (isSingle) {
-			ban->setAllowTextLines();
-		}
+		ban->setAllowTextLines();
 		const auto controller = box->lifetime().make_state<Controller>(
 			Controller::Data{
 				.participants = participants,
@@ -1475,6 +1480,7 @@ void CreateModerateMessagesBox(
 					false,
 					st::defaultBoxCheckbox),
 				st::boxRowPadding + buttonPadding);
+			result->setAllowTextLines();
 			Ui::AddSkip(inner);
 			Ui::AddSkip(inner);
 			const auto info = community->communityInfo();
