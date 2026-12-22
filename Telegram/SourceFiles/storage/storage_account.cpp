@@ -118,6 +118,7 @@ enum { // Local Storage Keys
 	lskMediaLastPlaybackPositions = 0x1c, // no data
 	lskBotStorages = 0x1d, // data: PeerId botId
 	lskPrefs = 0x1e, // no data
+	lskWalletKey = 0x1f,
 	lskWalletEngineKey = 0x20, // no data, legacy single-file storage
 	lskWalletEngineStorages = 0x21, // data: QString key
 };
@@ -444,6 +445,7 @@ Account::ReadMapResult Account::readMapWith(
 	quint64 roundPlaceholderKey = 0;
 	quint64 inlineBotsDownloadsKey = 0;
 	auto mediaLastPlaybackPositionsKey = quint64(0);
+	auto walletLegacyKey = quint64(0);
 	auto walletEngineLegacyKey = quint64(0);
 	base::flat_map<QString, FileKey> walletEngineStoragesMap;
 	QByteArray webviewStorageTokenBots, webviewStorageTokenOther;
@@ -567,6 +569,9 @@ Account::ReadMapResult Account::readMapWith(
 		case lskMediaLastPlaybackPositions: {
 			map.stream >> mediaLastPlaybackPositionsKey;
 		} break;
+		case lskWalletKey: {
+			map.stream >> walletLegacyKey;
+		} break;
 		case lskWalletEngineKey: {
 			map.stream >> walletEngineLegacyKey;
 		} break;
@@ -651,6 +656,10 @@ Account::ReadMapResult Account::readMapWith(
 		writeMapDelayed();
 	} else {
 		_mapChanged = false;
+	}
+	if (walletLegacyKey) {
+		ClearKey(walletLegacyKey, _basePath);
+		writeMapDelayed();
 	}
 	if (walletEngineLegacyKey) {
 		ClearKey(walletEngineLegacyKey, _basePath);
