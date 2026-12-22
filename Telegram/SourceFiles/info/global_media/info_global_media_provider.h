@@ -205,10 +205,6 @@ private:
 	[[nodiscard]] BaseLayout *getLayout(
 		FullMsgId itemId,
 		not_null<Overview::Layout::Delegate*> delegate);
-	[[nodiscard]] std::unique_ptr<BaseLayout> createLayout(
-		FullMsgId itemId,
-		not_null<Overview::Layout::Delegate*> delegate,
-		Type type);
 
 	[[nodiscard]] GlobalMediaKey sliceKey(
 		Data::MessagePosition aroundId) const;

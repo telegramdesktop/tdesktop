@@ -97,10 +97,6 @@ private:
 	[[nodiscard]] BaseLayout *getLayout(
 		UniversalMsgId universalId,
 		not_null<Overview::Layout::Delegate*> delegate);
-	[[nodiscard]] std::unique_ptr<BaseLayout> createLayout(
-		UniversalMsgId universalId,
-		not_null<Overview::Layout::Delegate*> delegate,
-		Type type);
 
 	[[nodiscard]] SparseIdsMergedSlice::Key sliceKey(
 		UniversalMsgId universalId) const;

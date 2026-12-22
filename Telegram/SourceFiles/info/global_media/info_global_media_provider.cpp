@@ -616,47 +616,27 @@ void Provider::itemRemoved(not_null<const HistoryItem*> item) {
 Media::BaseLayout *Provider::getLayout(
 		FullMsgId itemId,
 		not_null<Overview::Layout::Delegate*> delegate) {
+	auto &data = _controller->session().data();
 	auto it = _layouts.find(itemId);
-	if (it == _layouts.end()) {
-		if (auto layout = createLayout(itemId, delegate, _type)) {
-			layout->initDimensions();
-			it = _layouts.emplace(
-				itemId,
-				std::move(layout)).first;
-		} else {
-			return nullptr;
-		}
-	}
-	const auto item = it->second.item->getItem();
-	auto &histories = _controller->session().data().histories();
-	if (histories.pendingMessages().hidden(item)) {
+	const auto item = (it == end(_layouts))
+		? data.message(itemId)
+		: it->second.item->getItem().get();
+	if (!item) {
+		return nullptr;
+	} else if (data.histories().pendingMessages().hidden(item)) {
 		++_hiddenCount;
 		return nullptr;
 	}
+	if (it == end(_layouts)) {
+		auto layout = Media::CreateLayout(delegate, item, _type, true);
+		if (!layout) {
+			return nullptr;
+		}
+		layout->initDimensions();
+		it = _layouts.emplace(itemId, std::move(layout)).first;
+	}
 	it->second.stale = false;
 	return it->second.item.get();
-}
-
-std::unique_ptr<Media::BaseLayout> Provider::createLayout(
-		FullMsgId itemId,
-		not_null<Overview::Layout::Delegate*> delegate,
-		Type type) {
-	const auto item = _controller->session().data().message(itemId);
-	if (!item) {
-		return nullptr;
-	}
-	switch (type) {
-	case Type::Photo:
-	case Type::GIF:
-	case Type::Video:
-	case Type::File:
-	case Type::MusicFile:
-	case Type::RoundVoiceFile:
-	case Type::Link:
-	case Type::RoundFile:
-		return Media::CreateLayout(delegate, item, type, true);
-	}
-	Unexpected("Type in ListWidget::createLayout()");
 }
 
 Media::ListItemSelectionData Provider::computeSelectionData(

@@ -551,37 +551,27 @@ FullMsgId Provider::computeFullId(
 BaseLayout *Provider::getLayout(
 		UniversalMsgId universalId,
 		not_null<Overview::Layout::Delegate*> delegate) {
+	auto &data = _controller->session().data();
 	auto it = _layouts.find(universalId);
-	if (it == _layouts.end()) {
-		if (auto layout = createLayout(universalId, delegate, _type)) {
-			layout->initDimensions();
-			it = _layouts.emplace(
-				universalId,
-				std::move(layout)).first;
-		} else {
-			return nullptr;
-		}
-	}
-	const auto item = it->second.item->getItem();
-	auto &histories = _controller->session().data().histories();
-	if (histories.pendingMessages().hidden(item)) {
+	const auto item = (it == end(_layouts))
+		? data.message(computeFullId(universalId))
+		: it->second.item->getItem().get();
+	if (!item) {
+		return nullptr;
+	} else if (data.histories().pendingMessages().hidden(item)) {
 		++_hiddenCount;
 		return nullptr;
 	}
+	if (it == end(_layouts)) {
+		auto layout = CreateLayout(delegate, item, _type);
+		if (!layout) {
+			return nullptr;
+		}
+		layout->initDimensions();
+		it = _layouts.emplace(universalId, std::move(layout)).first;
+	}
 	it->second.stale = false;
 	return it->second.item.get();
-}
-
-std::unique_ptr<BaseLayout> Provider::createLayout(
-		UniversalMsgId universalId,
-		not_null<Overview::Layout::Delegate*> delegate,
-		Type type) {
-	const auto item = _controller->session().data().message(
-		computeFullId(universalId));
-	if (!item) {
-		return nullptr;
-	}
-	return CreateLayout(delegate, item, type);
 }
 
 std::unique_ptr<BaseLayout> CreateLayout(
