@@ -18,12 +18,21 @@ namespace Storage::details::sql {
 	int flags,
 	int *outFlags);
 
-template <typename WriteAt>
+template <typename WriteAt, typename Sync>
 [[nodiscard]] bool ZeroJournalRange(
 		tdesktop_sqlite3_int64 size,
-		const WriteAt &writeAt) {
+		const WriteAt &writeAt,
+		const Sync &sync) {
 	static const char zeros[65536] = {};
-	for (auto offset = tdesktop_sqlite3_int64(0); offset != size;) {
+	if (size <= 0) {
+		return true;
+	}
+	const auto header = int(
+		std::min<tdesktop_sqlite3_int64>(size, 512));
+	if (!writeAt(0, zeros, header) || !sync()) {
+		return false;
+	}
+	for (auto offset = tdesktop_sqlite3_int64(header); offset != size;) {
 		const auto remaining = size - offset;
 		const auto chunk = int(
 			std::min<tdesktop_sqlite3_int64>(remaining, sizeof(zeros)));
@@ -32,7 +41,7 @@ template <typename WriteAt>
 		}
 		offset += chunk;
 	}
-	return true;
+	return (size == header) || sync();
 }
 
 using Statement = std::unique_ptr<

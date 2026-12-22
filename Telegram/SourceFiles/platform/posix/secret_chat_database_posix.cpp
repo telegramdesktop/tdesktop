@@ -1,5 +1,7 @@
 #include "storage/details/storage_secret_chat_database_sql.h"
 
+#include "storage/details/storage_secret_chat_file.h"
+
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -35,7 +37,10 @@ bool ZeroJournal(const char *path) {
 		}
 		return true;
 	};
-	return ZeroJournalRange(size, writeAt) && ::fsync(descriptor) == 0;
+	const auto sync = [&] {
+		return SyncDescriptorToDisk(descriptor, SyncMode::Barrier);
+	};
+	return ZeroJournalRange(size, writeAt, sync);
 }
 
 int OpenNoFollow(

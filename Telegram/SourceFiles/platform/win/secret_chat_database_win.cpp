@@ -61,7 +61,10 @@ bool ZeroJournal(const char *path) {
 		}
 		return true;
 	};
-	return ZeroJournalRange(size, writeAt) && FlushFileBuffers(raw) != FALSE;
+	const auto sync = [&] {
+		return FlushFileBuffers(raw) != FALSE;
+	};
+	return ZeroJournalRange(size, writeAt, sync);
 }
 
 int OpenNoFollow(
