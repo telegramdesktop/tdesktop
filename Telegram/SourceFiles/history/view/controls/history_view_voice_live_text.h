@@ -82,7 +82,8 @@ public:
 		not_null<Speech::Recognizer*> recognizer,
 		not_null<VoiceRecordButton*> level,
 		Fn<void()> settings,
-		Fn<void(QString)> send);
+		Fn<void(QString)> send,
+		bool allowAi = true);
 	~VoiceLiveText();
 
 	void place(QRect bar, int trailing);
@@ -202,6 +203,7 @@ private:
 	mtpRequestId _styleRequestId = 0;
 	int _trailing = 0;
 	int _textHeight = 0;
+	const bool _allowAi = true;
 	bool _paused = false;
 	bool _styling = false;
 	bool _originalFixed = false;

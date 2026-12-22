@@ -310,7 +310,8 @@ VoiceLiveText::VoiceLiveText(
 	not_null<Speech::Recognizer*> recognizer,
 	not_null<VoiceRecordButton*> level,
 	Fn<void()> settings,
-	Fn<void(QString)> send)
+	Fn<void(QString)> send,
+	bool allowAi)
 : RpWidget(parent)
 , _show(std::move(show))
 , _st(st)
@@ -356,7 +357,8 @@ VoiceLiveText::VoiceLiveText(
 	&st.live.loading))
 , _shimmer(Ui::CreateChild<Ui::RpWidget>(_enhance->entity()))
 , _effects([=] { update(_textRect); })
-, _glow(kGlowRest) {
+, _glow(kGlowRest)
+, _allowAi(allowAi) {
 	const auto circle = [=](not_null<Ui::RpWidget*> button) {
 		button->paintOn([=](QPainter &p) {
 			auto hq = PainterHighQualityEnabler(p);
@@ -951,7 +953,9 @@ void VoiceLiveText::updateRow() {
 
 void VoiceLiveText::toggleRow(bool starting) {
 	const auto has = HasSendText(_shown);
-	const auto enhance = _paused && (has || _original || _styling);
+	const auto enhance = _allowAi
+		&& _paused
+		&& (has || _original || _styling);
 	const auto instant = anim::type::instant;
 	const auto fade = (_paused || starting || isHidden() || anim::Disabled())
 		? instant
@@ -1102,6 +1106,9 @@ void VoiceLiveText::paintShimmer(QPainter &p) {
 
 void VoiceLiveText::setRowText(int available) {
 	if (_paused) {
+		if (!_allowAi) {
+			return;
+		}
 		// The button elides the full caption itself, keeping it as its name.
 		const auto enhance = _enhance->entity();
 		enhance->setText(
@@ -1263,7 +1270,7 @@ void VoiceLiveText::startEditing(QPoint point) {
 }
 
 void VoiceLiveText::showStyles() {
-	if (_menu || _styling || !_paused) {
+	if (!_allowAi || _menu || _styling || !_paused) {
 		return;
 	}
 	_menu = base::make_unique_q<Ui::PopupMenu>(this, _st.live.menu);
@@ -1301,6 +1308,9 @@ void VoiceLiveText::showStyles() {
 }
 
 void VoiceLiveText::showStylesBox() {
+	if (!_allowAi) {
+		return;
+	}
 	_field = nullptr;
 	const auto source = _shown;
 	const auto fixed = _fixed || _head;
@@ -1316,7 +1326,7 @@ void VoiceLiveText::showStylesBox() {
 
 void VoiceLiveText::applyStyle(const Data::AiComposeTone *tone) {
 	const auto source = _original.value_or(_shown);
-	if (_styling || !_paused || source.trimmed().isEmpty()) {
+	if (!_allowAi || _styling || !_paused || source.trimmed().isEmpty()) {
 		return;
 	}
 	_field = nullptr;

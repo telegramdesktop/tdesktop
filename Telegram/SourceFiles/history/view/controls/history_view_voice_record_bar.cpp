@@ -3382,6 +3382,8 @@ void VoiceRecordBar::lockRecognizer() {
 	const auto settings = [=] {
 		_settingsBox = _show->show(Box(Settings::DictationBox, _show));
 	};
+	const auto peer = _recordingPeer ? _recordingPeer : currentPeer();
+	const auto allowAi = peer && !peer->isSecretChat();
 	_liveText = std::make_unique<VoiceLiveText>(
 		_outerContainer,
 		_show,
@@ -3389,7 +3391,8 @@ void VoiceRecordBar::lockRecognizer() {
 		_recognizer.get(),
 		_level.get(),
 		settings,
-		[=](QString text) { _sendTextRequests.fire(std::move(text)); });
+		[=](QString text) { _sendTextRequests.fire(std::move(text)); },
+		allowAi);
 	if (_ttlButton) {
 		// Hide the Play Once tooltip under the panel while it is shown.
 		static_cast<TTLButton*>(_ttlButton.get())->setTooltipCovered(
