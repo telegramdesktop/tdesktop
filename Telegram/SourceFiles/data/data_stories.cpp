@@ -710,7 +710,7 @@ void Stories::unregisterDependentMessage(
 
 bool Stories::ProfileSet::covers(StoryId id) const {
 	return loaded
-		|| (lastId && (id >= lastId || total == int(ids.list.size())))
+		|| (lastId && id >= lastId)
 		|| ranges::contains(pinOrder, id);
 }
 
@@ -2206,6 +2206,8 @@ void Stories::applyInProfileList(
 	}
 	const auto peerId = ids.front().peer;
 	auto &saved = _saved[peerId];
+	const auto complete = saved.lastId
+		&& saved.total == int(saved.ids.list.size());
 	for (const auto &id : ids) {
 		const auto story = lookup(id);
 		if (!story || (*story)->inProfile() == inProfile) {
@@ -2214,7 +2216,7 @@ void Stories::applyInProfileList(
 		(*story)->setInProfile(inProfile);
 		if (!inProfile) {
 			RemoveSorted(saved.ids.list, id.story);
-		} else if (saved.covers(id.story)) {
+		} else if (complete || saved.covers(id.story)) {
 			InsertSorted(saved.ids.list, id.story);
 		}
 		if (saved.total >= 0) {
