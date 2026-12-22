@@ -650,8 +650,8 @@ void Call::setupOutgoingVideo() {
 				_videoCapture = _delegate->callGetVideoCapture(
 					_videoCaptureDeviceId,
 					_videoCaptureIsScreencast);
-				_videoCapture->setOutput(_videoOutgoing->sink());
 			}
+			_videoCapture->setOutput(_videoOutgoing->sink());
 			_videoCapture->setState(tgcalls::VideoState::Active);
 			if (_instance) {
 				_instance->setVideoCapture(_videoCapture);
