@@ -268,6 +268,7 @@ def unpaired_staged_sources():
         elif status == b"D" and path.endswith(".h"):
             candidates.add(path[:-2] + ".cpp")
     candidates = {path for path in candidates if product_source(path)
+        and not path.startswith("Telegram/SourceFiles/tests/test_")
         and not path.endswith(PLATFORM_CPP) and "/platform/" not in "/" + path}
     if not candidates:
         return []

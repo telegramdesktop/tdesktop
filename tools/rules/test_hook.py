@@ -412,6 +412,25 @@ class StagedHook(unittest.TestCase):
         self.repo.git("mv", "paired.h", "moved.h")
         self.assertEqual(self.repo.staged(), (0, ""))
 
+    def test_standalone_tests_only_skip_header_pairing(self):
+        name = "Telegram/SourceFiles/tests/test_example.cpp"
+        self.repo.put({name: ""})
+        self.assertEqual(self.repo.staged(), (0, ""))
+        self.repo.put({name: "QTimer timer;\n"})
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1)
+        self.assertIn("QTimer is banned", why)
+
+    def test_other_sources_still_require_headers(self):
+        names = ["Telegram/SourceFiles/tests/helper.cpp",
+            "Telegram/SourceFiles/test/test_example.cpp",
+            "Telegram/SourceFiles/core/test_example.cpp"]
+        self.repo.put({name: "" for name in names})
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1)
+        for name in names:
+            self.assertIn(f"{name}: Stage the matching header", why)
+
     def test_platform_cpp_may_be_unpaired(self):
         self.repo.put({
             "integration_win.cpp": "",
