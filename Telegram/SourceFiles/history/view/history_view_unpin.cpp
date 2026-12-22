@@ -118,6 +118,7 @@ void UnpinWithUndo(
 			}
 		},
 		.chat = session->data().peer(selected->front().peer),
+		.iconLottie = u"toast/unpin"_q,
 	};
 	Window::ShowUndoToast(session, std::move(action));
 }
@@ -141,6 +142,7 @@ void UnpinAllWithUndo(not_null<Data::Thread*> thread) {
 			}
 		},
 		.chat = thread->peer(),
+		.iconLottie = u"toast/unpin"_q,
 	};
 	Window::ShowUndoToast(&thread->session(), std::move(action));
 }
@@ -188,6 +190,7 @@ void HidePinnedWithUndo(
 			}
 		},
 		.chat = peer,
+		.iconLottie = u"toast/unpin"_q,
 	};
 	Window::ShowUndoToast(session, std::move(action));
 }

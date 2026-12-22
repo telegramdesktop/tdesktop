@@ -36,6 +36,7 @@ struct UndoAction {
 	PeerData *chat = nullptr;
 	QString iconLottie;
 	crl::time duration = 0;
+	bool atTop = false;
 };
 
 class UndoToast final : public base::has_weak_ptr {

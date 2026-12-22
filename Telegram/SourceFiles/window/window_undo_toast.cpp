@@ -150,13 +150,14 @@ void UndoToast::present(
 			? QMargins(0, 0, 0, row - st.padding.bottom())
 			: QMargins(0, 0, skip, 0);
 	});
+	const auto atTop = chat && _action.atTop;
 	auto config = Ui::Toast::Config{
 		.text = _action.text,
 		.iconLottie = _action.iconLottie,
 		.iconLottieSize = st::toastLottieIconSize,
 		.padding = std::move(padding),
 		.st = &st,
-		.attach = RectPart::Bottom,
+		.attach = atTop ? RectPart::Top : RectPart::Bottom,
 		.acceptinput = true,
 		.infinite = true,
 	};
@@ -167,7 +168,10 @@ void UndoToast::present(
 		) | rpl::map([=] {
 			const auto rect = chat->mapFromGlobal(
 				chat->floatPlayerAvailableRect());
-			return std::max(chat->height() - rect.y() - rect.height(), 0);
+			const auto skip = atTop
+				? rect.y()
+				: (chat->height() - rect.y() - rect.height());
+			return std::max(skip, 0);
 		}) | rpl::distinct_until_changed();
 	}
 	_toast = Ui::Toast::Show(parent, std::move(config));

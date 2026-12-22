@@ -67,6 +67,8 @@ Fn<void()> WithPaidSendUndo(
 			.commit = [=] { batch->commit(); },
 			.undo = [=] { batch->cancel(); },
 			.chat = peer,
+			.iconLottie = u"star_reaction_toast"_q,
+			.atTop = true,
 		};
 		Window::ShowUndoToast(session, std::move(action));
 	};
