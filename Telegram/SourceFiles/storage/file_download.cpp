@@ -401,8 +401,9 @@ bool FileLoader::tryLoadLocal() {
 		if (cache) {
 			if (_secretFile) {
 				_localStatus = LocalStatus::Loading;
-				_secretFile->read(cache, key);
-				notifyAboutProgress();
+				if (_secretFile->read(cache, key)) {
+					notifyAboutProgress();
+				}
 				return true;
 			}
 			loadLocal(key);

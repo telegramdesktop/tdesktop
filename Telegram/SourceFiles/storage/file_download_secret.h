@@ -42,7 +42,9 @@ public:
 	[[nodiscard]] bool ready();
 	void requested(int64 offset);
 	[[nodiscard]] bool receive(int64 offset, const QByteArray &data);
-	void read(not_null<MediaCache*> cache, const Cache::Key &key);
+	[[nodiscard]] bool read(
+		not_null<MediaCache*> cache,
+		const Cache::Key &key);
 	void cached(QByteArray data);
 	void copy(const Core::FileLocation &source);
 	void cancel();

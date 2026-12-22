@@ -540,6 +540,7 @@ void SecretFileDownload::checkExpiration() {
 }
 
 bool SecretFileDownload::start() {
+	const auto guard = shared_from_this();
 	if (_closed || _finishing) {
 		return false;
 	}
@@ -691,12 +692,13 @@ void SecretFileDownload::stored(Failure error, int64 length) {
 	}
 }
 
-void SecretFileDownload::read(
+bool SecretFileDownload::read(
 		not_null<MediaCache*> cache,
 		const Cache::Key &key) {
+	const auto guard = shared_from_this();
 	if (!accessible()) {
 		fail(Failure::NoFailure);
-		return;
+		return false;
 	}
 	cache->get(key, [weak = weak_from_this()](QByteArray &&bytes) {
 		auto content = std::make_unique<Content>();
@@ -709,6 +711,7 @@ void SecretFileDownload::read(
 			}
 		});
 	});
+	return true;
 }
 
 void SecretFileDownload::cached(QByteArray data) {
