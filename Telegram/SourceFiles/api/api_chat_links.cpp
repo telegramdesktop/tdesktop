@@ -99,22 +99,24 @@ void ChatLinks::edit(
 void ChatLinks::destroy(
 		const QString &link,
 		Fn<void()> done) {
-	_api->request(MTPaccount_DeleteBusinessChatLink(
-		MTP_string(link)
-	)).done([=] {
-		const auto i = ranges::find(_list, link, &Link::link);
-		if (i != end(_list)) {
-			_list.erase(i);
-			_updates.fire({ .was = link });
-			if (done) done();
-		} else {
-			LOG(("API Error: DeleteBusinessChatLink link not found."));
-			if (done) done();
+	auto request = MTPaccount_DeleteBusinessChatLink(MTP_string(link));
+	const auto finish = [=] {
+		if (done) {
+			done();
 		}
-	}).fail([=](const MTP::Error &error) {
-		const auto type = error.type();
-		if (done) done();
-	}).send();
+	};
+	_api->request(std::move(request)).done([=](const MTPBool &result) {
+		if (mtpIsTrue(result)) {
+			const auto i = ranges::find(_list, link, &Link::link);
+			if (i != end(_list)) {
+				_list.erase(i);
+				_updates.fire({ .was = link });
+			} else {
+				LOG(("API Error: DeleteBusinessChatLink link not found."));
+			}
+		}
+		finish();
+	}).fail(finish).send();
 }
 
 void ChatLinks::preload() {
