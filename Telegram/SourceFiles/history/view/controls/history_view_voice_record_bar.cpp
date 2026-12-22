@@ -4130,6 +4130,8 @@ void VoiceRecordBar::showDiscardBox(
 }
 
 bool VoiceRecordBar::createVideoRecorder() {
+	// A photo preview may have switched the shared camera without saving it.
+	auto capturer = Core::App().calls().getVideoCapture();
 	if (_videoRecorder) {
 		return true;
 	}
@@ -4149,7 +4151,6 @@ bool VoiceRecordBar::createVideoRecorder() {
 				&std::unique_ptr<Ui::RoundVideoRecorder>::get),
 			end(_videoHiding));
 	};
-	auto capturer = Core::App().calls().getVideoCapture();
 	auto track = std::make_shared<Webrtc::VideoTrack>(
 		Webrtc::VideoState::Active);
 	capturer->setOutput(track->sink());

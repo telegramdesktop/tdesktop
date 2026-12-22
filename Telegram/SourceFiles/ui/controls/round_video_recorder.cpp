@@ -1646,6 +1646,8 @@ void RoundVideoRecorder::resume(RoundVideoPartial partial) {
 	}
 	// Skip some frames, they are sometimes black :(
 	_skipFrames = kSkipFrames;
+	// A camera preview may have taken the output.
+	_descriptor.capturer->setOutput(_descriptor.track->sink());
 	_descriptor.track->setState(Webrtc::VideoState::Active);
 	_preview->update();
 }
