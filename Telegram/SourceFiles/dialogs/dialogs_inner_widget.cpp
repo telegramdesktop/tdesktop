@@ -6969,7 +6969,7 @@ void InnerWidget::setupShortcuts() {
 		request->check(Command::ShowArchive) && request->handle([=] {
 			const auto folder = session().data().folderLoaded(
 				Data::Folder::kId);
-			if (folder && !folder->chatsList()->empty()) {
+			if (folder && folder->shouldBeInChatList()) {
 				const auto controller = _controller;
 				controller->openFolder(folder);
 
