@@ -282,17 +282,14 @@ void Instance::postFile(
 		if (!valid()) {
 			co_return;
 		}
-		auto wake = [
-			available = _uploadReady,
-			hold = std::move(resumeSlot)
-		]() mutable {
-			hold.reset();
+		auto wake = [available = _uploadReady]() mutable {
 			if (auto done = base::take(*available)) {
 				done();
 			}
 		};
 		const auto source = std::make_shared<Storage::SecretFileUpload>(
-			std::move(wake));
+			std::move(wake),
+			std::move(resumeSlot));
 		const auto key = std::make_shared<UploadKey>();
 		key->secret = co_await source->prepare(
 			files,

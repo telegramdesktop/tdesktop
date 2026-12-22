@@ -23,6 +23,7 @@ constexpr auto kMacSize = 32;
 constexpr auto kHeaderSize = 8 + 4 + 4 + kFileIvSize;
 constexpr auto kMaxCheckpointFileSize = int64(64 * 1024);
 constexpr auto kCheckpointMaxAgeSeconds = int64(20 * 60 * 60);
+constexpr auto kTempCheckpointMaxAgeSeconds = int64(5 * 60);
 constexpr auto kClockSkewToleranceSeconds = int64(3600);
 constexpr auto kCacheKeySize = 64;
 constexpr auto kSha256Size = 32;
@@ -472,8 +473,13 @@ void SweepExpiredUploadResumeCheckpoints(const QString &cachePath) {
 			continue;
 		}
 		const auto modified = entry.lastModified().toSecsSinceEpoch();
-		if (entry.fileName().contains(u".tmp."_q)
-			|| !IsFreshTimestamp(modified, now)) {
+		const auto tempStale = entry.fileName().contains(u".tmp."_q)
+			&& ((modified <= 0)
+				|| (modified < (now - kTempCheckpointMaxAgeSeconds))
+				|| (modified > (now + kClockSkewToleranceSeconds)));
+		if (tempStale
+			|| (!entry.fileName().contains(u".tmp."_q)
+				&& !IsFreshTimestamp(modified, now))) {
 			ShredAndRemove(entry.absoluteFilePath());
 		}
 	}

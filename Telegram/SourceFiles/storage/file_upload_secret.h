@@ -15,7 +15,11 @@ class SecretChatQueue;
 
 class SecretFileUpload final {
 public:
-	explicit SecretFileUpload(FnMut<void()> released = nullptr);
+	struct CheckpointControl;
+
+	explicit SecretFileUpload(
+		FnMut<void()> released = nullptr,
+		std::shared_ptr<void> resumeSlot = nullptr);
 	~SecretFileUpload();
 
 	[[nodiscard]] static auto Reserve(SecretChatQueue &queue)
@@ -56,10 +60,11 @@ private:
 	void persistResume();
 
 	FnMut<void()> _released;
+	std::shared_ptr<void> _resumeSlot;
 	QByteArray _playback;
 	const std::shared_ptr<std::atomic<bool>> _cancelled;
+	const std::shared_ptr<CheckpointControl> _control;
 	crl::object_on_queue<Worker> _worker;
-	QString _resumeCachePath;
 	std::unique_ptr<ResumeState> _resume;
 	SecretChats::UploadPartTracker _partTracker;
 	int _resumedParts = 0;
