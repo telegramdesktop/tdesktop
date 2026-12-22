@@ -498,8 +498,8 @@ void ChatFilters::received(const QVector<MTPDialogFilter> &list) {
 	auto removed = base::take(_removed);
 	for (const auto &filter : list) {
 		auto parsed = ChatFilter::FromTL(filter, _owner);
-		if (auto pending = removed.take(parsed.id())
-			; pending && **pending == parsed) {
+		auto pending = removed.take(parsed.id());
+		if (pending && **pending == parsed) {
 			_removed.emplace(parsed.id(), std::move(*pending));
 			continue;
 		}

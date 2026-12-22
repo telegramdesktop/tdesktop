@@ -62,8 +62,8 @@ void PaidSend::cancel() {
 		owner.unregisterMessageRandomId(randomId);
 		owner.unregisterMessageSentData(randomId);
 		owner.histories().checkReplyTargetSent(id, 0);
-		if (const auto item = owner.message(id)
-			; item && item->isSending()) {
+		const auto item = owner.message(id);
+		if (item && item->isSending()) {
 			item->destroy();
 		}
 	}

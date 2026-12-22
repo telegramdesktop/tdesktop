@@ -21,8 +21,8 @@ namespace Data {
 		not_null<Main::Session*> session,
 		const Dialogs::UnreadState &state) {
 	const auto &data = session->data();
-	if (const auto folder = data.folderLoaded(Folder::kId)
-		; folder && data.chatsList()->indexed()->getRow(folder)) {
+	const auto folder = data.folderLoaded(Folder::kId);
+	if (folder && data.chatsList()->indexed()->getRow(folder)) {
 		return state - folder->chatListUnreadState();
 	}
 	return state;

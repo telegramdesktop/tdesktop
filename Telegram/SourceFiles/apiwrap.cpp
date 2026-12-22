@@ -2460,8 +2460,8 @@ void ApiWrap::deleteHistory(
 			}
 		}
 		if (!history->lastMessageKnown()) {
-			if (const auto channel = peer->asChannel()
-				; channel && channel->isCommunity()) {
+			const auto channel = peer->asChannel();
+			if (channel && channel->isCommunity()) {
 				return;
 			}
 			if (retries >= kDeleteHistoryRetryLimit) {
