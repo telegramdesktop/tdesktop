@@ -77,17 +77,19 @@ Task<> Account::openSecretChats() {
 		co_return;
 	}
 	if (const auto failed = SecretChatContext::FailedLogout(_basePath)) {
+		const auto automatic = failed->automatic
+			&& (failed->anchor.size() == 32);
 		auto recovered = false;
-		if (failed->size() == 32) {
+		if (automatic) {
 			recovered = co_await secretContext().retryLogout();
 		}
 		if (!recovered) {
-			const auto automatic = (failed->size() == 32);
+			const auto hasAnchor = !failed->anchor.isEmpty();
 			co_await applySecretChatOpening({
 				.existing = true,
 				.unreadable = true,
-				.incompatible = !automatic && !failed->isEmpty(),
-				.resetAllowed = !failed->isEmpty(),
+				.incompatible = !automatic && hasAnchor,
+				.resetAllowed = hasAnchor,
 				.recovery = automatic
 					? SecretChatRecovery::Automatic
 					: SecretChatRecovery::InterruptedLogout,
@@ -224,7 +226,7 @@ Account::SecretChatsProtection Account::secretChatsProtection() {
 Task<> Account::retrySecretChatMaster(SecretChatUnlock mode) {
 	co_await openSecretChats();
 	if (const auto failed = SecretChatContext::FailedLogout(_basePath)) {
-		if (failed->size() == 32) {
+		if (failed->automatic && failed->anchor.size() == 32) {
 			if (co_await secretContext().retryLogout()) {
 				_secretChatInitialized = false;
 				co_await openSecretChats();

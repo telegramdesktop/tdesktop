@@ -54,6 +54,15 @@ enum class SecretChatRecovery {
 	InterruptedLogout,
 };
 
+struct SecretChatInterruptedLogout {
+	QByteArray anchor;
+	bool automatic = false;
+
+	friend bool operator==(
+		const SecretChatInterruptedLogout &,
+		const SecretChatInterruptedLogout &) = default;
+};
+
 struct SecretChatOpening {
 	SecretChatIndex index;
 	SecretChatDeletionState deletions;
@@ -65,7 +74,7 @@ struct SecretChatOpening {
 	bool incompatible = false;
 	bool resetAllowed = false;
 	SecretChatRecovery recovery = SecretChatRecovery::None;
-	std::optional<QByteArray> interruptedLogout;
+	std::optional<SecretChatInterruptedLogout> interruptedLogout;
 };
 
 struct SecretChatCommit {
@@ -281,7 +290,7 @@ private:
 		const std::function<bool()> &operation);
 	QString _basePath;
 	std::optional<QByteArray> _logoutAnchor;
-	std::optional<QByteArray> _interruptedLogout;
+	std::optional<SecretChatInterruptedLogout> _interruptedLogout;
 	[[nodiscard]] bool checkLogoutMarker();
 	[[nodiscard]] bool eraseLocked();
 	MTP::AuthKeyPtr _localKey;

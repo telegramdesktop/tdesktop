@@ -18,7 +18,7 @@ namespace {
 struct Stores {
 	base::flat_map<QString, std::weak_ptr<SecretChatClosing>> closing;
 	base::flat_set<SecretChatContext*> active;
-	base::flat_map<QString, QByteArray> failed;
+	base::flat_map<QString, SecretChatInterruptedLogout> failed;
 	int pending = 0;
 	Fn<void()> exit;
 };
@@ -41,10 +41,13 @@ void Close(
 		bool logout,
 		int attempt = 0) {
 	const auto expected = SecretChatContext::FailedLogout(path);
+	const auto expectedAnchor = expected
+		? std::optional(expected->anchor)
+		: std::nullopt;
 	closing->worker->with([=](SecretChatStore &store) {
 		using Result = SecretChatStore::EraseResult;
 		const auto result = logout
-			? store.logout(path, expected)
+			? store.logout(path, expectedAnchor)
 			: Result::Done;
 		const auto anchor = store.logoutAnchor();
 		const auto retry = (result == Result::Busy && attempt < 4);
@@ -63,7 +66,12 @@ void Close(
 			}
 			auto &stores = Registry();
 			if (result != Result::Done) {
-				stores.failed.emplace(path, anchor);
+				stores.failed.emplace(
+					path,
+					SecretChatInterruptedLogout{
+						.anchor = anchor,
+						.automatic = (anchor.size() == 32),
+					});
 				LOG(("SecretChats Error: logout cleanup incomplete."));
 			} else if (logout) {
 				stores.failed.remove(path);
@@ -111,20 +119,21 @@ SecretChatContext::~SecretChatContext() {
 	reset(false);
 }
 
-std::optional<QByteArray> SecretChatContext::FailedLogout(
+std::optional<SecretChatInterruptedLogout> SecretChatContext::FailedLogout(
 		const QString &path) {
 	const auto &failed = Registry().failed;
 	const auto i = failed.find(path);
 	return (i == failed.end()) ? std::nullopt : std::optional(i->second);
 }
 
-void SecretChatContext::blockInterruptedLogout(QByteArray anchor) {
-	Registry().failed.emplace(_path, std::move(anchor));
+void SecretChatContext::blockInterruptedLogout(
+		SecretChatInterruptedLogout state) {
+	Registry().failed.emplace(_path, std::move(state));
 }
 
 SecretChats::Task<bool> SecretChatContext::retryLogout() {
 	const auto expected = FailedLogout(_path);
-	if (!expected || expected->isEmpty()) {
+	if (!expected || expected->anchor.isEmpty()) {
 		co_return false;
 	}
 	const auto ok = co_await call(
@@ -137,7 +146,7 @@ SecretChats::Task<bool> SecretChatContext::retryLogout() {
 		return result == SecretChatStore::EraseResult::Done;
 	},
 		_path,
-		expected);
+		std::optional(expected->anchor));
 	if (ok && FailedLogout(_path) == expected) {
 		Registry().failed.remove(_path);
 		co_return true;

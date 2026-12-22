@@ -102,16 +102,23 @@ bool Store::checkLogoutMarker() {
 		if (erased) {
 			return true;
 		}
-		_interruptedLogout = expected;
+		_interruptedLogout = SecretChatInterruptedLogout{
+			.anchor = expected,
+			.automatic = true,
+		};
 		_secretChatsIndexUnreadable = _existing = true;
 		_secretChatResetAllowed = true;
 		return false;
 	}
-	_interruptedLogout = (expected.size() == 32)
+	auto anchor = (expected.size() == 32)
 		? expected
 		: readError ? QByteArray() : current;
 	_secretChatsIndexUnreadable = _existing = true;
-	_secretChatDatabaseVersionUnsupported = !_interruptedLogout->isEmpty();
+	_secretChatDatabaseVersionUnsupported = !anchor.isEmpty();
+	_interruptedLogout = SecretChatInterruptedLogout{
+		.anchor = std::move(anchor),
+		.automatic = false,
+	};
 	return false;
 }
 
