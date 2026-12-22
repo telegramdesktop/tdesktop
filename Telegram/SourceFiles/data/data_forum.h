@@ -95,6 +95,7 @@ public:
 	void clearAllUnreadPollVotes();
 	void enumerateTopics(Fn<void(not_null<ForumTopic*>)> action) const;
 
+	void topicVisibilityChanged();
 	void listMessageChanged(HistoryItem *from, HistoryItem *to);
 	[[nodiscard]] int recentTopicsListVersion() const;
 	void recentTopicsInvalidate(not_null<ForumTopic*> topic);

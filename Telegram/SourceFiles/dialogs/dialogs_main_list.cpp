@@ -220,6 +220,24 @@ UnreadState MainList::unreadState() const {
 	return result;
 }
 
+UnreadState MainList::visibleUnreadState() const {
+	auto result = unreadState();
+	const auto &rows = _all.all();
+	if (rows.size() != rows.fullSize()) {
+		rows.forEachRow([&](not_null<Row*> row) {
+			if (row->index() < 0) {
+				result -= row->entry()->chatListUnreadState();
+			}
+		});
+		if (_allAreMuted) {
+			result.messagesMuted = result.messages;
+			result.chatsMuted = result.chats;
+			result.marksMuted = result.marks;
+		}
+	}
+	return result;
+}
+
 rpl::producer<UnreadState> MainList::unreadStateChanges() const {
 	return _unreadStateChanges.events();
 }

@@ -51,9 +51,12 @@ constexpr auto kShowChatNamesCount = 8;
 		return {};
 	}
 
+	const auto chats = folder->chatsList();
+	const auto &all = chats->indexed()->all();
+	const auto hidden = all.fullSize() - all.size();
 	const auto count = std::max(
 		int(list.size()),
-		folder->chatsList()->fullSize().current());
+		chats->fullSize().current() - hidden);
 
 	const auto throwAwayLastName = (list.size() > 1)
 		&& (count == list.size() + 1);
@@ -385,7 +388,7 @@ Dialogs::UnreadState Folder::chatListUnreadState() const {
 
 Dialogs::BadgesState Folder::chatListBadgesState() const {
 	auto result = Dialogs::BadgesForUnread(
-		chatListUnreadState(),
+		_chatsList.visibleUnreadState(),
 		Dialogs::CountInBadge::Chats,
 		Dialogs::IncludeInBadge::All);
 	result.unreadMuted

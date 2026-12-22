@@ -2861,7 +2861,9 @@ Dialogs::BadgesState History::chatListBadgesState() const {
 		if (const auto info = channel->communityInfo()) {
 			auto state = Dialogs::UnreadState();
 			for (const auto &history : info->histories()) {
-				state += history->chatListUnreadState();
+				if (!history->pendingRemoval()) {
+					state += history->chatListUnreadState();
+				}
 			}
 			return Dialogs::BadgesForUnread(
 				state,
@@ -2872,13 +2874,13 @@ Dialogs::BadgesState History::chatListBadgesState() const {
 	} else if (const auto forum = peer->forum()) {
 		return adjustBadgesStateByFolder(
 			Dialogs::BadgesForUnread(
-				forum->topicsList()->unreadState(),
+				forum->topicsList()->visibleUnreadState(),
 				Dialogs::CountInBadge::Chats,
 				Dialogs::IncludeInBadge::UnmutedOrAll));
 	} else if (const auto monoforum = peer->monoforum()) {
 		return adjustBadgesStateByFolder(
 			Dialogs::BadgesForUnread(
-				withMyMuted(monoforum->chatsList()->unreadState()),
+				withMyMuted(monoforum->chatsList()->visibleUnreadState()),
 				Dialogs::CountInBadge::Chats,
 				Dialogs::IncludeInBadge::All));
 	}

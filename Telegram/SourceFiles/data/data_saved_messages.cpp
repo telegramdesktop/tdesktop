@@ -606,6 +606,11 @@ void SavedMessages::reorderLastSublists() {
 	owningHistory()->updateChatListEntry();
 }
 
+void SavedMessages::sublistVisibilityChanged() {
+	reorderLastSublists();
+	_chatsListChanges.fire({});
+}
+
 void SavedMessages::listMessageChanged(HistoryItem *from, HistoryItem *to) {
 	if (from || to) {
 		reorderLastSublists();

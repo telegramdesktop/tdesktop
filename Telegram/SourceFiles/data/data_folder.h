@@ -34,6 +34,7 @@ public:
 	[[nodiscard]] FolderId id() const;
 	void registerOne(not_null<History*> history);
 	void unregisterOne(not_null<History*> history);
+	void reorderLastHistories();
 	void oneListMessageChanged(HistoryItem *from, HistoryItem *to);
 
 	void clearChatsList();
@@ -82,8 +83,6 @@ public:
 
 private:
 	void indexNameParts();
-
-	void reorderLastHistories();
 
 	void paintUserpic(
 		QPainter &p,

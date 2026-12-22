@@ -14,7 +14,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_changes.h"
 #include "data/data_chat_filters.h"
 #include "data/data_folder.h"
+#include "data/data_forum.h"
 #include "data/data_forum_topic.h"
+#include "data/data_saved_messages.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
 #include "dialogs/dialogs_indexed_list.h"
@@ -521,6 +523,13 @@ void Entry::setPendingRemoval(bool pending) {
 			? owner().chatsFilters().chatsList(id)
 			: owner().chatsListFor(this);
 		list->indexed()->setHidden(links.main, pending);
+	}
+	if (const auto topic = asTopic()) {
+		topic->forum()->topicVisibilityChanged();
+	} else if (const auto sublist = asSublist()) {
+		sublist->parent()->sublistVisibilityChanged();
+	} else if (const auto archive = folder()) {
+		archive->reorderLastHistories();
 	}
 	session().changes().entryUpdated(
 		this,

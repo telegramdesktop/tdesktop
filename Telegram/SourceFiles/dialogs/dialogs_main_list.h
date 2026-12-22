@@ -44,6 +44,7 @@ public:
 	void updateCloudUnread(const MTPDdialogFolder &data);
 	[[nodiscard]] bool cloudUnreadKnown() const;
 	[[nodiscard]] UnreadState unreadState() const;
+	[[nodiscard]] UnreadState visibleUnreadState() const;
 	[[nodiscard]] rpl::producer<UnreadState> unreadStateChanges() const;
 
 	[[nodiscard]] not_null<IndexedList*> indexed();
