@@ -14,6 +14,6 @@ namespace InlineBots {
 void GrantEmojiStatusAccess(
 	not_null<UserData*> bot,
 	QWidget *parent,
-	Fn<void(bool)> done);
+	Fn<void(bool)> report);
 
 } // namespace InlineBots

@@ -19,7 +19,8 @@ namespace {
 
 void RevokeEmojiStatusAccess(
 		not_null<UserData*> bot,
-		QPointer<QWidget> parent) {
+		QPointer<QWidget> parent,
+		Fn<void(bool)> report) {
 	if (!bot->botInfo || !bot->botInfo->canManageEmojiStatus) {
 		return;
 	}
@@ -39,6 +40,7 @@ void RevokeEmojiStatusAccess(
 			failed(true);
 		} else if (bot->botInfo) {
 			bot->botInfo->canManageEmojiStatus = false;
+			report(false);
 		}
 	}).fail([=](const MTP::Error &error) {
 		failed(!MTP::IgnoreError(error));
@@ -50,7 +52,7 @@ void RevokeEmojiStatusAccess(
 void GrantEmojiStatusAccess(
 		not_null<UserData*> bot,
 		QWidget *parent,
-		Fn<void(bool)> done) {
+		Fn<void(bool)> report) {
 	const auto weak = QPointer<QWidget>(parent);
 	auto request = MTPbots_ToggleUserEmojiStatusPermission(
 		bot->inputUser(),
@@ -59,7 +61,7 @@ void GrantEmojiStatusAccess(
 		std::move(request)
 	).done([=](const MTPBool &result) {
 		if (!mtpIsTrue(result) || !bot->botInfo) {
-			done(false);
+			report(false);
 			return;
 		}
 		bot->botInfo->canManageEmojiStatus = true;
@@ -69,14 +71,14 @@ void GrantEmojiStatusAccess(
 				lt_bot,
 				tr::bold(bot->name()),
 				tr::marked),
-			.undo = [=] { RevokeEmojiStatusAccess(bot, weak); },
+			.undo = [=] { RevokeEmojiStatusAccess(bot, weak, report); },
 		};
 		Window::ShowUndoToast(
 			&bot->session(),
 			std::move(action),
 			weak.data());
-		done(true);
-	}).fail([=] { done(false); }).send();
+		report(true);
+	}).fail([=] { report(false); }).send();
 }
 
 } // namespace InlineBots
