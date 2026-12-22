@@ -30,7 +30,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 #include "ui/controls/action_bar.h"
 #include "ui/controls/declarative_view.h"
+#include "ui/layers/generic_box.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
+#include "ui/widgets/checkbox.h"
 #include "ui/widgets/popup_menu.h"
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
@@ -601,7 +603,7 @@ std::vector<Ui::ActionBarItem> Selection::actions() {
 	if (ranges::all_of(_selected, [](History *history) {
 		return Window::CanArchive(history, history->peer);
 	})) {
-		const auto archive = ranges::any_of(_selected, [](History *history) {
+		const auto archive = ranges::all_of(_selected, [](History *history) {
 			return !Window::IsArchived(history);
 		});
 		result.push_back({
@@ -760,7 +762,7 @@ void Selection::confirm(Operation operation) {
 		? tr::lng_dialogs_delete_leave_sure
 		: tr::lng_dialogs_delete_sure)(tr::now, lt_count, _selected.size());
 	const auto selected = _selected;
-	const auto confirmed = crl::guard(_bar.get(), [=] {
+	const auto confirmed = crl::guard(_bar.get(), [=](bool revoke) {
 		if (_selected != selected || !allowed(operation)) {
 			return;
 		}
@@ -774,21 +776,43 @@ void Selection::confirm(Operation operation) {
 				api.blockedPeers().block(peer);
 			} else {
 				Core::App().closeChatFromWindows(peer);
-				api.deleteConversation(peer, false);
+				api.deleteConversation(
+					peer,
+					revoke && peer->canRevokeFullHistory());
 			}
 		}
 	});
-	_controller->show(
-		Ui::MakeConfirmBox({
+	const auto offerRevoke = (operation == Operation::Delete)
+		&& ranges::any_of(selected, [](History *history) {
+			return history->peer->canRevokeFullHistory();
+		});
+	_controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		const auto revoke = box->lifetime().make_state<Ui::Checkbox*>(
+			nullptr);
+		auto args = Ui::ConfirmBoxArgs{
 			.text = text,
-			.confirmed = confirmed,
+			.confirmed = [=](Fn<void()> close) {
+				const auto checked = *revoke && (*revoke)->checked();
+				close();
+				confirmed(checked);
+			},
 			.confirmText = (operation == Operation::Block)
 				? tr::lng_blocked_list_confirm_ok()
 				: (operation == Operation::Clear)
 				? tr::lng_profile_clear_history()
 				: tr::lng_box_delete(),
 			.confirmStyle = &st::attentionBoxButton,
-		}));
+		};
+		Ui::ConfirmBox(box, std::move(args));
+		if (offerRevoke) {
+			*revoke = box->addRow(
+				object_ptr<Ui::Checkbox>(
+					box,
+					tr::lng_dialogs_delete_for_all(tr::now),
+					false,
+					st::defaultBoxCheckbox));
+		}
+	}));
 }
 
 } // namespace Dialogs
