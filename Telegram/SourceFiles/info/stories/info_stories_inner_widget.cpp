@@ -30,6 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/info_memento.h"
 #include "main/main_session.h"
 #include "media/stories/media_stories_post.h"
+#include "media/stories/media_stories_undo.h"
 #include "mtproto/sender.h"
 #include "settings/settings_common.h"
 #include "ui/boxes/confirm_box.h"
@@ -158,6 +159,7 @@ void EditAlbumBox::prepare() {
 		}
 		_saving = true;
 		const auto session = &_window->session();
+		const auto show = _window->uiShow();
 		const auto reload = _reload;
 		using Flag = MTPstories_UpdateAlbum::Flag;
 		session->api().request(
@@ -180,6 +182,9 @@ void EditAlbumBox::prepare() {
 			}
 			session->data().stories().notifyAlbumUpdate(
 				base::duplicate(changes));
+			if (changes.added.empty() && !changes.removed.empty()) {
+				::Media::Stories::OfferAlbumUndo(show, changes);
+			}
 			if (const auto onstack = reload) {
 				onstack();
 			}

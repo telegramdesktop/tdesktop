@@ -257,6 +257,9 @@ public:
 	void notifyAlbumUpdate(StoryAlbumUpdate &&update);
 
 	void deleteList(const std::vector<FullStoryId> &ids);
+	void applyInProfileList(
+		const std::vector<FullStoryId> &ids,
+		bool inProfile);
 	void toggleInProfileList(
 		const std::vector<FullStoryId> &ids,
 		bool inProfile);

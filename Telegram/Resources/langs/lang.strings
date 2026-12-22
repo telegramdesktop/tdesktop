@@ -8685,6 +8685,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_stories_reaction_as_message" = "Send reaction as a private message";
 
 "lng_stories_album_add" = "Add Album";
+"lng_undo_stories_album#one" = "{count} story removed from album";
+"lng_undo_stories_album#other" = "{count} stories removed from album";
 "lng_stories_album_new_title" = "Create a New Album";
 "lng_stories_album_new_button" = "New Album";
 "lng_stories_album_new_text" = "Choose a name for your album and start adding your stories there.";

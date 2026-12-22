@@ -51,9 +51,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwidget.h"
 #include "mainwindow.h"
 #include "media/player/media_player_instance.h"
-#include "media/stories/media_stories_controller.h" // ...TogglePinnedToast.
+#include "media/stories/media_stories_controller.h"
 #include "media/stories/media_stories_share.h" // PrepareShareBox.
 #include "media/stories/media_stories_stealth.h"
+#include "media/stories/media_stories_undo.h" // ...TogglePinnedToast.
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_style.h"
 #include "ui/controls/delete_message_context_action.h"
@@ -77,8 +78,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_menu_icons.h"
 
 #include <QtCore/QMimeData>
-#include <QtWidgets/QApplication>
 #include <QtGui/QClipboard>
+#include <QtWidgets/QApplication>
 
 namespace Info {
 namespace Media {
@@ -1896,11 +1897,11 @@ void ListWidget::toggleStoryInProfile(
 	const auto controller = _controller;
 	const auto sure = [=](Fn<void()> close) {
 		using namespace ::Media::Stories;
-		controller->session().data().stories().toggleInProfileList(
+		ToggleInProfileWithUndo(
+			&controller->session(),
 			list,
-			toProfile);
-		controller->showToast(
-			PrepareToggleInProfileToast(channel, count, toProfile));
+			toProfile,
+			controller->uiShow()->toastParent());
 		close();
 		if (confirmed) {
 			confirmed();

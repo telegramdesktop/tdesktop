@@ -2202,50 +2202,67 @@ void Stories::toggleInProfileList(
 		return;
 	}
 	const auto api = &_owner->session().api();
-	api->request(MTPstories_TogglePinned(
+	auto request = MTPstories_TogglePinned(
 		peer->input(),
 		MTP_vector<MTPint>(list),
-		MTP_bool(inProfile)
-	)).done([=](const MTPVector<MTPint> &result) {
-		const auto peerId = peer->id;
-		auto &saved = _saved[peerId];
-		const auto loaded = saved.loaded;
-		const auto lastId = !saved.ids.list.empty()
-			? saved.ids.list.back()
-			: saved.lastId
-			? saved.lastId
-			: std::numeric_limits<StoryId>::max();
-		auto dirty = false;
-		for (const auto &id : result.v) {
-			if (const auto maybeStory = lookup({ peerId, id.v })) {
-				const auto story = *maybeStory;
-				story->setInProfile(inProfile);
-				if (inProfile) {
-					const auto add = loaded || (id.v >= lastId);
-					if (!add) {
-						dirty = true;
-					} else if (InsertSorted(saved.ids.list, id.v)) {
-						if (saved.total >= 0) {
-							++saved.total;
-						}
-					}
-				} else if (RemoveSorted(saved.ids.list, id.v)) {
-					if (saved.total > 0) {
-						--saved.total;
-					}
-				} else if (!loaded) {
+		MTP_bool(inProfile));
+	api->request(
+		std::move(request)
+	).done([=](const MTPVector<MTPint> &result) {
+		auto rejected = std::vector<FullStoryId>();
+		for (const auto &id : ids) {
+			if (!ranges::contains(result.v, id.story, &MTPint::v)) {
+				rejected.push_back(id);
+			}
+		}
+		applyInProfileList(rejected, !inProfile);
+	}).fail([=] { applyInProfileList(ids, !inProfile); }).send();
+}
+
+void Stories::applyInProfileList(
+		const std::vector<FullStoryId> &ids,
+		bool inProfile) {
+	if (ids.empty()) {
+		return;
+	}
+	const auto peerId = ids.front().peer;
+	auto &saved = _saved[peerId];
+	const auto loaded = saved.loaded;
+	const auto lastId = !saved.ids.list.empty()
+		? saved.ids.list.back()
+		: saved.lastId
+		? saved.lastId
+		: std::numeric_limits<StoryId>::max();
+	auto dirty = false;
+	for (const auto &id : ids) {
+		if (const auto maybeStory = lookup(id)) {
+			const auto story = *maybeStory;
+			story->setInProfile(inProfile);
+			if (inProfile) {
+				const auto add = loaded || (id.story >= lastId);
+				if (!add) {
 					dirty = true;
+				} else if (InsertSorted(saved.ids.list, id.story)) {
+					if (saved.total >= 0) {
+						++saved.total;
+					}
+				}
+			} else if (RemoveSorted(saved.ids.list, id.story)) {
+				if (saved.total > 0) {
+					--saved.total;
 				}
 			} else if (!loaded) {
 				dirty = true;
 			}
+		} else if (!loaded) {
+			dirty = true;
 		}
-		if (dirty) {
-			albumIdsLoadMore(peerId, kStoriesAlbumIdSaved);
-		} else {
-			_albumIdsChanged.fire({ peerId, kStoriesAlbumIdSaved });
-		}
-	}).send();
+	}
+	if (dirty) {
+		albumIdsLoadMore(peerId, kStoriesAlbumIdSaved);
+	} else {
+		_albumIdsChanged.fire({ peerId, kStoriesAlbumIdSaved });
+	}
 }
 
 bool Stories::canTogglePinnedList(
