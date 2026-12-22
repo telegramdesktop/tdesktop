@@ -15,8 +15,8 @@ TextWithEntities ReplaceTag<TextWithEntities>::Call(TextWithEntities &&original,
 	auto replacementPosition = FindTagReplacementPosition(original.text, tag);
 	if (replacementPosition < 0) {
 		return std::move(original);
-	} else if (TextRightToLeft() && !replacement.text.isEmpty()) {
-		auto isolated = TextWithEntities{ QString(QChar(0x2068)) };
+	} else if (IsolateReplacement(replacement.text)) {
+		auto isolated = tr::marked(u"\u2068"_q);
 		isolated.append(replacement).append(QChar(0x2069));
 		return Replace(std::move(original), isolated, replacementPosition);
 	}

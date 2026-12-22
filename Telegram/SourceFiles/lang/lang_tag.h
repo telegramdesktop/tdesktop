@@ -18,10 +18,15 @@ inline constexpr auto kTextCommandLangTag = 0x20;
 constexpr auto kTagReplacementSize = 4;
 
 [[nodiscard]] bool IsRightToLeftLanguage(const QString &languageId);
-void UpdateTextDirection(const QString &languageId);
-[[nodiscard]] bool TextRightToLeft();
+void UpdateTextDirection(bool rightToLeft);
+[[nodiscard]] bool IsBareUrl(QStringView text);
+[[nodiscard]] bool IsolateReplacement(const QString &replacement);
 [[nodiscard]] QString IsolatedReplacement(const QString &replacement);
 
+[[nodiscard]] bool IsTagReplacementAt(
+	const QString &text,
+	int index,
+	int till);
 [[nodiscard]] int FindTagReplacementPosition(
 	const QString &original,
 	ushort tag);

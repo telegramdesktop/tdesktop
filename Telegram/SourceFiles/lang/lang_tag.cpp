@@ -7,9 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "lang/lang_tag.h"
 
-#include "base/flat_set.h"
 #include "base/qt/qt_common_adapters.h"
 #include "base/qt/qt_string_view.h"
+#include "base/flat_set.h"
 #include "core/credits_amount.h"
 #include "lang/lang_keys.h"
 #include "ui/text/text.h"
@@ -874,26 +874,25 @@ auto ChoosePlural = ChoosePluralDefault;
 
 } // namespace
 
+bool IsTagReplacementAt(const QString &text, int index, int till) {
+	return (index + kTagReplacementSize <= till)
+		&& (text[index].unicode() == kTextCommand)
+		&& (text[index + 1].unicode() == kTextCommandLangTag)
+		&& (text[index + 3].unicode() == kTextCommand);
+}
+
 int FindTagReplacementPosition(const QString &original, ushort tag) {
-	for (auto s = original.constData(), ch = s, e = ch + original.size(); ch != e;) {
-		if (ch->unicode() == kTextCommand) {
-			if (ch + kTagReplacementSize <= e
-				&& (ch + 1)->unicode() == kTextCommandLangTag
-				&& (ch + 3)->unicode() == kTextCommand) {
-				if ((ch + 2)->unicode() == 0x0020 + tag) {
-					return ch - s;
-				} else {
-					ch += kTagReplacementSize;
-				}
-			} else {
-				++ch;
-			}
+	const auto size = int(original.size());
+	for (auto i = 0; i < size;) {
+		if (!IsTagReplacementAt(original, i, size)) {
+			++i;
+		} else if (original[i + 2].unicode() == 0x0020 + tag) {
+			return i;
 		} else {
-			++ch;
+			i += kTagReplacementSize;
 		}
 	}
 	return -1;
-
 }
 
 QString FormatDouble(float64 value) {
@@ -1059,19 +1058,60 @@ bool IsRightToLeftLanguage(const QString &languageId) {
 	return kRightToLeft.contains(base);
 }
 
-void UpdateTextDirection(const QString &languageId) {
-	TextDirectionRightToLeft = IsRightToLeftLanguage(languageId);
+void UpdateTextDirection(bool rightToLeft) {
+	TextDirectionRightToLeft = rightToLeft;
 }
 
-bool TextRightToLeft() {
-	return TextDirectionRightToLeft;
+bool IsBareUrl(QStringView text) {
+	if (!text.contains(u"://"_q)) {
+		return false;
+	}
+	for (const auto ch : text) {
+		if (ch.isSpace()) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool IsolateReplacement(const QString &replacement) {
+	if (!TextDirectionRightToLeft
+		|| replacement.isEmpty()
+		|| IsBareUrl(replacement)) {
+		return false;
+	}
+	auto digits = false;
+	auto other = !replacement.front().isDigit()
+		|| !replacement.back().isDigit();
+	const auto size = int(replacement.size());
+	for (auto i = 0; i != size; ++i) {
+		auto ucs4 = uint(replacement[i].unicode());
+		if (QChar::isHighSurrogate(ucs4)
+			&& i + 1 < size
+			&& replacement[i + 1].isLowSurrogate()) {
+			ucs4 = QChar::surrogateToUcs4(ucs4, replacement[++i].unicode());
+		}
+		switch (QChar::direction(ucs4)) {
+		case QChar::DirL:
+		case QChar::DirR:
+		case QChar::DirAL:
+			return true;
+		default:
+			break;
+		}
+		if (QChar::isDigit(ucs4)) {
+			digits = true;
+		} else if (ucs4 != '.' && ucs4 != ',' && ucs4 != ':') {
+			other = true;
+		}
+	}
+	return digits && other;
 }
 
 QString IsolatedReplacement(const QString &replacement) {
-	if (!TextDirectionRightToLeft || replacement.isEmpty()) {
-		return replacement;
-	}
-	return QChar(0x2068) + replacement + QChar(0x2069);
+	return IsolateReplacement(replacement)
+		? (QChar(0x2068) + replacement + QChar(0x2069))
+		: replacement;
 }
 
 void UpdatePluralRules(const QString &languageId) {

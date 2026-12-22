@@ -7,17 +7,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "lang/lang_instance.h"
 
-#include "core/application.h"
-#include "storage/serialize_common.h"
-#include "storage/localstorage.h"
-#include "ui/text/text_utilities.h"
-#include "lang/lang_file_parser.h"
-#include "lang/lang_tag.h" // kTextCommandLangTag.
 #include "base/platform/base_platform_info.h"
 #include "base/qthelp_regex.h"
-#include "test/test_l10n_seams.h"
-
+#include "core/application.h"
+#include "lang/lang_file_parser.h"
+#include "lang/lang_tag.h" // kTextCommandLangTag.
 #include "lang_auto_counts.h" // kKeysCount, kTagsCount.
+#include "storage/localstorage.h"
+#include "storage/serialize_common.h"
+#include "test/test_l10n_seams.h"
+#include "ui/text/text.h"
+#include "ui/text/text_utilities.h"
 
 namespace Lang {
 namespace {
@@ -215,53 +215,101 @@ void ParseKeyValue(
 	}
 }
 
-[[nodiscard]] QString WithRightToLeftMarks(QString value) {
-	auto result = QString();
-	result.reserve(value.size() + 1);
-	auto paragraph = 0;
+[[nodiscard]] std::optional<QString> WithRightToLeftMarks(
+		const QString &value) {
 	const auto size = int(value.size());
+	auto result = QString();
+	auto changed = false;
+	auto paragraph = 0;
 	for (auto i = 0; i <= size; ++i) {
-		if (i < size && value[i] != QChar('\n')) {
+		if (i < size && IsTagReplacementAt(value, i, size)) {
+			i += kTagReplacementSize - 1;
+			continue;
+		} else if (i < size && !Ui::Text::IsNewline(value[i])) {
 			continue;
 		}
 		auto hasRightToLeft = false;
-		auto hasLeftToRight = false;
 		auto decided = false;
 		auto needsMark = false;
+		auto prefixedTag = false;
 		for (auto j = paragraph; j < i; ++j) {
-			const auto ch = value[j];
-			if (ch.unicode() == kTextCommand
-				&& j + 3 < i
-				&& value[j + 3].unicode() == kTextCommand) {
+			if (IsTagReplacementAt(value, j, i)) {
 				needsMark = needsMark || !decided;
 				decided = true;
-				j += 3;
+				prefixedTag = prefixedTag
+					|| ((j > paragraph)
+						&& (value[j - 1] == QChar('@'))
+						&& (j - 1 == paragraph
+							|| value[j - 2] != QChar(0x2066)));
+				j += kTagReplacementSize - 1;
 				continue;
 			}
-			const auto direction = ch.direction();
+			auto ucs4 = uint(value[j].unicode());
+			if (QChar::isHighSurrogate(ucs4)
+				&& j + 1 < i
+				&& value[j + 1].isLowSurrogate()) {
+				ucs4 = QChar::surrogateToUcs4(ucs4, value[++j].unicode());
+			}
+			const auto direction = QChar::direction(ucs4);
 			const auto rtl = (direction == QChar::DirR)
 				|| (direction == QChar::DirAL);
 			const auto ltr = (direction == QChar::DirL);
 			hasRightToLeft = hasRightToLeft || rtl;
-			hasLeftToRight = hasLeftToRight || ltr;
 			if (decided) {
 				continue;
-			} else if (ch == QChar(0x200E) || ch == QChar(0x200F) || rtl) {
+			} else if (ucs4 == 0x200E || ucs4 == 0x200F || rtl) {
 				decided = true;
 			} else if (ltr) {
 				decided = needsMark = true;
 			}
 		}
-		if (needsMark && (hasRightToLeft || !hasLeftToRight)) {
+		const auto mark = needsMark
+			&& hasRightToLeft
+			&& !IsBareUrl(QStringView(value).mid(paragraph, i - paragraph));
+		if ((mark || prefixedTag) && !changed) {
+			changed = true;
+			result.reserve(size + 4);
+			result.append(base::StringViewMid(value, 0, paragraph));
+		}
+		if (mark) {
 			result.append(QChar(0x200F));
 		}
-		result.append(base::StringViewMid(value, paragraph, i - paragraph));
-		if (i < size) {
+		if (prefixedTag) {
+			for (auto j = paragraph; j < i; ++j) {
+				if (IsTagReplacementAt(value, j, i)) {
+					result.append(
+						base::StringViewMid(value, j, kTagReplacementSize));
+					j += kTagReplacementSize - 1;
+				} else if (value[j] == QChar('@')
+					&& IsTagReplacementAt(value, j + 1, i)
+					&& (j == paragraph || value[j - 1] != QChar(0x2066))) {
+					result.append(QChar(0x2066));
+					result.append(base::StringViewMid(
+						value,
+						j,
+						kTagReplacementSize + 1));
+					result.append(QChar(0x2069));
+					j += kTagReplacementSize;
+				} else {
+					result.append(value[j]);
+				}
+			}
+		} else if (changed) {
+			result.append(
+				base::StringViewMid(value, paragraph, i - paragraph));
+		}
+		if (changed && i < size) {
 			result.append(value[i]);
 		}
 		paragraph = i + 1;
 	}
-	return result;
+	return changed ? std::make_optional(result) : std::nullopt;
+}
+
+void MarkRightToLeft(QString &value) {
+	if (auto marked = WithRightToLeftMarks(std::as_const(value))) {
+		value = std::move(*marked);
+	}
 }
 
 } // namespace
@@ -299,6 +347,7 @@ Instance::Instance(not_null<Instance*> derived, const PrivateTag &)
 
 void Instance::switchToId(const Language &data) {
 	reset(data);
+	updatePluralRules();
 	if (_id == u"#TEST_X"_q || _id == u"#TEST_0"_q) {
 		for (auto &value : _values) {
 			value = PrepareTestValue(value, _id[5]);
@@ -307,7 +356,6 @@ void Instance::switchToId(const Language &data) {
 			_updated.fire({});
 		}
 	}
-	updatePluralRules();
 }
 
 void Instance::setBaseId(const QString &baseId, const QString &pluralId) {
@@ -781,11 +829,12 @@ QString Instance::getNonDefaultValue(const QByteArray &key) const {
 
 void Instance::applyValue(const QByteArray &key, const QByteArray &value) {
 	_nonDefaultValues[key] = value;
-	const auto rightToLeft = IsRightToLeftLanguage(
-		_pluralId.isEmpty() ? LanguageIdOrDefault(_id) : _pluralId);
-	ParseKeyValue(key, value, [&](ushort key, QString &&value) {
+	const auto rightToLeft = _derived
+		? _derived->rightToLeft()
+		: this->rightToLeft();
+	const auto save = [&](ushort key, QString &&value) {
 		if (rightToLeft) {
-			value = WithRightToLeftMarks(std::move(value));
+			MarkRightToLeft(value);
 		}
 		_nonDefaultSet[key] = 1;
 		if (!_derived) {
@@ -801,7 +850,8 @@ void Instance::applyValue(const QByteArray &key, const QByteArray &value) {
 				_derived->updateChoosingStickerReplacement();
 			}
 		}
-	});
+	};
+	ParseKeyValue(key, value, save);
 }
 
 void Instance::updatePluralRules() {
@@ -813,8 +863,21 @@ void Instance::updatePluralRules() {
 			: LanguageIdOrDefault(_id);
 	}
 	UpdatePluralRules(_pluralId);
-	UpdateTextDirection(_pluralId);
 	Ui::Text::SetUpperLanguage(_pluralId);
+	if (_derived) {
+		return;
+	}
+	UpdateTextDirection(rightToLeft());
+	if (rightToLeft()) {
+		for (auto &value : _values) {
+			MarkRightToLeft(value);
+		}
+	}
+}
+
+bool Instance::rightToLeft() const {
+	return (!isCustom() && IsRightToLeftLanguage(LanguageIdOrDefault(_id)))
+		|| IsRightToLeftLanguage(_pluralId);
 }
 
 void Instance::resetValue(const QByteArray &key) {
@@ -830,8 +893,14 @@ void Instance::resetValue(const QByteArray &key) {
 			_values[keyIndex] = !base.isEmpty()
 				? base
 				: GetOriginalValue(keyIndex);
+			if (rightToLeft()) {
+				MarkRightToLeft(_values[keyIndex]);
+			}
 		} else if (!_derived->_nonDefaultSet[keyIndex]) {
 			_derived->_values[keyIndex] = GetOriginalValue(keyIndex);
+			if (_derived->rightToLeft()) {
+				MarkRightToLeft(_derived->_values[keyIndex]);
+			}
 		}
 		if (keyIndex == tr::lng_send_action_choose_sticker.base
 			|| keyIndex == tr::lng_user_action_choose_sticker.base) {

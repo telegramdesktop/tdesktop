@@ -127,6 +127,8 @@ private:
 
 	Instance *_derived = nullptr;
 
+	[[nodiscard]] bool rightToLeft() const;
+
 	QString _id, _pluralId;
 	rpl::event_stream<QString> _idChanges;
 	QString _name, _nativeName;
