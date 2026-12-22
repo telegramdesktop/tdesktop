@@ -83,10 +83,13 @@ void ToggleInProfileWithUndo(
 		.undo = [=] { finish(false); },
 		.duration = Data::Stories::kInProfileToastDuration,
 	};
+	const auto shown = parent
+		&& !parent->isHidden()
+		&& !parent->window()->isHidden();
 	Window::ShowUndoToast(
 		session,
 		std::move(action),
-		(parent && !parent->isHidden()) ? parent.data() : nullptr);
+		shown ? parent.data() : nullptr);
 }
 
 void OfferAlbumUndo(
@@ -96,6 +99,7 @@ void OfferAlbumUndo(
 	const auto undo = [=] {
 		const auto api = &session->api();
 		auto ids = QVector<MTPint>();
+		ids.reserve(changes.removed.size());
 		for (const auto &id : changes.removed) {
 			ids.push_back(MTP_int(id));
 		}

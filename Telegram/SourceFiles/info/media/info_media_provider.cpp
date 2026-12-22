@@ -274,6 +274,13 @@ bool Provider::isPossiblyMyPeerId(PeerId peerId) const {
 }
 
 std::optional<int> Provider::fullCount() {
+	const auto clearing = [](not_null<PeerData*> peer) {
+		const auto history = peer->owner().historyLoaded(peer);
+		return history && history->pendingClear();
+	};
+	if (clearing(_peer) && (!_migrated || clearing(_migrated))) {
+		return 0;
+	}
 	const auto count = _slice.fullCount();
 	return count
 		? std::make_optional(std::max(0, *count - _hiddenCount))

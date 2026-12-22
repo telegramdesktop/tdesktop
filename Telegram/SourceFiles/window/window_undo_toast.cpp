@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_undo_toast.h"
 
+#include "base/event_filter.h"
 #include "core/application.h"
 #include "dialogs/dialogs_widget.h"
 #include "lang/lang_keys.h"
@@ -82,7 +83,7 @@ UndoToast::~UndoToast() {
 void UndoToast::show(UndoAction action, QWidget *overlay) {
 	const auto weak = base::make_weak(this);
 	const auto session = base::make_weak(&_parent->session());
-	const auto source = QPointer<QWidget>(overlay);
+	auto source = QPointer<QWidget>(overlay);
 	finish(true);
 	if (!weak || _timer.isActive()) {
 		if (session) {
@@ -98,6 +99,9 @@ void UndoToast::show(UndoAction action, QWidget *overlay) {
 	_timer.callOnce(_action.duration, Qt::PreciseTimer);
 
 	const auto controller = _parent->controller();
+	if (!source && controller->activeLayerSection()) {
+		source = controller->widget()->bodyWidget();
+	}
 	const auto initial = controller->activeChatCurrent();
 	const auto chat = (!source
 		&& _action.chat
@@ -136,15 +140,18 @@ void UndoToast::show(UndoAction action, QWidget *overlay) {
 			}
 		}, _lifetime);
 	}
-	controller->activeChatChanges() | rpl::on_next([=](Dialogs::Key key) {
-		if (key != initial
-			&& (chat
-				|| !_dialogs
-				|| _dialogs->width() < st::columnMinimalWidthLeft
-				|| controller->adaptive().isOneColumn())) {
-			finish(true);
-		}
-	}, _lifetime);
+	if (!source) {
+		controller->activeChatChanges(
+		) | rpl::on_next([=](Dialogs::Key key) {
+			if (key != initial
+				&& (chat
+					|| !_dialogs
+					|| _dialogs->width() < st::columnMinimalWidthLeft
+					|| controller->adaptive().isOneColumn())) {
+				finish(true);
+			}
+		}, _lifetime);
+	}
 	if (_action.dismissRequests) {
 		std::move(_action.dismissRequests) | rpl::on_next([=] {
 			finish(true);
@@ -213,7 +220,7 @@ void UndoToast::present(
 	_toast = Ui::Toast::Show(parent, std::move(config));
 	const auto widget = _toast->widget();
 	if (parent != _parent) {
-		widget->death() | rpl::on_next([=] {
+		const auto lost = [=] {
 			crl::on_main(this, [=] {
 				if (generation != _generation || !_timer.isActive()) {
 					return;
@@ -224,7 +231,18 @@ void UndoToast::present(
 					present(_parent, nullptr);
 				}
 			});
-		}, _placement);
+		};
+		widget->death() | rpl::on_next(lost, _placement);
+		const auto host = parent->window();
+		if (_action.commit && host != _parent->window()) {
+			const auto watch = [=](not_null<QEvent*> event) {
+				if (event->type() == QEvent::Hide && !event->spontaneous()) {
+					lost();
+				}
+				return base::EventFilterResult::Continue;
+			};
+			base::install_event_filter(host, watch, _placement);
+		}
 	}
 	Ui::AddUndoButton(
 		widget,
