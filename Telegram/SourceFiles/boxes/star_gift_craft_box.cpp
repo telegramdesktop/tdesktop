@@ -914,7 +914,7 @@ void ShowSelectGiftBox(
 	struct State {
 		std::array<AttributeState, 8> attrs;
 		int count = 0;
-		ImportantTooltip *tooltip = nullptr;
+		base::weak_qptr<ImportantTooltip> tooltip;
 	};
 
 	const auto state = raw->lifetime().make_state<State>();
@@ -1078,9 +1078,6 @@ void ShowSelectGiftBox(
 			) | rpl::on_next([=] {
 				crl::on_main(tooltip, [=] {
 					if (tooltip->isHidden()) {
-						if (state->tooltip == tooltip) {
-							state->tooltip = nullptr;
-						}
 						delete tooltip;
 					}
 				});
