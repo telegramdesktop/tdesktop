@@ -428,7 +428,7 @@ void Panel::initControls() {
 	}
 
 	for (const auto &button : bottomButtons()) {
-		setupButtonTooltip(button);
+		setupBottomButton(button);
 	}
 
 	_hangupShown = (_call->type() == Type::Outgoing);
@@ -1463,6 +1463,7 @@ void Panel::updateControlsGeometry() {
 		+ st::callFingerprintBottom;
 	const auto available = widget()->height()
 		- st::callBottomControlsHeight
+		- bottomButtonsExtraHeight()
 		- availableTop;
 	const auto bodyContentHeight = _bodySt->height
 		+ (_conferenceParticipants
@@ -1640,29 +1641,19 @@ auto Panel::bottomButtons() const
 	return result;
 }
 
-void Panel::refreshButtonLabelsShown() {
-	auto shown = true;
+int Panel::bottomButtonsExtraHeight() const {
+	auto result = 0;
 	for (const auto &button : bottomButtons()) {
-		if (!button->textFits()) {
-			shown = false;
-			break;
+		if (button->isVisibleTo(widget())) {
+			result = std::max(result, button->labelExtraHeight());
 		}
 	}
-	if (_buttonLabelsShown == shown) {
-		return;
-	}
-	_buttonLabelsShown = shown;
-	for (const auto &button : bottomButtons()) {
-		button->setLabelShown(shown);
-	}
-	if (shown) {
-		hideButtonTooltip();
-	}
+	return result;
 }
 
-void Panel::setupButtonTooltip(not_null<Ui::CallButton*> button) {
-	button->textFitsValue() | rpl::on_next([=] {
-		refreshButtonLabelsShown();
+void Panel::setupBottomButton(not_null<Ui::CallButton*> button) {
+	button->heightValue() | rpl::skip(1) | rpl::on_next([=] {
+		updateControlsGeometry();
 	}, button->lifetime());
 
 	const auto over = button->lifetime().make_state<bool>(false);
@@ -1691,7 +1682,7 @@ void Panel::setupButtonTooltip(not_null<Ui::CallButton*> button) {
 
 void Panel::showButtonTooltip(not_null<Ui::CallButton*> button) {
 	hideButtonTooltip();
-	if (_buttonLabelsShown || !_controlsShown || button->isHidden()) {
+	if (button->textFits() || !_controlsShown || button->isHidden()) {
 		return;
 	}
 	const auto label = Ui::CreateChild<Ui::FlatLabel>(
@@ -1851,8 +1842,7 @@ void Panel::stateChanged(State state) {
 				widget(),
 				st::callStartVideo);
 			_startVideo->show();
-			_startVideo->setLabelShown(_buttonLabelsShown);
-			setupButtonTooltip(_startVideo.get());
+			setupBottomButton(_startVideo.get());
 			_startVideo->setText(tr::lng_call_start_video());
 			_startVideo->setAccessibleName(tr::lng_call_start_video(tr::now));
 			_startVideo->clicks() | rpl::map_to(true) | rpl::start_to_stream(

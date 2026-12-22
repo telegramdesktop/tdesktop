@@ -146,8 +146,8 @@ private:
 	void updateStatusGeometry();
 	[[nodiscard]] auto bottomButtons() const
 		-> std::vector<not_null<Ui::CallButton*>>;
-	void refreshButtonLabelsShown();
-	void setupButtonTooltip(not_null<Ui::CallButton*> button);
+	void setupBottomButton(not_null<Ui::CallButton*> button);
+	[[nodiscard]] int bottomButtonsExtraHeight() const;
 	void showButtonTooltip(not_null<Ui::CallButton*> button);
 	void hideButtonTooltip();
 	void updateButtonTooltipGeometry();
@@ -211,7 +211,6 @@ private:
 	base::unique_qptr<Ui::IconButton> _pinOnTop;
 	object_ptr<Ui::ImportantTooltip> _buttonTooltip = { nullptr };
 	QPointer<Ui::CallButton> _buttonTooltipFor;
-	bool _buttonLabelsShown = true;
 	base::unique_qptr<Ui::FlatLabel> _name;
 	base::unique_qptr<Ui::FlatLabel> _status;
 	base::unique_qptr<RateCall> _rateCall;

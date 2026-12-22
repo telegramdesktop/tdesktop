@@ -115,7 +115,9 @@ callButtonLabel: FlatLabel(defaultFlatLabel) {
 	style: TextStyle(defaultTextStyle) {
 		font: font(11px);
 	}
-	maxHeight: 16px;
+	align: align(top);
+	minWidth: 40px;
+	maxHeight: 32px;
 }
 
 callAnswer: CallButton {

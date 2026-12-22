@@ -2636,7 +2636,9 @@ void Panel::updateButtonsGeometry() {
 		const auto addSkip = st::callMuteButtonSmall.active.outerRadius;
 		const auto muteSize = _mute->innerSize().width() + 2 * addSkip;
 		const auto skip = st::groupCallButtonSkipSmall;
-		_mute->setLabelsMaxWidth(0);
+		_mute->setLabelsMaxWidth(muteSize
+			+ 2 * skip
+			- st::callMuteButtonSmall.labelAdditional);
 		const auto fullWidth = (rtmp
 			? (_settings->width() + skip)
 			: (_screenShare->width() + skip

@@ -34,9 +34,8 @@ public:
 	void setProgress(float64 progress);
 	void setOuterValue(float64 value);
 	void setText(rpl::producer<QString> text);
-	void setLabelShown(bool shown);
 	[[nodiscard]] bool textFits() const;
-	[[nodiscard]] rpl::producer<bool> textFitsValue() const;
+	[[nodiscard]] int labelExtraHeight() const;
 	[[nodiscard]] rpl::producer<QString> textValue() const;
 	void setColorOverrides(rpl::producer<CallButtonColors> &&colors);
 
@@ -61,7 +60,6 @@ private:
 
 	void init();
 	void refreshLabel();
-	void refreshLabelShown();
 	[[nodiscard]] bool inBackground(QPoint point) const;
 	void refreshOverState(QPoint point);
 	QPoint iconPosition(not_null<const style::CallButton*> st) const;
@@ -73,9 +71,9 @@ private:
 	float64 _progress = 0.;
 
 	rpl::variable<QString> _text;
-	rpl::variable<bool> _textFits = true;
 	object_ptr<FlatLabel> _label = { nullptr };
-	bool _labelShown = true;
+	int _labelExtraHeight = 0;
+	bool _textFits = true;
 
 	std::optional<QColor> _bgOverride;
 	std::optional<QColor> _rippleOverride;

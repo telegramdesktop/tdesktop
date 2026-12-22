@@ -35,7 +35,9 @@ CallButton::CallButton(
 }
 
 void CallButton::init() {
-	resize(_stFrom->button.width, _stFrom->button.height);
+	resize(
+		_stFrom->button.width,
+		_stFrom->button.height + _labelExtraHeight);
 
 	const auto size = QSize(_stFrom->bgSize, _stFrom->bgSize);
 	_bgMask = RippleAnimation::MaskByDrawer(size, false, [&](QPainter &p) {
@@ -106,20 +108,12 @@ void CallButton::setText(rpl::producer<QString> text) {
 	refreshLabel();
 }
 
-void CallButton::setLabelShown(bool shown) {
-	if (_labelShown == shown) {
-		return;
-	}
-	_labelShown = shown;
-	refreshLabelShown();
-}
-
 bool CallButton::textFits() const {
-	return _textFits.current();
+	return _textFits;
 }
 
-rpl::producer<bool> CallButton::textFitsValue() const {
-	return _textFits.value();
+int CallButton::labelExtraHeight() const {
+	return _labelExtraHeight;
 }
 
 rpl::producer<QString> CallButton::textValue() const {
@@ -128,25 +122,21 @@ rpl::producer<QString> CallButton::textValue() const {
 
 void CallButton::refreshLabel() {
 	_label.create(this, _text.value(), _stFrom->label);
+	_label->show();
 	rpl::combine(
-		sizeValue(),
+		widthValue(),
 		_label->naturalWidthValue()
-	) | rpl::on_next([=](QSize my, int naturalWidth) {
-		_label->resizeToWidth(std::min(my.width(), naturalWidth));
+	) | rpl::on_next([=](int width, int naturalWidth) {
+		_label->resizeToWidth(std::min(width, naturalWidth));
+		const auto line = _stFrom->label.style.font->height;
+		_labelExtraHeight = std::max(_label->height() - line, 0);
+		_textFits = (naturalWidth <= width);
+		resize(width, _stFrom->button.height + _labelExtraHeight);
 		_label->moveToLeft(
-			(my.width() - _label->width()) / 2,
-			my.height() - _label->height(),
-			my.width());
-		_textFits = (naturalWidth <= my.width());
-		refreshLabelShown();
+			(width - _label->width()) / 2,
+			_stFrom->button.height - line,
+			width);
 	}, _label->lifetime());
-	refreshLabelShown();
-}
-
-void CallButton::refreshLabelShown() {
-	if (_label) {
-		_label->setVisible(_labelShown && _textFits.current());
-	}
 }
 
 void CallButton::setProgress(float64 progress) {
