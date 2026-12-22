@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/group/calls_group_common.h"
 #include "calls/group/calls_group_engine.h"
 #include "calls/group/calls_group_messages.h"
+#include "calls/calls_call.h"
 #include "calls/calls_instance.h"
 #include "core/application.h"
 #include "core/core_settings.h"
@@ -128,6 +129,13 @@ using JoinClientFields = std::variant<
 [[nodiscard]] const std::string &EmptyString() {
 	static const auto result = std::string();
 	return result;
+}
+
+void TurnCameraOff(
+		const std::shared_ptr<tgcalls::VideoCaptureInterface> &capture) {
+	capture->setState(tgcalls::VideoState::Inactive);
+	// Outlive the native disable it queues on macOS.
+	capture->withNativeImplementation([capture](void *) {});
 }
 
 } // namespace
@@ -623,6 +631,15 @@ GroupCall::~GroupCall() {
 	_e2e = nullptr;
 	destroyScreencast();
 	destroyController();
+	auto camera = isSharingCamera() ? _cameraCapture : nullptr;
+	const auto info = _sharedCall ? _startConferenceInfo.get() : nullptr;
+	if (!_cameraCapture && info && info->videoCaptureScreenId.isEmpty()) {
+		camera = info->videoCapture;
+	}
+	const auto current = Core::App().calls().currentCall();
+	if (camera && (!current || current->peekVideoCapture() != camera)) {
+		TurnCameraOff(camera);
+	}
 	Core::App().mediaDevices().setCaptureMuteTracker(this, false);
 	_messages->undoScheduledPaidOnDestroy();
 }
@@ -2812,7 +2829,10 @@ void GroupCall::setupOutgoingVideo() {
 			}
 			_cameraCapture->setState(tgcalls::VideoState::Active);
 		} else if (_cameraCapture) {
-			_cameraCapture->setState(tgcalls::VideoState::Inactive);
+			TurnCameraOff(_cameraCapture);
+			if (_instance) {
+				_instance->setVideoCapture(nullptr);
+			}
 		}
 		_isSharingCamera = nowActive;
 		markEndpointActive({
@@ -3019,7 +3039,7 @@ bool GroupCall::tryCreateController() {
 		.initialOutputDeviceId = playbackDeviceIdInitial.value.toStdString(),
 		.createAudioDeviceModule = Webrtc::AudioDeviceModuleCreator(
 			saveSetDeviceIdCallback),
-		.videoCapture = _cameraCapture,
+		.videoCapture = isSharingCamera() ? _cameraCapture : nullptr,
 		.videoContentType = tgcalls::VideoContentType::Generic,
 		.initialEnableNoiseSuppression
 			= settings.groupCallNoiseSuppression(),
