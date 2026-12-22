@@ -20,7 +20,9 @@ void RemovedFile::take(
 	auto &files = list.files;
 	_files.files.push_back(std::move(files[index]));
 	files.erase(begin(files) + index);
-	if (index == files.size() && !files.back().caption.empty()) {
+	if (!files.empty()
+		&& index == files.size()
+		&& !files.back().caption.empty()) {
 		auto &last = files.back();
 		if (!last.id) {
 			last.id = base::RandomValue<int64>();

@@ -93,7 +93,7 @@ void AddUndoButton(
 			font->height,
 			width).x();
 		p.drawText(x, top + font->ascent, label);
-		if (!total) {
+		if (total <= 0) {
 			return;
 		}
 
@@ -122,7 +122,7 @@ void AddUndoButton(
 		}
 	});
 	button->show();
-	if (!total) {
+	if (total <= 0) {
 		return;
 	}
 	std::move(finish) | rpl::on_next([=](crl::time value) {

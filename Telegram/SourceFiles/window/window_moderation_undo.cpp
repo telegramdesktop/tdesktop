@@ -19,9 +19,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Window {
 namespace {
 
+using Restore = Fn<void(Fn<void()> failed)>;
+
 struct Batch {
-	std::vector<Fn<void()>> undo;
+	std::vector<Restore> undo;
 	bool cancelled = false;
+	bool notified = false;
 };
 
 [[nodiscard]] bool SameRestrictions(
@@ -101,9 +104,16 @@ void OfferUndo(
 		const std::shared_ptr<Batch> &batch,
 		not_null<PeerData*> origin,
 		bool ban,
-		Fn<void()> undo) {
+		Restore undo) {
+	const auto failed = [=] {
+		if (!batch->notified && !origin->session().windows().empty()) {
+			batch->notified = true;
+			const auto window = origin->session().tryResolveWindow();
+			window->showToast(tr::lng_undo_restrictions_changed(tr::now));
+		}
+	};
 	if (batch->cancelled) {
-		undo();
+		undo(failed);
 		return;
 	}
 	batch->undo.push_back(std::move(undo));
@@ -117,7 +127,7 @@ void OfferUndo(
 		.undo = [=] {
 			batch->cancelled = true;
 			for (const auto &restore : base::take(batch->undo)) {
-				restore();
+				restore(failed);
 			}
 		},
 		.chat = origin,
@@ -132,14 +142,6 @@ ModerationAction MakeModerationAction(
 		std::optional<ChatRestrictions> restrictions,
 		Fn<void(bool)> changed) {
 	const auto batch = std::make_shared<Batch>();
-	const auto notified = std::make_shared<bool>(false);
-	const auto failed = [=] {
-		if (!*notified && !origin->session().windows().empty()) {
-			*notified = true;
-			const auto window = origin->session().tryResolveWindow();
-			window->showToast(tr::lng_undo_restrictions_changed(tr::now));
-		}
-	};
 	return [=](not_null<PeerData*> peer, not_null<ChannelData*> chat) {
 		const auto channel = (!restrictions && chat->isMonoforum())
 			? chat->monoforumBroadcast()
@@ -168,7 +170,7 @@ ModerationAction MakeModerationAction(
 					changed(bool(rights.flags));
 				}
 				if (reversible) {
-					const auto restore = [=] {
+					const auto restore = [=](Fn<void()> failed) {
 						RestorePermissions(
 							channel,
 							peer,

@@ -37,7 +37,11 @@ PendingMessages::Batch PendingMessages::add(
 }
 
 void PendingMessages::remove(const Batch &batch) {
-	_pending.erase(ranges::find(_pending, batch));
+	const auto i = ranges::find(_pending, batch);
+	if (i == end(_pending)) {
+		return;
+	}
+	_pending.erase(i);
 	for (const auto &entry : *batch) {
 		refresh(entry);
 	}
@@ -99,8 +103,7 @@ bool PendingMessages::hidden(
 	return false;
 }
 
-auto PendingMessages::changes() const
--> rpl::producer<not_null<History*>> {
+rpl::producer<not_null<History*>> PendingMessages::changes() const {
 	return _changes.events();
 }
 
