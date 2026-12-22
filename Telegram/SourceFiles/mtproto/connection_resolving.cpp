@@ -90,7 +90,7 @@ void ResolvingConnection::domainResolved(
 		const QString &host,
 		const QStringList &ips,
 		qint64 expireAt) {
-	if (host != _proxy.host || !_child) {
+	if (host != _proxy.host || !_child || _connected) {
 		return;
 	}
 	_proxy.resolvedExpireAt = expireAt;
