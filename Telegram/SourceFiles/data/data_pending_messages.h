@@ -12,6 +12,8 @@ class HistoryItem;
 
 namespace Data {
 
+class Session;
+
 struct PendingMessageRemoval {
 	not_null<History*> history;
 	base::flat_set<MsgId> ids;
@@ -28,6 +30,9 @@ public:
 
 	[[nodiscard]] Batch add(std::vector<PendingMessageRemoval> removals);
 	void remove(const Batch &batch);
+	void unpin(not_null<HistoryItem*> item);
+	bool forgetUnpin(FullMsgId id);
+	void restorePin(not_null<Session*> owner, FullMsgId id);
 	[[nodiscard]] bool hidden(not_null<const HistoryItem*> item) const;
 	[[nodiscard]] rpl::producer<not_null<History*>> changes() const;
 
@@ -35,6 +40,7 @@ private:
 	void refresh(not_null<History*> history);
 
 	std::vector<Batch> _pending;
+	base::flat_set<FullMsgId> _unpinned;
 	rpl::event_stream<not_null<History*>> _changes;
 
 };

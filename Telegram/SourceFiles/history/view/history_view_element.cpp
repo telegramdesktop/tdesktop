@@ -87,6 +87,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace HistoryView {
 namespace {
 
+[[nodiscard]] bool PendingRemoval(not_null<HistoryItem*> item) {
+	const auto history = item->history();
+	return history->hasPendingMessageRemoval()
+		&& history->owner().histories().pendingMessages().hidden(item);
+}
+
 [[nodiscard]] auto FlatSelectionEndpointFromState(const TextState &state)
 -> MessageSelectionFlatEndpoint {
 	if (state.selectionCursor.isFlat()) {
@@ -1661,8 +1667,7 @@ bool Element::isHiddenByGroup() const {
 }
 
 bool Element::isHidden() const {
-	return isHiddenByGroup()
-		|| history()->owner().histories().pendingMessages().hidden(data());
+	return isHiddenByGroup() || PendingRemoval(data());
 }
 
 void Element::overrideMedia(std::unique_ptr<Media> media) {
@@ -2737,7 +2742,7 @@ QSize Element::countOptimalSize() {
 }
 
 QSize Element::countCurrentSize(int newWidth) {
-	if (history()->owner().histories().pendingMessages().hidden(data())) {
+	if (PendingRemoval(data())) {
 		_flags &= ~Flag::NeedsResize;
 		return QSize(newWidth, 0);
 	}

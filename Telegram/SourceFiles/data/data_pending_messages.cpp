@@ -44,6 +44,24 @@ void PendingMessages::remove(const Batch &batch) {
 	}
 }
 
+void PendingMessages::unpin(not_null<HistoryItem*> item) {
+	const auto id = item->fullId();
+	item->setIsPinned(false);
+	_unpinned.emplace(id);
+}
+
+bool PendingMessages::forgetUnpin(FullMsgId id) {
+	return _unpinned.remove(id);
+}
+
+void PendingMessages::restorePin(not_null<Session*> owner, FullMsgId id) {
+	if (forgetUnpin(id)) {
+		if (const auto item = owner->message(id)) {
+			item->setIsPinned(true);
+		}
+	}
+}
+
 bool PendingMessages::hidden(not_null<const HistoryItem*> item) const {
 	if (_pending.empty() || !item->isRegular()) {
 		return false;
@@ -64,11 +82,19 @@ auto PendingMessages::changes() const
 }
 
 void PendingMessages::refresh(not_null<History*> history) {
-	const auto cleared = ranges::any_of(_pending, [&](const Batch &batch) {
-		return ranges::any_of(*batch, [&](const auto &entry) {
-			return entry.history == history && entry.full();
-		});
-	});
+	auto pending = false;
+	auto cleared = false;
+	for (const auto &batch : _pending) {
+		const auto i = ranges::find(
+			*batch,
+			history,
+			&PendingMessageRemoval::history);
+		if (i != end(*batch)) {
+			pending = true;
+			cleared |= i->full();
+		}
+	}
+	history->setPendingMessageRemoval(pending);
 	history->setPendingClear(cleared);
 	for (const auto &block : history->blocks) {
 		for (const auto &view : block->messages) {

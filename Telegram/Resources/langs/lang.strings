@@ -385,6 +385,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_pinned_pin_old_sure" = "Do you want to pin an older message while leaving a more recent one pinned?";
 "lng_pinned_pin" = "Pin";
 "lng_pinned_unpin" = "Unpin";
+"lng_undo_unpinned" = "Message unpinned";
+"lng_undo_unpinned_many#one" = "{count} message unpinned";
+"lng_undo_unpinned_many#other" = "{count} messages unpinned";
+"lng_undo_unpinned_all" = "All messages unpinned";
+"lng_undo_pinned_hidden" = "Pinned messages hidden";
 "lng_pinned_notify" = "Notify all members";
 "lng_pinned_also_for_other" = "Also pin for {user}";
 "lng_pinned_messages_title#one" = "{count} pinned message";
