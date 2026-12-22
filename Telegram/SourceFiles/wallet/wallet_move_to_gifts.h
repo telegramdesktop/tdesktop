@@ -28,6 +28,7 @@ class VerticalLayout;
 namespace Wallet {
 
 struct CollectibleTransfer;
+struct KeyAuthorization;
 
 enum class MoveToGiftsOutcome : uchar {
 	Refused,
@@ -45,6 +46,7 @@ enum class MoveToGiftsOutcome : uchar {
 	std::shared_ptr<Main::SessionShow> show,
 	std::shared_ptr<const CollectibleTransfer> collectible,
 	int64 maxFeeNano,
+	KeyAuthorization authorization,
 	Fn<void(MoveToGiftsOutcome)> done);
 
 void ShowMovedToMyGiftsToast(

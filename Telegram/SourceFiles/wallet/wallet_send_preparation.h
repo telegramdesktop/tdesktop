@@ -33,6 +33,7 @@ struct SendCallbacks {
 
 struct SendPreparationDescriptor {
 	std::shared_ptr<Main::SessionShow> show;
+	KeyAuthorization authorization;
 	Fn<bool()> current;
 	Fn<std::optional<SendArgs>()> args;
 	Fn<bool(SendError error, std::optional<int64> fee)> blocked;

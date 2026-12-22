@@ -21,6 +21,10 @@ namespace Main {
 class Session;
 } // namespace Main
 
+namespace Wallet {
+struct KeyAuthorization;
+} // namespace Wallet
+
 namespace Ui {
 
 class GenericBox;
@@ -49,6 +53,10 @@ enum class OnchainBuyKind : uchar {
 using StartOnchainCraftDeposit = Fn<void(
 	not_null<GenericBox*> receiver,
 	Fn<bool(std::shared_ptr<Data::UniqueGift>)> settled)>;
+using PrepareWalletCraftDeposit = Fn<void(
+	not_null<GenericBox*> receiver,
+	Wallet::KeyAuthorization authorization,
+	Fn<bool(std::shared_ptr<Data::UniqueGift>)> settled)>;
 
 [[nodiscard]] OnchainBuyRefusal LookupOnchainBuyRefusal(
 	not_null<Main::Session*> session,
@@ -73,7 +81,7 @@ void AddBuyWithGramsLink(
 	std::shared_ptr<Data::UniqueGift> gift,
 	not_null<PeerData*> to,
 	Fn<void()> bought);
-[[nodiscard]] StartOnchainCraftDeposit MakeWalletCraftDeposit(
+[[nodiscard]] PrepareWalletCraftDeposit MakeWalletCraftDeposit(
 	std::shared_ptr<ChatHelpers::Show> show,
 	std::shared_ptr<Data::UniqueGift> gift,
 	QString address);

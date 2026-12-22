@@ -128,6 +128,7 @@ public:
 		std::shared_ptr<Main::SessionShow> show,
 		std::shared_ptr<const CollectibleTransfer> collectible,
 		int64 maxFee = 0,
+		KeyAuthorization authorization = {},
 		Fn<void(MoveToGiftsOutcome)> done = nullptr);
 
 	[[nodiscard]] rpl::producer<std::optional<int64>> feeValue() const;
@@ -383,6 +384,7 @@ MoveToGiftsFlow::MoveToGiftsFlow(
 	std::shared_ptr<Main::SessionShow> show,
 	std::shared_ptr<const CollectibleTransfer> collectible,
 	int64 maxFee,
+	KeyAuthorization authorization,
 	Fn<void(MoveToGiftsOutcome)> done)
 : _box(box)
 , _show(std::move(show))
@@ -400,6 +402,7 @@ MoveToGiftsFlow::MoveToGiftsFlow(
 , _preview(_session)
 , _preparation({
 	.show = _show,
+	.authorization = std::move(authorization),
 	.current = [=] { return current(); },
 	.args = [=] { return args(); },
 	.blocked = [=](SendError, std::optional<int64>) { return blocked(); },
@@ -968,6 +971,7 @@ rpl::lifetime StartMoveToMyGifts(
 		std::shared_ptr<Main::SessionShow> show,
 		std::shared_ptr<const CollectibleTransfer> collectible,
 		int64 maxFeeNano,
+		KeyAuthorization authorization,
 		Fn<void(MoveToGiftsOutcome)> done) {
 	auto result = rpl::lifetime();
 	const auto flow = result.make_state<MoveToGiftsFlow>(
@@ -975,6 +979,7 @@ rpl::lifetime StartMoveToMyGifts(
 		std::move(show),
 		std::move(collectible),
 		maxFeeNano,
+		std::move(authorization),
 		std::move(done));
 	result.add([=] {
 		flow->closing();

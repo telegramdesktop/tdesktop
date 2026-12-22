@@ -42,6 +42,7 @@ SendPreparation::SendPreparation(SendPreparationDescriptor &&descriptor)
 , _sent(std::move(descriptor.sent))
 , _attempt(std::move(descriptor.attempt))
 , _invalidated(std::move(descriptor.invalidated))
+, _authorization(std::move(descriptor.authorization))
 , _signingWait([=] { fail(SendError::Failed); }) {
 }
 

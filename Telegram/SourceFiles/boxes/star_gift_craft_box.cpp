@@ -30,6 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_star_gift.h"
 #include "data/data_user.h"
+#include "info/channel_statistics/boosts/giveaway/boost_badge.h"
 #include "info/peer_gifts/info_peer_gifts_common.h"
 #include "lang/lang_keys.h"
 #include "main/main_app_config.h"
@@ -54,6 +55,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_address.h"
 #include "wallet/wallet_collectible_media.h"
 #include "wallet/wallet_collectible_record.h"
+#include "wallet/wallet_content.h"
 #include "wallet/wallet_session.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
@@ -123,7 +125,7 @@ struct GiftForCraft {
 	std::shared_ptr<Data::UniqueGift> unique;
 	Data::SavedStarGiftId manageId;
 	StartOnchainCraftDeposit start;
-	StartOnchainCraftDeposit prepare;
+	PrepareWalletCraftDeposit prepare;
 	int corner = -1;
 	bool walletOrigin = false;
 
@@ -132,6 +134,9 @@ struct GiftForCraft {
 	}
 	[[nodiscard]] bool purchasing() const {
 		return start != nullptr;
+	}
+	[[nodiscard]] bool needsDeposit() const {
+		return prepare != nullptr;
 	}
 
 	explicit operator bool() const {
@@ -1491,14 +1496,17 @@ void RequestCraft(
 		not_null<GenericBox*> box,
 		not_null<Main::Session*> session,
 		std::vector<GiftForCraft> gifts,
+		Wallet::KeyAuthorization authorization,
 		Fn<void(CraftResult)> done) {
-	const auto i = ranges::find_if(gifts, [](const GiftForCraft &gift) {
-		return gift.prepare != nullptr;
-	});
+	const auto i = ranges::find_if(gifts, &GiftForCraft::needsDeposit);
 	if (i != end(gifts)) {
 		const auto index = int(i - begin(gifts));
 		const auto prepare = base::take(i->prepare);
-		prepare(box, [=](std::shared_ptr<Data::UniqueGift> unique) {
+		const auto next = ranges::any_of(gifts, &GiftForCraft::needsDeposit)
+			? authorization
+			: Wallet::KeyAuthorization();
+		prepare(box, std::move(authorization), [=](
+				std::shared_ptr<Data::UniqueGift> unique) {
 			const auto &chosen = *gifts[index].unique;
 			if (auto refusal = PreparedGiftRefusal(chosen, unique.get())) {
 				done(std::move(*refusal));
@@ -1507,7 +1515,7 @@ void RequestCraft(
 			auto copy = gifts;
 			copy[index].unique = std::move(unique);
 			copy[index].manageId = Data::SavedStarGiftId();
-			RequestCraft(box, session, std::move(copy), done);
+			RequestCraft(box, session, std::move(copy), next, done);
 			return true;
 		});
 		return;
@@ -1552,7 +1560,8 @@ void Craft(
 		not_null<GenericBox*> box,
 		not_null<Window::SessionController*> controller,
 		std::shared_ptr<CraftState> state,
-		const std::vector<GiftForCraft> &gifts) {
+		const std::vector<GiftForCraft> &gifts,
+		Wallet::KeyAuthorization authorization) {
 	auto show = controller->uiShow();
 	auto startRequest = [=](Fn<void(CraftResult)> done) {
 #if 0
@@ -1585,7 +1594,12 @@ void Craft(
 		});
 #endif
 
-		RequestCraft(box, &controller->session(), gifts, std::move(done));
+		RequestCraft(
+			box,
+			&controller->session(),
+			gifts,
+			authorization,
+			std::move(done));
 	};
 	const auto requested = std::make_shared<bool>();
 	const auto giftId = gifts.front().unique->initialGiftId;
@@ -1720,10 +1734,13 @@ void MakeCraftContent(
 		rpl::variable<QString> name;
 		rpl::variable<int> successPercentPermille;
 		rpl::variable<QString> successPercentText;
+		rpl::variable<bool> unlocking = false;
 
 		int requestingIndex = -1;
 		bool crafting = false;
 		bool closing = false;
+		// WHY: last, so the key ladder cancelled first finds the rest alive.
+		rpl::lifetime keyLifetime;
 	};
 	const auto session = &controller->session();
 	const auto giftId = gifts.front().unique->initialGiftId;
@@ -1731,6 +1748,7 @@ void MakeCraftContent(
 
 	box->boxClosing() | rpl::on_next([=] {
 		state->closing = true;
+		state->keyLifetime.destroy();
 	}, box->lifetime());
 
 	const auto erase = [=](int index) {
@@ -1853,7 +1871,7 @@ void MakeCraftContent(
 	state->grabCraftingView = std::move(crafting.grabForAnimation);
 	raw->add(std::move(crafting.widget));
 	std::move(crafting.removeRequests) | rpl::on_next([=](int index) {
-		if (index < state->chosen.current().size()) {
+		if (!state->crafting && index < state->chosen.current().size()) {
 			erase(index);
 		}
 	}, raw->lifetime());
@@ -1861,7 +1879,9 @@ void MakeCraftContent(
 	std::move(
 		crafting.editRequests
 	) | rpl::on_next([=](int index) {
-		if (HasPurchasing(state->chosen.current())) {
+		if (state->crafting) {
+			return;
+		} else if (HasPurchasing(state->chosen.current())) {
 			box->uiShow()->showToast({
 				.text = tr::lng_gift_craft_purchasing(tr::now, tr::marked),
 				.icon = &st::peerQrToastTimer,
@@ -1919,9 +1939,7 @@ void MakeCraftContent(
 	auto walletMove = state->chosen.value(
 	) | rpl::map([](const std::vector<GiftForCraft> &list) {
 		return WalletMove(
-			int(ranges::count_if(list, [](const GiftForCraft &gift) {
-				return gift.prepare != nullptr;
-			})),
+			int(ranges::count_if(list, &GiftForCraft::needsDeposit)),
 			HasWalletOrigin(list));
 	}) | rpl::distinct_until_changed(
 	) | rpl::map([](WalletMove move) -> rpl::producer<TextWithEntities> {
@@ -2024,29 +2042,8 @@ void MakeCraftContent(
 	button->setFullRadius(true);
 	button->startGlareAnimation();
 
-	const auto startCrafting = [=] {
-		if (state->crafting) {
-			return;
-		}
+	const auto start = [=](Wallet::KeyAuthorization authorization) {
 		const auto &gifts = state->chosen.current();
-		if (HasPurchasing(gifts)) {
-			box->uiShow()->showToast({
-				.title = tr::lng_gift_craft_confirming_title(tr::now),
-				.text = tr::lng_gift_craft_confirming_about(
-					tr::now,
-					tr::marked),
-				.icon = &st::peerQrToastTimer,
-			});
-			return;
-		} else if (!gifts.empty()
-			&& ShowCraftAddressError(
-				box->uiShow(),
-				&controller->session(),
-				gifts.front().unique)) {
-			return;
-		}
-		state->crafting = true;
-
 		const auto &cs = state->craftState;
 		cs->giftName = state->name.current();
 		cs->successPermille = state->successPercentPermille.current();
@@ -2124,21 +2121,81 @@ void MakeCraftContent(
 			box,
 			controller,
 			state->craftState,
-			state->chosen.current());
+			state->chosen.current(),
+			std::move(authorization));
+	};
+
+	const auto startCrafting = [=] {
+		if (state->crafting || state->closing) {
+			return;
+		}
+		const auto &gifts = state->chosen.current();
+		if (HasPurchasing(gifts)) {
+			box->uiShow()->showToast({
+				.title = tr::lng_gift_craft_confirming_title(tr::now),
+				.text = tr::lng_gift_craft_confirming_about(
+					tr::now,
+					tr::marked),
+				.icon = &st::peerQrToastTimer,
+			});
+			return;
+		} else if (!gifts.empty()
+			&& ShowCraftAddressError(
+				box->uiShow(),
+				&controller->session(),
+				gifts.front().unique)) {
+			return;
+		}
+		state->crafting = true;
+		if (!ranges::any_of(gifts, &GiftForCraft::needsDeposit)) {
+			start({});
+			return;
+		}
+		state->keyLifetime.destroy();
+		state->unlocking = true;
+		const auto weak = base::make_weak(box);
+		Wallet::AcquireWalletKey(
+			controller->uiShow(),
+			[=] { return weak && !state->closing; },
+			state->keyLifetime,
+			crl::guard(box, [=](Wallet::KeyAuthorization authorization) {
+				if (state->closing) {
+					return;
+				}
+				state->unlocking = false;
+				if (!authorization.valid()) {
+					state->crafting = false;
+					return;
+				}
+				start(std::move(authorization));
+			}),
+			tr::lng_wallet_restore_text());
 	};
 	button->setClickedCallback(startCrafting);
+
+	const auto loading = Info::Statistics::InfiniteRadialAnimationWidget(
+		button,
+		st::giftBox.button.height / 2);
+	Info::Statistics::AddChildToWidgetCenter(button, loading);
+	loading->showOn(state->unlocking.value());
 
 	const auto buttonTitle = SetButtonTwoLabels(
 		button,
 		st::giftBox.button.textTop,
-		tr::lng_gift_craft_button(
-			lt_gift,
-			state->name.value() | rpl::map(tr::marked),
-			tr::marked),
-		tr::lng_gift_craft_button_chance(
-			lt_percent,
-			state->successPercentText.value() | rpl::map(tr::marked),
-			tr::marked),
+		rpl::conditional(
+			state->unlocking.value(),
+			rpl::single(tr::marked()),
+			tr::lng_gift_craft_button(
+				lt_gift,
+				state->name.value() | rpl::map(tr::marked),
+				tr::marked)),
+		rpl::conditional(
+			state->unlocking.value(),
+			rpl::single(tr::marked()),
+			tr::lng_gift_craft_button_chance(
+				lt_percent,
+				state->successPercentText.value() | rpl::map(tr::marked),
+				tr::marked)),
 		st::resaleButtonTitle,
 		st::resaleButtonSubtitle);
 	state->chosen.value(
