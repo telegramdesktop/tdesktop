@@ -56,7 +56,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_undo.h"
 #include "history/admin_log/history_admin_log_section.h"
 #include "history/view/history_view_welcome_messages_section.h"
-#include "history/history.h"
 #include "history/history_item.h"
 #include "info/bot/earn/info_bot_earn_widget.h"
 #include "info/bot/starref/info_bot_starref_join_widget.h"
@@ -3116,38 +3115,7 @@ void Controller::deleteWithConfirmation() {
 }
 
 void Controller::deletePeer() {
-	Expects(_peer->isChat() || _peer->isChannel());
-
-	const auto peer = _peer;
-	const auto channel = peer->asChannel();
-	const auto session = &peer->session();
-	_navigation->parentController()->hideLayer();
-	if (!channel) {
-		Dialogs::DeleteChatsWithUndo({ { peer, true } });
-		return;
-	}
-	const auto migrated = channel->migrateFrom();
-	const auto remove = [=] {
-		const auto finish = [=] {
-			session->data().history(peer)->setPendingRemoval(false);
-		};
-		if (migrated) {
-			session->api().deleteConversation(migrated, false);
-		}
-		auto request = MTPchannels_DeleteChannel(channel->inputChannel());
-		session->api().request(
-			std::move(request)
-		).done([=](const MTPUpdates &result) {
-			session->api().applyUpdates(result);
-			finish();
-		}).fail(finish).send();
-	};
-	if (channel->isForum()) {
-		Core::App().closeChatFromWindows(peer);
-		remove();
-	} else {
-		Dialogs::DeleteChatsWithUndo({ { peer, true } }, remove);
-	}
+	Dialogs::DeleteManagedChatWithUndo(_navigation->uiShow(), _peer);
 }
 
 } // namespace

@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_delete_thread.h"
 #include "apiwrap.h"
+#include "chat_helpers/compose/compose_show.h"
 #include "core/application.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
@@ -29,6 +30,9 @@ namespace {
 	const auto &[peer, revoke] = chats.front();
 	if (peer->isUser()) {
 		return tr::lng_undo_chat_deleted(tr::now);
+	} else if (const auto channel = peer->asChannel()
+		; channel && channel->isCommunity()) {
+		return tr::lng_undo_community_deleted(tr::now);
 	} else if (peer->isBroadcast()) {
 		return (revoke
 			? tr::lng_undo_channel_deleted
@@ -82,6 +86,47 @@ void DeleteChatsWithUndo(
 		},
 	};
 	Window::ShowUndoToast(session, std::move(action));
+}
+
+void DeleteManagedChatWithUndo(
+		std::shared_ptr<ChatHelpers::Show> show,
+		not_null<PeerData*> peer) {
+	Expects(peer->isChat() || peer->isChannel());
+
+	const auto channel = peer->asChannel();
+	const auto session = &peer->session();
+	show->hideLayer();
+	if (!channel) {
+		Dialogs::DeleteChatsWithUndo({ { peer, true } });
+		return;
+	}
+	const auto migrated = channel->migrateFrom();
+	const auto remove = [=] {
+		const auto finish = [=] {
+			session->data().history(peer)->setPendingRemoval(false);
+		};
+		if (migrated) {
+			session->api().deleteConversation(migrated, false);
+		}
+		auto request = MTPchannels_DeleteChannel(channel->inputChannel());
+		session->api().request(
+			std::move(request)
+		).done([=](const MTPUpdates &result) {
+			session->api().applyUpdates(result);
+			finish();
+		}).fail([=](const MTP::Error &error) {
+			finish();
+			if (error.type() != u"CHANNEL_NOT_MODIFIED"_q) {
+				MTP::ShowErrorFallback(show, error);
+			}
+		}).send();
+	};
+	if (channel->isForum()) {
+		Core::App().closeChatFromWindows(peer);
+		remove();
+	} else {
+		Dialogs::DeleteChatsWithUndo({ { peer, true } }, remove);
+	}
 }
 
 void DeleteThreadWithUndo(not_null<Data::Thread*> thread) {

@@ -9,6 +9,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 class PeerData;
 
+namespace ChatHelpers {
+class Show;
+} // namespace ChatHelpers
+
 namespace Data {
 class Thread;
 } // namespace Data
@@ -23,6 +27,10 @@ struct ChatToDelete {
 void DeleteChatsWithUndo(
 	std::vector<ChatToDelete> chats,
 	Fn<void()> confirmed = nullptr);
+
+void DeleteManagedChatWithUndo(
+	std::shared_ptr<ChatHelpers::Show> show,
+	not_null<PeerData*> peer);
 
 void DeleteThreadWithUndo(not_null<Data::Thread*> thread);
 

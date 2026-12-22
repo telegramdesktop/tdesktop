@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_session.h"
+#include "dialogs/dialogs_undo.h"
 #include "info/profile/info_profile_values.h"
 #include "lang/lang_keys.h"
 #include "main/session/session_show.h"
@@ -91,17 +92,7 @@ void DeleteCommunityWithConfirmation(
 	const auto show = navigation->uiShow();
 	const auto sure = [=](Fn<void()> &&close) {
 		close();
-		const auto session = &community->session();
-		session->api().request(MTPchannels_DeleteChannel(
-			community->inputChannel()
-		)).done([=](const MTPUpdates &result) {
-			session->api().applyUpdates(result);
-		}).fail([=](const MTP::Error &error) {
-			if (error.type() != u"CHANNEL_NOT_MODIFIED"_q) {
-				show->showToast(error.type());
-			}
-		}).send();
-		show->hideLayer();
+		Dialogs::DeleteManagedChatWithUndo(show, community);
 	};
 	show->showBox(Ui::MakeConfirmBox({
 		.text = tr::lng_community_delete_sure(),
