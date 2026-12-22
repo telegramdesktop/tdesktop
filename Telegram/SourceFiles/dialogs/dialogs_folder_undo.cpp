@@ -16,26 +16,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_undo_toast.h"
 
 namespace Dialogs {
-namespace {
-
-void RestoreFolder(
-		not_null<Data::ChatFilters*> filters,
-		const Data::ChatFilter &filter,
-		int index) {
-	const auto &list = filters->list();
-	if (ranges::contains(list, filter.id(), &Data::ChatFilter::id)) {
-		return;
-	}
-	auto order = QVector<MTPint>();
-	for (const auto &other : list) {
-		order.push_back(MTP_int(other.id()));
-	}
-	order.insert(std::min(index, int(order.size())), MTP_int(filter.id()));
-	filters->set(filter);
-	filters->apply(MTP_updateDialogFilterOrder(MTP_vector(order)));
-}
-
-} // namespace
 
 void RemoveFolderWithUndo(
 		not_null<Main::Session*> session,
@@ -47,13 +27,14 @@ void RemoveFolderWithUndo(
 	if (!id || i == end(list)) {
 		return;
 	}
-	const auto index = int(i - begin(list));
-	const auto filter = *i;
-	filters->remove(id);
-	if (!filter.chatlist()) {
+	if (!i->chatlist()) {
+		filters->remove(id);
 		Api::RemoveChatFilter(session, id, {}, nullptr, nullptr);
 		return;
 	}
+	const auto index = int(i - begin(list));
+	const auto title = i->titleText().text;
+	const auto removed = filters->removeTemporarily(id);
 	auto hidden = std::vector<not_null<History*>>();
 	for (const auto &peer : leave) {
 		const auto history = session->data().historyLoaded(peer);
@@ -69,25 +50,24 @@ void RemoveFolderWithUndo(
 	};
 	const auto restore = [=] {
 		reveal();
-		RestoreFolder(filters, filter, index);
+		filters->finishRemoval(removed, index);
+	};
+	const auto done = [=] {
+		reveal();
+		filters->finishRemoval(removed);
 	};
 	auto action = Window::UndoAction{
 		.text = tr::lng_undo_folder_removed(
 			tr::now,
 			lt_folder,
-			tr::bold(filter.titleText().text),
+			tr::bold(title),
 			tr::marked),
 		.commit = [=] {
-			const auto &list = filters->list();
-			const auto i = ranges::find(list, id, &Data::ChatFilter::id);
-			if (i != end(list)) {
-				if (*i != filter) {
-					reveal();
-					return;
-				}
-				filters->remove(id);
+			if (removed.expired()) {
+				reveal();
+				return;
 			}
-			Api::RemoveChatFilter(session, id, leave, reveal, restore);
+			Api::RemoveChatFilter(session, id, leave, done, restore);
 		},
 		.undo = restore,
 	};

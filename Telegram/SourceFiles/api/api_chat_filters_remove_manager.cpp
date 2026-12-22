@@ -30,6 +30,11 @@ void RemoveChatFilter(
 		Fn<void()> done,
 		Fn<void()> fail) {
 	const auto api = &session->api();
+	const auto failed = [=] {
+		if (fail) {
+			fail();
+		}
+	};
 	if (leave.empty()) {
 		using Flag = MTPmessages_UpdateDialogFilter::Flag;
 		auto request = MTPmessages_UpdateDialogFilter(
@@ -42,11 +47,7 @@ void RemoveChatFilter(
 			if (const auto &callback = mtpIsTrue(result) ? done : fail) {
 				callback();
 			}
-		}).fail([=] {
-			if (fail) {
-				fail();
-			}
-		}).send();
+		}).fail(failed).send();
 	} else {
 		auto peers = QVector<MTPInputPeer>();
 		for (const auto &peer : leave) {
@@ -59,8 +60,10 @@ void RemoveChatFilter(
 			std::move(request)
 		).done([=](const MTPUpdates &result) {
 			api->applyUpdates(result);
-			done();
-		}).fail(std::move(fail)).send();
+			if (done) {
+				done();
+			}
+		}).fail(failed).send();
 	}
 }
 
