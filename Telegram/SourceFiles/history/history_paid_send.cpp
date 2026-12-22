@@ -39,7 +39,7 @@ Fn<void()> WithPaidSendUndo(
 		|| options.suggest
 		|| options.welcomeTemplate
 		|| options.stakeNanoTon
-		|| CreditsAmount(details.stars) >= session->credits().balance()
+		|| CreditsAmount(details.stars) > session->credits().balance()
 		|| !session->local().isPeerTrustedPayForMessage(
 			peer->id,
 			peer->starsPerMessageChecked())) {
