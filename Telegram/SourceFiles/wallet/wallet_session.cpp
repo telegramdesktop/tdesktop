@@ -1738,7 +1738,6 @@ void KeepSubmittedRecipient(
 	}
 	result.image = WebDocumentFromServer(data.vimage());
 	result.imageSmall = WebDocumentFromServer(data.vimage_small());
-	result.contentUrl = WebDocumentFromServer(data.vcontent_url());
 	result.lottie = WebDocumentFromServer(data.vlottie());
 	if (!FillServedGift(session, result, data.vgift())) {
 		Gram::ClassifyNftKind(result);

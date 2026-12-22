@@ -48,7 +48,6 @@ struct NftItem {
 	QString name;
 	std::optional<NftWebDocument> image;
 	std::optional<NftWebDocument> imageSmall;
-	std::optional<NftWebDocument> contentUrl;
 	std::optional<NftWebDocument> lottie;
 	NftKind kind = NftKind::Generic;
 	bool onSale = false;

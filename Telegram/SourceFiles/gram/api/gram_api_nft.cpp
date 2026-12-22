@@ -22,7 +22,6 @@ constexpr auto kRawHashChars = 64;
 
 struct FragmentCollection {
 	const char16_t *raw = nullptr;
-	const char16_t *segment = nullptr;
 	NftKind kind = NftKind::Generic;
 };
 
@@ -30,13 +29,16 @@ constexpr auto kFragmentCollections = std::array{
 	FragmentCollection{
 		u"0:0E41DC1DC3C9067ED24248580E12B335"
 		u"9818D83DEE0304FABCF80845EAFAFDB2",
-		u"number",
 		NftKind::TelegramNumber,
 	},
 	FragmentCollection{
 		u"0:80D78A35F955A14B679FAA887FF4CD5B"
 		u"FC0F43B4A4EEA2A7E6927F3701B273C2",
-		u"username",
+		NftKind::TelegramUsername,
+	},
+	FragmentCollection{ // the test server
+		u"0:D91C59DDA5C38C31E5F5E33E43473219"
+		u"70FB628F6029AB5DDDFE3CAC0091E78A",
 		NftKind::TelegramUsername,
 	},
 };
@@ -84,81 +86,6 @@ constexpr auto kFragmentCollections = std::array{
 		}
 	}
 	return nullptr;
-}
-
-[[nodiscard]] bool IsSlugChar(QChar ch) {
-	return (ch == QChar('_'))
-		|| (ch == QChar('-'))
-		|| (ch.isLetterOrNumber() && ch.unicode() < 128);
-}
-
-[[nodiscard]] QString FragmentSlug(
-		const QString &uri,
-		QStringView segment) {
-	const auto prefix = u"https://nft.fragment.com/"_q
-		+ segment.toString()
-		+ u"/"_q;
-	if (!uri.startsWith(prefix)) {
-		return QString();
-	}
-	auto slug = uri.mid(prefix.size());
-	const auto extension = u".json"_q;
-	if (slug.endsWith(extension)) {
-		slug.chop(extension.size());
-	}
-	if (slug.isEmpty()) {
-		return QString();
-	}
-	for (const auto ch : slug) {
-		if (ch != QChar('.') && !IsSlugChar(ch)) {
-			return QString();
-		}
-	}
-	return slug;
-}
-
-[[nodiscard]] QString FragmentMediaSlug(
-		const QByteArray &url,
-		QStringView segment) {
-	const auto prefix = u"https://nft.fragment.com/"_q
-		+ segment.toString()
-		+ u"/"_q;
-	const auto text = QString::fromUtf8(url);
-	if (!text.startsWith(prefix)) {
-		return QString();
-	}
-	auto slug = text.mid(prefix.size());
-	const auto dot = slug.indexOf(QChar('.'));
-	if (dot >= 0) {
-		slug.truncate(dot);
-	}
-	if (slug.isEmpty()) {
-		return QString();
-	}
-	for (const auto ch : slug) {
-		if (!IsSlugChar(ch)) {
-			return QString();
-		}
-	}
-	return slug;
-}
-
-[[nodiscard]] QString MediaSlug(const NftItem &item, QStringView segment) {
-	const auto documents = {
-		&item.image,
-		&item.lottie,
-		&item.imageSmall,
-		&item.contentUrl,
-	};
-	for (const auto document : documents) {
-		if (*document) {
-			auto slug = FragmentMediaSlug((*document)->url, segment);
-			if (!slug.isEmpty()) {
-				return slug;
-			}
-		}
-	}
-	return QString();
 }
 
 [[nodiscard]] QString KeyFromName(const QString &name, NftKind kind) {
@@ -213,6 +140,10 @@ constexpr auto kFragmentCollections = std::array{
 	const auto domain = content.value(u"domain"_q);
 	if (domain.isString()) {
 		result.domain = domain.toString();
+		const auto suffix = u".t.me"_q;
+		if (result.domain.endsWith(suffix)) {
+			result.name = '@' + result.domain.chopped(suffix.size());
+		}
 	}
 	result.onSale = object.value(u"on_sale"_q).toBool();
 	ClassifyNftKind(result);
@@ -222,16 +153,10 @@ constexpr auto kFragmentCollections = std::array{
 } // namespace
 
 void ClassifyNftKind(NftItem &item) {
-	// Numbers and usernames are gated by their one authoritative collection.
+	// Numbers and usernames are gated by their authoritative collections.
 	if (const auto entry = FragmentEntry(item.collection)) {
 		item.kind = entry->kind;
-		item.key = FragmentSlug(item.contentUri, entry->segment);
-		if (item.key.isEmpty()) {
-			item.key = MediaSlug(item, entry->segment);
-		}
-		if (item.key.isEmpty()) {
-			item.key = KeyFromName(item.name, entry->kind);
-		}
+		item.key = KeyFromName(item.name, entry->kind);
 	}
 }
 

@@ -451,10 +451,10 @@ std::vector<Check> NftChecks() {
 				return u"numbers kind: got "_q
 					+ QString::number(int(number.kind))
 					+ u", expected TelegramNumber"_q;
-			} else if (number.key != u"88807684929"_q) {
+			} else if (!number.key.isEmpty()) {
 				return u"numbers key: got "_q
 					+ number.key
-					+ u", expected 88807684929"_q;
+					+ u", expected none without a name"_q;
 			} else if (!number.domain.isEmpty()) {
 				return u"numbers domain: got "_q
 					+ number.domain
@@ -562,6 +562,7 @@ std::vector<Check> NftChecks() {
 			auto number = NftItem();
 			number.collection = numberRaw;
 			number.contentUri = numberUri;
+			number.name = u"+888 0768 4929"_q;
 			ClassifyNftKind(number);
 			if (number.kind != NftKind::TelegramNumber) {
 				return u"number kind: got "_q
@@ -680,6 +681,26 @@ std::vector<Check> NftChecks() {
 				usernameName,
 				NftKind::TelegramUsername,
 				u"tolya"_q);
+
+			auto testUsername = NftItem();
+			testUsername.collection = u"0:d91c59dda5c38c31e5f5e33e43473219"
+				u"70fb628f6029ab5dddfe3cac0091e78a"_q;
+			testUsername.name = u"@tolya"_q;
+			check(
+				u"username from the test collection"_q,
+				testUsername,
+				NftKind::TelegramUsername,
+				u"tolya"_q);
+
+			auto unnamed = NftItem();
+			unnamed.collection = usernameRaw;
+			unnamed.image = document(
+				"https://nft.fragment.com/username/tolya.webp");
+			check(
+				u"username without a name"_q,
+				unnamed,
+				NftKind::TelegramUsername,
+				QString());
 
 			auto forged = NftItem();
 			forged.collection = foreignRaw;
