@@ -638,15 +638,14 @@ void CreateModerateMessagesBox(
 	const auto sequentiallyRequest = [=](
 			Request request,
 			Participants participants,
-			std::optional<std::vector<PeerId>> channelIds = {}) {
+			std::vector<PeerId> channelIdList = {}) {
 		constexpr auto kSmallDelayMs = 5;
 		const auto participantIds = ranges::views::all(
 			participants
 		) | ranges::views::transform([](not_null<PeerData*> peer) {
 			return peer->id;
 		}) | ranges::to_vector;
-		const auto channelIdList = channelIds.value_or(
-			std::vector<PeerId>{ historyPeerId });
+		channelIdList.insert(channelIdList.begin(), historyPeerId);
 		const auto lifetime = std::make_shared<rpl::lifetime>();
 		const auto participantIndex = lifetime->make_state<int>(0);
 		const auto channelIndex = lifetime->make_state<int>(0);
@@ -1540,16 +1539,10 @@ void CreateModerateMessagesBox(
 						}
 					}
 				};
-				if (collectCommon && !collectCommon->empty()) {
-					sequentiallyRequest(
-						request,
-						controller->collectRequests(),
-						*collectCommon);
-				} else {
-					sequentiallyRequest(
-						request,
-						controller->collectRequests());
-				}
+				sequentiallyRequest(
+					request,
+					controller->collectRequests(),
+					*collectCommon);
 			}
 		}, ban->lifetime());
 	}
