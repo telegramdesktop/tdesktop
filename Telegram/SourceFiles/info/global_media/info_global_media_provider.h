@@ -237,6 +237,7 @@ private:
 	Data::MessagePosition _aroundId = Data::MaxMessagePosition;
 	int _idsLimit = kMinimalIdsLimit;
 	GlobalMediaSlice _slice;
+	int _hiddenCount = 0;
 	uint64 _generation = 0;
 	std::optional<EdgeRequestKey> _edgeRequest;
 	std::optional<GlobalMediaSliceSnapshot> _sliceSnapshot;

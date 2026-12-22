@@ -39,6 +39,9 @@ public:
 		QDate lastDayToDelete);
 	DeleteMessagesBox(QWidget*, not_null<PeerData*> peer, bool justClear);
 
+	void setUndoParent(not_null<QWidget*> parent) {
+		_undoParent = parent.get();
+	}
 	void setDeleteConfirmedCallback(Fn<void()> callback) {
 		_deleteConfirmedCallback = std::move(callback);
 	}
@@ -83,6 +86,7 @@ private:
 	int _fullHeight = 0;
 	bool _confirmedDeletePaidSuggestedPosts = false;
 
+	QPointer<QWidget> _undoParent;
 	Fn<void()> _deleteConfirmedCallback;
 
 };

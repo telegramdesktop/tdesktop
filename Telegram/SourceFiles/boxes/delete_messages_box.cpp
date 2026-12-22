@@ -580,6 +580,7 @@ void DeleteMessagesBox::deleteAndClear() {
 		return;
 	}
 	const auto ids = _ids;
+	const auto parent = _undoParent;
 	invokeCallbackAndClose();
-	HistoryView::DeleteMessagesWithUndo(session, ids, revoke);
+	HistoryView::DeleteMessagesWithUndo(session, ids, revoke, parent);
 }

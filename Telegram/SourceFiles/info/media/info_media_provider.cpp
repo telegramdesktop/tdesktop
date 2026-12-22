@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_chat.h"
 #include "data/data_document.h"
 #include "data/data_forum_topic.h"
+#include "data/data_histories.h"
 #include "data/data_peer_values.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
@@ -273,10 +274,14 @@ bool Provider::isPossiblyMyPeerId(PeerId peerId) const {
 }
 
 std::optional<int> Provider::fullCount() {
-	return _slice.fullCount();
+	const auto count = _slice.fullCount();
+	return count
+		? std::make_optional(std::max(0, *count - _hiddenCount))
+		: std::nullopt;
 }
 
 void Provider::restart() {
+	_hiddenCount = 0;
 	_layouts.clear();
 	_universalAroundId = kDefaultAroundId;
 	_idsLimit = kMinimalIdsLimit;
@@ -360,6 +365,7 @@ rpl::producer<> Provider::refreshed() {
 
 std::vector<ListSection> Provider::fillSections(
 		not_null<Overview::Layout::Delegate*> delegate) {
+	_hiddenCount = 0;
 	markLayoutsStale();
 	const auto guard = gsl::finally([&] { clearStaleLayouts(); });
 
@@ -555,6 +561,12 @@ BaseLayout *Provider::getLayout(
 		} else {
 			return nullptr;
 		}
+	}
+	const auto item = it->second.item->getItem();
+	auto &histories = _controller->session().data().histories();
+	if (histories.pendingMessages().hidden(item)) {
+		++_hiddenCount;
+		return nullptr;
 	}
 	it->second.stale = false;
 	return it->second.item.get();

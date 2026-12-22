@@ -120,6 +120,7 @@ private:
 	UniversalMsgId _universalAroundId = kDefaultAroundId;
 	int _idsLimit = kMinimalIdsLimit;
 	SparseIdsMergedSlice _slice;
+	int _hiddenCount = 0;
 
 	std::unordered_map<UniversalMsgId, CachedItem> _layouts;
 	rpl::event_stream<not_null<BaseLayout*>> _layoutRemoved;

@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/algorithm.h"
 #include "core/application.h"
 #include "data/data_document.h"
+#include "data/data_histories.h"
 #include "data/data_session.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -178,12 +179,14 @@ bool Provider::isPossiblyMyItem(not_null<const HistoryItem*> item) {
 }
 
 std::optional<int> Provider::fullCount() {
-	return _sliceSnapshot
-		? std::make_optional(_sliceSnapshot->fullCount)
-		: std::nullopt;
+	if (!_sliceSnapshot) {
+		return std::nullopt;
+	}
+	return std::max(0, _sliceSnapshot->fullCount - _hiddenCount);
 }
 
 void Provider::restart() {
+	_hiddenCount = 0;
 	_layouts.clear();
 	++_generation;
 	_aroundId = Data::MaxMessagePosition;
@@ -522,6 +525,7 @@ auto Provider::sliceSnapshot() const
 
 std::vector<Media::ListSection> Provider::fillSections(
 		not_null<Overview::Layout::Delegate*> delegate) {
+	_hiddenCount = 0;
 	markLayoutsStale();
 	const auto guard = gsl::finally([&] { clearStaleLayouts(); });
 
@@ -622,6 +626,12 @@ Media::BaseLayout *Provider::getLayout(
 		} else {
 			return nullptr;
 		}
+	}
+	const auto item = it->second.item->getItem();
+	auto &histories = _controller->session().data().histories();
+	if (histories.pendingMessages().hidden(item)) {
+		++_hiddenCount;
+		return nullptr;
 	}
 	it->second.stale = false;
 	return it->second.item.get();

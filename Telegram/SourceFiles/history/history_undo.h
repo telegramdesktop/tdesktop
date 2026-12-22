@@ -28,6 +28,7 @@ void DeleteByDatesWithUndo(
 void DeleteMessagesWithUndo(
 	not_null<Main::Session*> session,
 	const MessageIdsList &ids,
-	bool revoke);
+	bool revoke,
+	QWidget *source = nullptr);
 
 } // namespace HistoryView

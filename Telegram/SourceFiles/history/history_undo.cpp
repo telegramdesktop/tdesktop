@@ -25,7 +25,8 @@ using Removal = Data::PendingMessageRemoval;
 void Schedule(
 		std::vector<Removal> removals,
 		const QString &text,
-		Fn<void()> commit) {
+		Fn<void()> commit,
+		QWidget *source = nullptr) {
 	Expects(!removals.empty());
 
 	const auto session = &removals.front().history->session();
@@ -49,7 +50,7 @@ void Schedule(
 		.undo = restore,
 		.chat = chat,
 	};
-	Window::ShowUndoToast(session, std::move(action));
+	Window::ShowUndoToast(session, std::move(action), source);
 }
 
 } // namespace
@@ -99,7 +100,8 @@ void DeleteByDatesWithUndo(
 void DeleteMessagesWithUndo(
 		not_null<Main::Session*> session,
 		const MessageIdsList &ids,
-		bool revoke) {
+		bool revoke,
+		QWidget *source) {
 	const auto perform = [=] {
 		session->data().histories().deleteMessages(ids, revoke);
 		session->data().sendHistoryChangeNotifications();
@@ -136,7 +138,7 @@ void DeleteMessagesWithUndo(
 		tr::now,
 		lt_count,
 		ids.size());
-	Schedule(std::move(removals), text, perform);
+	Schedule(std::move(removals), text, perform, source);
 }
 
 } // namespace HistoryView
