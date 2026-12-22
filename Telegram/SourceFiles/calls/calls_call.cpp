@@ -763,6 +763,9 @@ void Call::hangup(Data::GroupCall *migrateCall, const QString &migrateSlug) {
 		finishRating();
 		return;
 	}
+	if (migrateCall && isSharingCamera()) {
+		_videoCapture = nullptr;
+	}
 	const auto state = _state.current();
 	if (state == State::Busy
 		|| state == State::MigrationHangingUp) {
@@ -1806,6 +1809,23 @@ void Call::destroyController() {
 	// The recorder stop may block, so release the engine first.
 	stopScreenAudio();
 	setSignalBarCount(kSignalBarFinished);
+
+	const auto current = Core::App().calls().currentCall();
+	if (current == this && state() == State::Busy) {
+		return;
+	}
+	++_screenToggleGeneration;
+	if (!_videoCapture
+		|| !isSharingCamera()
+		|| (current
+			&& (current != this)
+			&& (current->peekVideoCapture() == _videoCapture))) {
+		return;
+	}
+	const auto camera = _videoCapture;
+	_videoOutgoing->setState(Webrtc::VideoState::Inactive);
+	// Outlive the native disable it queues on macOS.
+	camera->withNativeImplementation([camera](void *) {});
 }
 
 Call::~Call() {
