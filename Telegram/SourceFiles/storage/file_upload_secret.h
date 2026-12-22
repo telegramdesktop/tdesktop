@@ -22,6 +22,9 @@ public:
 	-> SecretChats::Task<std::shared_ptr<const QString>>;
 	[[nodiscard]] static std::shared_ptr<const QString> ReservePrepared();
 	static void CleanStale();
+	static void StopAndDrainCheckpoints(
+		const QString &basePath,
+		FnMut<void()> done);
 
 	[[nodiscard]] SecretChats::Task<SecretChats::FileSecret> prepare(
 		SecretChatQueue &queue,
@@ -56,6 +59,7 @@ private:
 	QByteArray _playback;
 	const std::shared_ptr<std::atomic<bool>> _cancelled;
 	crl::object_on_queue<Worker> _worker;
+	QString _resumeCachePath;
 	std::unique_ptr<ResumeState> _resume;
 	SecretChats::UploadPartTracker _partTracker;
 	int _resumedParts = 0;

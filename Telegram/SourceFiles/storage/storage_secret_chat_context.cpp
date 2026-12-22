@@ -3,6 +3,7 @@
 #include "base/call_delayed.h"
 #include "base/flat_set.h"
 #include "storage/file_download_secret.h"
+#include "storage/file_upload_secret.h"
 
 namespace Storage {
 
@@ -213,16 +214,23 @@ void SecretChatContext::reset(bool logout, FnMut<void(bool)> erased) {
 	closing->erased = std::move(erased);
 	Registry().closing[_path] = closing;
 	++Registry().pending;
+	auto finish = [path = _path, closing, logout]() mutable {
+		if (logout) {
+			SecretFileUpload::StopAndDrainCheckpoints(path, [=] {
+				Close(path, closing, logout);
+			});
+		} else {
+			Close(path, closing, logout);
+		}
+	};
 	auto start = [
-		path = _path,
-		closing,
-		logout,
+		finish = std::move(finish),
 		drain = std::move(drainMedia)
 	]() mutable {
 		if (drain) {
-			drain([=] { Close(path, closing, logout); });
+			drain(std::move(finish));
 		} else {
-			Close(path, closing, logout);
+			finish();
 		}
 	};
 	if (const auto previous = _previous.lock()

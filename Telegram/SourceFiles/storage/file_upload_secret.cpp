@@ -141,6 +141,7 @@ struct Source {
 	bool playback = false;
 	bool needsThumb = false;
 	SecretChats::UploadResumeContext resume;
+	FnMut<void()> releaseTracked;
 
 	~Source() {
 		if (content.isDetached()) {
@@ -150,6 +151,9 @@ struct Source {
 			if (part.isDetached()) {
 				WipeAndClear(part);
 			}
+		}
+		if (releaseTracked) {
+			crl::on_main(std::move(releaseTracked));
 		}
 	}
 };
@@ -249,11 +253,16 @@ auto SecretFileUpload::Worker::prepare(
 	}
 	auto result = std::make_unique<Encrypted>();
 	auto checkpoint = std::optional<SecretChats::UploadResumeCheckpoint>();
-	if (input->resume.valid()) {
+	if (input->resume.valid() && !cancelled->load()) {
 		SecretChats::SweepExpiredUploadResumeCheckpoints(
 			input->resume.cachePath);
-		checkpoint = SecretChats::LoadUploadResumeCheckpoint(input->resume);
-		if (checkpoint && checkpoint->plaintextSize != size) {
+		if (!cancelled->load()) {
+			checkpoint = SecretChats::LoadUploadResumeCheckpoint(
+				input->resume);
+		}
+		if (checkpoint
+			&& checkpoint->plaintextSize != size
+			&& !cancelled->load()) {
 			SecretChats::RemoveUploadResumeCheckpoint(
 				input->resume.cachePath,
 				input->resume.cacheKey,
@@ -300,11 +309,13 @@ auto SecretFileUpload::Worker::prepare(
 				return result;
 			}
 			close();
-			SecretChats::RemoveUploadResumeCheckpoint(
-				input->resume.cachePath,
-				input->resume.cacheKey,
-				input->resume.sourcePath,
-				input->resume.mediaType);
+			if (!cancelled->load()) {
+				SecretChats::RemoveUploadResumeCheckpoint(
+					input->resume.cachePath,
+					input->resume.cacheKey,
+					input->resume.sourcePath,
+					input->resume.mediaType);
+			}
 			checkpoint.reset();
 			if (disk.isOpen() && !disk.seek(0)) {
 				return nullptr;
@@ -465,9 +476,75 @@ struct SecretFileUpload::ResumeState {
 	}
 };
 
+namespace {
+
+struct CheckpointDrainWaiter {
+	QString basePath;
+	FnMut<void()> done;
+};
+
+struct CheckpointRegistry {
+	base::flat_set<SecretFileUpload*> active;
+	base::flat_map<QString, int> inFlight;
+	std::vector<CheckpointDrainWaiter> waiters;
+};
+
+[[nodiscard]] CheckpointRegistry &Checkpoints() {
+	static auto registry = CheckpointRegistry();
+	return registry;
+}
+
+[[nodiscard]] bool HasInFlightCheckpoints(const QString &basePath) {
+	for (const auto &[cachePath, count] : Checkpoints().inFlight) {
+		if (count > 0 && cachePath.startsWith(basePath)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void NotifyCheckpointWaiters() {
+	auto &registry = Checkpoints();
+	auto ready = std::vector<FnMut<void()>>();
+	for (auto i = registry.waiters.begin(); i != registry.waiters.end();) {
+		if (!HasInFlightCheckpoints(i->basePath)) {
+			ready.push_back(std::move(i->done));
+			i = registry.waiters.erase(i);
+		} else {
+			++i;
+		}
+	}
+	for (auto &done : ready) {
+		if (done) {
+			done();
+		}
+	}
+}
+
+[[nodiscard]] FnMut<void()> TrackCheckpointOp(const QString &cachePath) {
+	if (cachePath.isEmpty()) {
+		return nullptr;
+	}
+	++Checkpoints().inFlight[cachePath];
+	return [cachePath] {
+		auto &inFlight = Checkpoints().inFlight;
+		if (const auto i = inFlight.find(cachePath); i != inFlight.end()) {
+			if (--i->second <= 0) {
+				inFlight.erase(i);
+			}
+		}
+		NotifyCheckpointWaiters();
+	};
+}
+
+} // namespace
+
 SecretFileUpload::SecretFileUpload(FnMut<void()> released)
 : _released(std::move(released))
 , _cancelled(std::make_shared<std::atomic<bool>>(false)) {
+	if (QThread::isMainThread()) {
+		Checkpoints().active.emplace(this);
+	}
 }
 
 QByteArray SecretFileUpload::takePlaybackBytes() {
@@ -479,6 +556,9 @@ int SecretFileUpload::playbackSize() const {
 }
 
 SecretFileUpload::~SecretFileUpload() {
+	if (QThread::isMainThread()) {
+		Checkpoints().active.remove(this);
+	}
 	if (_released) {
 		crl::on_main(std::move(_released));
 	}
@@ -494,8 +574,12 @@ SecretFileUpload::~SecretFileUpload() {
 	if (!QThread::isMainThread()) {
 		return;
 	}
+	auto tracked = pendingFlush
+		? TrackCheckpointOp(pendingFlush->cachePath)
+		: FnMut<void()>();
 	_worker.with([
 		release = SecretChatContext::HoldExit(),
+		tracked = std::move(tracked),
 		flush = std::move(pendingFlush)
 	](Worker &worker) mutable {
 		if (flush) {
@@ -505,8 +589,44 @@ SecretFileUpload::~SecretFileUpload() {
 				flush->checkpoint);
 		}
 		worker.close();
-		crl::on_main(std::move(release));
+		crl::on_main([
+			release = std::move(release),
+			tracked = std::move(tracked)
+		]() mutable {
+			if (tracked) {
+				tracked();
+			}
+			release();
+		});
 	});
+}
+
+void SecretFileUpload::StopAndDrainCheckpoints(
+		const QString &basePath,
+		FnMut<void()> done) {
+	if (!basePath.isEmpty()) {
+		for (const auto upload : Checkpoints().active) {
+			const auto matches = upload->_resumeCachePath.startsWith(basePath)
+				|| (upload->_resume
+					&& upload->_resume->cachePath.startsWith(basePath));
+			if (matches) {
+				upload->_resumeCleared = true;
+				upload->_resumeDirty = false;
+				upload->_resume.reset();
+				upload->_cancelled->store(true);
+			}
+		}
+		if (HasInFlightCheckpoints(basePath)) {
+			Checkpoints().waiters.push_back({
+				.basePath = basePath,
+				.done = std::move(done),
+			});
+			return;
+		}
+	}
+	if (done) {
+		done();
+	}
 }
 
 Task<std::shared_ptr<const QString>> SecretFileUpload::Reserve(
@@ -587,13 +707,17 @@ Task<FileSecret> SecretFileUpload::prepare(
 			});
 		input->needsThumb = input->playback && file.thumb.isNull();
 	}
+	_resumeCachePath = resume.cachePath;
+	if (resume.valid()) {
+		input->releaseTracked = TrackCheckpointOp(resume.cachePath);
+	}
 	input->lifetime = file.temporaryPath;
 	auto sealed = co_await queue.call(
 		_worker,
 		&Worker::prepare,
 		std::move(input),
 		_cancelled);
-	if (!sealed) {
+	if (!sealed || cancelled()) {
 		co_return {};
 	}
 	if (sealed->resumed) {
@@ -603,7 +727,9 @@ Task<FileSecret> SecretFileUpload::prepare(
 		_lastPersistedParts = sealed->resumedParts;
 		_partTracker = SecretChats::UploadPartTracker(sealed->resumedParts);
 	}
-	if (resume.valid() && sealed->sourceSha256.size() == 32) {
+	if (resume.valid()
+		&& !_resumeCleared
+		&& sealed->sourceSha256.size() == 32) {
 		auto state = std::make_unique<ResumeState>();
 		state->cachePath = std::move(resume.cachePath);
 		state->cacheKey = std::move(resume.cacheKey);
@@ -692,7 +818,10 @@ void SecretFileUpload::flushResume() {
 }
 
 void SecretFileUpload::persistResume() {
-	if (!_resume || _resumeCleared || !_resume->checkpoint.valid()) {
+	if (!_resume
+		|| _resumeCleared
+		|| cancelled()
+		|| !_resume->checkpoint.valid()) {
 		return;
 	}
 	_resumeDirty = false;
@@ -701,11 +830,21 @@ void SecretFileUpload::persistResume() {
 	snapshot->cachePath = _resume->cachePath;
 	snapshot->cacheKey = _resume->cacheKey;
 	snapshot->checkpoint = _resume->checkpoint;
-	_worker.with([snapshot = std::move(snapshot)](Worker &) mutable {
-		SecretChats::SaveUploadResumeCheckpoint(
-			snapshot->cachePath,
-			snapshot->cacheKey,
-			snapshot->checkpoint);
+	auto tracked = TrackCheckpointOp(snapshot->cachePath);
+	_worker.with([
+		snapshot = std::move(snapshot),
+		cancelled = _cancelled,
+		tracked = std::move(tracked)
+	](Worker &) mutable {
+		if (!cancelled->load()) {
+			SecretChats::SaveUploadResumeCheckpoint(
+				snapshot->cachePath,
+				snapshot->cacheKey,
+				snapshot->checkpoint);
+		}
+		if (tracked) {
+			crl::on_main(std::move(tracked));
+		}
 	});
 }
 
@@ -713,8 +852,10 @@ void SecretFileUpload::clearResume() {
 	_resumeCleared = true;
 	_resumeDirty = false;
 	if (auto state = base::take(_resume)) {
+		auto tracked = TrackCheckpointOp(state->cachePath);
 		_worker.with([
 			release = SecretChatContext::HoldExit(),
+			tracked = std::move(tracked),
 			state = std::move(state)
 		](Worker &) mutable {
 			SecretChats::RemoveUploadResumeCheckpoint(
@@ -722,7 +863,15 @@ void SecretFileUpload::clearResume() {
 				state->cacheKey,
 				state->checkpoint.sourcePath,
 				state->checkpoint.mediaType);
-			crl::on_main(std::move(release));
+			crl::on_main([
+				release = std::move(release),
+				tracked = std::move(tracked)
+			]() mutable {
+				if (tracked) {
+					tracked();
+				}
+				release();
+			});
 		});
 	}
 }
