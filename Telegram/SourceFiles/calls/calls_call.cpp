@@ -1533,8 +1533,12 @@ void Call::toggleCameraSharing(bool enabled) {
 	if (isSharingCamera() == enabled) {
 		return;
 	} else if (!enabled) {
-		if (_videoCapture) {
-			_videoCapture->setState(tgcalls::VideoState::Inactive);
+		if (const auto &camera = _videoCapture) {
+			camera->setState(tgcalls::VideoState::Inactive);
+			if (Platform::IsMac()) {
+				// Outlive the native disable it queues on macOS.
+				camera->withNativeImplementation([camera](void *) {});
+			}
 		}
 		_videoOutgoing->setState(Webrtc::VideoState::Inactive);
 		_videoCaptureDeviceId = QString();
