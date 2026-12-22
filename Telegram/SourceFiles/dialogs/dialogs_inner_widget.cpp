@@ -5625,6 +5625,8 @@ void InnerWidget::refreshEmpty() {
 		? ((_communityViewable.empty() && !_communityRequestableCount)
 			? EmptyState::Loading
 			: EmptyState::None)
+		: (!_filterId && _openedFolder && _openedFolder->storiesCount() > 0)
+		? EmptyState::None
 		: (!_filterId && data->contactsLoaded().current())
 		? EmptyState::NoContacts
 		: (_filterId > 0) && data->chatsList()->loaded()
