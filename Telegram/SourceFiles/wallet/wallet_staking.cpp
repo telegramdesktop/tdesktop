@@ -652,6 +652,17 @@ not_null<StakingCountdown*> CreateStakingCountdown(
 	return lifetime.make_state<StakingCountdown>(session);
 }
 
+rpl::producer<int64> TotalBalanceNanoValue(
+		not_null<Main::Session*> session,
+		not_null<StakingCountdown*> countdown) {
+	return rpl::combine(
+		session->wallet().balanceNanoValue(),
+		countdown->infoValue()
+	) | rpl::map([](int64 balance, const std::optional<StakingInfo> &info) {
+		return balance + (info ? info->stakedNano : 0);
+	}) | rpl::distinct_until_changed();
+}
+
 void AddStakingPendingEntry(
 		not_null<InfoIsland*> island,
 		std::shared_ptr<Main::SessionShow> show,

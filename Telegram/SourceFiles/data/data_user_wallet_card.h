@@ -38,6 +38,10 @@ struct WalletCard {
 	QString backgroundAddress;
 	bool stickersComplete = true;
 
+	[[nodiscard]] int64 totalBalance() const {
+		return balance + stakedBalance.value_or(0);
+	}
+
 	friend inline bool operator==(
 		const WalletCard &,
 		const WalletCard &) = default;

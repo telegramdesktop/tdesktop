@@ -45,6 +45,10 @@ void AddStakingDetailsRows(
 	not_null<Main::Session*> session,
 	rpl::lifetime &lifetime);
 
+[[nodiscard]] rpl::producer<int64> TotalBalanceNanoValue(
+	not_null<Main::Session*> session,
+	not_null<StakingCountdown*> countdown);
+
 void AddStakingPendingEntry(
 	not_null<InfoIsland*> island,
 	std::shared_ptr<Main::SessionShow> show,

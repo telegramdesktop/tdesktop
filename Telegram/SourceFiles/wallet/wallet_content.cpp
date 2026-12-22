@@ -379,6 +379,7 @@ private:
 	Ui::SeparatePanel *_panel = nullptr;
 	object_ptr<Ui::ScrollArea> _scroll;
 	SingleQueuedInvokation _loadMoreCheck;
+	StakingCountdown *_staking = nullptr;
 	std::unique_ptr<BalanceInk> _ink;
 	std::unique_ptr<CardStickers> _cardStickers;
 	std::unique_ptr<CardForeground> _cardForeground;
@@ -14768,6 +14769,7 @@ void Content::setupPinned() {
 	_pinnedInner->show();
 
 	const auto staking = CreateStakingCountdown(&_show->session(), lifetime());
+	_staking = staking;
 	setupInfoIsland(staking);
 
 	Ui::AddSkip(_pinnedInner, st::walletCardTopSkip);
@@ -15179,7 +15181,8 @@ void Content::setupBalance() {
 		_ink.get(),
 		&_show->session(),
 		repaintBalance,
-		this);
+		this,
+		TotalBalanceNanoValue(&_show->session(), _staking));
 
 	WindowPaletteChanged(this) | rpl::on_next([=] {
 		const auto scope = WindowPaletteScope(this);

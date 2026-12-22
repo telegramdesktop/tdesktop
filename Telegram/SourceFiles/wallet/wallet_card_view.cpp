@@ -1139,7 +1139,7 @@ void CardView::setupCard() {
 	const auto balance = [=] {
 		return _data.value(
 		) | rpl::map([](const Data::WalletCard &card) {
-			return card.balance;
+			return card.totalBalance();
 		}) | rpl::distinct_until_changed();
 	};
 	_look = _data.value() | rpl::map(ServedLook);

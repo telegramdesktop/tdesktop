@@ -76,7 +76,7 @@ BalancePill::BalancePill(
 			Data::PeerUpdate::Flag::WalletCard
 		) | rpl::map([=] {
 			const auto card = user->walletCard();
-			return card ? card->balance : int64();
+			return card ? card->totalBalance() : int64();
 		}) | rpl::distinct_until_changed()
 	) | rpl::on_next([=](const QString &label, int64 balance) {
 		setContent(label, balance);
