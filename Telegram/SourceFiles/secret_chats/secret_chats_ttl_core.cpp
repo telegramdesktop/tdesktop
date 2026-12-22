@@ -120,8 +120,10 @@ Task<std::optional<crl::time>> Scheduler::nextCheck(
 		const Fn<Task<std::optional<TimeId>>(TimeId)> &nextDeadline,
 		const Fn<Task<bool>()> &expiredPageEmpty) {
 	auto nearest = co_await nextDeadline(0);
-	if (nearest && ExpiredAt(*nearest, now) && co_await expiredPageEmpty()) {
-		nearest = co_await nextDeadline(now);
+	if (nearest && ExpiredAt(*nearest, now)) {
+		if (co_await expiredPageEmpty()) {
+			nearest = co_await nextDeadline(now);
+		}
 	}
 	if (!nearest) {
 		nearest = TimeId(0);

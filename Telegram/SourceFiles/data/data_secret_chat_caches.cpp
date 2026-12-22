@@ -171,9 +171,12 @@ auto SecretChatCaches::execute(const Slot &slot, Request &request) -> Task {
 	using Type = Request::Type;
 	const auto create = request.type == Type::Put
 		|| request.type == Type::PutIfEmpty;
-	if (slot->invalid
-		|| (_closing && request.type == Type::Get)
-		|| !co_await open(slot, create)) {
+	auto ready = !slot->invalid
+		&& (!_closing || request.type != Type::Get);
+	if (ready) {
+		ready = co_await open(slot, create);
+	}
+	if (!ready) {
 		if (!slot->invalid && request.type == Type::Remove) {
 			invalidate(slot);
 		}
@@ -426,8 +429,11 @@ auto SecretChatCaches::maintain() -> Task {
 			if (slot) {
 				co_await close(slot);
 			}
-			if (_sweep.isEmpty()
-				&& !co_await _queue.call(_files, &Files::remove, path)) {
+			auto removed = true;
+			if (_sweep.isEmpty()) {
+				removed = co_await _queue.call(_files, &Files::remove, path);
+			}
+			if (!removed) {
 				_failed.emplace(path);
 				LOG(("SecretChats Error: removing a media cache failed."));
 			} else {

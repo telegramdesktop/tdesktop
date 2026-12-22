@@ -261,8 +261,10 @@ Task<bool> Account::secretChatTransaction(
 		Fn<Task<bool>()> operation,
 		bool *retryable) {
 	if (_secretChatTransaction) {
-		if (!_secretChatRollback && !co_await operation()) {
-			_secretChatRollback = true;
+		if (!_secretChatRollback) {
+			if (!co_await operation()) {
+				_secretChatRollback = true;
+			}
 		}
 		co_return !_secretChatRollback;
 	}
@@ -326,8 +328,10 @@ Task<bool> Account::writeSecretChatSession(
 		SecretChatId id,
 		const QByteArray &state,
 		const QByteArray &keys) {
-	if (!co_await ensureSecretChatStorage()
-		|| !co_await secretContext().call(
+	if (!co_await ensureSecretChatStorage()) {
+		co_return false;
+	}
+	if (!co_await secretContext().call(
 			&Store::writeSecretChatSession,
 			id,
 			state,
@@ -343,8 +347,10 @@ Task<bool> Account::writeSecretChatSession(
 }
 
 Task<bool> Account::writeSecretChatsQts(int32 qts) {
-	if (!co_await ensureSecretChatStorage()
-		|| !co_await secretContext().call(&Store::writeSecretChatsQts, qts)) {
+	if (!co_await ensureSecretChatStorage()) {
+		co_return false;
+	}
+	if (!co_await secretContext().call(&Store::writeSecretChatsQts, qts)) {
 		co_return false;
 	}
 	if (!_secretChatTransaction) {
@@ -356,8 +362,10 @@ Task<bool> Account::writeSecretChatsQts(int32 qts) {
 Task<bool> Account::enqueueDeferredSecretMessages(
 		const std::vector<DeferredSecretMessage> &messages,
 		std::optional<int32> qts) {
-	if (!co_await ensureSecretChatStorage()
-		|| !co_await secretContext().call(
+	if (!co_await ensureSecretChatStorage()) {
+		co_return false;
+	}
+	if (!co_await secretContext().call(
 			&Store::enqueueDeferredSecretMessages,
 			messages,
 			qts)) {
@@ -370,8 +378,10 @@ Task<bool> Account::enqueueDeferredSecretMessages(
 }
 
 Task<bool> Account::addSecretChatTombstone(int32 rawId, bool history) {
-	if (!co_await ensureSecretChatStorage()
-		|| !co_await secretContext().call(
+	if (!co_await ensureSecretChatStorage()) {
+		co_return false;
+	}
+	if (!co_await secretContext().call(
 			&Store::addSecretChatTombstone,
 			rawId,
 			history)) {

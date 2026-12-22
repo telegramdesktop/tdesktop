@@ -140,7 +140,8 @@ Task<> SendPreparedFile(
 		}
 		co_return true;
 	};
-	if (!co_await start(chat)
+	const auto started = co_await start(chat);
+	if (!started
 		&& !forward
 		&& valid()
 		&& !file->secretUpload->cancelled()) {

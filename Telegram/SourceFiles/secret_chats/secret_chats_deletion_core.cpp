@@ -165,9 +165,12 @@ Task<> Delivery::deliver(
 			if (int(request.targets.size()) > remaining) {
 				request.targets.resize(remaining);
 			}
-			const auto done = (state.state == State::Closed)
-				? co_await consume(request)
-				: co_await send(request);
+			auto done = false;
+			if (state.state == State::Closed) {
+				done = co_await consume(request);
+			} else {
+				done = co_await send(request);
+			}
 			if (!done) {
 				_retry = true;
 				co_return;

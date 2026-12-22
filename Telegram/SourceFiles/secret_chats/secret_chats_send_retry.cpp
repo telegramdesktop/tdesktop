@@ -89,8 +89,10 @@ void OfferFileSendRetry(
 			return;
 		}
 		const auto queued = target->post([=]() -> Task<> {
-			const auto done = target->state().state == State::Ready
-				&& co_await retry(target);
+			auto done = false;
+			if (target->state().state == State::Ready) {
+				done = co_await retry(target);
+			}
 			*pending = false;
 			if (window) {
 				if (done) {

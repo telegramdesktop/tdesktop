@@ -272,8 +272,10 @@ Task<> Chat::ensurePayloadsAt(
 			},
 		});
 		wanted.push_back(index);
-		if (int(requests.size()) == kBatch && !co_await flush()) {
-			co_return;
+		if (int(requests.size()) == kBatch) {
+			if (!co_await flush()) {
+				co_return;
+			}
 		}
 	}
 	co_await flush();
@@ -543,12 +545,15 @@ Task<> Chat::restoreInboxRead() {
 	if (read && read->empty()) {
 		co_return;
 	}
-	if (read
-		&& co_await commitProtocolState([&]() -> Task<bool> {
-		_state.inboxReadTillId = read->front().msgId;
-		_state.inboxReadKnown = true;
-		co_return true;
-	})) {
+	auto committed = false;
+	if (read) {
+		committed = co_await commitProtocolState([&]() -> Task<bool> {
+			_state.inboxReadTillId = read->front().msgId;
+			_state.inboxReadKnown = true;
+			co_return true;
+		});
+	}
+	if (committed) {
 		updateUnreadFlags();
 	} else {
 		_retryInboxRead = true;

@@ -212,8 +212,10 @@ Task<bool> Instance::retryRefusedInbound() {
 		advanced = true;
 		++admitted;
 	}
-	if (advanced && !co_await flushSecretChatsQts()) {
-		_inboundStorageRefused = true;
+	if (advanced) {
+		if (!co_await flushSecretChatsQts()) {
+			_inboundStorageRefused = true;
+		}
 	}
 	if (!_pendingMessages.empty()
 		&& !_inboundStorageRefused

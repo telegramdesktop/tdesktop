@@ -662,7 +662,8 @@ Task<MsgId> Chat::sendText(
 		}
 		co_return bool(first);
 	};
-	co_return (co_await commitProtocolState(send)) ? first : MsgId();
+	const auto committed = co_await commitProtocolState(send);
+	co_return committed ? first : MsgId();
 }
 
 Task<bool> Chat::sendTextPart(
@@ -1203,8 +1204,10 @@ OutboxOp *Chat::opByRandomId(uint64 randomId) {
 }
 
 Task<bool> Chat::wipeOutbox() {
-	if (!_state.outbox.empty() && !co_await outboxLogClear()) {
-		co_return false;
+	if (!_state.outbox.empty()) {
+		if (!co_await outboxLogClear()) {
+			co_return false;
+		}
 	}
 	forgetOutbox();
 	co_return true;
@@ -1606,9 +1609,13 @@ Task<bool> Chat::commitInboundAction(
 		if (!co_await commitInbound(updated, nullptr)) {
 			co_return false;
 		}
-	} else if (!co_await applyInboundAction(message, randomId, action)
-		|| !co_await commitInbound(message, nullptr)) {
-		co_return false;
+	} else {
+		if (!co_await applyInboundAction(message, randomId, action)) {
+			co_return false;
+		}
+		if (!co_await commitInbound(message, nullptr)) {
+			co_return false;
+		}
 	}
 	rememberRandomId(randomId);
 	co_return true;
@@ -2195,15 +2202,18 @@ Task<bool> Chat::openTimedMedia(MsgId msgId) {
 		head.destroyAt = deadline;
 		co_return co_await writeHead(head);
 	};
-	const auto saved = (_state.state == State::Ready)
-		? co_await sendServiceAction(
+	auto saved = false;
+	if (_state.state == State::Ready) {
+		saved = co_await sendServiceAction(
 			SecretApi::MTP_decryptedMessageActionReadMessages(
 			MTP_vector<MTPlong>(
 				QVector<MTPlong>{ MTP_long(
 				i->randomId) })),
 				nullptr,
-			write)
-		: co_await session().local().secretChatTransaction(write);
+			write);
+	} else {
+		saved = co_await session().local().secretChatTransaction(write);
+	}
 	if (!saved) {
 		co_return false;
 	}
@@ -2218,7 +2228,10 @@ Task<bool> Chat::writeDeadlines(
 		const auto cached = cachedHead(id);
 		auto head = cached
 			? std::make_optional(*cached)
-			: co_await readHead(id);
+			: std::optional<HistoryRecord>();
+		if (!head) {
+			head = co_await readHead(id);
+		}
 		if (!head) {
 			co_return false;
 		}
@@ -2365,8 +2378,10 @@ Task<> Chat::readUpToDate(TimeId maxDate, MsgId tillId, TimeId observed) {
 		const auto wipe = gsl::finally([&] { WipeState(state); });
 		state.inboxReadTillId = newTill;
 		state.inboxReadKnown = true;
-		if (!complete
-			|| !co_await session().local().secretChatTransaction(
+		if (!complete) {
+			co_return;
+		}
+		if (!co_await session().local().secretChatTransaction(
 				[&]() -> Task<bool> {
 			if (!co_await writeDeadlines(deadlines)) {
 				co_return false;

@@ -122,8 +122,10 @@ Task<> Chat::applyMessagesRead(Ttl::Receipt receipt) {
 			co_return;
 		}
 	}
-	if (_pendingReadReceipts.empty() && co_await writeReceipt(receipt)) {
-		co_return;
+	if (_pendingReadReceipts.empty()) {
+		if (co_await writeReceipt(receipt)) {
+			co_return;
+		}
 	}
 	if (!deferReceipt(receipt)) {
 		_owner->requestResync();
@@ -210,8 +212,10 @@ Task<bool> Chat::writeReceipt(Ttl::Receipt receipt) {
 	auto state = _state;
 	const auto wipe = gsl::finally([&] { WipeState(state); });
 	state.outboxReadTillId = std::max(state.outboxReadTillId, readTillId);
-	if (!complete
-		|| !co_await session().local().secretChatTransaction([&]()
+	if (!complete) {
+		co_return false;
+	}
+	if (!co_await session().local().secretChatTransaction([&]()
 			-> Task<bool> {
 		if (!co_await writeDeadlines(deadlines)) {
 			co_return false;

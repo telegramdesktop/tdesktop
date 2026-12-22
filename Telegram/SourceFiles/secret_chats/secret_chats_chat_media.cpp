@@ -287,11 +287,12 @@ Task<> Chat::dropSendingMedia(int64 msgId, bool storageRemoved) {
 	if (index >= 0) {
 		co_await ensurePayloadAt(index);
 	}
-	if (!storageRemoved
-		&& !co_await _owner->removeHistoryRecords(id(), { msgId })) {
-		_pendingRecordRemovals.emplace(msgId);
-		_owner->scheduleChatStorageRetry(id());
-		co_return;
+	if (!storageRemoved) {
+		if (!co_await _owner->removeHistoryRecords(id(), { msgId })) {
+			_pendingRecordRemovals.emplace(msgId);
+			_owner->scheduleChatStorageRetry(id());
+			co_return;
+		}
 	}
 	if (index >= 0) {
 		auto &record = _history[index];

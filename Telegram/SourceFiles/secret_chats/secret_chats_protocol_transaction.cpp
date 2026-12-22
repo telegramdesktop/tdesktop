@@ -152,11 +152,13 @@ Task<bool> Chat::closeChat(
 	if (_state.state == State::Closed) {
 		co_return co_await commitProtocolState(
 			[&]() -> Task<bool> {
-			const auto cleared = !deleteHistory
-				|| co_await clearHistory([&](Fn<Task<bool>()> clear)
+			auto cleared = true;
+			if (deleteHistory) {
+				cleared = co_await clearHistory([&](Fn<Task<bool>()> clear)
 					-> Task<bool> {
 					co_return co_await clear();
 				});
+			}
 			if (!cleared) {
 				co_return false;
 			}
@@ -175,8 +177,10 @@ Task<bool> Chat::closeChat(
 	}
 	co_return co_await commitProtocolState(
 		[&]() -> Task<bool> {
-		if (!deleteHistory && !co_await saveConfirmationsBeforeClose()) {
-			co_return false;
+		if (!deleteHistory) {
+			if (!co_await saveConfirmationsBeforeClose()) {
+				co_return false;
+			}
 		}
 		SetClosedState(_state, notifyServer, deleteHistory);
 		wipeKeys();
@@ -187,8 +191,10 @@ Task<bool> Chat::closeChat(
 		if (!co_await session().local().clearDeferredSecretMessages(id())) {
 			co_return false;
 		}
-		if (deleteHistory && !co_await _owner->clearHistory(id())) {
-			co_return false;
+		if (deleteHistory) {
+			if (!co_await _owner->clearHistory(id())) {
+				co_return false;
+			}
 		}
 		afterProtocolCommit([=] {
 			if (deleteHistory) {
@@ -208,9 +214,8 @@ Task<InboundAdmission> Chat::failAndDiscard(const QString &reason) {
 	LOG(("SecretChats Error: chat %1 failed: %2"
 		).arg(_state.rawId)
 		.arg(reason));
-	co_return co_await closeChat(
-		true,
-		false)
+	const auto closed = co_await closeChat(true, false);
+	co_return closed
 		? InboundAdmission::Accepted
 		: InboundAdmission::RetryStorage;
 }

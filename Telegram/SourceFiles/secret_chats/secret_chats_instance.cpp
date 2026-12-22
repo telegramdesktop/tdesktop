@@ -875,11 +875,13 @@ Task<> Instance::seedQts(int32 qts) {
 		|| qts <= 0) {
 		co_return;
 	}
-	if (_started && !co_await _session->local().writeSecretChatsQts(qts)) {
-		_inboundStorageRefused = true;
-		requestResync(qts);
-		scheduleDeletionRetry();
-		co_return;
+	if (_started) {
+		if (!co_await _session->local().writeSecretChatsQts(qts)) {
+			_inboundStorageRefused = true;
+			requestResync(qts);
+			scheduleDeletionRetry();
+			co_return;
+		}
 	}
 	_qts = qts;
 }

@@ -42,9 +42,13 @@ auto Chat::revokeOutgoing(
 	}
 	const auto write = [&]() -> Task<bool> {
 		for (const auto &op : replacements) {
-			if (!(op.wrapper.isEmpty()
-					? co_await outboxLogRemove(op.randomId)
-					: co_await outboxLogUpdate(op))) {
+			auto updated = false;
+			if (op.wrapper.isEmpty()) {
+				updated = co_await outboxLogRemove(op.randomId);
+			} else {
+				updated = co_await outboxLogUpdate(op);
+			}
+			if (!updated) {
 				co_return false;
 			}
 		}

@@ -357,7 +357,8 @@ Task<DeletionResult> Account::retrySecretChatDeletion() {
 Task<bool> Account::removeSecretChat(
 		SecretChatId id,
 		std::optional<bool> revoke) {
-	if (!co_await ensureSecretChatStorage() || _secretChatTransaction) {
+	const auto ready = co_await ensureSecretChatStorage();
+	if (!ready || _secretChatTransaction) {
 		co_return false;
 	}
 	if (!co_await secretContext().call(
@@ -381,8 +382,10 @@ Task<bool> Account::removeSecretChat(
 }
 
 Task<bool> Account::clearSecretChatHistory(SecretChatId id) {
-	if (!co_await ensureSecretChatStorage()
-		|| !co_await secretContext().call(
+	if (!co_await ensureSecretChatStorage()) {
+		co_return false;
+	}
+	if (!co_await secretContext().call(
 			&Store::clearSecretChatHistory,
 			id)) {
 		co_return false;

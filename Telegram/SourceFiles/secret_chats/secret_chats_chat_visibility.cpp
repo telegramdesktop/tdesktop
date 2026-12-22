@@ -40,14 +40,19 @@ void Instance::requestHistoryDeletion(
 			const auto upgrade = revoke
 				&& i != end(tombstones)
 				&& !i->second;
-			const auto saved = !upgrade
-				|| co_await discardWithTombstone(raw, true);
+			auto saved = true;
+			if (upgrade) {
+				saved = co_await discardWithTombstone(raw, true);
+			}
 			done(saved);
 			co_return;
 		}
-		const auto saved = justClear
-			? co_await clearHistory(weak->peer(), revoke)
-			: co_await deleteChat(weak->peer(), revoke);
+		auto saved = false;
+		if (justClear) {
+			saved = co_await clearHistory(weak->peer(), revoke);
+		} else {
+			saved = co_await deleteChat(weak->peer(), revoke);
+		}
 		if (weak) {
 			weak->hideHistory(false, removeBoth);
 		}

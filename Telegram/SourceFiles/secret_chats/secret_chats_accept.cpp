@@ -151,8 +151,10 @@ Task<bool> Instance::saveAcceptance(int32 rawId) {
 			} else if (notify) {
 				sendTombstonedDiscard(rawId, false);
 			}
-		} else if (notify && !co_await discardWithTombstone(rawId, false)) {
-			co_return retry();
+		} else if (notify) {
+			if (!co_await discardWithTombstone(rawId, false)) {
+				co_return retry();
+			}
 		}
 	} else if (!pending->saved) {
 		co_return retry();

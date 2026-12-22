@@ -115,12 +115,14 @@ Task<> Chat::prepareRekey(
 	if (!prepared->accepting) {
 		prepared->exchangeId = base::RandomValue<int64>();
 	}
-	if (!config.p.empty() && !co_await ValidDhConfig(&session(), _state)) {
-		prepared->prime = QByteArray(
-			reinterpret_cast<const char*>(config.p.data()),
-			config.p.size());
-		prepared->g = config.g;
-		prepared->version = config.version;
+	if (!config.p.empty()) {
+		if (!co_await ValidDhConfig(&session(), _state)) {
+			prepared->prime = QByteArray(
+				reinterpret_cast<const char*>(config.p.data()),
+				config.p.size());
+			prepared->g = config.g;
+			prepared->version = config.version;
+		}
 	}
 	auto modexp = MTP::CreateModExp(
 		prepared->g,

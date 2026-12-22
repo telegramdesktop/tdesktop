@@ -41,9 +41,11 @@ void ConfirmReset(not_null<Window::SessionController*> controller) {
 						weak,
 						&session
 					]() -> Task<> {
-						const auto ok = co_await session.local()
-							.resetIncompatibleSecretChats()
-							&& co_await session.secretChats().retryLocked();
+						auto ok = co_await session.local()
+							.resetIncompatibleSecretChats();
+						if (ok) {
+							ok = co_await session.secretChats().retryLocked();
+						}
 						if (!weak) {
 							co_return;
 						} else if (ok) {
@@ -75,8 +77,10 @@ void FinishRetry(
 		} else if (!session.secretChats().updatesAllowed()) {
 			co_await local.retrySecretChatMaster();
 		}
-		const auto unlocked = retry
-			&& co_await session.secretChats().retryLocked();
+		auto unlocked = false;
+		if (retry) {
+			unlocked = co_await session.secretChats().retryLocked();
+		}
 		if (!weak) {
 			co_return;
 		} else if (unlocked) {

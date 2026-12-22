@@ -115,9 +115,10 @@ Task<bool> Chat::storeSentChange(
 	const auto dated = !op.service && msgId > 0 && date > 0;
 	if (file || dated) {
 		const auto index = co_await ensureHead(msgId);
-		if (index < 0
-			&& co_await session().local().retryableSecretChatReadError()) {
-			co_return false;
+		if (index < 0) {
+			if (co_await session().local().retryableSecretChatReadError()) {
+				co_return false;
+			}
 		}
 		const auto matched = (index >= 0)
 			&& (_history[index].randomId == randomId);
@@ -251,9 +252,12 @@ Task<> Chat::finishSent(
 			if (!co_await storeSentChange(*op, date, file, change)) {
 				co_return false;
 			}
-			const auto updated = retire
-				? co_await outboxLogRemove(randomId)
-				: co_await outboxLogUpdate(**staged);
+			auto updated = false;
+			if (retire) {
+				updated = co_await outboxLogRemove(randomId);
+			} else {
+				updated = co_await outboxLogUpdate(**staged);
+			}
 			if (!updated) {
 				co_return false;
 			}

@@ -292,8 +292,10 @@ Task<InboundAdmission> Inbound::queue(PendingInbound &&message) {
 		const auto range = Resend::Missing(
 			_state,
 			distant ? (_state.inSeqNo + 1) : outRaw);
-		if (range && !co_await _effects.requestResend(*range)) {
-			co_return InboundAdmission::RetryStorage;
+		if (range) {
+			if (!co_await _effects.requestResend(*range)) {
+				co_return InboundAdmission::RetryStorage;
+			}
 		}
 		co_return InboundAdmission::Defer;
 	}
@@ -311,18 +313,21 @@ Task<InboundAdmission> Inbound::queue(PendingInbound &&message) {
 			_state.inSeqNo)
 		.arg(outRaw)
 		.arg(_state.rawId));
-	if (const auto early = Resend::EarlyRequest(message)
-		; early
-		&& !co_await _effects.earlyResend(
-			message,
-			early->c_decryptedMessageService())) {
-		co_return InboundAdmission::RetryStorage;
-	} else if (_state.state == State::Closed) {
+	if (const auto early = Resend::EarlyRequest(message)) {
+		if (!co_await _effects.earlyResend(
+				message,
+				early->c_decryptedMessageService())) {
+			co_return InboundAdmission::RetryStorage;
+		}
+	}
+	if (_state.state == State::Closed) {
 		co_return InboundAdmission::Accepted;
 	}
 	const auto range = Resend::Missing(_state, outRaw);
-	if (range && !co_await _effects.requestResend(*range)) {
-		co_return InboundAdmission::RetryStorage;
+	if (range) {
+		if (!co_await _effects.requestResend(*range)) {
+			co_return InboundAdmission::RetryStorage;
+		}
 	}
 	auto state = _state;
 	const auto wipe = gsl::finally([&] { WipeState(state); });
@@ -368,8 +373,8 @@ Task<> Inbound::drain() {
 		}
 		const auto seq = i->first;
 		next.ack = std::max(next.ack, _state.hisInSeqNo);
-		if (co_await process(std::move(next)) != InboundAdmission::Accepted
-			|| _state.inSeqNo <= seq) {
+		const auto admitted = co_await process(std::move(next));
+		if (admitted != InboundAdmission::Accepted || _state.inSeqNo <= seq) {
 			co_return;
 		}
 	}

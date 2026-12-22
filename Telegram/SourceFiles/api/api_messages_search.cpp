@@ -252,9 +252,14 @@ void MessagesSearch::searchLocal() {
 		if (!guard) {
 			co_return;
 		}
-		auto result = weak && visible()
-			? co_await weak->searchLocal(query, offset, kSearchPerPage, owner)
-			: SecretChats::Chat::SearchResult();
+		auto result = SecretChats::Chat::SearchResult();
+		if (weak && visible()) {
+			result = co_await weak->searchLocal(
+				query,
+				offset,
+				kSearchPerPage,
+				owner);
+		}
 		if (guard) {
 			apply(visible()
 				? std::move(result)

@@ -129,7 +129,8 @@ Task<> Instance::drainPendingMessages() {
 		++consumed;
 	}
 	_pendingMessages.erase(_pendingMessages.begin(), consumed);
-	if (!co_await flushSecretChatsQts() && !_inboundStorageRefused) {
+	const auto flushed = co_await flushSecretChatsQts();
+	if (!flushed && !_inboundStorageRefused) {
 		_inboundStorageRefused = true;
 		scheduleDeletionRetry();
 	}
@@ -275,9 +276,15 @@ Task<> Instance::applyDifference(
 		&& !_inboundStorageRefused
 		&& stateQts > 0
 		&& stateQts > _qts;
-	const auto saved = canAdvance
-		? co_await advanceQts(stateQts, deferred, deferredChats)
-		: co_await saveDeferredInbound(deferred, std::nullopt, deferredChats);
+	auto saved = false;
+	if (canAdvance) {
+		saved = co_await advanceQts(stateQts, deferred, deferredChats);
+	} else {
+		saved = co_await saveDeferredInbound(
+			deferred,
+			std::nullopt,
+			deferredChats);
+	}
 	if (!saved) {
 		refused += deferred;
 	}
@@ -306,8 +313,10 @@ Task<bool> Instance::deferDifferenceDiscard(
 	if (!_discardReplayPosted) {
 		_discardReplayPosted = postControl([=]() -> Task<> {
 			_discardReplayPosted = false;
-			if (updatesAllowed() && !co_await retryDeferredInbound()) {
-				scheduleDeletionRetry();
+			if (updatesAllowed()) {
+				if (!co_await retryDeferredInbound()) {
+					scheduleDeletionRetry();
+				}
 			}
 		});
 	}
@@ -518,9 +527,15 @@ Task<bool> Instance::advanceQts(
 		const base::flat_set<SecretChatId> &deferredChats,
 		bool persistQts) {
 	if (persistQts || _session->local().secretChatsQts() < qts) {
-		const auto saved = deferred.empty()
-			? co_await _session->local().writeSecretChatsQts(qts)
-			: co_await saveDeferredInbound(deferred, qts, deferredChats);
+		auto saved = false;
+		if (deferred.empty()) {
+			saved = co_await _session->local().writeSecretChatsQts(qts);
+		} else {
+			saved = co_await saveDeferredInbound(
+				deferred,
+				qts,
+				deferredChats);
+		}
 		if (!saved) {
 			co_return false;
 		}

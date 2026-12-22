@@ -44,8 +44,9 @@ auto Chat::readOutboxWrapper(const OutboxOp &op) const
 		id(),
 		op.randomId);
 	if (!entry) {
-		co_return base::make_unexpected(
-			co_await session().local().retryableSecretChatReadError()
+		const auto retryable = co_await session().local()
+			.retryableSecretChatReadError();
+		co_return base::make_unexpected(retryable
 			? OutboxError::StorageUnavailable
 			: OutboxError::Invalid);
 	} else if (entry->isEmpty()) {
