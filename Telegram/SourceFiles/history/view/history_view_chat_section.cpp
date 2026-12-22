@@ -79,11 +79,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_visit_actions.h"
 #include "history/history.h"
 #include "history/history_drag_area.h"
-#include "history/history_inner_widget.h"
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h" // GetErrorForSending.
 #include "history/history_item_reply_markup.h"
-#include "history/history_view_pull_to_next_channel.h"
 #include "history/history_view_pull_to_next_channel.h"
 #include "history/history_view_timed_video.h"
 #include "info/profile/info_profile_values.h"
