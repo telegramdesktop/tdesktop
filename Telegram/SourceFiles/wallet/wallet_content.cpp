@@ -6959,53 +6959,6 @@ void TonNameLookup::finish(TonNameStatus status) {
 	return result;
 }
 
-[[nodiscard]] rpl::producer<TextWithEntities> SendRecipientTitle(
-		not_null<Ui::GenericBox*> box,
-		const QString &recipient,
-		Qt::TextElideMode mode) {
-	return rpl::combine(
-		box->widthValue(),
-		rpl::single(rpl::empty) | rpl::then(Lang::Updated())
-	) | rpl::map([=](int width, rpl::empty_value) {
-		const auto available = width
-			- 2 * st::boxTitlePosition.x()
-			- st::boxTitleClose.width
-			- st::boxTitleMenu.width;
-		const auto title = [&](const QString &shown) {
-			return tr::lng_wallet_send_user_title(
-				tr::now,
-				lt_user,
-				Ui::Text::Colorized(shown),
-				tr::marked);
-		};
-		auto measure = Ui::Text::String();
-		const auto fits = [&](const TextWithEntities &text) {
-			measure.setMarkedText(st::giveawayGiftCodeBox.title.style, text);
-			return measure.maxWidth() <= available;
-		};
-		auto full = title(recipient);
-		if (fits(full)) {
-			return full;
-		}
-		const auto middle = (mode == Qt::ElideMiddle);
-		const auto shortened = [&](int chars) {
-			return middle
-				? ShortAddressForm(recipient, chars)
-				: (recipient.left(chars) + QChar(0x2026));
-		};
-		const auto most = middle
-			? ((int(recipient.size()) - 1) / 2)
-			: (int(recipient.size()) - 1);
-		for (auto chars = most; chars > 1; --chars) {
-			auto elided = title(shortened(chars));
-			if (fits(elided)) {
-				return elided;
-			}
-		}
-		return title(shortened(1));
-	});
-}
-
 struct SendConfirmFee {
 	std::optional<int64> feeNano;
 	bool gasless = false;
@@ -7593,46 +7546,7 @@ void WalletSendBox(
 			window->window().activate();
 		})
 		: nullptr;
-	if (recipient) {
-		// WHY: the box title label is private inside lib_ui and takes no
-		// click filter, so the name is clickable only while this file owns
-		// the label itself.
-		const auto wrap = box->setPinnedToTopContent(
-			object_ptr<Ui::FixedHeightWidget>(
-				box,
-				st::boxTitleHeight - st::boxTopMargin));
-		const auto title = Ui::CreateChild<Ui::FlatLabel>(
-			wrap,
-			tr::lng_wallet_send_user_title(
-				lt_user,
-				Info::Profile::NameValue(recipient) | rpl::map([](QString name) {
-					return tr::link(name);
-				}),
-				tr::marked),
-			st::boxTitle);
-		title->setClickHandlerFilter([=](const auto &...) {
-			const auto onstack = openProfile;
-			onstack();
-			return false;
-		});
-		rpl::combine(
-			wrap->widthValue(),
-			title->naturalWidthValue()
-		) | rpl::on_next([=](int width, int) {
-			const auto buttons = st::boxTitleClose.width
-				+ st::boxTitleMenu.width;
-			title->resizeToNaturalWidth(
-				width - 2 * st::boxTitlePosition.x() - buttons);
-			title->moveToLeft(
-				st::boxTitlePosition.x(),
-				st::boxTitlePosition.y() - st::boxTopMargin,
-				width);
-		}, title->lifetime());
-	} else {
-		box->setTitle(initial->tonName.isEmpty()
-			? SendRecipientTitle(box, initial->displayForm, Qt::ElideMiddle)
-			: SendRecipientTitle(box, initial->tonName, Qt::ElideRight));
-	}
+	box->setTitle(tr::lng_wallet_send_user_title());
 	AddBoxCloseButton(box);
 
 	const auto session = &show->session();

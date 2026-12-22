@@ -9457,7 +9457,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_wallet_profile_balance_owns_staked" = "{name} owns {total},\nincluding {amount} staked.";
 "lng_wallet_profile_balance_none" = "{name} doesn't own\nany Grams yet.";
 "lng_wallet_profile_how_works" = "How does it work?";
-"lng_wallet_send_user_title" = "Send to {user}";
+"lng_wallet_send_user_title" = "Send money to";
 "lng_wallet_send_user_unavailable" = "This user can't receive Grams.";
 "lng_wallet_send_user_load_error" = "The recipient's wallet couldn't be loaded.";
 "lng_wallet_send_user_wallet_title" = "{name}'s wallet";
