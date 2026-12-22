@@ -342,16 +342,11 @@ void EnumerateStaticMediaPhotos(
 		not_null<const Session*> session,
 		Dialogs::Key ignore = {}) {
 	auto result = session->chatsList()->visibleUnreadState();
-	const auto folder = session->folderLoaded(Folder::kId);
-	if (folder && folder->inChatList()) {
-		result -= folder->chatListUnreadState();
-		if (ignore.folder() != folder) {
-			result += folder->chatsList()->visibleUnreadState();
-		}
-	}
-	if (ignore && !ignore.folder()) {
+	if (ignore) {
 		const auto entry = ignore.entry();
-		if (entry->inChatList() && !entry->pendingRemoval()) {
+		if (entry->inChatList()
+			&& !entry->pendingRemoval()
+			&& !entry->pendingClear()) {
 			auto state = entry->chatListUnreadState();
 			if (entry->folder()) {
 				state.messagesMuted = state.messages;

@@ -211,6 +211,7 @@ private:
 	[[nodiscard]] bool hasUnreadUnmutedForSort() const;
 
 	void setChatListExistence(bool exists);
+	void refreshListVisibility();
 	Row *maybeMainChatListLink(FilterId filterId) const;
 
 	const not_null<Data::Session*> _owner;

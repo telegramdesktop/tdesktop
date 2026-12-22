@@ -81,6 +81,7 @@ void MainList::clear() {
 	});
 	const auto notifier = unreadStateChangeNotifier(true);
 	_pinned.clear();
+	_hiddenBadges.clear();
 	_all.clear();
 	_unreadState = UnreadState();
 	_cloudUnreadState = UnreadState();
@@ -91,6 +92,9 @@ void MainList::clear() {
 
 RowsByLetter MainList::addEntry(Key key) {
 	const auto result = _all.addToEnd(key);
+	if (key.entry()->pendingClear() || key.entry()->pendingRemoval()) {
+		_hiddenBadges.emplace(key.entry());
+	}
 
 	const auto unread = key.entry()->chatListUnreadState();
 	unreadEntryChanged(unread, true);
@@ -100,6 +104,7 @@ RowsByLetter MainList::addEntry(Key key) {
 }
 
 void MainList::removeEntry(Key key) {
+	_hiddenBadges.remove(key.entry());
 	_all.remove(key);
 
 	const auto unread = key.entry()->chatListUnreadState();
@@ -107,9 +112,17 @@ void MainList::removeEntry(Key key) {
 	recomputeFullListSize();
 }
 
-void MainList::setHidden(not_null<Row*> row, bool hidden) {
+void MainList::refreshVisibility(not_null<Row*> row) {
 	const auto notifier = unreadStateChangeNotifier(true);
-	_all.setHidden(row, hidden);
+	const auto entry = row->entry();
+	if (entry->pendingClear() || entry->pendingRemoval()) {
+		_hiddenBadges.emplace(entry);
+	} else {
+		_hiddenBadges.remove(entry);
+	}
+	if (entry->pendingRemoval() != (row->index() < 0)) {
+		_all.setHidden(row, entry->pendingRemoval());
+	}
 }
 
 void MainList::recomputeFullListSize() {
@@ -227,10 +240,9 @@ UnreadState MainList::unreadState() const {
 
 UnreadState MainList::visibleUnreadState() const {
 	auto result = unreadState();
-	const auto &hidden = _all.all().hiddenRows();
-	if (!hidden.empty()) {
-		for (const auto &row : hidden) {
-			result -= row->entry()->chatListUnreadState();
+	if (!_hiddenBadges.empty()) {
+		for (const auto &entry : _hiddenBadges) {
+			result -= entry->chatListUnreadState();
 		}
 		if (_allAreMuted) {
 			result.messagesMuted = result.messages;
@@ -241,8 +253,14 @@ UnreadState MainList::visibleUnreadState() const {
 	return result;
 }
 
-rpl::producer<UnreadState> MainList::unreadStateChanges() const {
+rpl::producer<> MainList::unreadStateChanges() const {
 	return _unreadStateChanges.events();
+}
+
+rpl::producer<UnreadState> MainList::visibleUnreadStateValue() const {
+	return rpl::single(rpl::empty) | rpl::then(
+		unreadStateChanges()
+	) | rpl::map([=] { return visibleUnreadState(); });
 }
 
 not_null<IndexedList*> MainList::indexed() {

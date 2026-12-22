@@ -496,11 +496,23 @@ void Entry::addChatListEntryByLetter(
 	}
 }
 
+void Entry::refreshListVisibility() {
+	for (const auto &[id, links] : _chatListLinks) {
+		const auto list = id
+			? owner().chatsFilters().chatsList(id)
+			: owner().chatsListFor(this);
+		list->refreshVisibility(links.main);
+	}
+}
+
 void Entry::setPendingClear(bool pending) {
-	if (pending) {
-		_flags |= Flag::PendingClear;
-	} else {
-		_flags &= ~Flag::PendingClear;
+	if (pending != pendingClear()) {
+		if (pending) {
+			_flags |= Flag::PendingClear;
+		} else {
+			_flags &= ~Flag::PendingClear;
+		}
+		refreshListVisibility();
 	}
 	updateChatListEntry();
 }
@@ -518,12 +530,7 @@ void Entry::setPendingRemoval(bool pending) {
 	} else {
 		_flags &= ~Flag::PendingRemoval;
 	}
-	for (const auto &[id, links] : _chatListLinks) {
-		const auto list = id
-			? owner().chatsFilters().chatsList(id)
-			: owner().chatsListFor(this);
-		list->setHidden(links.main, pending);
-	}
+	refreshListVisibility();
 	if (const auto topic = asTopic()) {
 		topic->forum()->topicVisibilityChanged();
 	} else if (const auto sublist = asSublist()) {

@@ -128,10 +128,11 @@ Folder::Folder(not_null<Session*> owner, FolderId id)
 
 	_chatsList.setAllAreMuted(true);
 
-	_chatsList.unreadStateChanges(
-	) | rpl::filter([=] {
-		return inChatList();
-	}) | rpl::on_next([=](const Dialogs::UnreadState &old) {
+	_chatsList.visibleUnreadStateValue(
+	) | rpl::combine_previous(
+	) | rpl::filter([=] { return inChatList(); }) | rpl::on_next([=](
+			const Dialogs::UnreadState &old,
+			const Dialogs::UnreadState &) {
 		++_chatListViewVersion;
 		notifyUnreadStateChange(old);
 	}, _lifetime);
@@ -383,7 +384,7 @@ bool Folder::shouldBeInChatList() const {
 }
 
 Dialogs::UnreadState Folder::chatListUnreadState() const {
-	return _chatsList.unreadState();
+	return _chatsList.visibleUnreadState();
 }
 
 Dialogs::BadgesState Folder::chatListBadgesState() const {

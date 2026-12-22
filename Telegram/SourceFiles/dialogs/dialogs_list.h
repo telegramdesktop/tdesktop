@@ -31,9 +31,6 @@ public:
 		_rowByKey.clear();
 	}
 	void forEachRow(Fn<void(not_null<Row*>)> callback) const;
-	[[nodiscard]] const base::flat_set<not_null<Row*>> &hiddenRows() const {
-		return _hidden;
-	}
 	[[nodiscard]] int fullSize() const {
 		return _rowByKey.size();
 	}
