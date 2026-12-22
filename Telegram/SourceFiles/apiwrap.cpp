@@ -594,11 +594,10 @@ void ApiWrap::toggleHistoriesArchived(
 	peers.reserve(histories.size());
 	auto pinned = false;
 	auto &pending = _historyArchivedRequests;
-	auto after = mtpRequestId(0);
+	const auto after = pending.empty()
+		? mtpRequestId()
+		: ranges::max(pending | ranges::views::values);
 	for (const auto &history : histories) {
-		if (const auto old = pending.take(history)) {
-			accumulate_max(after, *old);
-		}
 		pinned |= history->isPinnedDialog(0);
 		peers.push_back(
 			MTP_inputFolderPeer(
@@ -645,7 +644,7 @@ void ApiWrap::toggleHistoriesArchived(
 		finish(id, false);
 	}).afterRequest(after).send();
 	for (const auto &history : histories) {
-		pending.emplace(history, id);
+		pending[history] = id;
 		move(history, archived);
 	}
 	if (pinned) {
