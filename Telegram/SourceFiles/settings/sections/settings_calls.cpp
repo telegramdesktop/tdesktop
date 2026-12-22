@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/calls_call.h"
 #include "calls/calls_instance.h"
 #include "calls/calls_video_bubble.h"
+#include "calls/group/calls_group_call.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "lang/lang_keys.h"
@@ -853,7 +854,6 @@ Webrtc::VideoTrack *AddCameraSubsection(
 		bubbleWrap->update();
 	}, lifetime);
 
-	using namespace rpl::mappers;
 	const auto checkCapturer = [=] {
 		if (*capturerOwner
 			|| Core::App().calls().currentCall()
@@ -868,21 +868,7 @@ Webrtc::VideoTrack *AddCameraSubsection(
 		(*capturerOwner)->setState(tgcalls::VideoState::Active);
 		(*capturerOwner)->setOutput(track->sink());
 	};
-	rpl::combine(
-		Core::App().calls().currentCallValue(),
-		Core::App().calls().currentGroupCallValue(),
-		_1 || _2
-	) | rpl::on_next([=](bool has) {
-		if (has) {
-			track->setState(VideoState::Inactive);
-			bubbleWrap->resize(bubbleWrap->width(), 0);
-			*capturerOwner = nullptr;
-		} else {
-			crl::on_main(content, checkCapturer);
-		}
-	}, lifetime);
-
-	lifetime.add([=] {
+	const auto turnOffShared = [=] {
 		const auto &capturer = *capturerOwner;
 		if (capturer.use_count() > 1
 			&& track->state() == VideoState::Active) {
@@ -893,7 +879,25 @@ Webrtc::VideoTrack *AddCameraSubsection(
 					capturer.get());
 			}
 		}
-	});
+	};
+	rpl::combine(
+		Core::App().calls().currentCallValue(),
+		Core::App().calls().currentGroupCallValue()
+	) | rpl::on_next([=](::Calls::Call *call, ::Calls::GroupCall *group) {
+		if (call || group) {
+			if (!(call && call->isSharingCamera())
+				&& !(group && group->isSharingCamera())) {
+				turnOffShared();
+			}
+			track->setState(VideoState::Inactive);
+			bubbleWrap->resize(bubbleWrap->width(), 0);
+			*capturerOwner = nullptr;
+		} else {
+			crl::on_main(content, checkCapturer);
+		}
+	}, lifetime);
+
+	lifetime.add(turnOffShared);
 
 	return track;
 }
