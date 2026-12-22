@@ -236,35 +236,63 @@ void Instance::postFile(
 			showFailedFile(weak.get(), file, again);
 		}
 	};
+	auto initialResume = UploadResumeContext();
+	auto resumeSlot = std::shared_ptr<void>();
+	if (!file->filepath.isEmpty() && !file->temporaryPath) {
+		const auto info = QFileInfo(file->filepath);
+		if (info.exists()
+			&& info.isFile()
+			&& !info.isSymLink()
+			&& info.size() > 0) {
+			const auto slot = ActiveResumeSlot{
+				.chatId = chat->id(),
+				.sourcePath = info.absoluteFilePath(),
+				.mediaType = int32(file->type),
+			};
+			if (!_activeResumeSlots) {
+				_activeResumeSlots = std::make_shared<
+					base::flat_set<ActiveResumeSlot>>();
+			}
+			if (_activeResumeSlots->emplace(slot).second) {
+				auto slots = _activeResumeSlots;
+				resumeSlot = std::shared_ptr<void>(
+					nullptr,
+					[slots = std::move(slots), slot](void*) {
+						slots->remove(slot);
+					});
+				initialResume.cachePath = _session->local()
+					.secretChatMediaCachePath(chat->id());
+				initialResume.cacheKey = _session->local()
+					.secretChatMediaCacheKey(chat->id());
+				initialResume.sourcePath = slot.sourcePath;
+				initialResume.sourceSize = info.size();
+				initialResume.sourceMtimeMs = info.lastModified()
+					.toMSecsSinceEpoch();
+				initialResume.mediaType = slot.mediaType;
+			}
+		}
+	}
 	auto &files = _session->local().secretFileQueue();
-	const auto prepare = [=, &files]() -> Task<> {
+	auto prepare = [
+		=,
+		&files,
+		resume = std::move(initialResume),
+		resumeSlot = std::move(resumeSlot)
+	]() mutable -> Task<> {
 		if (!valid()) {
 			co_return;
 		}
-		const auto wake = [available = _uploadReady] {
-			if (auto resume = base::take(*available)) {
-				resume();
+		auto wake = [
+			available = _uploadReady,
+			hold = std::move(resumeSlot)
+		]() mutable {
+			hold.reset();
+			if (auto done = base::take(*available)) {
+				done();
 			}
 		};
-		auto resume = UploadResumeContext();
-		if (!file->filepath.isEmpty() && !file->temporaryPath) {
-			const auto info = QFileInfo(file->filepath);
-			if (info.exists()
-				&& info.isFile()
-				&& !info.isSymLink()
-				&& info.size() > 0) {
-				resume.cachePath = _session->local().secretChatMediaCachePath(
-					weak->id());
-				resume.cacheKey = _session->local().secretChatMediaCacheKey(
-					weak->id());
-				resume.sourcePath = info.absoluteFilePath();
-				resume.sourceSize = info.size();
-				resume.sourceMtimeMs = info.lastModified()
-					.toMSecsSinceEpoch();
-				resume.mediaType = int32(file->type);
-			}
-		}
-		const auto source = std::make_shared<Storage::SecretFileUpload>(wake);
+		const auto source = std::make_shared<Storage::SecretFileUpload>(
+			std::move(wake));
 		const auto key = std::make_shared<UploadKey>();
 		key->secret = co_await source->prepare(
 			files,
@@ -280,7 +308,7 @@ void Instance::postFile(
 		postPreparedFile(weak.get(), file, groupedId, key, forward);
 	};
 	if (!files.post(
-			prepare,
+			std::move(prepare),
 			FileBytes(*file),
 			Queue::Kind::FilePreparation)) {
 		retry();

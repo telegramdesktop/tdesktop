@@ -413,8 +413,18 @@ private:
 	std::unique_ptr<Storage::SecretChatQueue> _uploadQueue;
 	base::flat_set<FullMsgId> _waitingUploads;
 	base::flat_map<FullMsgId, Fn<void()>> _failedFiles;
+	struct ActiveResumeSlot {
+		SecretChatId chatId;
+		QString sourcePath;
+		int32 mediaType = 0;
+
+		friend auto operator<=>(
+			const ActiveResumeSlot &,
+			const ActiveResumeSlot &) = default;
+	};
 	uint64 _uploadGeneration = 0;
 	std::vector<std::weak_ptr<Storage::SecretFileUpload>> _uploads;
+	std::shared_ptr<base::flat_set<ActiveResumeSlot>> _activeResumeSlots;
 	const std::shared_ptr<FnMut<void()>> _uploadReady
 		= std::make_shared<FnMut<void()>>();
 
