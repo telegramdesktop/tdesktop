@@ -652,6 +652,10 @@ Main::Session &LinksController::session() const {
 
 void LinksController::appendRow(const ChatLinkData &data) {
 	delegate()->peerListAppendRow(std::make_unique<Row>(this, data));
+	if (data.pendingRemoval) {
+		const auto row = delegate()->peerListFindRow(ComputeRowId(data));
+		delegate()->peerListSetRowHidden(row, true);
+	}
 	_count = _count.current() + 1;
 }
 
@@ -664,25 +668,24 @@ void LinksController::updateRow(const ChatLinkData &data) {
 	if (const auto row = delegate()->peerListFindRow(ComputeRowId(data))) {
 		const auto real = static_cast<Row*>(row);
 		real->update(data);
-		delegate()->peerListUpdateRow(row);
+		if (row->hidden() != data.pendingRemoval) {
+			delegate()->peerListSetRowHidden(row, data.pendingRemoval);
+			delegate()->peerListRefreshRows();
+		} else {
+			delegate()->peerListUpdateRow(row);
+		}
 	}
 }
 
 void LinksController::deleteLink(const QString &link) {
-	const auto toggle = crl::guard(this, [=](bool hidden) {
-		const auto id = UniqueRowIdFromString(link);
-		if (const auto row = delegate()->peerListFindRow(id)) {
-			delegate()->peerListSetRowHidden(row, hidden);
-			delegate()->peerListRefreshRows();
-		}
-	});
-	toggle(true);
-	const auto restore = [=] { toggle(false); };
 	const auto links = &_session->api().chatLinks();
+	if (!links->setRemovalPending(link, true)) {
+		return;
+	}
 	auto action = Window::UndoAction{
 		.text = tr::lng_undo_chat_link_deleted(tr::now, tr::marked),
-		.commit = [=] { links->destroy(link, restore); },
-		.undo = restore,
+		.commit = [=] { links->destroy(link); },
+		.undo = [=] { links->setRemovalPending(link, false); },
 	};
 	Window::ShowUndoToast(
 		_session,
