@@ -21,6 +21,7 @@ constexpr auto kSpringFrequency = 2. * M_PI / 0.46;
 constexpr auto kSpringDamping = 1. - 0.36;
 constexpr auto kLayoutFrequency = 2. * M_PI / 0.70;
 constexpr auto kLayoutDamping = 1. - 0.24;
+constexpr auto kCoveredLimit = 0.001;
 constexpr auto kInsetRatio = 96. / 265.;
 constexpr auto kSwapBulge = 1.14;
 constexpr auto kSwapPower = 2.5;
@@ -297,7 +298,7 @@ struct State {
 [[nodiscard]] VideoMessageDrawn ComposeDrawn(
 		const State &state,
 		float64 main) {
-	auto result = VideoMessageDrawn{ .outline = state.weights };
+	auto result = VideoMessageDrawn();
 	auto &[primary, secondary] = result.pictures;
 	if (state.secondary.isEmpty()) {
 		primary = { .size = 1., .weights = state.weights };
@@ -324,17 +325,27 @@ struct State {
 	return result;
 }
 
-[[nodiscard]] QRectF PictureBox(
-		const VideoMessagePicture &picture,
-		const QRectF &box) {
-	const auto half = ShortSide(box) / 2.;
-	const auto center = box.center() + picture.center * half;
-	const auto side = picture.size * 2. * half;
-	return QRectF(
-		center.x() - side / 2.,
-		center.y() - side / 2.,
-		side,
-		side);
+[[nodiscard]] bool Covers(
+		const VideoMessagePicture &outer,
+		const VideoMessagePicture &inner) {
+	if (outer.size < 1. - kCoveredLimit) {
+		return false;
+	}
+	const auto box = QRectF(-1., -1., 2., 2.);
+	const auto edge = VideoMessageOutline(
+		inner.weights,
+		VideoMessagePictureBox(inner, box));
+	for (auto i = 0; i != edge.elementCount(); ++i) {
+		const auto point = QPointF(edge.elementAt(i));
+		const auto radius = VideoMessageOutlineRadius(
+			outer.weights,
+			box,
+			std::atan2(-point.y(), point.x()));
+		if (std::hypot(point.x(), point.y()) > radius + kCoveredLimit) {
+			return false;
+		}
+	}
+	return true;
 }
 
 void PaintPicture(
@@ -383,6 +394,15 @@ void PaintPicture(
 
 } // namespace
 
+const VideoMessageWeights *VideoMessageDrawn::singleOutline() const {
+	const auto &[first, second] = pictures;
+	const auto &outer = (first.size < second.size) ? second : first;
+	const auto &inner = (first.size < second.size) ? first : second;
+	return (inner.size <= 0. || Covers(outer, inner))
+		? &outer.weights
+		: nullptr;
+}
+
 const RoundData *LookupVideoMessageShapes(
 		not_null<const DocumentData*> document) {
 	const auto round = document->round();
@@ -422,6 +442,19 @@ QSize VideoMessageFrameSize(const ::Media::Streaming::Instance &instance) {
 	return { .resize = size, .outer = size };
 }
 
+QRectF VideoMessagePictureBox(
+		const VideoMessagePicture &picture,
+		const QRectF &box) {
+	const auto half = ShortSide(box) / 2.;
+	const auto center = box.center() + picture.center * half;
+	const auto side = picture.size * 2. * half;
+	return QRectF(
+		center.x() - side / 2.,
+		center.y() - side / 2.,
+		side,
+		side);
+}
+
 QPainterPath VideoMessageDrawnPath(
 		const VideoMessageDrawn &drawn,
 		const QRectF &box,
@@ -431,7 +464,7 @@ QPainterPath VideoMessageDrawnPath(
 		if (picture.size > 0.) {
 			result.addPath(VideoMessageOutline(
 				picture.weights,
-				PictureBox(picture, box),
+				VideoMessagePictureBox(picture, box),
 				-extend));
 		}
 	}
@@ -455,7 +488,7 @@ VideoMessageDrawn PaintVideoMessageFrame(
 		if (picture.size > 0.) {
 			PaintPicture(
 				p,
-				PictureBox(picture, box),
+				VideoMessagePictureBox(picture, box),
 				sources[index],
 				picture.weights,
 				image,

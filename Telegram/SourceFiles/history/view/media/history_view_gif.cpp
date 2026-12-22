@@ -193,7 +193,6 @@ Gif::Streamed::Streamed(
 struct Gif::Shaped {
 	VideoMessageFrameInfo frozen;
 	VideoMessageFrameInfo seek;
-	std::optional<VideoMessageWeights> outline;
 	qint64 thumbKey = 0;
 	bool thumbBlurred = false;
 };
@@ -867,18 +866,13 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 			p.drawImage(rthumb, _thumbCache);
 		}
 	}
-	if (_shaped) {
-		_shaped->outline = drawn
-			? std::make_optional(drawn->outline)
-			: std::nullopt;
-	}
 	if (isRound && !mediaEditor) {
 		paintRoundPlaybackProgress(
 			p,
 			context,
 			drawn ? rshaped : rthumb,
 			inTTLViewer,
-			drawn ? &drawn->outline : nullptr);
+			drawn ? &*drawn : nullptr);
 	}
 	if (!isRound && !mediaEditor) {
 		paintTimestampMark(p, rthumb, rounding);
@@ -1282,7 +1276,7 @@ void Gif::paintRoundPlaybackProgress(
 		const PaintContext &context,
 		QRect rthumb,
 		bool inTTLViewer,
-		const VideoMessageWeights *outline) const {
+		const VideoMessageDrawn *drawn) const {
 	const auto playback = videoPlayback();
 	_roundSeek->paint(
 		p,
@@ -1292,7 +1286,7 @@ void Gif::paintRoundPlaybackProgress(
 		_seeking,
 		playback ? playback->value() : -1.,
 		inTTLViewer,
-		outline);
+		drawn);
 }
 
 void Gif::drawSpoilerTag(
@@ -1775,10 +1769,7 @@ void Gif::clickHandlerPressedChanged(
 			}
 			const auto rthumb = roundThumbRect();
 			if (roundSeekShown()
-				&& _roundSeek->grabPoint(
-					rthumb,
-					_seekStatePoint,
-					roundSeekOutline())) {
+				&& _roundSeek->grabPoint(rthumb, _seekStatePoint)) {
 				startRoundSeeking();
 				updateRoundSeeking(rthumb, _seekStatePoint);
 			}
@@ -1790,6 +1781,7 @@ void Gif::clickHandlerPressedChanged(
 						_roundSeek->progress());
 				}
 				_seeking = false;
+				_seekPressPoint = QPoint();
 				_roundSeek->setGrabbed(false);
 				repaint();
 			} else if (_seekPressPoint != QPoint()) {
@@ -1848,10 +1840,6 @@ const RoundData *Gif::videoMessageShapes() const {
 		: LookupVideoMessageShapes(_data);
 }
 
-const VideoMessageWeights *Gif::roundSeekOutline() const {
-	return (_shaped && _shaped->outline) ? &*_shaped->outline : nullptr;
-}
-
 const RoundData *Gif::validateVideoMessageShapes() const {
 	const auto shapes = videoMessageShapes();
 	if ((shapes != nullptr) != (_shaped != nullptr)) {
@@ -1904,14 +1892,22 @@ void Gif::startRoundSeeking() {
 }
 
 void Gif::updateRoundSeeking(QRect rthumb, QPoint point) {
+	if (_seekPressPoint == point) {
+		return; // Another preview layout would move a still pointer's time.
+	}
+	_seekPressPoint = point;
 	const auto center = rthumb.center();
 	const auto dx = float64(point.x() - center.x());
 	const auto dy = float64(point.y() - center.y());
 	const auto angle = atan2(-dy, dx);
-	const auto now = std::clamp(
+	const auto direct = std::clamp(
 		fmod((M_PI / 2. - angle) / (2. * M_PI) + 1., 1.),
 		0.,
 		1.);
+	const auto now = _roundSeek->draggedProgress(
+		rthumb,
+		QPointF(dx, dy),
+		direct);
 	const auto changed = (now != _roundSeek->progress());
 	_roundSeek->setDraggedProgress(now);
 	// Piled up restarts would cancel each other before showing a frame.
@@ -1940,10 +1936,7 @@ void Gif::updatePressed(QPoint point) {
 		} else if ((point - _seekPressPoint).manhattanLength()
 				<= QApplication::startDragDistance()) {
 			return;
-		} else if (!_roundSeek->grabPoint(
-				rthumb,
-				_seekPressPoint,
-				roundSeekOutline())) {
+		} else if (!_roundSeek->grabPoint(rthumb, _seekPressPoint)) {
 			// Angle from near the center jumps on the smallest move.
 			_seekPressPoint = QPoint();
 			return;

@@ -7,12 +7,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_video_message_seek.h"
 
+#include "history/view/media/history_view_video_message_line.h"
 #include "ui/chat/chat_style.h"
 #include "ui/arc_angles.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
 
 #include "styles/style_chat.h"
+
+#include <QtGui/QPainterPathStroker>
 
 namespace HistoryView {
 namespace {
@@ -24,6 +27,20 @@ constexpr auto kGhostDuration = crl::time(150);
 constexpr auto kTrackOpacity = 0.2;
 constexpr auto kShadowInnerStop = 0.7;
 constexpr auto kGhostJump = 0.9;
+
+[[nodiscard]] QRadialGradient EdgeGradient(
+		const QRectF &area,
+		float64 ramp,
+		QColor color) {
+	const auto radius = area.width() / 2.;
+	const auto inner = anim::with_alpha(
+		color,
+		std::max(1. - radius / ramp, 0.));
+	auto result = QRadialGradient(area.center(), radius);
+	result.setColorAt(std::max(1. - ramp / radius, 0.), inner);
+	result.setColorAt(1., color);
+	return result;
+}
 
 } // namespace
 
@@ -53,25 +70,66 @@ void VideoMessageSeek::setGrabbed(bool grabbed) {
 		kGrabDuration);
 }
 
-bool VideoMessageSeek::grabPoint(
-		QRect rthumb,
-		QPoint point,
-		const VideoMessageWeights *outline) const {
+bool VideoMessageSeek::paired() const {
+	return _drawn && !_outline;
+}
+
+void VideoMessageSeek::updateDrawn(const VideoMessageDrawn *drawn) {
+	if (drawn ? (_drawn && *_drawn == *drawn) : !_drawn) {
+		return;
+	}
+	_shadow = QImage();
+	if (!drawn) {
+		_drawn = nullptr;
+	} else if (_drawn) {
+		*_drawn = *drawn;
+	} else {
+		_drawn = std::make_unique<VideoMessageDrawn>(*drawn);
+	}
+	_outline = _drawn ? _drawn->singleOutline() : nullptr;
+}
+
+bool VideoMessageSeek::grabPoint(QRect rthumb, QPoint point) const {
 	const auto half = rthumb.width() / 2.;
 	const auto band = float64(st::historyVideoMessageSeekGrabBand);
 	if (half <= band) {
 		return false;
+	} else if (paired()) {
+		const auto inset = float64(st::historyVideoMessageSeekInset);
+		auto stroker = QPainterPathStroker();
+		stroker.setWidth(2. * (band - inset));
+		stroker.setCapStyle(Qt::RoundCap);
+		stroker.setJoinStyle(Qt::RoundJoin);
+		const auto line = VideoMessageJointLine(*_drawn, rthumb, inset);
+		return VideoMessageDrawnPath(*_drawn, rthumb).contains(point)
+			&& stroker.createStroke(line).contains(point);
 	}
 	const auto center = rthumb.center();
 	const auto dx = float64(point.x() - center.x());
 	const auto dy = float64(point.y() - center.y());
 	const auto distance = sqrt(dx * dx + dy * dy);
-	const auto radius = outline
-		? VideoMessageOutlineRadius(*outline, rthumb, atan2(-dy, dx))
+	const auto radius = _outline
+		? VideoMessageOutlineRadius(*_outline, rthumb, atan2(-dy, dx))
 		: half;
 	return (radius > band)
 		&& (distance >= radius - band)
 		&& (distance <= radius);
+}
+
+float64 VideoMessageSeek::draggedProgress(
+		QRect rthumb,
+		QPointF offset,
+		float64 progress) const {
+	if (!paired()) {
+		return progress;
+	}
+	const auto inset = float64(st::historyVideoMessageSeekInset);
+	return VideoMessageJointDragged(
+		VideoMessageJointLine(*_drawn, rthumb, inset),
+		QRectF(rthumb).center(),
+		offset,
+		progress,
+		inset / 2.);
 }
 
 void VideoMessageSeek::paint(
@@ -82,7 +140,8 @@ void VideoMessageSeek::paint(
 		bool seeking,
 		float64 playback,
 		bool inTTLViewer,
-		const VideoMessageWeights *outline) {
+		const VideoMessageDrawn *drawn) {
+	updateDrawn(drawn);
 	const auto st = context.st;
 	if (_shown != shown) {
 		_shown = shown;
@@ -104,6 +163,14 @@ void VideoMessageSeek::paint(
 	}
 	auto hq = PainterHighQualityEnabler(p);
 	const auto opacity = std::clamp(amount, 0., 1.);
+	const auto outline = _outline;
+	const auto pair = paired();
+	if (pair) {
+		p.save();
+		p.setClipPath(
+			VideoMessageDrawnPath(*drawn, rthumb),
+			Qt::IntersectClip);
+	}
 	if (opacity > 0.) {
 		if (outline) {
 			p.save();
@@ -130,6 +197,9 @@ void VideoMessageSeek::paint(
 	const auto stepInside = normalInset
 		+ (seekInset - normalInset) * amount;
 	const auto arcRect = QRectF(rthumb) - Margins(stepInside);
+	const auto line = pair
+		? VideoMessageJointLine(*drawn, rthumb, stepInside)
+		: QPainterPath();
 	const auto strokeOutline = [&](float64 turns) {
 		p.strokePath(
 			VideoMessageOutline(*outline, rthumb, stepInside, turns),
@@ -139,6 +209,8 @@ void VideoMessageSeek::paint(
 		p.setOpacity(kTrackOpacity * opacity);
 		if (outline) {
 			strokeOutline(1.);
+		} else if (pair) {
+			p.strokePath(line, pen);
 		} else {
 			p.drawArc(arcRect, 0, arc::kFullLength);
 		}
@@ -146,20 +218,31 @@ void VideoMessageSeek::paint(
 	const auto paintArc = [&](float64 progress, float64 alpha) {
 		p.setOpacity(st::historyVideoMessageProgressOpacity * alpha);
 		const auto turns = inTTLViewer ? (1. - progress) : -progress;
+		auto end = std::optional<QPointF>();
 		if (outline) {
 			strokeOutline(turns);
+		} else if (pair) {
+			const auto cut = VideoMessageJointProgress(
+				line,
+				QRectF(rthumb).center(),
+				progress,
+				inTTLViewer);
+			p.strokePath(cut.path, pen);
+			end = cut.end;
 		} else {
 			p.drawArc(arcRect, from, std::round(arc::kFullLength * turns));
 		}
+		return end;
 	};
 	const auto ghost = _ghostAnimation.value(0.);
+	const auto end = paintArc(value, 1. - ghost);
 	if (ghost > 0.) {
-		paintArc(value, 1. - ghost);
 		paintArc(_ghostProgress, ghost);
-	} else {
-		paintArc(value, 1.);
 	}
-	if (opacity > 0.) {
+	if (pair) {
+		p.restore();
+	}
+	if (opacity > 0. && (!pair || end)) {
 		const auto grabbed = _grabAnimation.value(seeking ? 1. : 0.);
 		const auto minSize = float64(st::historyVideoMessageSeekDotSizeMin);
 		const auto fullSize = float64(st::historyVideoMessageSeekDotSize);
@@ -171,7 +254,9 @@ void VideoMessageSeek::paint(
 		const auto angle = M_PI / 2. - value * 2. * M_PI;
 		const auto radius = arcRect.width() / 2.;
 		const auto center = arcRect.center();
-		const auto dot = outline
+		const auto dot = end
+			? *end
+			: outline
 			? VideoMessageOutlinePoint(*outline, rthumb, stepInside, angle)
 			: QPointF(
 				center.x() + radius * cos(angle),
@@ -200,6 +285,21 @@ void VideoMessageSeek::validateShadow(QSize size) const {
 	const auto edge = anim::with_alpha(
 		QColor(0, 0, 0),
 		st::historyVideoMessageSeekShadowOpacity);
+	if (paired()) {
+		const auto ramp = (1. - kShadowInnerStop) * rect.width() / 2.;
+		const auto &[first, second] = _drawn->pictures;
+		q.fillRect(
+			rect,
+			EdgeGradient(VideoMessagePictureBox(first, rect), ramp, edge));
+		q.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+		q.fillRect(
+			rect,
+			EdgeGradient(
+				VideoMessagePictureBox(second, rect),
+				ramp,
+				QColor(0, 0, 0)));
+		return;
+	}
 	auto gradient = QRadialGradient(rect.center(), full.width() / 2.);
 	gradient.setColorAt(0., Qt::transparent);
 	gradient.setColorAt(kShadowInnerStop, Qt::transparent);
@@ -221,6 +321,8 @@ void VideoMessageSeek::paintShadow(
 
 void VideoMessageSeek::unloadHeavyPart() {
 	_shadow = QImage();
+	_drawn = nullptr;
+	_outline = nullptr;
 }
 
 } // namespace HistoryView

@@ -185,7 +185,6 @@ private:
 	[[nodiscard]] QRect roundThumbRect() const;
 	[[nodiscard]] const RoundData *videoMessageShapes() const;
 	const RoundData *validateVideoMessageShapes() const;
-	[[nodiscard]] const VideoMessageWeights *roundSeekOutline() const;
 	void captureRoundSeekFrame() const;
 	void startRoundSeeking();
 	void updateRoundSeeking(QRect rthumb, QPoint point);
@@ -215,7 +214,7 @@ private:
 		const PaintContext &context,
 		QRect rthumb,
 		bool inTTLViewer,
-		const VideoMessageWeights *outline) const;
+		const VideoMessageDrawn *drawn) const;
 
 	[[nodiscard]] bool needInfoDisplay() const;
 	[[nodiscard]] bool needCornerStatusDisplay() const;

@@ -29,11 +29,20 @@ struct VideoMessagePicture {
 	QPointF center;
 	float64 size = 0.;
 	VideoMessageWeights weights = {};
+
+	friend inline bool operator==(
+		const VideoMessagePicture &,
+		const VideoMessagePicture &) = default;
 };
 
 struct VideoMessageDrawn {
-	VideoMessageWeights outline = {};
 	std::array<VideoMessagePicture, 2> pictures;
+
+	[[nodiscard]] const VideoMessageWeights *singleOutline() const;
+
+	friend inline bool operator==(
+		const VideoMessageDrawn &,
+		const VideoMessageDrawn &) = default;
 };
 
 [[nodiscard]] const RoundData *LookupVideoMessageShapes(
@@ -45,6 +54,9 @@ struct VideoMessageDrawn {
 	QSize frame,
 	int side);
 
+[[nodiscard]] QRectF VideoMessagePictureBox(
+	const VideoMessagePicture &picture,
+	const QRectF &box);
 [[nodiscard]] QPainterPath VideoMessageDrawnPath(
 	const VideoMessageDrawn &drawn,
 	const QRectF &box,

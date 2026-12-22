@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document.h"
 #include "data/data_session.h"
 #include "history/view/media/history_view_media.h"
+#include "history/view/media/history_view_video_message_line.h"
 #include "history/view/media/history_view_video_message_shape.h"
 #include "history/view/history_view_element.h"
 #include "history/history.h"
@@ -349,13 +350,23 @@ void Float::paintEvent(QPaintEvent *e) {
 		auto stepInside = st::radialLine / 2;
 		{
 			auto hq = PainterHighQualityEnabler(p);
-			if (drawn) {
+			if (const auto outline = drawn ? drawn->singleOutline() : nullptr) {
 				p.strokePath(
 					HistoryView::VideoMessageOutline(
-						drawn->outline,
+						*outline,
 						inner,
 						stepInside,
 						-progress),
+					pen);
+			} else if (drawn) {
+				p.strokePath(
+					HistoryView::VideoMessageJointProgress(
+						HistoryView::VideoMessageJointLine(
+							*drawn,
+							inner,
+							stepInside),
+						QRectF(inner).center(),
+						progress).path,
 					pen);
 			} else {
 				p.drawArc(inner.marginsRemoved(QMargins(stepInside, stepInside, stepInside, stepInside)), from, len);
