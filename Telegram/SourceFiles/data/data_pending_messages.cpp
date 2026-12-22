@@ -126,6 +126,7 @@ void PendingMessages::refresh(const PendingMessageRemoval &removal) {
 			}
 		}
 	}
+	auto last = (HistoryView::Element*)nullptr;
 	for (const auto &block : history->blocks) {
 		for (const auto &view : block->messages) {
 			view->setPendingResize();
@@ -133,8 +134,14 @@ void PendingMessages::refresh(const PendingMessageRemoval &removal) {
 				view->setDisplayDate(false);
 			} else {
 				view->previousInBlocksChanged();
+				if (!view->data()->isEmpty()) {
+					last = view.get();
+				}
 			}
 		}
+	}
+	if (last) {
+		last->nextInBlocksRemoved();
 	}
 	history->owner().notifyHistoryChangeDelayed(history);
 	_changes.fire_copy(history);
