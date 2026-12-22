@@ -24,7 +24,6 @@ namespace {
 constexpr auto kCachedCornerRadiusCount = int(CachedCornerRadius::kCount);
 
 std::vector<CornersPixmaps> Corners;
-QImage CornersMaskLarge[4], CornersMaskSmall[4];
 rpl::lifetime PaletteChangedLifetime;
 
 // Never destroyed: a video decoding thread may still read them at quit.
@@ -69,19 +68,6 @@ void PrepareCorners(CachedRoundCorners index, int32 radius, const QBrush &brush,
 	}
 }
 
-void CreateMaskCorners() {
-	auto mask = PrepareCorners(st::roundRadiusSmall, QColor(255, 255, 255), nullptr);
-	for (int i = 0; i < 4; ++i) {
-		CornersMaskSmall[i] = mask[i].convertToFormat(QImage::Format_ARGB32_Premultiplied);
-		CornersMaskSmall[i].setDevicePixelRatio(style::DevicePixelRatio());
-	}
-	mask = PrepareCorners(st::roundRadiusLarge, QColor(255, 255, 255), nullptr);
-	for (int i = 0; i < 4; ++i) {
-		CornersMaskLarge[i] = mask[i].convertToFormat(QImage::Format_ARGB32_Premultiplied);
-		CornersMaskLarge[i].setDevicePixelRatio(style::DevicePixelRatio());
-	}
-}
-
 void CreatePaletteCorners() {
 	PrepareCorners(MenuCorners, st::innerDropdownRadius, st::menuBg);
 	PrepareCorners(BoxCorners, st::boxRadius, st::boxBg);
@@ -103,7 +89,6 @@ void CreatePaletteCorners() {
 
 void StartCachedCorners() {
 	Corners.resize(RoundCornersCount);
-	CreateMaskCorners();
 	CreatePaletteCorners();
 
 	style::PaletteChanged(

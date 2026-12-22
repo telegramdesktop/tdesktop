@@ -4836,7 +4836,6 @@ object_ptr<RpWidget> MakeGiftsList(GiftsListArgs &&args) {
 		std::vector<GiftDescriptor> list;
 		std::vector<std::unique_ptr<GiftButton>> buttons;
 		rpl::variable<VisibleRange> visibleRange;
-		bool sending = false;
 		int perRow = 1;
 	};
 	const auto buttonMode = (mode == GiftsListMode::Craft)

@@ -656,7 +656,6 @@ void AddResaleGiftsList(
 		rpl::lifetime loading;
 		OnchainBuyMemory onchainMemory;
 		base::flat_set<QString> acceptedOnchainSlugs;
-		int lastMinHeight = 0;
 	};
 	const auto state = container->lifetime().make_state<State>();
 	state->filter = options.filter;
