@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "apiwrap.h"
 #include "base/platform/base_platform_file_utilities.h"
+#include "base/platform/base_platform_info.h"
 #include "base/unixtime.h"
 #include "boxes/abstract_box.h" // Ui::show().
 #include "calls/group/calls_choose_join_as.h"
@@ -1268,8 +1269,22 @@ std::shared_ptr<tgcalls::VideoCaptureInterface> Instance::getVideoCapture(
 			tgcalls::StaticThreads::getThreads(),
 			startDeviceId.toStdString(),
 			isScreenCapture));
+	if constexpr (Platform::IsMac()) {
+		_videoCaptureNative = result;
+		result = std::shared_ptr<tgcalls::VideoCaptureInterface>(
+			std::make_shared<decltype(result)>(result),
+			result.get());
+	}
 	_videoCapture = result;
 	return result;
+}
+
+void Instance::holdVideoCaptureUntilDisabled(
+		not_null<tgcalls::VideoCaptureInterface*> capture) {
+	const auto native = _videoCaptureNative.lock();
+	if (native.get() == capture.get()) {
+		native->withNativeImplementation([native](void *) {});
+	}
 }
 
 void Instance::registerConferenceInvite(

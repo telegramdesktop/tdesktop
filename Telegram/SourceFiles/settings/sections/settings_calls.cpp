@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_authorizations.h"
 #include "apiwrap.h"
+#include "base/platform/base_platform_info.h"
 #include "base/timer.h"
 #include "calls/calls_call.h"
 #include "calls/calls_instance.h"
@@ -880,6 +881,19 @@ Webrtc::VideoTrack *AddCameraSubsection(
 			crl::on_main(content, checkCapturer);
 		}
 	}, lifetime);
+
+	lifetime.add([=] {
+		const auto &capturer = *capturerOwner;
+		if (capturer.use_count() > 1
+			&& track->state() == VideoState::Active) {
+			capturer->setState(tgcalls::VideoState::Inactive);
+			if constexpr (::Platform::IsMac()) {
+				// Keep the capture alive through the macOS disable callback.
+				Core::App().calls().holdVideoCaptureUntilDisabled(
+					capturer.get());
+			}
+		}
+	});
 
 	return track;
 }

@@ -132,6 +132,8 @@ public:
 		std::optional<QString> deviceId = std::nullopt,
 		bool isScreenCapture = false)
 		-> std::shared_ptr<tgcalls::VideoCaptureInterface>;
+	void holdVideoCaptureUntilDisabled(
+		not_null<tgcalls::VideoCaptureInterface*> capture);
 	void requestPermissionsOrFail(Fn<void()> onSuccess, bool video = true);
 
 	void registerConferenceInvite(
@@ -229,6 +231,7 @@ private:
 	crl::time _lastServerConfigUpdateTime = 0;
 	base::weak_ptr<Main::Session> _serverConfigRequestSession;
 	std::weak_ptr<tgcalls::VideoCaptureInterface> _videoCapture;
+	std::weak_ptr<tgcalls::VideoCaptureInterface> _videoCaptureNative;
 
 	std::unique_ptr<Call> _currentCall;
 	rpl::event_stream<Call*> _currentCallChanges;
