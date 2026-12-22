@@ -850,7 +850,7 @@ Webrtc::VideoTrack *AddCameraSubsection(
 			::Calls::VideoBubble::DragMode::None,
 			QRect(padding, top, useWidth, useHeight));
 		bubbleWrap->update();
-	}, bubbleWrap->lifetime());
+	}, lifetime);
 
 	using namespace rpl::mappers;
 	const auto checkCapturer = [=] {
