@@ -226,6 +226,8 @@ UnreadState MainList::unreadState() const {
 		result.messagesMuted = result.messages;
 		result.chatsMuted = result.chats;
 		result.marksMuted = result.marks;
+		result.reactionsMuted = result.reactions;
+		result.pollsMuted = result.polls;
 	}
 #ifdef Q_OS_WIN
 	[[maybe_unused]] volatile auto touch = 0
@@ -240,16 +242,29 @@ UnreadState MainList::unreadState() const {
 
 UnreadState MainList::visibleUnreadState() const {
 	auto result = unreadState();
-	if (!_hiddenBadges.empty()) {
-		for (const auto &entry : _hiddenBadges) {
-			result -= entry->chatListUnreadState();
-		}
-		if (_allAreMuted) {
-			result.messagesMuted = result.messages;
-			result.chatsMuted = result.chats;
-			result.marksMuted = result.marks;
+	const auto cloud = _cloudUnreadState.known && !loaded();
+	if (!cloud && _hiddenBadges.empty()) {
+		return result;
+	}
+	for (const auto &entry : _hiddenBadges) {
+		const auto state = entry->chatListUnreadState();
+		if (!cloud || state.known) {
+			result -= state;
+		} else {
+			result.marks -= state.marks;
+			result.marksMuted -= state.marksMuted;
 		}
 	}
+	const auto normalize = [=](int &total, int &muted) {
+		total = std::max(total, 0);
+		muted = _allAreMuted ? total : std::clamp(muted, 0, total);
+	};
+	normalize(result.messages, result.messagesMuted);
+	normalize(result.chats, result.chatsMuted);
+	normalize(result.marks, result.marksMuted);
+	normalize(result.reactions, result.reactionsMuted);
+	normalize(result.polls, result.pollsMuted);
+	result.mentions = std::max(result.mentions, 0);
 	return result;
 }
 

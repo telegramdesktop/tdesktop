@@ -41,9 +41,12 @@ constexpr auto kShowChatNamesCount = 20;
 	auto &&peers = ranges::views::all(list);
 	const auto wrapName = [](not_null<History*> history) {
 		const auto name = history->peer->name();
+		const auto unread = !history->pendingClear()
+			&& !history->pendingRemoval()
+			&& history->chatListBadgesState().unread;
 		return st::wrap_rtl(TextWithEntities{
 			.text = name,
-			.entities = (history->chatListBadgesState().unread
+			.entities = (unread
 				? EntitiesInText{
 					{
 						EntityType::Semibold,

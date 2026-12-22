@@ -2863,7 +2863,7 @@ Dialogs::BadgesState History::chatListBadgesState() const {
 		if (const auto info = channel->communityInfo()) {
 			auto state = Dialogs::UnreadState();
 			for (const auto &history : info->histories()) {
-				if (!history->pendingRemoval()) {
+				if (!history->pendingRemoval() && !history->pendingClear()) {
 					state += history->chatListUnreadState();
 				}
 			}

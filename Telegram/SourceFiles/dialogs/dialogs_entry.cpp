@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/core_settings.h"
 #include "data/data_changes.h"
 #include "data/data_chat_filters.h"
+#include "data/data_community.h"
 #include "data/data_folder.h"
 #include "data/data_forum.h"
 #include "data/data_forum_topic.h"
@@ -502,6 +503,10 @@ void Entry::refreshListVisibility() {
 			? owner().chatsFilters().chatsList(id)
 			: owner().chatsListFor(this);
 		list->refreshVisibility(links.main);
+	}
+	const auto history = asHistory();
+	if (history && history->isLinkedCommunityMember()) {
+		history->communityListInfo()->oneUnreadStateChanged();
 	}
 }
 
