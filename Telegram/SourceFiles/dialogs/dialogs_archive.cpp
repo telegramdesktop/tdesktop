@@ -72,9 +72,6 @@ void ArchiveChats(
 		&& !session->local().readPref<bool>(kArchiveHintShown);
 	const auto order = session->data().pinnedChatsOrder(nullptr);
 	session->api().toggleHistoriesArchived(histories, true);
-	for (const auto &history : histories) {
-		history->setFolder(folder);
-	}
 
 	const auto icon = u"toast/chats_archived"_q;
 	if (hint) {
@@ -97,9 +94,6 @@ void ArchiveChats(
 		}
 		const auto done = [=] { RestorePins(session, restore, order); };
 		session->api().toggleHistoriesArchived(restore, false, done);
-		for (const auto &history : restore) {
-			history->clearFolder();
-		}
 	};
 	auto action = Window::UndoAction{
 		.text = (histories.size() == 1)

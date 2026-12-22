@@ -593,14 +593,10 @@ void ApiWrap::toggleHistoriesArchived(
 	peers.reserve(histories.size());
 	auto pinned = false;
 	auto &pending = _historyArchivedRequests;
+	auto after = mtpRequestId(0);
 	for (const auto &history : histories) {
 		if (const auto old = pending.take(history)) {
-			const auto shared = ranges::any_of(
-				pending,
-				[&](const auto &pair) { return pair.second == *old; });
-			if (!shared) {
-				request(*old).cancel();
-			}
+			accumulate_max(after, *old);
 		}
 		pinned |= history->isPinnedDialog(0);
 		peers.push_back(
@@ -608,6 +604,13 @@ void ApiWrap::toggleHistoriesArchived(
 				history->peer->input(),
 				MTP_int(archived ? archiveId : 0)));
 	}
+	const auto move = [=](not_null<History*> history, bool toArchive) {
+		if (toArchive) {
+			history->setFolder(_session->data().folder(archiveId));
+		} else {
+			history->clearFolder();
+		}
+	};
 	const auto finish = [=](mtpRequestId id, bool success) {
 		auto applied = false;
 		for (const auto &history : histories) {
@@ -616,23 +619,18 @@ void ApiWrap::toggleHistoriesArchived(
 				continue;
 			}
 			_historyArchivedRequests.erase(i);
-			if (!success) {
-				if (bool(history->folder()) == archived) {
-					_session->data().histories().requestDialogEntry(history);
-				}
-				continue;
-			}
 			applied = true;
-			if (archived) {
-				history->setFolder(_session->data().folder(archiveId));
-			} else {
-				history->clearFolder();
+			if (!success && bool(history->folder()) == archived) {
+				move(history, !archived);
+				_session->data().histories().requestDialogEntry(history);
 			}
 		}
-		if (applied && pinned) {
-			_session->data().notifyPinnedDialogsOrderUpdated();
+		if (applied && !success && pinned) {
+			reloadPinnedDialogs(archived
+				? nullptr
+				: _session->data().folder(archiveId).get());
 		}
-		if (applied && callback) {
+		if (applied && success && callback) {
 			callback();
 		}
 	};
@@ -640,13 +638,26 @@ void ApiWrap::toggleHistoriesArchived(
 	const auto id = request(MTPfolders_EditPeerFolders(edit)).done([=](
 			const MTPUpdates &result,
 			mtpRequestId id) {
+		auto reversed = std::vector<not_null<History*>>();
+		for (const auto &history : histories) {
+			if (bool(history->folder()) != archived) {
+				reversed.push_back(history);
+			}
+		}
 		applyUpdates(result);
+		for (const auto &history : reversed) {
+			move(history, !archived);
+		}
 		finish(id, true);
 	}).fail([=](const MTP::Error &error, mtpRequestId id) {
 		finish(id, false);
-	}).send();
+	}).afterRequest(after).send();
 	for (const auto &history : histories) {
 		pending.emplace(history, id);
+		move(history, archived);
+	}
+	if (pinned) {
+		_session->data().notifyPinnedDialogsOrderUpdated();
 	}
 }
 
