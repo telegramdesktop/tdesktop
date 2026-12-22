@@ -7,12 +7,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "core/cli/cli_activation.h"
 #include "mtproto/mtproto_proxy_data.h"
 
-#include <QtWidgets/QApplication>
+#include <QtCore/QAbstractNativeEventFilter>
 #include <QtNetwork/QLocalServer>
 #include <QtNetwork/QLocalSocket>
-#include <QtCore/QAbstractNativeEventFilter>
+#include <QtWidgets/QApplication>
 
 class QLockFile;
 
@@ -45,7 +46,7 @@ public:
 	Sandbox(const Sandbox &other) = delete;
 	Sandbox &operator=(const Sandbox &other) = delete;
 
-	int start();
+	int start(Cli::Activation activation);
 
 	void refreshGlobalProxy();
 
@@ -137,6 +138,7 @@ private:
 	std::vector<PostponedCall> _postponedCalls;
 	bool _postponedCallsDeferred = false;
 
+	Cli::Activation _activation;
 	std::unique_ptr<Application> _application;
 
 	QString _localServerName, _localSocketReadData;

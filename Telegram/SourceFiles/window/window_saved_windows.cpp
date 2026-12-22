@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "base/call_delayed.h"
 #include "core/application.h"
+#include "core/launcher.h"
 #include "data/data_channel.h"
 #include "data/data_community.h"
 #include "data/data_forum.h"
@@ -823,8 +824,9 @@ void SavedWindows::startRestore() {
 		_restoreFinished = true;
 		return;
 	}
-	_deferUntilActivated = cStartInTray()
-		|| (cLaunchMode() == LaunchModeAutoStart && cStartMinimized());
+	const auto &options = Core::Launcher::Instance().launchRequest().options;
+	_deferUntilActivated = options.startInTray
+		|| (options.autoStart && cStartMinimized());
 	rpl::combine(
 		_app->domain().activeValue(),
 		_app->passcodeLockValue()

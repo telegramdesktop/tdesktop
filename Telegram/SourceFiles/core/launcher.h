@@ -17,6 +17,10 @@ extern const char kOptionFractionalScalingEnabled[];
 extern const char kOptionHighDpiDownscale[];
 extern const char kOptionFreeType[];
 
+namespace Cli {
+struct Activation;
+} // namespace Cli
+
 class Launcher {
 public:
 	Launcher(int argc, char *argv[]);
@@ -32,6 +36,7 @@ public:
 	int exec();
 
 	[[nodiscard]] const Cli::Launch &launchRequest() const;
+	[[nodiscard]] QString dataFile() const;
 	[[nodiscard]] const QStringList &arguments() const;
 	QString initialWorkingDir() const;
 	bool customWorkingDir() const;
@@ -74,7 +79,7 @@ private:
 
 	virtual bool launchUpdater(UpdaterLaunch action) = 0;
 
-	int executeApplication();
+	int executeApplication(Cli::Activation activation);
 
 	struct InstanceSetter {
 		InstanceSetter(not_null<Launcher*> instance) {
@@ -95,7 +100,6 @@ private:
 	const not_null<BaseIntegration*> _baseIntegration;
 
 	QString _initialWorkingDir;
-	QString _customWorkingDir;
 
 };
 

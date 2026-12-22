@@ -11,7 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Platform {
 
-inline bool CheckAppTranslocation() {
+inline bool CheckAppTranslocation(const Core::Cli::Activation &) {
 	return true;
 }
 

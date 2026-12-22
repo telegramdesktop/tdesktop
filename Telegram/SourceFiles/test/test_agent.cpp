@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/options.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "core/launcher.h"
 #include "core/version.h"
 #include "settings.h"
 #include "storage/localstorage.h"
@@ -387,7 +388,7 @@ void ApplyAppNapHold() {
 } // namespace
 
 bool Active() {
-	return cTestAgent();
+	return Core::Launcher::Instance().launchRequest().options.testAgent;
 }
 
 void PrepareWindow(not_null<QWidget*> window) {

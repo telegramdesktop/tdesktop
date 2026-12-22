@@ -171,8 +171,9 @@ struct Application::Private {
 	std::unique_ptr<ProxyRotationManager> proxyRotation;
 };
 
-Application::Application()
+Application::Application(Cli::Activation &activation)
 : QObject()
+, _activation(activation)
 , _private(std::make_unique<Private>())
 , _platformIntegration(Platform::Integration::Create())
 , _batterySaving(std::make_unique<base::BatterySaving>())
@@ -184,7 +185,7 @@ Application::Application()
 , _fallbackProductionConfig(
 	std::make_unique<MTP::Config>(MTP::Environment::Production))
 , _downloadManager(std::make_unique<Data::DownloadManager>())
-, _domain(std::make_unique<Main::Domain>(cDataFile()))
+, _domain(std::make_unique<Main::Domain>(Launcher::Instance().dataFile()))
 , _exportManager(std::make_unique<Export::Manager>())
 , _calls(std::make_unique<Calls::Instance>())
 , _iv(std::make_unique<Iv::Instance>(
@@ -334,7 +335,8 @@ void Application::run() {
 		return;
 	}
 
-	ValidateScale();
+	const auto &options = Launcher::Instance().launchRequest().options;
+	ValidateScale(Test::Active() ? std::nullopt : options.scale);
 
 	refreshGlobalProxy(); // Depends on app settings being read.
 
@@ -347,7 +349,7 @@ void Application::run() {
 		cSetAutoStart(false);
 	}
 
-	if (cLaunchMode() == LaunchModeAutoStart && Platform::AutostartSkip()) {
+	if (options.autoStart && Platform::AutostartSkip()) {
 		Platform::AutostartToggle(false);
 		Quit();
 		return;
@@ -468,7 +470,8 @@ void Application::run() {
 	DEBUG_LOG(("Application Info: showing."));
 	_lastActivePrimaryWindow->finishFirstShow();
 
-	if (!_lastActivePrimaryWindow->locked() && cStartToSettings()) {
+	if (base::take(_activation.settings)
+		&& !_lastActivePrimaryWindow->locked()) {
 		_lastActivePrimaryWindow->showSettings();
 	}
 
@@ -812,7 +815,7 @@ bool Application::eventFilter(QObject *object, QEvent *e) {
 							return url.toString();
 						}),
 						StartUrlRequiresActivate);
-					cRefStartUrls() << base::take(_urlsToOpen);
+					_activation.urls << base::take(_urlsToOpen);
 					const auto activated = checkStartUrlsActivating();
 					if (!activateRequired) {
 						return;
@@ -1280,7 +1283,7 @@ void Application::checkStartUrls() {
 		return;
 	}
 	if (!Core::App().passcodeLocked()) {
-		const auto urls = base::take(cRefStartUrls());
+		const auto urls = base::take(_activation.urls);
 		auto left = ranges::views::all(
 			urls
 		) | ranges::views::filter([&](const QUrl &url) {
@@ -1316,15 +1319,15 @@ void Application::checkStartUrls() {
 		if (left.size() < urls.size()) {
 			guardEnter();
 		}
-		left.append(base::take(cRefStartUrls()));
-		cRefStartUrls() = std::move(left);
+		left.append(base::take(_activation.urls));
+		_activation.urls = std::move(left);
 	}
-	if (!cRefStartUrls().isEmpty()
+	if (!_activation.urls.isEmpty()
 		&& _lastActivePrimaryWindow
 		&& !_lastActivePrimaryWindow->locked()) {
 		auto paths = QStringList();
-		cRefStartUrls() = ranges::views::all(
-			cRefStartUrls()
+		_activation.urls = ranges::views::all(
+			_activation.urls
 		) | ranges::views::filter([&](const QUrl &url) {
 			if (url.isLocalFile()) {
 				paths.append(url.toLocalFile());

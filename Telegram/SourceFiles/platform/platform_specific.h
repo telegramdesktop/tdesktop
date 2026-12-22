@@ -11,6 +11,10 @@ namespace Core {
 enum class QuitReason;
 } // namespace Core
 
+namespace Core::Cli {
+struct Activation;
+} // namespace Core::Cli
+
 namespace Data {
 class LocationPoint;
 } // namespace Data
@@ -23,7 +27,8 @@ void finish();
 // Returns false when startup must stop right away: the process was
 // started by macOS from a read-only translocated copy of the bundle and
 // either relaunched itself from the original location or told the user.
-[[nodiscard]] bool CheckAppTranslocation();
+[[nodiscard]] bool CheckAppTranslocation(
+	const Core::Cli::Activation &activation);
 
 enum class PermissionStatus {
 	Granted,

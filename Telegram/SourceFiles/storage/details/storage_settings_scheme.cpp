@@ -728,10 +728,7 @@ bool ReadSetting(
 		stream >> v;
 		if (!CheckStreamStatus(stream)) return false;
 
-		// If cConfigScale() has value then it was set via command line.
-		if (cConfigScale() == style::kScaleAuto) {
-			SetScaleChecked(v);
-		}
+		SetScaleChecked(v);
 	} break;
 
 	case dbiLangOld: { // deprecated

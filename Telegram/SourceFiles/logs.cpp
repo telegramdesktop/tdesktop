@@ -172,7 +172,8 @@ private:
 
 				auto target = QFile(targetName);
 				if (target.exists() && !target.remove()) {
-					LOG(("Could not delete '%1' file to start new logging: %2").arg(targetName, target.errorString()));
+					LOG(("Could not replace log.txt: %1").arg(
+						target.errorString()));
 					return false;
 				}
 
@@ -186,15 +187,18 @@ private:
 				auto source = QFile(startName);
 				if (!source.rename(targetName)) {
 					if (reopenStart(startName)) {
-						LOG(("Could not rename '%1' to '%2' to start new logging: %3").arg(startName, targetName, source.errorString()));
+						LOG(("Could not move startup log: %1").arg(
+							source.errorString()));
 					}
 					return false;
 				}
 				if (!reopenStart(targetName)) {
-					LOG(("Could not open '%1' file to start new logging: %2").arg(targetName, files[type]->errorString()));
+					LOG(("Could not open log.txt: %1").arg(
+						files[type]->errorString()));
 					return false;
 				}
-				LOG(("Moved logging from '%1' to '%2'!").arg(startName, files[type]->fileName()));
+				LOG(("Moved logging from '%1' to 'log.txt'.").arg(
+					QFileInfo(startName).fileName()));
 
 				LogsStartIndexChosen = -1;
 
@@ -436,16 +440,18 @@ void start() {
 		).arg(canary
 		).arg(Logs::b(DebugEnabled())));
 	LOG(("Executable dir: %1, name: %2").arg(cExeDir(), cExeName()));
-	LOG(("Initial working dir: %1").arg(launcher.initialWorkingDir()));
-	LOG(("Working dir: %1").arg(cWorkingDir()));
-	LOG(("Command line: %1").arg(launcher.arguments().join(' ')));
+	if (!launcher.customWorkingDir()) {
+		LOG(("Initial working dir: %1").arg(launcher.initialWorkingDir()));
+		LOG(("Working dir: %1").arg(cWorkingDir()));
+	}
+	LOG(("Command line: %1").arg(
+		Core::Cli::LogSummary(launcher.launchRequest())));
 	if (!crashCatchingWarning.isEmpty()) {
 		LOG((crashCatchingWarning));
 	}
 
 	if (!LogsData) {
-		LOG(("FATAL: Could not open '%1' for writing log!"
-			).arg(_logsFilePath(LogDataMain, u"_startXX"_q)));
+		LOG(("FATAL: Could not open the startup log for writing."));
 		return;
 	}
 
@@ -490,7 +496,7 @@ bool instanceChecked() {
 
 		delete LogsData;
 		LogsData = 0;
-		LOG(("FATAL: Could not move logging to '%1'!").arg(_logsFilePath(LogDataMain)));
+		LOG(("FATAL: Could not move logging to log.txt."));
 		return false;
 	}
 

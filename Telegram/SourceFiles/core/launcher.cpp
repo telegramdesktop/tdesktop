@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/platform/base_platform_info.h"
 #include "base/concurrent_timer.h"
 #include "base/options.h"
+#include "core/cli/cli_activation.h"
 #include "core/cli/cli_output.h"
 #include "core/crash_reports.h"
 #include "core/sandbox.h"
@@ -118,7 +119,7 @@ void WriteDebugModeSetting() {
 	}
 }
 
-void ComputeDebugMode() {
+void ComputeDebugMode(bool debug) {
 	Logs::SetDebugEnabled(cAlphaVersion() != 0);
 	const auto debugModeSettingPath = DebugModeSettingPath();
 	auto file = QFile(debugModeSettingPath);
@@ -129,7 +130,7 @@ void ComputeDebugMode() {
 		Logs::SetDebugEnabled(true);
 #endif
 	}
-	if (cDebugMode()) {
+	if (debug) {
 		Logs::SetDebugEnabled(true);
 	}
 	if (Logs::DebugEnabled()) {
@@ -398,16 +399,27 @@ int Launcher::exec() {
 		return Cli::PrintError({ Cli::Error::UnknownOption, 1 });
 	}
 	_launch = std::move(*launch);
+	auto resolved = Cli::ResolveActivation(
+		_launch.action,
+		_initialWorkingDir);
+	if (const auto error = std::get_if<Cli::ParseError>(&resolved)) {
+		return Cli::PrintError(*error);
+	}
+	auto &activation = std::get<Cli::Activation>(resolved);
 	init();
 
-	if (cLaunchMode() == LaunchModeFixPrevious) {
+	if (std::holds_alternative<Cli::FixPrevious>(_launch.action)) {
 		return psFixPrevious();
 	}
 
 	// Before Logs::start(), which is where the working directory gets
 	// chosen: a translocated bundle never sees its TelegramForcePortable.
-	if (!Platform::CheckAppTranslocation()) {
+	if (!Platform::CheckAppTranslocation(activation)) {
 		return 0;
+	} else if (std::holds_alternative<Cli::Quit>(_launch.action)
+		&& customWorkingDir()
+		&& !QDir().mkpath(_launch.options.workingDirectory)) {
+		return Cli::PrintFailure(u"Could not create working directory."_q);
 	}
 
 	// Must be started before Platform is started.
@@ -439,7 +451,7 @@ int Launcher::exec() {
 	// Must be started before Sandbox is created.
 	Platform::start();
 	ThirdParty::start();
-	auto result = executeApplication();
+	const auto result = executeApplication(std::move(activation));
 
 	DEBUG_LOG(("Telegram finished, result: %1").arg(result));
 
@@ -475,21 +487,19 @@ QStringList Launcher::restartArguments(
 }
 
 bool Launcher::validateCustomWorkingDir() {
-	if (customWorkingDir()) {
-		if (_customWorkingDir == cWorkingDir()) {
-			_customWorkingDir = QString();
-			return false;
-		}
-		cForceWorkingDir(_customWorkingDir);
-		return true;
+	auto &directory = _launch.options.workingDirectory;
+	if (directory.isEmpty() || directory == cWorkingDir()) {
+		directory.clear();
+		return false;
 	}
-	return false;
+	cForceWorkingDir(directory);
+	return true;
 }
 
 void Launcher::workingFolderReady() {
 	srand((unsigned int)time(nullptr));
 
-	ComputeDebugMode();
+	ComputeDebugMode(_launch.options.debug);
 	ComputeExternalUpdater();
 	ComputeInstallBetaVersions();
 	ComputeInstallationTag();
@@ -524,6 +534,11 @@ const Cli::Launch &Launcher::launchRequest() const {
 	return _launch;
 }
 
+QString Launcher::dataFile() const {
+	const auto &key = _launch.options.dataKey;
+	return key.isEmpty() ? u"data"_q : key;
+}
+
 const QStringList &Launcher::arguments() const {
 	return _arguments;
 }
@@ -533,7 +548,7 @@ QString Launcher::initialWorkingDir() const {
 }
 
 bool Launcher::customWorkingDir() const {
-	return !_customWorkingDir.isEmpty();
+	return !_launch.options.workingDirectory.isEmpty();
 }
 
 void Launcher::prepareSettings() {
@@ -543,35 +558,9 @@ void Launcher::prepareSettings() {
 		LOG(("WARNING: Could not compute executable path, some features will be disabled."));
 	}
 
-	const auto &options = _launch.options;
-	const auto &action = _launch.action;
-	gTestAgent = options.testAgent;
-	gDebugMode = options.debug;
-	gKeyFile = options.dataKey;
-	gLaunchMode = options.autoStart ? LaunchModeAutoStart
-		: std::holds_alternative<Cli::FixPrevious>(action)
-		? LaunchModeFixPrevious
-		: std::holds_alternative<Cli::Cleanup>(action)
-		? LaunchModeCleanup
-		: LaunchModeNormal;
-	gNoStartUpdate = options.noUpdate;
-	gStartToSettings = std::holds_alternative<Cli::ShowSettings>(action);
-	gStartInTray = options.startInTray;
-	gQuit = std::holds_alternative<Cli::Quit>(action);
-	_customWorkingDir = options.workingDirectory;
-	if (!_customWorkingDir.isEmpty()) {
-		_customWorkingDir = QDir(_customWorkingDir).absolutePath() + '/';
-	}
-	if (const auto open = std::get_if<Cli::Open>(&action)) {
-		for (const auto &target : open->targets) {
-			const auto url = QUrl::fromUserInput(target, _initialWorkingDir);
-			if (url.isValid()) {
-				gStartUrls.push_back(url);
-			}
-		}
-	}
-	if (options.scale) {
-		gConfigScale = *options.scale;
+	auto &directory = _launch.options.workingDirectory;
+	if (!directory.isEmpty()) {
+		directory = QDir(directory).absolutePath() + '/';
 	}
 }
 
@@ -647,12 +636,12 @@ QByteArray Launcher::instanceHash() const {
 	return Result;
 }
 
-int Launcher::executeApplication() {
+int Launcher::executeApplication(Cli::Activation activation) {
 	FilteredCommandLineArguments arguments(_argc, _argv);
 	Sandbox sandbox(arguments.count(), arguments.values());
 	Ui::MainQueueProcessor processor;
 	base::ConcurrentTimerEnvironment environment;
-	return sandbox.start();
+	return sandbox.start(std::move(activation));
 }
 
 } // namespace Core

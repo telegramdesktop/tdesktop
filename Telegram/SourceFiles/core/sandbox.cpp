@@ -124,7 +124,8 @@ Sandbox::Sandbox(int &argc, char **argv)
 #endif // Q_OS_MACOS
 }
 
-int Sandbox::start() {
+int Sandbox::start(Cli::Activation activation) {
+	_activation = std::move(activation);
 	{
 		const auto d = QFile::encodeName(QDir(cWorkingDir()).absolutePath());
 		char h[33] = { 0 };
@@ -132,7 +133,8 @@ int Sandbox::start() {
 		_localServerName = Platform::SingleInstanceLocalServerName(h);
 	}
 
-	if (cLaunchMode() == LaunchModeCleanup) {
+	const auto &launch = Launcher::Instance().launchRequest();
+	if (std::holds_alternative<Cli::Cleanup>(launch.action)) {
 		const auto result = stopRunningInstance();
 		psCleanup();
 		closeApplication();
@@ -299,12 +301,14 @@ void Sandbox::launchApplication() {
 			using DeadlockDetector::PingThread;
 			// The test agent always wants a stuck main thread to crash with a
 			// report instead of hanging silently, so force it on for -testagent.
-			_deadlockDetector = (OptionDeadlockDetector.value() || cTestAgent())
+			const auto &launch = Launcher::Instance().launchRequest();
+			_deadlockDetector = (OptionDeadlockDetector.value()
+				|| launch.options.testAgent)
 				? std::make_unique<PingThread>(this)
 				: nullptr;
 		}, _lifetime);
 
-		_application = std::make_unique<Application>();
+		_application = std::make_unique<Application>(_activation);
 
 		// Ideally this should go to constructor.
 		// But we want to catch all native events and Application installs
@@ -397,14 +401,15 @@ void Sandbox::socketConnected() {
 	if (qEnvironmentVariableIsSet("XDG_ACTIVATION_TOKEN")) {
 		commands += u"XDG_ACTIVATION_TOKEN:"_q + qgetenv("XDG_ACTIVATION_TOKEN").toBase64() + ';';
 	}
-	for (const auto &url : cRefStartUrls()) {
+	for (const auto &url : _activation.urls) {
 		commands += u"OPEN:"_q
 			+ EscapeTo7bit(url.toString(QUrl::FullyEncoded))
 			+ ';';
 	}
-	if (cQuit()) {
+	const auto &launch = Launcher::Instance().launchRequest();
+	if (std::holds_alternative<Cli::Quit>(launch.action)) {
 		commands += u"CMD:quit;"_q;
-	} else if (cRefStartUrls().isEmpty()) {
+	} else if (_activation.urls.isEmpty()) {
 		commands += u"CMD:show;"_q;
 	}
 
@@ -454,6 +459,11 @@ void Sandbox::socketError(QLocalSocket::LocalSocketError e) {
 		return Quit();
 	}
 
+	const auto &launch = Launcher::Instance().launchRequest();
+	if (std::holds_alternative<Cli::Quit>(launch.action)) {
+		return Quit();
+	}
+
 	if (e == QLocalSocket::ServerNotFoundError) {
 		LOG(("This is the only instance of Telegram, starting server and app..."));
 	} else {
@@ -472,14 +482,10 @@ void Sandbox::socketError(QLocalSocket::LocalSocketError e) {
 #endif // !Q_OS_WINRT
 
 	if (!Core::UpdaterDisabled()
-		&& !cNoStartUpdate()
+		&& !launch.options.noUpdate
 		&& Core::checkReadyUpdate()) {
 		cSetRestartingUpdate(true);
 		DEBUG_LOG(("Sandbox Info: installing update instead of starting app..."));
-		return Quit();
-	}
-
-	if (cQuit()) {
 		return Quit();
 	}
 
@@ -669,7 +675,7 @@ void Sandbox::readClients() {
 			replies.push_back({ socket, activationRequired });
 		}
 	}
-	cRefStartUrls() << base::take(startUrls);
+	_activation.urls << base::take(startUrls);
 	const auto activated = _application
 		? _application->checkStartUrlsActivating()
 		: QPointer<QWidget>();
@@ -841,7 +847,7 @@ void Sandbox::processPostponedCalls(int level) {
 void Sandbox::drainPostponedCalls() {
 	Expects(QThread::currentThreadId() == _mainThreadId);
 
-	if (!cTestAgent()) {
+	if (!Launcher::Instance().launchRequest().options.testAgent) {
 		return;
 	}
 	const auto wasDeferred = std::exchange(_postponedCallsDeferred, true);
@@ -858,7 +864,7 @@ void Sandbox::drainPostponedCalls() {
 void Sandbox::setPostponedCallsDeferred(bool deferred) {
 	Expects(QThread::currentThreadId() == _mainThreadId);
 
-	if (!cTestAgent()) {
+	if (!Launcher::Instance().launchRequest().options.testAgent) {
 		return;
 	}
 	_postponedCallsDeferred = deferred;

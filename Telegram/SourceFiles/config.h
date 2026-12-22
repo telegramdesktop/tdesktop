@@ -84,13 +84,6 @@ constexpr auto ApiHash = "344583e45741c457fe1862106095a5eb";
 static const char *AlphaPrivateKey = "";
 #endif
 
-extern QString gKeyFile;
-inline const QString &cDataFile() {
-	if (!gKeyFile.isEmpty()) return gKeyFile;
-	static const QString res(u"data"_q);
-	return res;
-}
-
 inline const QRegularExpression &cRussianLetters() {
 	static QRegularExpression regexp(QString::fromUtf8("[а-яА-ЯёЁ]"));
 	return regexp;

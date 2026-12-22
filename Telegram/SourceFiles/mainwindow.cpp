@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/options.h"
 #include "boxes/connection_box.h"
 #include "core/application.h"
+#include "core/launcher.h"
 #include "core/sandbox.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
@@ -119,8 +120,9 @@ void MainWindow::applyInitialWorkMode() {
 			DEBUG_LOG(("Window Pos: First show, setting maximized."));
 			setWindowState(Qt::WindowMaximized);
 		}
-		if (cStartInTray()
-			|| (cLaunchMode() == LaunchModeAutoStart
+		const auto &launch = Core::Launcher::Instance().launchRequest();
+		if (launch.options.startInTray
+			|| (launch.options.autoStart
 				&& cStartMinimized()
 				&& !Core::App().passcodeLocked())) {
 			DEBUG_LOG(("Window Pos: First show, setting minimized after."));
