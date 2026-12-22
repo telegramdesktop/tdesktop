@@ -996,6 +996,8 @@ PRIVATE
     data/data_stories.h
     data/data_stories_ids.cpp
     data/data_stories_ids.h
+    data/data_stories_profile.cpp
+    data/data_stories_profile.h
     data/data_story.cpp
     data/data_story.h
     data/data_story_drafts.cpp

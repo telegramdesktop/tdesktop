@@ -723,6 +723,9 @@ void Stories::savedStateChanged(not_null<Story*> story) {
 		}
 	} else if (const auto i = _saved.find(peer); i != end(_saved)) {
 		auto &saved = i->second;
+		if (RemoveUnsorted(saved.pinOrder, id)) {
+			refreshProfilePins(peer);
+		}
 		if (RemoveSorted(saved.ids.list, id)) {
 			if (saved.total > 0) {
 				--saved.total;
@@ -926,7 +929,11 @@ void Stories::applyDeleted(not_null<PeerData*> peer, StoryId id) {
 	}
 
 	_deleted.emplace(fullId);
+	_profileChanges.remove(fullId);
 	const auto peerId = peer->id;
+	if (const auto i = _saved.find(peerId); i != end(_saved)) {
+		RemoveUnsorted(i->second.pinOrder, id);
+	}
 	const auto i = _stories.find(peerId);
 	if (i != end(_stories)) {
 		const auto j = i->second.find(id);
@@ -1790,7 +1797,7 @@ Stories::Set *Stories::albumIdsSet(PeerId peerId, int albumId, bool lazy) {
 			? &i->second
 			: lazy
 			? nullptr
-			: &_saved.emplace(peerId, Set()).first->second;
+			: &_saved[peerId];
 	}
 	auto i = _albums.find(peerId);
 	if (i == end(_albums)) {
@@ -1882,6 +1889,17 @@ void Stories::albumIdsLoadMore(PeerId peerId, int albumId, bool reload) {
 				if (set->total > 0) {
 					--set->total;
 				}
+			}
+		}
+		if (albumId == kStoriesAlbumIdSaved) {
+			for (const auto &[id, state] : _profileChanges) {
+				if (id.peer != peerId) {
+					continue;
+				}
+				if (!state.current()) {
+					RemoveSorted(set->ids.list, id.story);
+				}
+				set->total += state.countDelta();
 			}
 		}
 		const auto count = int(set->ids.list.size());
@@ -2149,33 +2167,6 @@ void Stories::notifyAlbumUpdate(StoryAlbumUpdate &&update) {
 	}
 }
 
-void Stories::setPinnedToTop(
-		PeerId peerId,
-		std::vector<StoryId> &&pinnedToTop) {
-	const auto i = _saved.find(peerId);
-	if (i == end(_saved) && pinnedToTop.empty()) {
-		return;
-	}
-	auto &saved = (i == end(_saved)) ? _saved[peerId] : i->second;
-	if (saved.ids.pinnedToTop != pinnedToTop) {
-		for (const auto id : saved.ids.pinnedToTop) {
-			if (!ranges::contains(pinnedToTop, id)) {
-				if (const auto maybeStory = lookup({ peerId, id })) {
-					(*maybeStory)->setPinnedToTop(false);
-				}
-			}
-		}
-		for (const auto id : pinnedToTop) {
-			if (!ranges::contains(saved.ids.pinnedToTop, id)) {
-				if (const auto maybeStory = lookup({ peerId, id })) {
-					(*maybeStory)->setPinnedToTop(true);
-				}
-			}
-		}
-		saved.ids.pinnedToTop = std::move(pinnedToTop);
-	}
-}
-
 void Stories::deleteList(const std::vector<FullStoryId> &ids) {
 	if (ids.empty()) {
 		return;
@@ -2199,103 +2190,6 @@ void Stories::deleteList(const std::vector<FullStoryId> &ids) {
 	}).send();
 }
 
-Fn<void(bool)> Stories::stageInProfileList(
-		std::vector<FullStoryId> ids,
-		bool inProfile) {
-	Expects(!ids.empty());
-
-	const auto peer = _owner->peer(ids.front().peer);
-	const auto sequence = ++_profileSequence;
-	for (const auto &id : ids) {
-		Expects(id.peer == peer->id);
-
-		auto &state = _profileChanges[id];
-		if (state.edits.empty()) {
-			state.confirmed = !inProfile;
-		}
-		state.edits.emplace(sequence, inProfile);
-	}
-	applyInProfileList(ids, inProfile);
-
-	return [=, ids = std::move(ids)](bool commit) {
-		const auto finish = [=](const QVector<MTPint> &accepted) {
-			auto restore = std::vector<FullStoryId>();
-			for (const auto &id : ids) {
-				const auto i = _profileChanges.find(id);
-				if (i == end(_profileChanges)) {
-					continue;
-				}
-				auto &state = i->second;
-				auto &edits = state.edits;
-				const auto j = edits.find(sequence);
-				if (j == end(edits)) {
-					continue;
-				}
-				const auto latest = (j + 1 == end(edits));
-				if (ranges::contains(accepted, id.story, &MTPint::v)) {
-					state.confirmed = inProfile;
-					edits.erase(begin(edits), j + 1);
-				} else {
-					edits.erase(j);
-				}
-				const auto value = edits.empty()
-					? state.confirmed
-					: edits.back().second;
-				if (latest && value != inProfile) {
-					restore.push_back(id);
-				}
-				if (edits.empty()) {
-					_profileChanges.erase(i);
-				}
-			}
-			applyInProfileList(restore, !inProfile);
-		};
-		if (!commit) {
-			finish({});
-			return;
-		}
-		auto list = QVector<MTPint>();
-		for (const auto &id : ids) {
-			const auto i = _profileChanges.find(id);
-			if (i == end(_profileChanges)
-				|| !i->second.edits.contains(sequence)) {
-				continue;
-			}
-			auto &state = i->second;
-			if (state.sent > sequence && state.edits.contains(state.sent)) {
-				state.edits.remove(sequence);
-				continue;
-			}
-			state.sent = sequence;
-			list.push_back(MTP_int(id.story));
-		}
-		if (list.empty()) {
-			return;
-		}
-		const auto resolve = [=](
-				mtpRequestId id,
-				const QVector<MTPint> &accepted) {
-			const auto i = _profileRequests.find(peer->id);
-			if (i != end(_profileRequests) && i->second == id) {
-				_profileRequests.erase(i);
-			}
-			finish(accepted);
-		};
-		auto request = MTPstories_TogglePinned(
-			peer->input(),
-			MTP_vector(std::move(list)),
-			MTP_bool(inProfile));
-		auto &last = _profileRequests[peer->id];
-		last = session().api().request(
-			std::move(request)
-		).done([=](const MTPVector<MTPint> &result, mtpRequestId id) {
-			resolve(id, result.v);
-		}).fail([=](const MTP::Error &, mtpRequestId id) {
-			resolve(id, {});
-		}).afterRequest(last).send();
-	};
-}
-
 void Stories::applyInProfileList(
 		const std::vector<FullStoryId> &ids,
 		bool inProfile) {
@@ -2304,42 +2198,22 @@ void Stories::applyInProfileList(
 	}
 	const auto peerId = ids.front().peer;
 	auto &saved = _saved[peerId];
-	const auto loaded = saved.loaded;
-	const auto lastId = !saved.ids.list.empty()
-		? saved.ids.list.back()
-		: saved.lastId
-		? saved.lastId
-		: std::numeric_limits<StoryId>::max();
-	auto dirty = false;
 	for (const auto &id : ids) {
 		if (const auto maybeStory = lookup(id)) {
-			const auto story = *maybeStory;
-			story->setInProfile(inProfile);
+			(*maybeStory)->setInProfile(inProfile);
 			if (inProfile) {
-				const auto add = loaded || (id.story >= lastId);
-				if (!add) {
-					dirty = true;
-				} else if (InsertSorted(saved.ids.list, id.story)) {
-					if (saved.total >= 0) {
-						++saved.total;
-					}
+				if (InsertSorted(saved.ids.list, id.story)
+					&& saved.total >= 0) {
+					++saved.total;
 				}
-			} else if (RemoveSorted(saved.ids.list, id.story)) {
-				if (saved.total > 0) {
-					--saved.total;
-				}
-			} else if (!loaded) {
-				dirty = true;
+			} else if (RemoveSorted(saved.ids.list, id.story)
+				&& saved.total > 0) {
+				--saved.total;
 			}
-		} else if (!loaded) {
-			dirty = true;
 		}
 	}
-	if (dirty) {
-		albumIdsLoadMore(peerId, kStoriesAlbumIdSaved);
-	} else {
-		_albumIdsChanged.fire({ peerId, kStoriesAlbumIdSaved });
-	}
+	refreshProfilePins(peerId);
+	_albumIdsChanged.fire({ peerId, kStoriesAlbumIdSaved });
 }
 
 bool Stories::canTogglePinnedList(

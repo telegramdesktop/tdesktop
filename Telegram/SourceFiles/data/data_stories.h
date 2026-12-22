@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/expected.h"
 #include "base/timer.h"
 #include "base/weak_ptr.h"
+#include "data/data_stories_profile.h"
 #include "data/data_story.h"
 
 namespace Data {
@@ -293,6 +294,7 @@ public:
 		not_null<PeerData*> peer,
 		Fn<void()> done = nullptr);
 
+	[[nodiscard]] bool profileValue(FullStoryId id, bool serverValue) const;
 	void savedStateChanged(not_null<Story*> story);
 	[[nodiscard]] std::shared_ptr<HistoryItem> lookupItem(
 		not_null<Story*> story);
@@ -318,10 +320,9 @@ private:
 		uint64 hash = 0;
 		mtpRequestId requestId = 0;
 	};
-	struct ProfileState {
-		base::flat_map<uint64, bool> edits;
-		uint64 sent = 0;
-		bool confirmed = false;
+	struct ProfileSet : Set {
+		std::vector<StoryId> pinOrder;
+		mtpRequestId toggleRequestId = 0;
 	};
 	struct RecentState {
 		StoryId maxId = 0;
@@ -397,6 +398,12 @@ private:
 	void applyInProfileList(
 		const std::vector<FullStoryId> &ids,
 		bool inProfile);
+	void finishProfileChange(
+		const std::vector<FullStoryId> &ids,
+		uint64 sequence,
+		bool inProfile,
+		const QVector<MTPint> &accepted);
+	void refreshProfilePins(PeerId peerId);
 	void setPinnedToTop(
 		PeerId peerId,
 		std::vector<StoryId> &&pinnedToTop);
@@ -456,9 +463,8 @@ private:
 	rpl::event_stream<> _viewedSelfTillChanged;
 
 	std::unordered_map<PeerId, Set> _archive;
-	std::unordered_map<PeerId, Set> _saved;
-	base::flat_map<FullStoryId, ProfileState> _profileChanges;
-	base::flat_map<PeerId, mtpRequestId> _profileRequests;
+	std::unordered_map<PeerId, ProfileSet> _saved;
+	base::flat_map<FullStoryId, StoryProfileChanges> _profileChanges;
 	uint64 _profileSequence = 0;
 	std::unordered_map<PeerId, Albums> _albums;
 	rpl::event_stream<StoryAlbumIdsKey> _albumIdsChanged;
