@@ -440,6 +440,7 @@ ReplyFields ReplyFields::clone(not_null<HistoryItem*> parent) const {
 		.quoteOffset = quoteOffset,
 		.manualQuote = manualQuote,
 		.topicPost = topicPost,
+		.preferExternalSender = preferExternalSender,
 	};
 }
 
@@ -480,15 +481,27 @@ ReplyFields ReplyFieldsFromMTP(
 		}
 		result.todoItemId = data.vtodo_item_id().value_or_empty();
 		result.pollOption = data.vpoll_option().value_or_empty();
+		const auto hasQuoteText = data.vquote_text().has_value();
 		if (const auto header = data.vreply_from()) {
 			const auto &data = header->data();
 			result.externalPostAuthor
 				= qs(data.vpost_author().value_or_empty());
 			result.externalSenderId = data.vfrom_id()
 				? peerFromMTP(*data.vfrom_id())
+				: (hasQuoteText && data.vsaved_from_peer())
+				? peerFromMTP(*data.vsaved_from_peer())
 				: PeerId();
 			result.externalSenderName
 				= qs(data.vfrom_name().value_or_empty());
+		}
+		if (hasQuoteText) {
+			if (result.externalPeerId
+				&& peerIsUser(result.externalPeerId)
+				&& result.externalPeerId != item->history()->peer->id) {
+				result.externalSenderId = result.externalPeerId;
+			}
+			result.preferExternalSender = result.externalSenderId
+				|| !result.externalSenderName.isEmpty();
 		}
 		if (const auto media = data.vreply_media()) {
 			result.externalMedia = HistoryItem::CreateMedia(item, *media);

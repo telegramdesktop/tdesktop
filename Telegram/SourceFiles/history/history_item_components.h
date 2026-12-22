@@ -350,6 +350,7 @@ struct ReplyFields {
 	uint32 quoteOffset : 30 = 0;
 	uint32 manualQuote : 1 = 0;
 	uint32 topicPost : 1 = 0;
+	bool preferExternalSender = false;
 };
 
 [[nodiscard]] ReplyFields ReplyFieldsFromMTP(

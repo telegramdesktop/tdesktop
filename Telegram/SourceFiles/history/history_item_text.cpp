@@ -318,7 +318,7 @@ QString ReplySenderNameForSelectedCopy(
 	const auto message = reply->resolvedMessage.get();
 	if (const auto story = reply->resolvedStory.get()) {
 		return story->peer()->name();
-	} else if (!message) {
+	} else if (!message || fields.preferExternalSender) {
 		auto &owner = item->history()->owner();
 		if (fields.externalSenderId) {
 			const auto name = owner.peer(fields.externalSenderId)->name();

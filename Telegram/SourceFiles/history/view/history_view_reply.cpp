@@ -687,7 +687,7 @@ PeerData *Reply::sender(
 	const auto message = data->resolvedMessage.get();
 	if (const auto story = data->resolvedStory.get()) {
 		return story->peer();
-	} else if (!message) {
+	} else if (!message || data->fields().preferExternalSender) {
 		return _externalSender;
 	} else if (view->data()->Has<HistoryMessageForwarded>()) {
 		// Forward of a reply. Show reply-to original sender.
@@ -705,7 +705,8 @@ QString Reply::senderName(
 		bool shorten) const {
 	if (const auto peer = sender(view, data)) {
 		return senderName(peer, shorten);
-	} else if (!data->resolvedMessage) {
+	} else if (!data->resolvedMessage
+		|| data->fields().preferExternalSender) {
 		return data->fields().externalSenderName;
 	} else if (view->data()->Has<HistoryMessageForwarded>()) {
 		// Forward of a reply. Show reply-to original sender.
@@ -773,6 +774,7 @@ void Reply::updateName(
 		&& (externalPeer->isChat() || externalPeer->isMegagroup());
 	const auto originalNameAdded = !displayAsExternal
 		&& forwarded
+		&& !fields.preferExternalSender
 		&& !message->isDiscussionPost()
 		&& (forwarded->forwardOfForward()
 			|| (!message->showForwardsFromSender(forwarded)
