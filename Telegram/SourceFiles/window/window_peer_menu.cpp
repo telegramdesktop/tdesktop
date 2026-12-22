@@ -134,7 +134,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_peer_menu_contact.h"
 #include "window/window_separate_id.h"
 #include "window/window_session_controller.h"
-#include "window/window_undo_toast.h"
 
 #include "styles/style_boxes.h"
 #include "styles/style_chat.h"
@@ -2143,18 +2142,13 @@ void Filler::fillArchiveActions() {
 				: tr::lng_context_archive_to_menu(tr::now);
 			const auto toggle = [=] {
 				if (!inmenu) {
-					const auto session = &controller->session();
-					auto action = Window::UndoAction{
-						.text = tr::lng_undo_archive_hidden(
+					controller->showToast({
+						.text = tr::lng_context_archive_to_menu_info(
 							tr::now,
 							tr::marked),
-						.undo = [=] {
-							session->settings().setArchiveInMainMenu(false);
-							session->saveSettingsDelayed();
-						},
+						.st = &st::windowArchiveToast,
 						.duration = kHideArchiveToastDuration,
-					};
-					Window::ShowUndoToast(session, std::move(action));
+					});
 				}
 				controller->session().settings().setArchiveInMainMenu(!inmenu);
 				controller->session().saveSettingsDelayed();
