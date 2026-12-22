@@ -1901,7 +1901,7 @@ void TopBar::startUploadOverlay() {
 			.progress = [=](float64 value) {
 				_uploadOverlay->setProgress(value);
 			},
-			.done = [=] {
+			.done = [=](bool) {
 				_uploadOverlay->stop(cleanup);
 			},
 			.failed = [=] {
@@ -3065,15 +3065,6 @@ void TopBar::paintUserpic(QPainter &p, const QRect &geometry) {
 		auto hq = PainterHighQualityEnabler(p);
 		p.drawImage(geometry, _cachedUserpic);
 	}
-	if (_uploadOverlay && _uploadOverlay->shown()) {
-		_uploadOverlay->paint(p, geometry, {
-			.lineWidth = st::defaultUserpicButton.uploadProgressLine,
-			.margin = st::defaultUserpicButton.uploadProgressMargin,
-			.progressFg = st::historyFileThumbRadialFg,
-			.overlayFg = st::songCoverOverlayFg,
-			.cancelIcon = &st::userpicUploadCancel,
-		});
-	}
 }
 
 void TopBar::paintEvent(QPaintEvent *e) {
@@ -3140,6 +3131,15 @@ void TopBar::paintEvent(QPaintEvent *e) {
 
 	if (clipBounds.intersects(geometry)) {
 		paintUserpic(p, geometry);
+		if (_uploadOverlay && _uploadOverlay->shown()) {
+			_uploadOverlay->paint(p, geometry, {
+				.lineWidth = st::defaultUserpicButton.uploadProgressLine,
+				.margin = st::defaultUserpicButton.uploadProgressMargin,
+				.progressFg = st::historyFileThumbRadialFg,
+				.overlayFg = st::songCoverOverlayFg,
+				.cancelIcon = &st::userpicUploadCancel,
+			});
+		}
 		paintStoryOutline(p, geometry);
 	}
 

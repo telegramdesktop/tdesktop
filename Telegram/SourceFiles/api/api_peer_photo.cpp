@@ -267,6 +267,14 @@ PeerPhoto::~PeerPhoto() {
 	}
 }
 
+FullMsgId PeerPhoto::uploadId(not_null<PeerData*> peer) const {
+	const auto i = ranges::find(
+		_uploads,
+		peer,
+		[](const auto &pair) { return pair.second.peer; });
+	return (i != end(_uploads)) ? i->first : FullMsgId();
+}
+
 void PeerPhoto::clearUpload(FullMsgId msgId) {
 	const auto i = _uploads.find(msgId);
 	if (i == end(_uploads)) {
@@ -343,13 +351,7 @@ void PeerPhoto::upload(
 	const auto fakeId = FullMsgId(
 		peer->id,
 		_session->data().nextLocalMessageId());
-	const auto already = ranges::find(
-		_uploads,
-		peer,
-		[](const auto &pair) { return pair.second.peer; });
-	if (already != end(_uploads)) {
-		clearUpload(already->first);
-	}
+	clearUpload(uploadId(peer));
 	const auto &[it, ok] = _uploads.emplace(
 		fakeId,
 		UploadValue{ peer, type, std::move(done), PhotoId(0) });
@@ -373,13 +375,7 @@ void PeerPhoto::uploadWithVideo(
 	const auto fakeId = FullMsgId(
 		peer->id,
 		_session->data().nextLocalMessageId());
-	const auto already = ranges::find(
-		_uploads,
-		peer,
-		[](const auto &pair) { return pair.second.peer; });
-	if (already != end(_uploads)) {
-		clearUpload(already->first);
-	}
+	clearUpload(uploadId(peer));
 	const auto cancel = std::make_shared<std::atomic<bool>>(false);
 	_uploads.emplace(fakeId, UploadValue{
 		.peer = peer,
@@ -510,12 +506,13 @@ void PeerPhoto::subscribeToUpload(
 		}
 	}, lifetime);
 
+	const auto started = uploadId(peer);
 	uploadDone(
-	) | rpl::filter([=](not_null<PeerData*> p) {
-		return (p == peer);
-	}) | rpl::on_next([cb = callbacks.done](not_null<PeerData*>) {
+	) | rpl::filter([=](FullMsgId id) {
+		return (id.peer == peer->id);
+	}) | rpl::on_next([started, cb = callbacks.done](FullMsgId id) {
 		if (cb) {
-			cb();
+			cb(id == started);
 		}
 	}, lifetime);
 
@@ -534,8 +531,7 @@ auto PeerPhoto::uploadProgress() const
 	return _uploadProgress.events();
 }
 
-auto PeerPhoto::uploadDone() const
--> rpl::producer<not_null<PeerData*>> {
+rpl::producer<FullMsgId> PeerPhoto::uploadDone() const {
 	return _uploadDone.events();
 }
 
@@ -546,14 +542,11 @@ auto PeerPhoto::uploadFailed() const
 
 void PeerPhoto::cancelUpload(not_null<PeerData*> peer) {
 	peer = peer->migrateToOrMe();
-	const auto i = ranges::find(
-		_uploads,
-		peer,
-		[](const auto &pair) { return pair.second.peer; });
-	if (i == end(_uploads)) {
+	const auto id = uploadId(peer);
+	if (!id) {
 		return;
 	}
-	clearUpload(i->first);
+	clearUpload(id);
 	_uploadFailed.fire_copy(peer);
 }
 
@@ -684,13 +677,17 @@ void PeerPhoto::ready(FullMsgId msgId, ReadyFiles &&files) {
 	const auto type = maybeUploadValue->type;
 	const auto done = maybeUploadValue->done;
 	const auto finish = [=] {
-		_uploadDone.fire_copy(peer);
+		if (!uploadId(peer)) {
+			_uploadDone.fire_copy(msgId);
+		}
 		if (done) {
 			done();
 		}
 	};
 	const auto fail = [=](const MTP::Error &error) {
-		_uploadFailed.fire_copy(peer);
+		if (!uploadId(peer)) {
+			_uploadFailed.fire_copy(peer);
+		}
 	};
 	const auto applier = [=](const MTPUpdates &result) {
 		_session->updates().applyUpdates(result);

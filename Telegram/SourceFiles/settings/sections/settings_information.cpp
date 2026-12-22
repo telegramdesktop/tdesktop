@@ -310,9 +310,12 @@ void SetupPhoto(
 	upload->chosenImages(
 	) | rpl::on_next([=](Ui::UserpicButton::ChosenImage &&chosen) {
 		auto &image = chosen.image;
-		UpdatePhotoLocally(self, image);
-		photo->showCustom(base::duplicate(image));
 		const auto isMarkup = (chosen.markup.documentId != 0);
+		if (isMarkup) {
+			photo->showSource(Ui::UserpicButton::Source::PeerPhoto);
+		} else {
+			photo->showCustom(base::duplicate(image));
+		}
 		self->session().api().peerPhoto().upload(
 			self,
 			{

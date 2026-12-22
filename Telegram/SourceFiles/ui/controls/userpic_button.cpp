@@ -1200,14 +1200,15 @@ void UserpicButton::showSource(Source source) {
 }
 
 void UserpicButton::showUploadProgress() {
-	if (_uploadOverlay && _uploadOverlay->uploading()) {
-		return;
-	}
 	Expects(_peer != nullptr);
 
-	_uploadOverlay = std::make_unique<UploadProgressOverlay>(
-		[=] { update(); });
-	_uploadOverlay->start();
+	if (_uploadOverlay && _uploadOverlay->uploading()) {
+		_uploadLifetime.destroy();
+	} else {
+		_uploadOverlay = std::make_unique<UploadProgressOverlay>(
+			[=] { update(); });
+		_uploadOverlay->start();
+	}
 
 	_peer->session().api().peerPhoto().subscribeToUpload(
 		_peer,
@@ -1216,15 +1217,18 @@ void UserpicButton::showUploadProgress() {
 			.progress = [=](float64 value) {
 				_uploadOverlay->setProgress(value);
 			},
-			.done = [=] {
+			.done = [=](bool sameUpload) {
+				_uploadLifetime.destroy();
 				_uploadOverlay->stop([=] {
-					_uploadLifetime.destroy();
 					_uploadOverlay = nullptr;
+					if (!sameUpload && _source == Source::Custom) {
+						showSource(Source::PeerPhoto);
+					}
 				});
 			},
 			.failed = [=] {
+				_uploadLifetime.destroy();
 				_uploadOverlay->fail([=] {
-					_uploadLifetime.destroy();
 					_uploadOverlay = nullptr;
 					showSource(Source::PeerPhoto);
 				});

@@ -68,7 +68,7 @@ public:
 
 	struct UploadCallbacks {
 		Fn<void(float64)> progress;
-		Fn<void()> done;
+		Fn<void(bool sameUpload)> done;
 		Fn<void()> failed;
 	};
 	void subscribeToUpload(
@@ -78,8 +78,7 @@ public:
 
 	[[nodiscard]] auto uploadProgress() const
 		-> rpl::producer<UploadProgress>;
-	[[nodiscard]] auto uploadDone() const
-		-> rpl::producer<not_null<PeerData*>>;
+	[[nodiscard]] rpl::producer<FullMsgId> uploadDone() const;
 	[[nodiscard]] auto uploadFailed() const
 		-> rpl::producer<not_null<PeerData*>>;
 	void cancelUpload(not_null<PeerData*> peer);
@@ -133,6 +132,7 @@ private:
 		Fn<void()> done);
 	void videoPrepared(FullMsgId msgId, PreparedVideo &&video);
 	void checkVideoUploadDone(FullMsgId msgId);
+	[[nodiscard]] FullMsgId uploadId(not_null<PeerData*> peer) const;
 	void clearUpload(FullMsgId msgId);
 
 	[[nodiscard]] EmojiListData &emojiList(EmojiListType type);
@@ -160,7 +160,7 @@ private:
 	base::flat_map<FullMsgId, UploadValue> _uploads;
 	base::flat_map<FullMsgId, FullMsgId> _videoToPhotoId;
 	rpl::event_stream<UploadProgress> _uploadProgress;
-	rpl::event_stream<not_null<PeerData*>> _uploadDone;
+	rpl::event_stream<FullMsgId> _uploadDone;
 	rpl::event_stream<not_null<PeerData*>> _uploadFailed;
 
 	base::flat_map<not_null<UserData*>, mtpRequestId> _userPhotosRequests;
