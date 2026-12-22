@@ -98,6 +98,9 @@ tonIconEmoji: IconEmoji {
 	icon: icon{{ "chat/mini_ton_bold", currencyFg }};
 	padding: margins(1px, 2px, 1px, 0px);
 }
+tonIconEmojiColored: IconEmoji(tonIconEmoji) {
+	useIconColor: true;
+}
 tonIconEmojiLarge: IconEmoji {
 	icon: icon{{ "payments/ton_emoji-18x18", currencyFg }};
 	padding: margins(0px, 1px, 0px, 0px);

@@ -102,7 +102,9 @@ TextWithEntities FormatCollectiblePrice(const CollectibleInfo &info) {
 	}
 	auto price = (info.cryptoCurrency == u"TON"_q)
 		? Ui::Text::IconEmoji(
-			&st::tonIconEmoji
+			(DetectCollectibleType(info.entity) == CollectibleType::Username)
+				? &st::tonIconEmojiColored
+				: &st::tonIconEmoji
 		).append(
 			Info::ChannelEarn::MajorPart(info.cryptoAmount)
 		).append(minor)

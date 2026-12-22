@@ -427,6 +427,7 @@ void CollectibleUsernameBox(
 		table,
 		tr::lng_wallet_collectible_bought_for(),
 		rpl::single(Ui::FormatCollectiblePrice({
+			.entity = item.key,
 			.cryptoAmount = data.vcrypto_amount().v,
 			.amount = data.vamount().v,
 			.cryptoCurrency = qs(data.vcrypto_currency()),
