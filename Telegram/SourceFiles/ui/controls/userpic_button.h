@@ -211,6 +211,7 @@ private:
 	Animations::Simple _changeOverlayShown;
 
 	rpl::event_stream<ChosenImage> _chosenImages;
+	uint64 _photoGeneration = 0;
 
 	Source _source = Source::Custom;
 	rpl::lifetime _sourceLifetime;

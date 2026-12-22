@@ -318,11 +318,15 @@ void UserpicButton::choosePhotoLocally() {
 	}
 	const auto callback = [=](ChosenType type) {
 		return crl::guard(this, [=](QImage &&image) {
+			++_photoGeneration;
 			_chosenImages.fire({ std::move(image), type });
 		});
 	};
 	const auto mediaCallback = [=](ChosenType type) {
 		return crl::guard(this, [=](Editor::ProfileMedia &&media) {
+			if (!media.video) {
+				++_photoGeneration;
+			}
 			auto chosen = ChosenImage{ std::move(media.image), type };
 			chosen.video = std::move(media.video);
 			_chosenImages.fire(std::move(chosen));
@@ -372,6 +376,7 @@ void UserpicButton::choosePhotoLocally() {
 						this,
 						_window,
 						editorData(type),
+						&_photoGeneration,
 						mediaCallback(type));
 				} else {
 					PrepareProfilePhotoFromFile(
@@ -388,6 +393,7 @@ void UserpicButton::choosePhotoLocally() {
 			return;
 		}
 		const auto done = [=](UserpicBuilder::Result data) {
+			++_photoGeneration;
 			auto result = ChosenImage{ base::take(data.image), type };
 			result.markup.documentId = data.id;
 			result.markup.colors = base::take(data.colors);

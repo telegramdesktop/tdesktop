@@ -1632,7 +1632,10 @@ Fn<void()> TopBar::setupUserpicButton(
 	using ChosenType = Ui::UserpicButton::ChosenType;
 
 	const auto chosenMediaCallback = [=](ChosenType type) {
-		return [=](Editor::ProfileMedia &&media) {
+		return crl::guard(this, [=](Editor::ProfileMedia &&media) {
+			if (!media.video) {
+				++_photoGeneration;
+			}
 			auto result = Api::PeerPhoto::UserPhoto{
 				.image = std::move(media.image),
 				.video = std::move(media.video),
@@ -1650,29 +1653,12 @@ Fn<void()> TopBar::setupUserpicButton(
 					std::move(result));
 				break;
 			}
-		};
+		});
 	};
 
 	const auto choosePhotoCallback = [=](ChosenType type) {
-		return [=](QImage &&image) {
-			auto result = Api::PeerPhoto::UserPhoto{
-				std::move(image),
-				0,
-				std::vector<QColor>(),
-			};
-			switch (type) {
-			case ChosenType::Set:
-				_peer->session().api().peerPhoto().upload(
-					_peer,
-					std::move(result));
-				startUploadOverlay();
-				break;
-			case ChosenType::Suggest:
-				_peer->session().api().peerPhoto().suggest(
-					_peer,
-					std::move(result));
-				break;
-			}
+		return [done = chosenMediaCallback(type)](QImage &&image) {
+			done(Editor::ProfileMedia{ .image = std::move(image) });
 		};
 	};
 
@@ -1718,6 +1704,7 @@ Fn<void()> TopBar::setupUserpicButton(
 					this,
 					&controller->window(),
 					editorData(type),
+					&_photoGeneration,
 					chosenMediaCallback(type));
 			}));
 	};
@@ -1814,6 +1801,7 @@ Fn<void()> TopBar::setupUserpicButton(
 				}
 				if (controller) {
 					const auto done = [=](UserpicBuilder::Result data) {
+						++_photoGeneration;
 						auto result = Api::PeerPhoto::UserPhoto{
 							base::take(data.image),
 							data.id,
@@ -1829,7 +1817,7 @@ Fn<void()> TopBar::setupUserpicButton(
 						_peer->session().api().peerPhoto().emojiListValue(isUser
 							? Api::PeerPhoto::EmojiListType::Profile
 							: Api::PeerPhoto::EmojiListType::Group),
-						done,
+						crl::guard(this, done),
 						_peer->userpicShape()
 							== Ui::PeerUserpicShape::Forum);
 				}

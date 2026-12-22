@@ -81,6 +81,7 @@ void PrepareProfileVideo(
 		not_null<Window::Controller*> controller,
 		EditorData data,
 		const QString &path,
+		not_null<uint64*> photoGeneration,
 		Fn<void(ProfileMedia&&)> &&doneCallback) {
 	const auto info = Media::Video::ReadFileInfo(path);
 	if (!info.valid() || !AcceptableDimensions(info.dimensions)) {
@@ -91,10 +92,13 @@ void PrepareProfileVideo(
 
 	auto applyModifications = [=, done = std::move(doneCallback)](
 			VideoModifications mods) mutable {
+		const auto generation = ++*photoGeneration;
 		crl::async([
 			=,
 			ready = crl::guard(parent, [=](QImage &&preview) mutable {
-				if (preview.isNull()) {
+				if (generation != *photoGeneration) {
+					return;
+				} else if (preview.isNull()) {
 					controller->show(Ui::MakeInformBox(tr::lng_bad_video()));
 					return;
 				}
@@ -144,6 +148,7 @@ void PrepareProfileMediaFromFile(
 		not_null<QWidget*> parent,
 		not_null<Window::Controller*> controller,
 		EditorData data,
+		not_null<uint64*> photoGeneration,
 		Fn<void(ProfileMedia&&)> &&doneCallback) {
 	const auto callback = [=, done = std::move(doneCallback)](
 			const FileDialog::OpenResult &result) mutable {
@@ -185,6 +190,7 @@ void PrepareProfileMediaFromFile(
 			controller,
 			data,
 			path,
+			photoGeneration,
 			std::move(done));
 	};
 	FileDialog::GetOpenPath(

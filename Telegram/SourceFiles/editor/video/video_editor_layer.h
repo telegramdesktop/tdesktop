@@ -48,12 +48,14 @@ void PrepareProfileVideo(
 	not_null<Window::Controller*> controller,
 	EditorData data,
 	const QString &path,
+	not_null<uint64*> photoGeneration,
 	Fn<void(ProfileMedia&&)> &&doneCallback);
 
 void PrepareProfileMediaFromFile(
 	not_null<QWidget*> parent,
 	not_null<Window::Controller*> controller,
 	EditorData data,
+	not_null<uint64*> photoGeneration,
 	Fn<void(ProfileMedia&&)> &&doneCallback);
 
 void OpenWithPreparedVideoFile(

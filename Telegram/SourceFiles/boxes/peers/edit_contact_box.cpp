@@ -722,8 +722,8 @@ void Controller::setupPhotoButtons() {
 				tr::now,
 				lt_user,
 				_user->shortName()),
-			.confirmed = [=](Fn<void()> close) {
-				_window->session().api().peerPhoto().clearPersonal(_user);
+			.confirmed = [user = _user](Fn<void()> close) {
+				user->session().api().peerPhoto().clearPersonal(user);
 				close();
 			},
 			.confirmText = tr::lng_profile_photo_reset_button(tr::now),

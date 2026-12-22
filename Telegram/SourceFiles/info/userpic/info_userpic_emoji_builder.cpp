@@ -25,6 +25,7 @@ void ShowLayer(
 		Fn<void(UserpicBuilder::Result)> &&doneCallback) {
 	auto layer = std::make_unique<LayerWidget>();
 	const auto layerRaw = layer.get();
+	const auto weak = base::make_weak(layerRaw);
 	{
 		struct State {
 			rpl::event_stream<> clicks;
@@ -39,7 +40,9 @@ void ShowLayer(
 				.triggers = state->clicks.events(),
 				.result = [=, done = std::move(doneCallback)](Result r) {
 					done(std::move(r));
-					layerRaw->closeLayer();
+					if (const auto strong = weak.get()) {
+						strong->closeLayer();
+					}
 				},
 			});
 		const auto save = Ui::CreateChild<Ui::RoundButton>(
