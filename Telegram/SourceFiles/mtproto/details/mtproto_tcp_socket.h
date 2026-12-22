@@ -29,6 +29,7 @@ public:
 private:
 	void handleError(int errorCode);
 
+	QByteArray _pending;
 	QTcpSocket _socket;
 
 };
