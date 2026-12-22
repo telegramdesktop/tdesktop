@@ -253,6 +253,9 @@ Gif::Gif(
 }
 
 Gif::~Gif() {
+	if (_seeking) {
+		::Media::Player::instance()->cancelSeeking(AudioMsgId::Type::Voice);
+	}
 	if (_streamed || _dataMedia) {
 		if (_streamed) {
 			_data->owner().streaming().keepAlive(_data);
