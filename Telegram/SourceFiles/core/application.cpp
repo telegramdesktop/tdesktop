@@ -470,10 +470,7 @@ void Application::run() {
 	DEBUG_LOG(("Application Info: showing."));
 	_lastActivePrimaryWindow->finishFirstShow();
 
-	if (base::take(_activation.settings)
-		&& !_lastActivePrimaryWindow->locked()) {
-		_lastActivePrimaryWindow->showSettings();
-	}
+	checkStartSettings();
 
 	_lastActivePrimaryWindow->updateIsActiveFocus();
 
@@ -1278,6 +1275,16 @@ bool Application::canApplyLangPackWithoutRestart() const {
 	return true;
 }
 
+void Application::checkStartSettings() {
+	if (_activation.settings
+		&& !_setupEmailLock.current()
+		&& _lastActivePrimaryWindow
+		&& !_lastActivePrimaryWindow->locked()) {
+		_activation.settings = false;
+		_lastActivePrimaryWindow->showSettings();
+	}
+}
+
 void Application::checkStartUrls() {
 	if (_setupEmailLock.current()) {
 		return;
@@ -1489,6 +1496,7 @@ void Application::unlockPasscode() {
 	enumerateWindows([&](not_null<Window::Controller*> w) {
 		w->clearPasscodeLock();
 	});
+	checkStartSettings();
 }
 
 void Application::clearPasscodeLock() {
@@ -1579,6 +1587,7 @@ void Application::unlockSetupEmail() {
 	enumerateWindows([&](not_null<Window::Controller*> w) {
 		w->clearSetupEmailLock();
 	});
+	checkStartSettings();
 	checkStartUrls();
 }
 

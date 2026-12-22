@@ -301,6 +301,7 @@ public:
 	}
 
 	// Internal links.
+	void checkStartSettings();
 	void checkStartUrls();
 	[[nodiscard]] QPointer<QWidget> checkStartUrlsActivating();
 	void registerWindowActivation(not_null<QWidget*> window);

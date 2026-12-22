@@ -715,6 +715,8 @@ PRIVATE
     core/changelogs.h
     core/cli/cli_activation.cpp
     core/cli/cli_activation.h
+    core/cli/cli_ipc.cpp
+    core/cli/cli_ipc.h
     core/cli/cli_options.h
     core/cli/cli_output.cpp
     core/cli/cli_output.h

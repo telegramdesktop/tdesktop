@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "core/cli/cli_activation.h"
+#include "core/cli/cli_ipc.h"
 #include "mtproto/mtproto_proxy_data.h"
 
 #include <QtCore/QAbstractNativeEventFilter>
@@ -90,8 +90,7 @@ protected:
 private:
 	struct LocalClient {
 		QLocalSocket *socket = nullptr;
-		QByteArray buffer;
-		bool externalUrlReceived = false;
+		Cli::RequestReader reader;
 	};
 	typedef QList<LocalClient> LocalClients;
 
@@ -116,18 +115,20 @@ private:
 	void setupScreenScale();
 
 	// Return window id for activation.
-	uint64 execExternal(const QString &cmd);
+	uint64 applyActivation(Cli::Activation activation);
 
 	// Single instance application
-	void socketConnected();
-	void socketError(QLocalSocket::LocalSocketError e);
-	void socketDisconnected();
+	enum class Forwarding { Connecting, WaitingReply, Done };
+	void socketError();
+	void finishForwarding(const QString &error = {});
+	void sendLaunchRequest();
+	void startPrimary();
 	void socketWritten(qint64 bytes);
 	void socketReading();
 	void newInstanceConnected();
 	int stopRunningInstance();
 
-	void readClients();
+	void readClient(not_null<QLocalSocket*> socket);
 	void removeClients();
 
 	QEventLoopLocker _eventLoopLocker;
@@ -141,12 +142,14 @@ private:
 	Cli::Activation _activation;
 	std::unique_ptr<Application> _application;
 
-	QString _localServerName, _localSocketReadData;
+	QString _localServerName;
+	QByteArray _localSocketReadData;
 	QLocalServer _localServer;
 	QLocalSocket _localSocket;
 	LocalClients _localClients;
 	std::unique_ptr<QLockFile> _lockFile;
-	bool _secondInstance = false;
+	int _forwardingError = 0;
+	Forwarding _forwarding = Forwarding::Connecting;
 	bool _started = false;
 	static bool QuitOnStartRequested;
 

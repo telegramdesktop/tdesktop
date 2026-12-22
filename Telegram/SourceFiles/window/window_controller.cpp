@@ -311,6 +311,7 @@ void Controller::checkLockByTerms() {
 		if (const auto session = account().maybeSession()) {
 			session->api().acceptTerms(id);
 			session->unlockTerms();
+			Core::App().checkStartSettings();
 			if (!mention.isEmpty()) {
 				MentionClickHandler(mention).onClick({});
 			}
