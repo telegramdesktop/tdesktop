@@ -11,7 +11,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/local_url_handlers.h"
 #include "core/mime_type.h"
-#include "history/history_widget.h"
 #include "lang/lang_keys.h"
 #include "mainwindow.h"
 #include "storage/storage_media_prepare.h"
