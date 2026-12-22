@@ -323,7 +323,7 @@ void PasscodeBox::setupHeader(CloudFields::CustomHeader &header) {
 		object_ptr<Ui::FlatLabel>(
 			_header.data(),
 			std::move(header.description),
-			st::changePhoneDescription),
+			st::passcodeHeaderDescription),
 		style::margins(
 			st::boxPadding.left(),
 			st::changePhoneDescriptionPadding.top(),

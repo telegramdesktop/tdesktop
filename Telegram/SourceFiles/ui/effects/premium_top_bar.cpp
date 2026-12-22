@@ -172,6 +172,10 @@ TopBar::TopBar(
 		}, lifetime());
 	}
 
+	if (_aboutMaxWidth) {
+		_about->resizeToWidth(_aboutMaxWidth);
+	}
+
 	std::move(
 		descriptor.title
 	) | rpl::on_next([=](QString text) {

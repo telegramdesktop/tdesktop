@@ -204,21 +204,26 @@ void AddPremiumTopBarWithDefaultTitleBar(
 		});
 	bar->setAttribute(Qt::WA_TransparentForMouseEvents);
 
-	box->addRow(
+	const auto dividerHeight = st::giveawayGiftCodeTopHeight
+		- st::boxTitleHeight
+		+ st::boxDividerHeight
+		+ st::defaultVerticalListSkip;
+	const auto divider = box->addRow(
 		object_ptr<Ui::BoxContentDivider>(
 			box.get(),
-			st::giveawayGiftCodeTopHeight
-				- st::boxTitleHeight
-				+ st::boxDividerHeight
-				+ st::defaultVerticalListSkip,
+			dividerHeight,
 			st::defaultDividerBar,
 			RectPart::Bottom),
 		style::margins());
 	bar->setPaused(true);
 	bar->setRoundEdges(false);
-	bar->setMaximumHeight(st::giveawayGiftCodeTopHeight);
 	bar->setMinimumHeight(st::infoLayerTopBarHeight);
-	bar->resize(bar->width(), bar->maximumHeight());
+	bar->additionalHeight(
+	) | rpl::on_next([=](int additional) {
+		bar->setMaximumHeight(st::giveawayGiftCodeTopHeight + additional);
+		bar->resize(bar->width(), bar->maximumHeight());
+		divider->resize(divider->width(), dividerHeight + additional);
+	}, bar->lifetime());
 	box->widthValue(
 	) | rpl::on_next([=](int w) {
 		bar->resizeToWidth(w - hPadding);
