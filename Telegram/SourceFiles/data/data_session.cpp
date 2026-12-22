@@ -649,6 +649,7 @@ void Session::clear() {
 	cSetRecentStickers(RecentStickerPack());
 	HistoryView::Element::ClearGlobal();
 	_contactsNoChatsList.clear();
+	_pendingContactRemovals.clear();
 	_contactsList.clear();
 	for (const auto &[id, folder] : _folders) {
 		folder->clearChatsList();
@@ -5793,6 +5794,28 @@ not_null<Dialogs::MainList*> Session::chatsList(Data::Folder *folder) {
 not_null<const Dialogs::MainList*> Session::chatsList(
 		Data::Folder *folder) const {
 	return folder ? folder->chatsList() : &_chatsList;
+}
+
+bool Session::contactRemovalPending(not_null<UserData*> user) const {
+	return _pendingContactRemovals.contains(user);
+}
+
+void Session::setContactRemovalPending(
+		const std::vector<not_null<UserData*>> &users,
+		bool pending) {
+	for (const auto &user : users) {
+		if (pending) {
+			_pendingContactRemovals.emplace(user);
+		} else {
+			_pendingContactRemovals.remove(user);
+		}
+	}
+	_contactRemovalChanges.fire_copy(users);
+}
+
+auto Session::contactRemovalChanges() const
+-> rpl::producer<std::vector<not_null<UserData*>>> {
+	return _contactRemovalChanges.events();
 }
 
 not_null<Dialogs::IndexedList*> Session::contactsList() {

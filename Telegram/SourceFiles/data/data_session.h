@@ -941,6 +941,13 @@ public:
 		Folder *folder = nullptr);
 	[[nodiscard]] not_null<const Dialogs::MainList*> chatsList(
 		Folder *folder = nullptr) const;
+	[[nodiscard]] bool contactRemovalPending(not_null<UserData*> user) const;
+	void setContactRemovalPending(
+		const std::vector<not_null<UserData*>> &users,
+		bool pending);
+	[[nodiscard]] auto contactRemovalChanges() const
+		-> rpl::producer<std::vector<not_null<UserData*>>>;
+
 	[[nodiscard]] not_null<Dialogs::IndexedList*> contactsList();
 	[[nodiscard]] not_null<Dialogs::IndexedList*> contactsNoChatsList();
 
@@ -1269,6 +1276,9 @@ private:
 	rpl::event_stream<SentFromScheduled> _sentFromScheduled;
 
 	Dialogs::MainList _chatsList;
+	base::flat_set<not_null<UserData*>> _pendingContactRemovals;
+	rpl::event_stream<
+		std::vector<not_null<UserData*>>> _contactRemovalChanges;
 	Dialogs::IndexedList _contactsList;
 	Dialogs::IndexedList _contactsNoChatsList;
 	bool _dialogsUnreadOnTop = false;
