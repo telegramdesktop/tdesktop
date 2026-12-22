@@ -590,11 +590,15 @@ SecretFileUpload::~SecretFileUpload() {
 	_resume.reset();
 	_cancelled->store(true);
 	if (!QThread::isMainThread()) {
-		if (auto slot = std::move(_resumeSlot)) {
-			crl::on_main([slot = std::move(slot)]() mutable {
-				slot.reset();
-			});
-		}
+		auto slot = std::move(_resumeSlot);
+		_worker.with([slot = std::move(slot)](Worker &worker) mutable {
+			worker.close();
+			if (slot.use_count() > 0) {
+				crl::on_main([slot = std::move(slot)]() mutable {
+					slot.reset();
+				});
+			}
+		});
 		return;
 	}
 	auto tracked = pendingFlush

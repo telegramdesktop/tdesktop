@@ -255,8 +255,9 @@ void Instance::postFile(
 			}
 			if (_activeResumeSlots->emplace(slot).second) {
 				auto slots = _activeResumeSlots;
+				const auto tag = slots.get();
 				resumeSlot = std::shared_ptr<void>(
-					nullptr,
+					tag,
 					[slots = std::move(slots), slot](void*) {
 						slots->remove(slot);
 					});
