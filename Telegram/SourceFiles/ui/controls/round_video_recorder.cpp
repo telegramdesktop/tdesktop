@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/concurrent_timer.h"
 #include "base/debug_log.h"
+#include "base/platform/base_platform_info.h"
 #include "ffmpeg/ffmpeg_bytes_io_wrap.h"
 #include "ffmpeg/ffmpeg_utility.h"
 #include "media/audio/media_audio_capture.h"
@@ -24,6 +25,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_chat_style.h"
+
+#include <tgcalls/VideoCaptureInterface.h>
 
 namespace Ui {
 namespace {
@@ -1593,6 +1596,11 @@ void RoundVideoRecorder::pause(Fn<void(RoundVideoResult)> done) {
 	_progressReceived = false;
 	_fadeContentAnimation.start(updater(), 1., 0., kFadeDuration);
 	_descriptor.track->setState(Webrtc::VideoState::Inactive);
+	if (::Platform::IsMac()) {
+		const auto &camera = _descriptor.capturer;
+		// Outlive the native disable it queues on macOS.
+		camera->withNativeImplementation([camera](void *) {});
+	}
 	_preview->update();
 }
 
