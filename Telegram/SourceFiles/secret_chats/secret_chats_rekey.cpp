@@ -162,7 +162,11 @@ void Adopt(ChatState &state, TimeId now) {
 void CountInbound(ChatState &state, uint64 fingerprint) {
 	if (fingerprint && fingerprint == state.keyFingerprint) {
 		++state.keyInCount;
-		if (state.pendingInbound.empty()) {
+		const auto oldKeyOutSeqNo = std::max(
+			0,
+			state.outSeqNo - state.keyOutCount);
+		if (state.pendingInbound.empty()
+			&& state.hisInSeqNo >= oldKeyOutSeqNo) {
 			WipeAndClear(state.oldKey);
 			state.oldKeyFingerprint = 0;
 		}
