@@ -1382,6 +1382,65 @@ class ClangTidyHook(unittest.TestCase):
             self.skipTest("built stylecheck plugin and clang-tidy required")
         return str(plugin), tidy
 
+    def test_platform_filter_matches_cmake(self):
+        from clang_style import excluded_by_platform
+        cases = {
+            "platform/win/example.cpp": {"Windows"},
+            "tests/test_cli_win.cpp": {"Windows"},
+            "platform/mac/example.h": {"Darwin"},
+            "platform/linux/example.cpp": {"Linux", "FreeBSD"},
+            "tests/test_cli_linux.cpp": {"Linux", "FreeBSD"},
+            "platform/posix/example.cpp": {"Darwin", "Linux", "FreeBSD"},
+            "platform/win/example_mac.cpp": {"Windows"},
+            "core/window.cpp": {"Windows", "Darwin", "Linux", "FreeBSD"},
+        }
+        for path, supported in cases.items():
+            name = "Telegram/SourceFiles/" + path
+            self.assertFalse(excluded_by_platform(name, None))
+            for system in ("Windows", "Darwin", "Linux", "FreeBSD"):
+                with self.subTest(path=path, system=system):
+                    self.assertEqual(excluded_by_platform(name, system),
+                        system not in supported)
+
+    def test_missing_sources_use_target_system_and_respect_database(self):
+        plugin, tidy = self.clang_tools()
+        repo = Repository()
+        self.addCleanup(repo.folder.cleanup)
+        root = Path(repo.path)
+        database = root / "out/clang-tidy"
+        database.mkdir(parents=True)
+        target = root / "out/CMakeFiles/4.0/CMakeSystem.cmake"
+        target.parent.mkdir(parents=True)
+        env = dict(os.environ, CLANG_TIDY=tidy, STYLECHECK_PLUGIN=plugin,
+            STYLECHECK_DB=str(database))
+        commands = database / "compile_commands.json"
+        commands.write_text("[]")
+        name = "Telegram/SourceFiles/tests/test_example_win.cpp"
+        repo.put({name: "struct Item {};\nvoid use() {\n\tItem *item = nullptr;\n}\n"})
+        self.assertIn("is missing from", repo.staged(env)[1])
+        target.write_text('set(CMAKE_HOST_SYSTEM_NAME "Darwin")\n'
+            'set(CMAKE_SYSTEM_NAME "Windows")\n')
+        self.assertIn("is missing from", repo.staged(env)[1])
+        target.write_text('set(CMAKE_HOST_SYSTEM_NAME "Windows")\n'
+            'set(CMAKE_SYSTEM_NAME "Darwin")\n')
+        self.assertEqual(repo.staged(env), (0, ""))
+        other = root / "out/CMakeFiles/3.0/CMakeSystem.cmake"
+        other.parent.mkdir(parents=True)
+        other.write_text('set(CMAKE_SYSTEM_NAME "Windows")\n')
+        self.assertIn("is missing from", repo.staged(env)[1])
+        other.unlink()
+        commands.write_text(json.dumps([{
+            "directory": str(root), "file": str(root / name),
+            "arguments": ["clang++", "-std=c++20", "-c", str(root / name)],
+        }]))
+        code, why = repo.staged(env)
+        self.assertEqual(code, 1, why)
+        self.assertIn("tdesktop-pointer-nullptr-auto", why)
+        common = "Telegram/SourceFiles/tests/test_example.cpp"
+        repo.put({common: "int example = 0;\n",
+            "Telegram/SourceFiles/tests/test_example.h": "#pragma once\n"})
+        self.assertIn(common + " is missing from", repo.staged(env)[1])
+
     def test_constructor_indent_checks_only_staged_parameter_lines(self):
         plugin, tidy = self.clang_tools()
         repo = Repository()

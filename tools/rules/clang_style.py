@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -39,6 +40,31 @@ def check_staged(sources, geometry_sources):
         return 1
 
 
+def target_system(database):
+    systems = set()
+    for path in database.parent.glob("CMakeFiles/*/CMakeSystem.cmake"):
+        systems.update(re.findall(r'^set\(CMAKE_SYSTEM_NAME "([^"]+)"\)',
+            path.read_text(encoding="utf-8"), re.MULTILINE))
+    return systems.pop() if len(systems) == 1 else None
+
+
+def excluded_by_platform(path, system):
+    if not system or not path.startswith("Telegram/SourceFiles/"):
+        return False
+    windows = system in ("Windows", "WindowsStore", "WindowsPhone")
+    apple = system in ("Darwin", "iOS", "tvOS", "watchOS", "visionOS")
+    # Match the first applicable rule in cmake/nice_target_sources.cmake.
+    if re.search(r"/(win|windows|winrc)/|[_/]win\.", path):
+        return not windows
+    if re.search(r"/(mac|darwin|osx)/|[_/](mac|darwin|osx)\.", path):
+        return not apple
+    if re.search(r"/linux/|[_/]linux\.", path):
+        return windows or apple
+    if re.search(r"/posix/|[_/]posix\.", path):
+        return windows
+    return False
+
+
 def run(root, plugin, sources, *, database=None, export_fixes=None):
     if plugin is not None and not plugin.is_file():
         raise ValueError(f"stylecheck plugin not found at {plugin}")
@@ -59,6 +85,7 @@ def run(root, plugin, sources, *, database=None, export_fixes=None):
     headers = {}
     if any(path.endswith(".h") for path in sources) and manifest.is_file():
         headers = json.loads(manifest.read_bytes())
+    system = target_system(database)
     units = set()
     line_filter = []
     roots = {root}
@@ -67,7 +94,7 @@ def run(root, plugin, sources, *, database=None, export_fixes=None):
         unit = headers.get(path, path[:-2] + ".cpp") if header else path
         name = known_sources.get((root / unit).resolve())
         if name is None:
-            if header and plugin is not None:
+            if (header and plugin is not None) or excluded_by_platform(path, system):
                 continue
             raise ValueError(f"{path} is missing from {commands}; "
                 "reconfigure the build and regenerate the database")
