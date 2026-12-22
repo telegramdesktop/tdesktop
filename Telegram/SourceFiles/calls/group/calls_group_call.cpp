@@ -138,6 +138,12 @@ void TurnCameraOff(
 	capture->withNativeImplementation([capture](void *) {});
 }
 
+[[nodiscard]] bool CurrentCallUsesCapture(
+		const std::shared_ptr<tgcalls::VideoCaptureInterface> &capture) {
+	const auto current = Core::App().calls().currentCall();
+	return current && (current->peekVideoCapture() == capture);
+}
+
 } // namespace
 
 class GroupCall::MediaChannelDescriptionsTask final
@@ -616,7 +622,7 @@ void GroupCall::processConferenceStart(StartConferenceInfo conference) {
 			});
 		});
 		_screenState = Webrtc::VideoState::Active;
-	} else {
+	} else if (!CurrentCallUsesCapture(conference.videoCapture)) {
 		_cameraCapture = std::move(conference.videoCapture);
 		_cameraCapture->setOnFatalError([=] {
 			crl::on_main(weak, [=] {
@@ -624,6 +630,9 @@ void GroupCall::processConferenceStart(StartConferenceInfo conference) {
 			});
 		});
 		_cameraState = Webrtc::VideoState::Active;
+		if (!isSharingCamera()) {
+			TurnCameraOff(_cameraCapture);
+		}
 	}
 }
 
@@ -636,8 +645,7 @@ GroupCall::~GroupCall() {
 	if (!_cameraCapture && info && info->videoCaptureScreenId.isEmpty()) {
 		camera = info->videoCapture;
 	}
-	const auto current = Core::App().calls().currentCall();
-	if (camera && (!current || current->peekVideoCapture() != camera)) {
+	if (camera && !CurrentCallUsesCapture(camera)) {
 		TurnCameraOff(camera);
 	}
 	Core::App().mediaDevices().setCaptureMuteTracker(this, false);
@@ -1695,6 +1703,7 @@ void GroupCall::startConference() {
 		joinDone(result, wasMuteState, wasVideoStopped, true);
 	}).fail([=](const MTP::Error &error) {
 		_createRequestId = 0;
+		_joinState.finish();
 		LOG(("Call Error: Could not create, error: %1"
 			).arg(error.type()));
 		hangup();
@@ -1811,7 +1820,7 @@ void GroupCall::joinFail(const QString &error) {
 	LOG(("Call Error: Could not join, error: %1").arg(error));
 
 	if (_id && error == u"GROUPCALL_SSRC_DUPLICATE_MUCH") {
-		rejoin();
+		checkNextJoinAction();
 		return;
 	}
 
@@ -2161,13 +2170,13 @@ void GroupCall::finish(FinishType type) {
 		? State::HangingUp
 		: State::FailedHangingUp;
 	const auto state = _state.current();
-	if (state == State::HangingUp
-		|| state == State::FailedHangingUp
-		|| state == State::Ended
-		|| state == State::Failed) {
+	if (state == State::Ended || state == State::Failed) {
 		return;
 	} else if (_joinState.action == JoinAction::None && !_joinState.ssrc) {
 		setState(finalState);
+		return;
+	} else if (state == State::HangingUp
+		|| state == State::FailedHangingUp) {
 		return;
 	}
 	setState(hangupState);
