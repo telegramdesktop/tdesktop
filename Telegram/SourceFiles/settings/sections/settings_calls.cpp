@@ -804,7 +804,7 @@ Webrtc::VideoTrack *AddCameraSubsection(
 	)->addClickHandler([=] {
 		show->show(ChooseCameraDeviceBox(
 			rpl::duplicate(resolvedId),
-			[=](const QString &id) {
+			crl::guard(content, [=](const QString &id) {
 				*deviceId = id;
 				if (saveToSettings) {
 					Core::App().settings().setCameraDeviceId(id);
@@ -815,7 +815,7 @@ Webrtc::VideoTrack *AddCameraSubsection(
 						id.toStdString(),
 						false);
 				}
-		}));
+			})));
 	});
 	const auto bubbleWrap = content->add(object_ptr<Ui::RpWidget>(content));
 	const auto bubble = lifetime.make_state<::Calls::VideoBubble>(

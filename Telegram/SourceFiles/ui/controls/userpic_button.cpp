@@ -86,17 +86,18 @@ void CameraBox(
 		box->closeBox();
 		return;
 	}
+	const auto close = crl::guard(box, [=] { box->closeBox(); });
 	track->stateValue(
 	) | rpl::on_next([=](const VideoState &state) {
 		if (state == VideoState::Inactive) {
-			box->closeBox();
+			crl::on_main(close);
 		}
 	}, box->lifetime());
 
 	auto done = [=, done = std::move(doneCallback)]() mutable {
 		using namespace Editor;
 		auto callback = [=, done = std::move(done)](QImage &&image) {
-			box->closeBox();
+			close();
 			done(std::move(image));
 		};
 		const auto useForumShape = forceForumShape
@@ -461,7 +462,7 @@ void UserpicButton::choosePhotoLocally() {
 						_window,
 						_peer,
 						(_shape == PeerUserpicShape::Forum),
-						callback(ChosenType::Set)));
+						crl::guard(this, callback(ChosenType::Set))));
 				}, &st::menuIconPhotoSet);
 			}
 			addFromClipboard(
