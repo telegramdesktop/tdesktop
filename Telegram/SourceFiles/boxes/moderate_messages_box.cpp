@@ -62,6 +62,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
 #include "window/window_controller.h"
+#include "window/window_moderation_undo.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_boxes.h"
@@ -1514,30 +1515,13 @@ void CreateModerateMessagesBox(
 				const auto restrictions = computeRestrictions
 					? computeRestrictions()
 					: ChatRestrictions();
+				const auto apply = Window::MakeModerationAction(
+					kick ? std::nullopt : std::optional(restrictions));
 				const auto request = [=](
 						not_null<PeerData*> peer,
 						not_null<ChannelData*> channel) {
-					if (base::IsAltPressed() || base::IsCtrlPressed()) {
-						return;
-					}
-					if (!kick) {
-						Api::ChatParticipants::Restrict(
-							channel,
-							peer,
-							ChatRestrictionsInfo(), // Unused.
-							ChatRestrictionsInfo(restrictions, 0),
-							nullptr,
-							nullptr);
-					} else {
-						const auto block = channel->isMonoforum()
-							? channel->monoforumBroadcast()
-							: channel.get();
-						if (block) {
-							block->session().api().chatParticipants().kick(
-								block,
-								peer,
-								{ block->restrictions(), 0 });
-						}
+					if (!base::IsAltPressed() && !base::IsCtrlPressed()) {
+						apply(peer, channel);
 					}
 				};
 				sequentiallyRequest(

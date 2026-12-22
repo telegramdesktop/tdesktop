@@ -5759,6 +5759,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_context_ban_user" = "Ban";
 "lng_context_unban_user" = "Unban";
 "lng_context_unban_done" = "User unbanned";
+"lng_undo_ban" = "Ban applied";
+"lng_undo_restrictions" = "Member permissions restricted";
+"lng_undo_restrictions_changed" = "Permissions have changed and could not be restored.";
 "lng_context_unban_sure" = "Unban {user} in this group?";
 "lng_context_delete_and_ban" = "Delete and ban";
 "lng_context_remove_from_group" = "Remove from group";

@@ -137,7 +137,8 @@ public:
 	void kick(
 		not_null<ChannelData*> channel,
 		not_null<PeerData*> participant,
-		ChatRestrictionsInfo currentRights);
+		ChatRestrictionsInfo currentRights,
+		Fn<void()> done = nullptr);
 	void unblock(
 		not_null<ChannelData*> channel,
 		not_null<PeerData*> participant);
