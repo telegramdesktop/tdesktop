@@ -1766,6 +1766,8 @@ PRIVATE
     info/info_wrap_widget.h
     inline_bots/bot_attach_web_view.cpp
     inline_bots/bot_attach_web_view.h
+    inline_bots/bot_emoji_status_access.cpp
+    inline_bots/bot_emoji_status_access.h
     inline_bots/inline_bot_confirm_prepared.cpp
     inline_bots/inline_bot_confirm_prepared.h
     inline_bots/inline_bot_downloads.cpp
