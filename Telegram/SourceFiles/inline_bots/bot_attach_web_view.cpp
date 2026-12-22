@@ -1972,7 +1972,9 @@ void WebViewInstance::botStorageClear() {
 
 void WebViewInstance::botRequestEmojiStatusAccess(
 		Fn<void(bool allowed)> callback) {
-	if (_bot->botInfo->canManageEmojiStatus) {
+	if (!_bot->botInfo || _bot->botInfo->emojiStatusAccessPending) {
+		callback(false);
+	} else if (_bot->botInfo->canManageEmojiStatus) {
 		callback(true);
 	} else if (const auto panel = _panel.get()) {
 		const auto bot = _bot;

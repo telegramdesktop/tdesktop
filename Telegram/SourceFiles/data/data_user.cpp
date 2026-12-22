@@ -983,7 +983,10 @@ void ApplyUserUpdate(
 		}
 	}
 	if (const auto info = user->botInfo.get()) {
-		info->canManageEmojiStatus = update.is_bot_can_manage_emoji_status();
+		if (!info->emojiStatusAccessPending) {
+			info->canManageEmojiStatus
+				= update.is_bot_can_manage_emoji_status();
+		}
 		user->setStarRefProgram(
 			Data::ParseStarRefProgram(update.vstarref_program()));
 		user->setBotProfileWidget(
