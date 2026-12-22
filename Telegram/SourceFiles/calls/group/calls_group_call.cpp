@@ -1776,6 +1776,9 @@ void GroupCall::joinDone(
 		Core::App().calls().startedConferenceReady(
 			this,
 			*_startConferenceInfo);
+		if (Core::App().calls().currentGroupCall() != this) {
+			return;
+		}
 	}
 
 	trackParticipantsWithAccess();

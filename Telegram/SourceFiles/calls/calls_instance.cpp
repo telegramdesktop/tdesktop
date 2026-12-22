@@ -338,6 +338,7 @@ void Instance::startOrJoinConferenceCall(StartConferenceInfo args) {
 		: nullptr);
 	if (source
 		&& _startingGroupCall
+		&& _startingGroupCall->createRequestSent()
 		&& _startingGroupCallSource.get() == source.get()) {
 		return;
 	}
@@ -378,6 +379,11 @@ void Instance::startOrJoinConferenceCall(StartConferenceInfo args) {
 		}
 		_startingGroupCall = std::move(call);
 		_startingGroupCallSource = source;
+		_currentCallChanges.events() | rpl::filter([=](Call *now) {
+			return now && (_startingGroupCall.get() == raw);
+		}) | rpl::on_next([=] {
+			_delegate->groupCallFinished(raw);
+		}, raw->lifetime());
 		if (source) {
 			rpl::combine(
 				source->mutedValue(),
@@ -396,6 +402,11 @@ void Instance::startedConferenceReady(
 		not_null<GroupCall*> call,
 		StartConferenceInfo args) {
 	if (_startingGroupCall.get() != call) {
+		return;
+	}
+	const auto current = currentCall();
+	if (current && current != _startingGroupCallSource.get()) {
+		_delegate->groupCallFinished(call);
 		return;
 	}
 	const auto migrationInfo = _currentCallPanel
