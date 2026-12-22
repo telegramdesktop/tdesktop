@@ -19,12 +19,10 @@ bool PendingMessageRemoval::full() const {
 	return ids.empty() && !till;
 }
 
-bool PendingMessageRemoval::contains(
-		not_null<const HistoryItem*> item) const {
-	return (item->history() == history)
-		&& (till
-			? (item->date() > from && item->date() < till)
-			: (ids.empty() || ids.contains(item->id)));
+bool PendingMessageRemoval::contains(MsgId id, TimeId date) const {
+	return till
+		? (date > from && date < till)
+		: (ids.empty() || ids.contains(id));
 }
 
 PendingMessages::Batch PendingMessages::add(
@@ -78,14 +76,22 @@ void PendingMessages::restorePin(
 }
 
 bool PendingMessages::hidden(not_null<const HistoryItem*> item) const {
-	if (!item->isRegular() || !item->history()->hasPendingMessageRemoval()) {
+	return item->isRegular()
+		&& hidden(item->history(), item->id, item->date());
+}
+
+bool PendingMessages::hidden(
+		not_null<const History*> history,
+		MsgId id,
+		TimeId date) const {
+	if (!history->hasPendingMessageRemoval()) {
 		return false;
-	} else if (item->history()->pendingClear()) {
+	} else if (history->pendingClear()) {
 		return true;
 	}
 	for (const auto &batch : _pending) {
 		for (const auto &entry : *batch) {
-			if (entry.contains(item)) {
+			if (entry.history == history && entry.contains(id, date)) {
 				return true;
 			}
 		}

@@ -102,15 +102,17 @@ void DeleteMessagesWithUndo(
 		const MessageIdsList &ids,
 		bool revoke,
 		QWidget *source) {
-	const auto perform = [=] {
-		session->data().histories().deleteMessages(ids, revoke);
+	const auto perform = [=](const MessageIdsList &items) {
+		session->data().histories().deleteMessages(items, revoke);
 		session->data().sendHistoryChangeNotifications();
 	};
 	if (revoke) {
-		perform();
+		perform(ids);
 		return;
 	}
+	const auto &pending = session->data().histories().pendingMessages();
 	auto removals = std::vector<Removal>();
+	auto selected = MessageIdsList();
 	for (const auto &id : ids) {
 		const auto item = session->data().message(id);
 		if (!item) {
@@ -120,16 +122,19 @@ void DeleteMessagesWithUndo(
 			|| item->history()->peer->isSelf()
 			|| item->isSavedMusicItem()
 			|| item->isEphemeral()) {
-			perform();
+			perform(ids);
 			return;
+		} else if (pending.hidden(item)) {
+			continue;
 		}
 		const auto history = item->history();
 		const auto i = ranges::find(removals, history, &Removal::history);
 		if (i == end(removals)) {
 			removals.push_back({ history, { id.msg } });
-		} else {
-			i->ids.emplace(id.msg);
+		} else if (!i->ids.emplace(id.msg).second) {
+			continue;
 		}
+		selected.push_back(id);
 	}
 	if (removals.empty()) {
 		return;
@@ -137,8 +142,9 @@ void DeleteMessagesWithUndo(
 	const auto text = tr::lng_undo_messages_deleted(
 		tr::now,
 		lt_count,
-		ids.size());
-	Schedule(std::move(removals), text, perform, source);
+		selected.size());
+	const auto remove = [=] { perform(selected); };
+	Schedule(std::move(removals), text, remove, source);
 }
 
 } // namespace HistoryView

@@ -21,7 +21,7 @@ struct PendingMessageRemoval {
 	TimeId till = 0;
 
 	[[nodiscard]] bool full() const;
-	[[nodiscard]] bool contains(not_null<const HistoryItem*> item) const;
+	[[nodiscard]] bool contains(MsgId id, TimeId date) const;
 };
 
 class PendingMessages final {
@@ -42,6 +42,10 @@ public:
 		FullMsgId id,
 		const std::shared_ptr<MessageIdsList> &selection);
 	[[nodiscard]] bool hidden(not_null<const HistoryItem*> item) const;
+	[[nodiscard]] bool hidden(
+		not_null<const History*> history,
+		MsgId id,
+		TimeId date) const;
 	[[nodiscard]] rpl::producer<not_null<History*>> changes() const;
 
 private:

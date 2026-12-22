@@ -25,6 +25,7 @@ public:
 	void clearedUpTill(MsgId availableMinId);
 
 	[[nodiscard]] TimeId date() const;
+	[[nodiscard]] TimeId previewDate() const;
 	[[nodiscard]] HistoryItem *item() const;
 	[[nodiscard]] bool unread(not_null<const HistoryItem*> item) const;
 

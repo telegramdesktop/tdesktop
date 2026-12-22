@@ -160,6 +160,15 @@ TimeId HistoryTopMessageHint::date() const {
 	return (_date && eligible() && !unavailable(_id)) ? _date : 0;
 }
 
+TimeId HistoryTopMessageHint::previewDate() const {
+	const auto result = date();
+	if (!result || !_history->hasPendingMessageRemoval()) {
+		return result;
+	}
+	const auto &pending = _history->owner().histories().pendingMessages();
+	return pending.hidden(_history, _id, result) ? TimeId() : result;
+}
+
 HistoryItem *HistoryTopMessageHint::item() const {
 	if (!date()) {
 		return nullptr;
@@ -288,14 +297,16 @@ void History::clearTopMessageHint() {
 }
 
 TimeId History::topMessageHintDate() const {
-	return _topMessageHint ? _topMessageHint->date() : TimeId();
+	return _topMessageHint ? _topMessageHint->previewDate() : TimeId();
 }
 
 HistoryItem *History::chatListPreviewMessage() const {
 	if (pendingClear()) {
 		return nullptr;
 	}
-	const auto hint = _topMessageHint ? _topMessageHint->item() : nullptr;
+	const auto useHint = _topMessageHint
+		&& (!hasPendingMessageRemoval() || _topMessageHint->previewDate());
+	const auto hint = useHint ? _topMessageHint->item() : nullptr;
 	const auto item = hint ? hint : chatListMessage();
 	if (!item
 		|| !hasPendingMessageRemoval()

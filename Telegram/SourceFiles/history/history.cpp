@@ -2689,7 +2689,8 @@ void History::applyPinnedUpdate(const MTPDupdateDialogPinned &data) {
 }
 
 TimeId History::adjustedChatListTimeId() const {
-	const auto result = std::max(chatListTimeId(), topMessageHintDate());
+	const auto hint = _topMessageHint ? _topMessageHint->date() : TimeId();
+	const auto result = std::max(chatListTimeId(), hint);
 	if (const auto channel = peer->asChannel()) {
 		if (channel->isCommunity()) {
 			if (const auto info = channel->communityInfo()) {

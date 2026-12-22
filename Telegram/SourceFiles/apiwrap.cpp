@@ -2461,20 +2461,34 @@ void ApiWrap::deleteHistory(
 			}
 		}
 		if (!history->lastMessageKnown()) {
+			if (const auto channel = peer->asChannel()
+				; channel && channel->isCommunity()) {
+				return;
+			}
 			if (retries >= kDeleteHistoryRetryLimit) {
 				// The entry keeps coming back without a known last message
 				// - offline, or a flood wait. Give up instead of spinning
 				// requests forever.
 				return;
 			}
-			history->owner().histories().requestDialogEntry(history, [=] {
+			auto &histories = history->owner().histories();
+			const auto pending = &histories.pendingMessages();
+			const auto hold = history->pendingClear()
+				? pending->add({ { history } })
+				: nullptr;
+			const auto retry = [=] {
 				// The last message may be not known here again: callbacks
 				// of one dialog entry request are invoked back to back and
 				// an earlier one could destroy a client-side last message,
 				// which makes it unknown. deleteHistory() just requests
 				// the entry once more in that case.
 				deleteHistory(peer, justClear, revoke, retries + 1);
-			});
+				if (hold) {
+					pending->remove(hold);
+					history->owner().sendHistoryChangeNotifications();
+				}
+			};
+			histories.requestDialogEntry(history, retry);
 			return;
 		}
 		deleteTillId = history->lastMessage()->id;
