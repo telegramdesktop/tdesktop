@@ -226,10 +226,16 @@ elseif (APPLE)
         )
         set(code_highlighter_identity)
     endif()
-    generate_widget_helper_identity(Telegram TelegramWidgetHelper cdhash
-        IDENTIFIER ${widget_helper_identifier}
-        ENTITLEMENTS ${widget_helper_entitlements}
-        ${code_highlighter_identity})
+    if (DESKTOP_APP_SPECIAL_TARGET)
+        set_property(SOURCE
+            ${src_loc}/platform/mac/widget_helper_mac.mm
+            ${src_loc}/platform/mac/widget_helper_store_mac.mm
+            APPEND PROPERTY COMPILE_DEFINITIONS TDESKTOP_WIDGET_HELPER_PINNED)
+        generate_widget_helper_identity(Telegram TelegramWidgetHelper cdhash
+            IDENTIFIER ${widget_helper_identifier}
+            ENTITLEMENTS ${widget_helper_entitlements}
+            ${code_highlighter_identity})
+    endif()
     add_dependencies(TelegramWidgetHelper_bundle TelegramWidgetHelper)
     add_dependencies(Telegram TelegramWidgetHelper_bundle)
 else()
