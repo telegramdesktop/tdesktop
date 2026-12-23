@@ -3486,7 +3486,7 @@ elseif (build_winstore)
     )
 endif()
 
-if (LINUX AND DESKTOP_APP_USE_PACKAGED)
+if (LINUX)
     include(GNUInstallDirs)
     configure_file("../lib/xdg/org.telegram.desktop.service" "${CMAKE_CURRENT_BINARY_DIR}/org.telegram.desktop.service" @ONLY)
     configure_file("../lib/xdg/org.telegram.desktop.metainfo.xml" "${CMAKE_CURRENT_BINARY_DIR}/org.telegram.desktop.metainfo.xml" @ONLY)
