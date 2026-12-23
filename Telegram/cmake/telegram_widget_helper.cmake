@@ -240,21 +240,12 @@ elseif (APPLE)
     add_dependencies(Telegram TelegramWidgetHelper_bundle)
 else()
     include(GNUInstallDirs)
-    set(widget_helper_destination "${CMAKE_INSTALL_BINDIR}/TelegramHelpers")
-    if (NOT DESKTOP_APP_SPECIAL_TARGET)
-        file(RELATIVE_PATH widget_helper_fallback
-            "${CMAKE_INSTALL_FULL_BINDIR}"
-            "${CMAKE_INSTALL_FULL_LIBEXECDIR}/TelegramDesktop")
-        set_property(SOURCE ${src_loc}/platform/linux/widget_helper_linux.cpp APPEND PROPERTY COMPILE_DEFINITIONS
-            "TDESKTOP_WIDGET_HELPER_FALLBACK_PATH=\"${widget_helper_fallback}/TelegramWidgetHelper\"")
-        set(widget_helper_destination "${CMAKE_INSTALL_LIBEXECDIR}/TelegramDesktop")
-    endif()
-    install(TARGETS TelegramWidgetHelper RUNTIME DESTINATION "${widget_helper_destination}")
-
     set_target_properties(TelegramWidgetHelper PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:Telegram>/TelegramHelpers"
     )
     if (DESKTOP_APP_SPECIAL_TARGET)
+        install(TARGETS TelegramWidgetHelper RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}/TelegramHelpers")
+
         # Strip here, nothing may change the helper after its identity is taken.
         add_custom_command(TARGET TelegramWidgetHelper POST_BUILD
             COMMAND "$<$<NOT:$<CONFIG:Debug>>:${CMAKE_CURRENT_SOURCE_DIR}/build/minidebug.sh;$<TARGET_FILE:TelegramWidgetHelper>>"
@@ -265,27 +256,35 @@ else()
         set_property(SOURCE ${src_loc}/platform/linux/widget_helper_linux.cpp APPEND PROPERTY COMPILE_DEFINITIONS
             TDESKTOP_WIDGET_HELPER_PINNED)
         generate_widget_helper_identity(Telegram TelegramWidgetHelper sha256)
+
+        foreach (target TelegramWidgetHelper lib_widget_sandbox_platform)
+            target_compile_definitions(${target} PRIVATE _GLIBCXX_ASSERTIONS)
+            target_compile_options_if_exists(${target}
+            PRIVATE
+                -fstack-protector-strong
+                -fstack-clash-protection
+                -fcf-protection
+                -ftrivial-auto-var-init=zero
+            )
+            # Fortify needs optimization, glibc warns without it; through -Wp, our level wins over one from CFLAGS.
+            target_compile_options(${target}
+            PRIVATE
+                $<$<NOT:$<CONFIG:Debug>>:-Wp,-U_FORTIFY_SOURCE>
+                $<$<NOT:$<CONFIG:Debug>>:-Wp,-D_FORTIFY_SOURCE=3>
+            )
+        endforeach()
+        target_link_options(TelegramWidgetHelper
+        PRIVATE
+            LINKER:-z,relro
+            LINKER:-z,now
+        )
+    else()
+        file(RELATIVE_PATH widget_helper_fallback
+            "${CMAKE_INSTALL_FULL_BINDIR}"
+            "${CMAKE_INSTALL_FULL_LIBEXECDIR}/TelegramDesktop")
+        set_property(SOURCE ${src_loc}/platform/linux/widget_helper_linux.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+            "TDESKTOP_WIDGET_HELPER_FALLBACK_PATH=\"${widget_helper_fallback}/TelegramWidgetHelper\"")
+        install(TARGETS TelegramWidgetHelper RUNTIME DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/TelegramDesktop")
     endif()
-    foreach (target TelegramWidgetHelper lib_widget_sandbox_platform)
-        target_compile_definitions(${target} PRIVATE _GLIBCXX_ASSERTIONS)
-        target_compile_options_if_exists(${target}
-        PRIVATE
-            -fstack-protector-strong
-            -fstack-clash-protection
-            -fcf-protection
-            -ftrivial-auto-var-init=zero
-        )
-        # Fortify needs optimization, glibc warns without it; through -Wp, our level wins over a distribution's.
-        target_compile_options(${target}
-        PRIVATE
-            $<$<NOT:$<CONFIG:Debug>>:-Wp,-U_FORTIFY_SOURCE>
-            $<$<NOT:$<CONFIG:Debug>>:-Wp,-D_FORTIFY_SOURCE=3>
-        )
-    endforeach()
-    target_link_options(TelegramWidgetHelper
-    PRIVATE
-        LINKER:-z,relro
-        LINKER:-z,now
-    )
     add_dependencies(Telegram TelegramWidgetHelper)
 endif()
