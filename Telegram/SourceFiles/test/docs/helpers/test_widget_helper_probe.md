@@ -1857,7 +1857,8 @@ Telegram's own executable, with Telegram's entitlements, in the first
 campaign, and in the third in `TelegramWidgetHelper` with its plain ad hoc
 signature, without the hardened runtime or an entitlement (Run 4), and
 with the hardened runtime and Telegram's Debug entitlements that Xcode's
-`--deep` signing then gave the staged copy (Runs 5-6). The helper now has
+`--deep` signing then gave the staged copy (Runs 5-6). In a build with a
+special target the helper now has
 the hardened runtime and the Enhanced Security entitlements of
 `Telegram/Telegram/TelegramWidgetHelperDirect.entitlements`, in Debug as
 in Release, and no probe campaign recorded here has run on it since it

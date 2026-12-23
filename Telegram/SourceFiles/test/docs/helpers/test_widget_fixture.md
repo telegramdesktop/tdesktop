@@ -1278,12 +1278,16 @@ packs, the fixture and the seams they use need no change for it.
   both before it reads the channel. Its build string is the number in
   `Telegram/build/version`, which equals the client's `AppVersion`; a
   helper of another version refuses the opening with `build "<client's>",
-  this end's is "<helper's>"`. The helper target strips its file outside
-  Debug and then signs it ad hoc with the hardened runtime, the
-  identifier `com.tdesktop.Telegram.WidgetHelper` and
+  this end's is "<helper's>"`. In a build with a special target the
+  helper target strips its file outside Debug and then signs it ad hoc
+  with the hardened runtime, the identifier
+  `com.tdesktop.Telegram.WidgetHelper` and
   `Telegram/Telegram/TelegramWidgetHelperDirect.entitlements`, in Debug
-  and Release alike, before its CDHash is recorded; Xcode never signs
-  that target (`CODE_SIGNING_ALLOWED NO`). That file is the helper's
+  and Release alike, before its CDHash is recorded, and compiles it with
+  the measures of `Telegram/cmake/widget_helper_hardening.cmake`; a build
+  without one does none of this and leaves the file as linked (on arm64
+  with only the linker's ad hoc signature). Xcode never signs that
+  target (`CODE_SIGNING_ALLOWED NO`). That file is the helper's
   whole entitlement set, the Enhanced Security policy and nothing else:
   `com.apple.security.hardened-process` and its `.checked-allocations`,
   `.dyld-ro` and `.hardened-heap` as boolean true, and its
