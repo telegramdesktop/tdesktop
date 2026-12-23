@@ -122,8 +122,6 @@ if (WIN32)
 
     generate_widget_helper_identity(Telegram TelegramWidgetHelper authenticode)
 elseif (APPLE)
-    include(cmake/widget_helper_hardening.cmake)
-
     set_target_properties(TelegramWidgetHelper PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY ${output_folder}
         XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO
@@ -146,23 +144,6 @@ elseif (APPLE)
         )
         set(widget_helper_signed $<TARGET_FILE:TelegramWidgetHelper>)
     endif()
-
-    if (NOT CMAKE_STRIP)
-        message(FATAL_ERROR
-            "TelegramWidgetHelper is stripped outside Debug, but no strip tool "
-            "was found (CMAKE_STRIP).")
-    endif()
-
-    # Strip and sign here, nothing may change the helper after its identity is taken.
-    add_custom_command(TARGET TelegramWidgetHelper POST_BUILD
-        COMMAND "$<$<NOT:$<CONFIG:Debug>>:${CMAKE_STRIP};$<TARGET_FILE:TelegramWidgetHelper>>"
-        COMMAND codesign --force --sign - --options runtime
-            --identifier ${widget_helper_identifier}
-            --entitlements ${widget_helper_entitlements}
-            ${widget_helper_signed}
-        COMMAND_EXPAND_LISTS
-        VERBATIM
-    )
 
     if (build_macstore)
         set(widget_helper_built "$<TARGET_BUNDLE_CONTENT_DIR:TelegramWidgetHelper>")
@@ -227,6 +208,25 @@ elseif (APPLE)
         set(code_highlighter_identity)
     endif()
     if (DESKTOP_APP_SPECIAL_TARGET)
+        include(cmake/widget_helper_hardening.cmake)
+
+        if (NOT CMAKE_STRIP)
+            message(FATAL_ERROR
+                "TelegramWidgetHelper is stripped outside Debug, but no strip tool "
+                "was found (CMAKE_STRIP).")
+        endif()
+
+        # Strip and sign here, nothing may change the helper after its identity is taken.
+        add_custom_command(TARGET TelegramWidgetHelper POST_BUILD
+            COMMAND "$<$<NOT:$<CONFIG:Debug>>:${CMAKE_STRIP};$<TARGET_FILE:TelegramWidgetHelper>>"
+            COMMAND codesign --force --sign - --options runtime
+                --identifier ${widget_helper_identifier}
+                --entitlements ${widget_helper_entitlements}
+                ${widget_helper_signed}
+            COMMAND_EXPAND_LISTS
+            VERBATIM
+        )
+
         set_property(SOURCE
             ${src_loc}/platform/mac/widget_helper_mac.mm
             ${src_loc}/platform/mac/widget_helper_store_mac.mm
