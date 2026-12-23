@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "history/history_item_components.h"
 #include "iv/iv_rich_page.h"
+#include "lang/lang_jalali.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/chat/chat_style.h"
@@ -913,9 +914,7 @@ QString FormatNewsTime(TimeId date, TimeId now, TimeId *changes) {
 	} else if (passed < kWeek) {
 		return tr::lng_days_tiny(tr::now, lt_count, passed / kDay);
 	}
-	return QLocale().toString(
-		base::unixtime::parse(date).date(),
-		QLocale::ShortFormat);
+	return langDateShort(base::unixtime::parse(date).date());
 }
 
 int NewsRowHeaderHeight() {

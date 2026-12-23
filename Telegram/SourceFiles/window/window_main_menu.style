@@ -49,5 +49,6 @@ mainMenu: Menu(defaultMenu) {
 mainMenuFooterLeft: 25px;
 mainMenuTelegramBottom: 38px;
 mainMenuVersionBottom: 17px;
+mainMenuForkLine: 21px;
 mainMenuToggleSize: 6px;
 mainMenuTogglePosition: point(30px, 30px);

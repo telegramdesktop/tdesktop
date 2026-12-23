@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/event_filter.h"
 #include "base/unixtime.h"
+#include "lang/lang_jalali.h"
 #include "lang/lang_keys.h"
 #include "ui/boxes/calendar_box.h"
 #include "ui/effects/ripple_animation.h"
@@ -35,6 +36,12 @@ namespace {
 constexpr auto kMinimalSchedule = TimeId(10);
 
 QString DayString(const QDate &date) {
+	if (Lang::JalaliCalendar()) {
+		const auto current = Lang::ToCalendar(QDate::currentDate());
+		return (Lang::ToCalendar(date).year != current.year)
+			? Lang::JalaliDayOfMonthYear(date)
+			: Lang::JalaliDayOfMonth(date);
+	}
 	const auto month = Lang::MonthDay(date.month())(tr::now);
 	const auto day = QString::number(date.day());
 	if (date.year() != QDate::currentDate().year()) {

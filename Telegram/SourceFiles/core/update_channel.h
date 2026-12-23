@@ -48,6 +48,17 @@ inline constexpr auto BuildIsCanary
 inline constexpr char ForkUpdateUrl[] = TDESKTOP_FORK_UPDATE_URL;
 inline constexpr auto BuildIsFork = (sizeof(ForkUpdateUrl) > 1);
 
+// https://github.com/{owner}/{repository}
+[[nodiscard]] inline QString ForkRepositoryUrl() {
+	const auto url = QString::fromLatin1(ForkUpdateUrl);
+	return url.left(url.indexOf(u"/releases/"_q));
+}
+
+// {owner}/{repository}
+[[nodiscard]] inline QString ForkRepositoryName() {
+	return ForkRepositoryUrl().section('/', 3);
+}
+
 static_assert(!BuildIsCanary || CanaryBuildCounter > 0);
 static_assert(BuildIsCanary || BuildIsFork || CanaryBuildCounter == 0);
 

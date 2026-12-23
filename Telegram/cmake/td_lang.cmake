@@ -18,6 +18,8 @@ PRIVATE
     lang/lang_file_parser.cpp
     lang/lang_file_parser.h
     lang/lang_hardcoded.h
+    lang/lang_jalali.cpp
+    lang/lang_jalali.h
     lang/lang_keys.cpp
     lang/lang_keys.h
     lang/lang_pch.h

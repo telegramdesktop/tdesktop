@@ -126,6 +126,14 @@ void AboutBox(not_null<Ui::GenericBox*> box) {
 	};
 
 	addText(Text1());
+	if (Core::BuildIsFork) {
+		addText(tr::lng_about_fork(
+			lt_link,
+			rpl::single(tr::link(
+				Core::ForkRepositoryName(),
+				Core::ForkRepositoryUrl())),
+			tr::marked));
+	}
 	addText(Text2());
 	addText(Text3());
 
@@ -159,8 +167,6 @@ namespace {
 	auto result = QString::fromLatin1(AppVersionStr);
 	if (Core::BuildIsCanary) {
 		result += Core::CanaryVersionSuffix();
-	} else if (Core::BuildIsFork) {
-		result += u" #Alireza"_q;
 	} else if (cAlphaVersion()) {
 		result += u" alpha %1"_q.arg(cAlphaVersion() % 1000);
 	} else if (AppBetaVersion) {

@@ -29,6 +29,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "inline_bots/bot_attach_web_view.h"
 #include "iv/iv_instance.h"
+#include "lang/lang_jalali.h"
 #include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_app_config.h"
@@ -1005,9 +1006,7 @@ auto FormattedDateClickHandler::getTextEntity() const -> TextEntity {
 }
 
 QString FormattedDateClickHandler::tooltip() const {
-	return QLocale().toString(
-		base::unixtime::parse(_date),
-		QLocale::LongFormat);
+	return langDateTimeLong(base::unixtime::parse(_date));
 }
 
 TonAddressClickHandler::TonAddressClickHandler(QString address)

@@ -71,7 +71,7 @@ jobs:
           fi
 
           VERSION=$(version AppVersionStrSmall)
-          RELEASED=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$VERSION-" --jq length)
+          RELEASED=$(gh release list --repo "$GITHUB_REPOSITORY" --json tagName --jq "map(select(.tagName == \"v$VERSION\")) | length")
           if [ "$EVENT" = "schedule" ] && [ "$RELEASED" != "0" ]; then
             echo "$VERSION is already released, nothing to do."
             echo "build=false" >> "$GITHUB_OUTPUT"
@@ -362,7 +362,7 @@ jobs:
           cp Telegram.exe Updater.exe portable/Telegram/
           cp modules/x64/TelegramWidgetHelper.exe portable/Telegram/modules/x64/
           cp modules/x64/d3d/d3dcompiler_47.dll portable/Telegram/modules/x64/d3d/
-          (cd portable && 7z a -mx9 ../release/telegram-portable-win-x64-$VERSION-$GITHUB_RUN_NUMBER.zip Telegram/)
+          (cd portable && 7z a -mx9 ../release/telegram-portable-win-x64-$VERSION.zip Telegram/)
 
           mv td-update-win-x64-$BASE release/
           printf '{"win64":{"stable":{"released":"%s","counter":%s,"link":"/td-update-win-x64-%s"}}}\n' \
@@ -415,7 +415,7 @@ jobs:
           /dMyAppVersionFull=%VERSION% ^
           /dMyBuildTarget=win64 ^
           /dMyForkURL=${{ github.server_url }}/${{ github.repository }} ^
-          /dMyOutputBaseFilename=telegram-setup-win-x64-%VERSION%-%GITHUB_RUN_NUMBER% ^
+          /dMyOutputBaseFilename=telegram-setup-win-x64-%VERSION% ^
           /dReleasePath=%GITHUB_WORKSPACE%\app\Telegram ^
           %GITHUB_WORKSPACE%\Telegram\build\setup.iss || exit /b 1
 
@@ -450,16 +450,13 @@ jobs:
           path: release
           merge-multiple: true
 
+      # Only one release is kept. The old ones are deleted when all the new
+      # files are already uploaded to a draft.
       - name: Publish the release.
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "v$VERSION-$GITHUB_RUN_NUMBER" release/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$COMMIT" \
-            --title "$VERSION #$GITHUB_RUN_NUMBER" \
-            --notes "Telegram Desktop $VERSION, 64-bit Windows. Installed apps update themselves, the first install is telegram-setup. It replaces an installed official Telegram and keeps its accounts, the portable zip keeps separate data." \
-            --latest
+          GH_REPO: ${{ github.repository }}
+        run: .github/scripts/publish_release.sh "$VERSION" "$COMMIT" release/*
 
       - name: Move dev to the released version.
         run: |

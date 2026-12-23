@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/platform/base_platform_custom_app_icon.h"
 #include "base/platform/base_platform_info.h"
 #include "base/call_delayed.h"
+#include "base/options.h"
 #include "base/screen_reader_state.h"
 #include "boxes/about_box.h"
 #include "boxes/auto_download_box.h"
@@ -28,6 +29,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "export/export_manager.h"
 #include "info/downloads/info_downloads_widget.h"
 #include "info/info_memento.h"
+#include "lang/lang_jalali.h"
 #include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
@@ -493,6 +495,36 @@ void BuildWindowCloseBehaviorSection(SectionBuilder &builder) {
 	}, std::move(shown));
 }
 #endif // !Q_OS_WIN && !Q_OS_MACOS
+
+void BuildCalendarSection(SectionBuilder &builder) {
+	const auto controller = builder.controller();
+
+	builder.addDivider();
+	builder.addSkip();
+	const auto jalali = builder.addButton({
+		.id = u"advanced/jalali_calendar"_q,
+		.title = tr::lng_settings_jalali_calendar(),
+		.st = &st::settingsButtonNoIcon,
+		.toggled = rpl::single(Lang::JalaliCalendar()),
+		.keywords = { u"date"_q, u"persian"_q, u"shamsi"_q, u"iran"_q },
+	});
+	if (jalali) {
+		jalali->toggledValue(
+		) | rpl::filter([](bool enabled) {
+			return (enabled != Lang::JalaliCalendar());
+		}) | rpl::on_next([=](bool enabled) {
+			base::options::lookup<bool>(
+				Lang::kOptionJalaliCalendar).set(enabled);
+			controller->show(Ui::MakeConfirmBox({
+				.text = tr::lng_settings_need_restart(),
+				.confirmed = [] { Core::Restart(); },
+				.confirmText = tr::lng_settings_restart_now(),
+				.cancelText = tr::lng_settings_restart_later(),
+			}));
+		}, jalali->lifetime());
+	}
+	builder.addSkip();
+}
 
 void BuildSystemIntegrationSection(SectionBuilder &builder) {
 	const auto controller = builder.controller();
@@ -1400,6 +1432,7 @@ const auto kMeta = BuildHelper({
 #if !defined Q_OS_WIN && !defined Q_OS_MACOS
 	BuildWindowCloseBehaviorSection(builder);
 #endif
+	BuildCalendarSection(builder);
 	BuildSystemIntegrationSection(builder);
 	BuildPerformanceSection(builder);
 	BuildSpellcheckerSection(builder);

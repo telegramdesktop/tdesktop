@@ -56,6 +56,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/iv_rich_page.h"
 #include "iv/iv_rich_page_quote.h"
 #include "iv/iv_rich_page_quote_builder.h"
+#include "lang/lang_jalali.h"
 #include "lang/lang_keys.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
@@ -730,10 +731,8 @@ TextSelection ShiftItemSelection(
 }
 
 QString DateTooltipText(not_null<Element*> view) {
-	const auto locale = QLocale();
-	const auto format = QLocale::LongFormat;
 	const auto item = view->data();
-	auto dateText = locale.toString(view->dateTime(), format);
+	auto dateText = langDateTimeLong(view->dateTime());
 	if (item->awaitingVideoProcessing()) {
 		dateText += '\n' + tr::lng_approximate_about(tr::now);
 	}
@@ -741,16 +740,15 @@ QString DateTooltipText(not_null<Element*> view) {
 		dateText += '\n' + tr::lng_edited_date(
 			tr::now,
 			lt_date,
-			locale.toString(base::unixtime::parse(editedDate), format));
+			langDateTimeLong(base::unixtime::parse(editedDate)));
 	}
 	if (const auto forwarded = item->Get<HistoryMessageForwarded>()) {
 		if (!forwarded->story && forwarded->psaType.isEmpty()) {
 			dateText += '\n' + tr::lng_forwarded_date(
 				tr::now,
 				lt_date,
-				locale.toString(
-					base::unixtime::parse(forwarded->originalDate),
-					format));
+				langDateTimeLong(
+					base::unixtime::parse(forwarded->originalDate)));
 			if (forwarded->imported) {
 				dateText = tr::lng_forwarded_imported(tr::now)
 					+ "\n\n" + dateText;
@@ -763,7 +761,7 @@ QString DateTooltipText(not_null<Element*> view) {
 					dateText += '\n' + tr::lng_forwarded_forwarded_date(
 						tr::now,
 						lt_date,
-						locale.toString(parsed, format));
+						langDateTimeLong(parsed));
 				}
 			}
 		}

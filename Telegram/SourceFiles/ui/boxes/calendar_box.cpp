@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/flat_map.h"
 #include "base/flat_set.h"
+#include "lang/lang_jalali.h"
 #include "lang/lang_keys.h"
 #include "ui/chat/chat_style.h"
 #include "ui/effects/animations.h"
@@ -48,7 +49,7 @@ constexpr auto kJumpDelay = 2 * crl::time(1000);
 // The month titles the view, even where months are lowercase.
 [[nodiscard]] QString MonthTitle(QDate month) {
 	return Text::Capitalized(
-		langMonthOfYearFull(month.month(), month.year()));
+		Lang::CalendarMonthYear(month));
 }
 
 void FillMonthYearPicker(
@@ -84,10 +85,15 @@ void FillMonthYearPicker(
 	const auto effectiveMaxDate = maxDate.isValid()
 		? maxDate
 		: QDate::currentDate().addDays(365);
-	const auto minYear = minDate.isValid() ? minDate.year() : 2013;
-	const auto maxYear = effectiveMaxDate.year();
+	const auto shown = Lang::ToCalendar(current);
+	const auto min = Lang::ToCalendar(minDate);
+	const auto max = Lang::ToCalendar(maxDate);
+	const auto minYear = minDate.isValid()
+		? min.year
+		: Lang::ToCalendar(QDate(2013, 1, 1)).year;
+	const auto maxYear = Lang::ToCalendar(effectiveMaxDate).year;
 	const auto yearsCount = maxYear - minYear + 1;
-	const auto yearsStartIndex = current.year() - minYear;
+	const auto yearsStartIndex = shown.year - minYear;
 	const auto yearsPaint = [=](QPainter &p, QRectF rect, int index) {
 		p.drawText(rect, QString::number(minYear + index), style::al_center);
 	};
@@ -96,11 +102,11 @@ void FillMonthYearPicker(
 	const auto monthsRange = [=](int year) {
 		auto minMonth = 1;
 		auto maxMonth = 12;
-		if (minDate.isValid() && minDate.year() == year) {
-			minMonth = minDate.month();
+		if (minDate.isValid() && min.year == year) {
+			minMonth = min.month;
 		}
-		if (maxDate.isValid() && maxDate.year() == year) {
-			maxMonth = maxDate.month();
+		if (maxDate.isValid() && max.year == year) {
+			maxMonth = max.month;
 		}
 		return std::make_pair(minMonth, maxMonth);
 	};
@@ -112,16 +118,16 @@ void FillMonthYearPicker(
 	};
 	const auto state = box->lifetime().make_state<State>();
 
-	const auto [minMonth, maxMonth] = monthsRange(current.year());
+	const auto [minMonth, maxMonth] = monthsRange(shown.year);
 	const auto monthsCount = maxMonth - minMonth + 1;
-	const auto monthsStartIndex = current.month() - minMonth;
+	const auto monthsStartIndex = shown.month - minMonth;
 	const auto monthsPaint = [=, minMonth = minMonth](
 			QPainter &p,
 			QRectF rect,
 			int index) {
 		p.drawText(
 			rect,
-			Lang::Month(minMonth + index)(tr::now),
+			Lang::CalendarMonth(minMonth + index),
 			style::al_center);
 	};
 	state->months = base::unique_qptr<VerticalDrumPicker>(
@@ -149,7 +155,7 @@ void FillMonthYearPicker(
 					int index) {
 				p.drawText(
 					rect,
-					Lang::Month(minMonth + index)(tr::now),
+					Lang::CalendarMonth(minMonth + index),
 					style::al_center);
 			};
 			state->months = base::unique_qptr<VerticalDrumPicker>(
@@ -192,7 +198,7 @@ void FillMonthYearPicker(
 		const auto year = minYear + years->index();
 		const auto [minMonth, maxMonth] = monthsRange(year);
 		const auto month = minMonth + state->months->index();
-		done(QDate(year, month, 1));
+		done(Lang::FromCalendar(year, month, 1));
 		box->closeBox();
 	});
 	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
@@ -309,7 +315,7 @@ CalendarBox::Context::Context(
 	QDate highlighted,
 	QDate min,
 	QDate max)
-: _firstDayOfWeek(static_cast<int>(QLocale().firstDayOfWeek())) // 1..7
+: _firstDayOfWeek(Lang::CalendarFirstDayOfWeek()) // 1..7
 , _min(min)
 , _max(max)
 , _highlighted(highlighted) {
@@ -321,20 +327,16 @@ void CalendarBox::Context::setAllowsSelection(bool allows) {
 }
 
 void CalendarBox::Context::showMonth(QDate month) {
-	if (month.day() != 1) {
-		month = QDate(month.year(), month.month(), 1);
-	}
-	applyMonth(month);
+	applyMonth(Lang::CalendarMonthStart(month));
 }
 
 bool CalendarBox::Context::showsMonthOf(QDate date) const {
-	const auto shown = _month.current();
-	return (shown.year() == date.year()) && (shown.month() == date.month());
+	return Lang::CalendarMonthStart(date) == _month.current();
 }
 
 void CalendarBox::Context::applyMonth(const QDate &month, bool forced) {
 	const auto was = _month.current();
-	_daysCount = month.daysInMonth();
+	_daysCount = Lang::CalendarDaysInMonth(month);
 	_daysShift = DaysShiftForMonth(month, _min, _firstDayOfWeek);
 	_rowsCount = RowsCountForMonth(month, _min, _max, _firstDayOfWeek);
 	_highlightedIndex = month.daysTo(_highlighted);
@@ -365,18 +367,7 @@ void CalendarBox::Context::applyMonth(const QDate &month, bool forced) {
 }
 
 void CalendarBox::Context::skipMonth(int skip) {
-	auto year = _month.current().year();
-	auto month = _month.current().month();
-	month += skip;
-	while (month < 1) {
-		--year;
-		month += 12;
-	}
-	while (month > 12) {
-		++year;
-		month -= 12;
-	}
-	showMonth(QDate(year, month, 1));
+	showMonth(Lang::CalendarAddMonths(_month.current(), skip));
 }
 
 int CalendarBox::Context::DaysShiftForMonth(
@@ -386,18 +377,16 @@ int CalendarBox::Context::DaysShiftForMonth(
 	Expects(!month.isNull());
 
 	constexpr auto kMaxRows = 6;
-	const auto inMonthIndex = month.day() - 1;
+	const auto inMonthIndex = Lang::ToCalendar(month).day - 1;
 	const auto inWeekIndex = DayOfWeekIndex(month, firstDayOfWeek);
 	const auto from = ((kMaxRows * kDaysInWeek) + inWeekIndex - inMonthIndex)
 		% kDaysInWeek;
 	if (min.isNull()) {
-		min = month.addYears(-1);
+		min = Lang::CalendarAddMonths(month, -12);
 	} else if (min >= month) {
 		return from;
 	}
-	if (min.day() != 1) {
-		min = QDate(min.year(), min.month(), 1);
-	}
+	min = Lang::CalendarMonthStart(min);
 	const auto add = min.daysTo(month)
 		- inWeekIndex
 		+ DayOfWeekIndex(min, firstDayOfWeek);
@@ -412,46 +401,28 @@ int CalendarBox::Context::RowsCountForMonth(
 	Expects(!month.isNull());
 
 	const auto daysShift = DaysShiftForMonth(month, min, firstDayOfWeek);
-	const auto daysCount = month.daysInMonth();
+	const auto daysCount = Lang::CalendarDaysInMonth(month);
 	const auto cellsCount = daysShift + daysCount;
 	auto result = (cellsCount / kDaysInWeek);
 	if (cellsCount % kDaysInWeek) {
 		++result;
 	}
 	if (max.isNull()) {
-		max = month.addYears(1);
+		max = Lang::CalendarAddMonths(month, 12);
 	}
-	if (max < month.addMonths(1)) {
+	if (max < Lang::CalendarAddMonths(month, 1)) {
 		return result;
 	}
-	if (max.day() != 1) {
-		max = QDate(max.year(), max.month(), 1);
-	}
-	max = max.addMonths(1);
+	max = Lang::CalendarAddMonths(max, 1);
 	max = max.addDays(-DayOfWeekIndex(max, firstDayOfWeek));
-	const auto cellsFull = daysShift + (month.day() - 1) + month.daysTo(max);
+	const auto cellsFull = daysShift
+		+ (Lang::ToCalendar(month).day - 1)
+		+ month.daysTo(max);
 	return cellsFull / kDaysInWeek;
 }
 
 QDate CalendarBox::Context::dateFromIndex(int index) const {
-	constexpr auto kMonthsCount = 12;
-	auto month = _month.current().month();
-	auto year = _month.current().year();
-	while (index < 0) {
-		if (!--month) {
-			month += kMonthsCount;
-			--year;
-		}
-		index += QDate(year, month, 1).daysInMonth();
-	}
-	for (auto maxIndex = QDate(year, month, 1).daysInMonth(); index >= maxIndex; maxIndex = QDate(year, month, 1).daysInMonth()) {
-		index -= maxIndex;
-		if (month++ == kMonthsCount) {
-			month -= kMonthsCount;
-			++year;
-		}
-	}
-	return QDate(year, month, index + 1);
+	return _month.current().addDays(index);
 }
 
 QString CalendarBox::Context::labelFromIndex(int index) const {
@@ -459,7 +430,7 @@ QString CalendarBox::Context::labelFromIndex(int index) const {
 		if (index >= 0 && index < daysCount()) {
 			return index + 1;
 		}
-		return dateFromIndex(index).day();
+		return Lang::ToCalendar(dateFromIndex(index)).day;
 	};
 	return QString::number(day());
 }
@@ -733,29 +704,41 @@ void CalendarBox::Inner::loadDynamicImages() {
 	}
 	const auto currentMonth = _context->month();
 	for (const auto shift : { 0, -1, 1 }) {
-		const auto month = currentMonth.addMonths(shift);
+		const auto month = Lang::CalendarAddMonths(currentMonth, shift);
 		const auto first = currentMonth.daysTo(month);
-		const auto last = first + month.daysInMonth() - 1;
+		const auto last = first + Lang::CalendarDaysInMonth(month) - 1;
 		if (last < _context->minDayIndex()
 			|| first > _context->maxDayIndex()) {
 			continue;
-		} else if (!_requestedMonths.emplace(month).second) {
-			continue;
 		}
-		_dynamicImageForDate(
-			month,
-			crl::guard(this, [=](
-					QDate imageDate,
-					std::shared_ptr<DynamicImage> image) {
-				setDynamicImage(imageDate, std::move(image));
-			}));
+		// The images are requested by Gregorian months, a shown month of
+		// another calendar takes parts of two of them.
+		for (const auto index : { first, last }) {
+			const auto date = currentMonth.addDays(index);
+			const auto request = QDate(date.year(), date.month(), 1);
+			if (currentMonth.daysTo(request) > _context->maxDayIndex()
+				|| !_requestedMonths.emplace(request).second) {
+				continue;
+			}
+			_dynamicImageForDate(
+				request,
+				crl::guard(this, [=](
+						QDate imageDate,
+						std::shared_ptr<DynamicImage> image) {
+					setDynamicImage(imageDate, std::move(image));
+				}));
+		}
 	}
 }
 
 void CalendarBox::Inner::releaseDistantImages() {
 	const auto current = _context->month();
-	const auto from = current.addMonths(-kKeepMonthsAround);
-	const auto till = current.addMonths(kKeepMonthsAround + 1);
+	const auto from = Lang::CalendarAddMonths(
+		current,
+		-kKeepMonthsAround);
+	const auto till = Lang::CalendarAddMonths(
+		current,
+		kKeepMonthsAround + 1);
 	const auto release = [](auto from, auto till) {
 		for (auto i = from; i != till; ++i) {
 			if (i->second.subscribed) {
@@ -1491,7 +1474,7 @@ void CalendarBox::processScroll() {
 		return;
 	}
 	const auto wasFirst = _context->dateFromIndex(-wasShift);
-	const auto month = QDate(date.year(), date.month(), 1);
+	const auto month = Lang::CalendarMonthStart(date);
 	_watchScroll = false;
 	_context->showMonth(month);
 	const auto nowShift = _context->daysShift();

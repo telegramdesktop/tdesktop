@@ -666,12 +666,7 @@ void WhenAction::resolveMinWidth() {
 		width(tr::lng_mediaview_date_time(
 			tr::now,
 			lt_date,
-			tr::lng_month_day(
-				tr::now,
-				lt_month,
-				Lang::MonthDay(sampleDate.month())(tr::now),
-				lt_day,
-				QString::number(sampleDate.day())),
+			langDayOfMonthFull(sampleDate),
 			lt_time,
 			sampleTime)),
 	});

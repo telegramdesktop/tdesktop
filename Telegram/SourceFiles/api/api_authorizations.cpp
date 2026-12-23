@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_changes.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
+#include "lang/lang_jalali.h"
 #include "lang/lang_keys.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
@@ -283,7 +284,7 @@ QString Authorizations::ActiveDateString(TimeId active) {
 		: (lastDate.year() == nowDate.year()
 			&& lastDate.weekNumber() == nowDate.weekNumber())
 		? langDayOfWeek(lastDate)
-		: QLocale().toString(lastDate, QLocale::ShortFormat);
+		: langDateShort(lastDate);
 }
 
 int Authorizations::total() const {

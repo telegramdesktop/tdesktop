@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_forum_topic.h"
 #include "data/data_peer_values.h"
 #include "data/data_user.h"
+#include "lang/lang_jalali.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/chat/attach/attach_prepare.h"
@@ -347,9 +348,8 @@ SendError RestrictionError(
 				&& !ChannelData::IsRestrictedForever(restrictedUntil)) {
 				auto restrictedUntilDateTime = base::unixtime::parse(
 					channel->restrictedUntil());
-				auto date = QLocale().toString(
-					restrictedUntilDateTime.date(),
-					QLocale::ShortFormat);
+				auto date = langDateShort(
+					restrictedUntilDateTime.date());
 				auto time = QLocale().toString(
 					restrictedUntilDateTime.time(),
 					QLocale::ShortFormat);

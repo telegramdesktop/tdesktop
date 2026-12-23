@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
+#include "lang/lang_jalali.h"
 #include "lang/lang_keys.h"
 #include "ui/chat/chat_style.h"
 #include "ui/text/format_values.h"
@@ -201,9 +202,7 @@ auto GenerateSuggestDecisionMedia(
 						tr::bold(tr::lng_mediaview_date_time(
 							tr::now,
 							lt_date,
-							QLocale().toString(
-								date.date(),
-								QLocale::ShortFormat),
+							langDateShort(date.date()),
 							lt_time,
 							QLocale().toString(
 								date.time(),

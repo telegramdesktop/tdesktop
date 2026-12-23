@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/unixtime.h"
 #include "countries/countries_instance.h"
+#include "lang/lang_jalali.h"
 #include "lang/lang_keys.h"
 
 #include <QtCore/QLocale>
@@ -95,7 +96,7 @@ QString FormatDateTime(QDateTime date) {
 		return tr::lng_mediaview_date_time(
 			tr::now,
 			lt_date,
-			QLocale().toString(date.date(), QLocale::ShortFormat),
+			langDateShort(date.date()),
 			lt_time,
 			QLocale().toString(date.time(), QLocale::ShortFormat));
 	}
@@ -115,7 +116,9 @@ QString FormatDateTimeSavedFrom(QDateTime dateTime) {
 	}
 	const auto diff = std::abs(
 		base::unixtime::now() - base::unixtime::serialize(dateTime));
-	const auto dateStr = (diff < kSecondsInYear)
+	const auto dateStr = Lang::JalaliCalendar()
+		? langDayOfMonthFull(date)
+		: (diff < kSecondsInYear)
 		? tr::lng_month_day(
 			tr::now,
 			lt_month,
@@ -735,7 +738,7 @@ QString FormatDialogsDate(const QDateTime &lastTime) {
 	} else if (std::abs(lastDate.daysTo(nowDate)) < 7) {
 		return langDayOfWeek(lastDate);
 	} else {
-		return QLocale().toString(lastDate, QLocale::ShortFormat);
+		return langDateShort(lastDate);
 	}
 }
 

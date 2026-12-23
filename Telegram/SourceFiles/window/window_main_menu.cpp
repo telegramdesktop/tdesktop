@@ -303,6 +303,10 @@ void MainMenu::ResetScaleButton::paintEvent(QPaintEvent *e) {
 		kText);
 }
 
+[[nodiscard]] int ForkLineHeight() {
+	return Core::BuildIsFork ? st::mainMenuForkLine : 0;
+}
+
 MainMenu::MainMenu(
 	QWidget *parent,
 	not_null<SessionController*> controller)
@@ -368,10 +372,26 @@ MainMenu::MainMenu(
 		}
 	});
 
+	const auto fork = Core::BuildIsFork
+		? Ui::CreateChild<Ui::FlatLabel>(
+			_footer.get(),
+			st::mainMenuVersionLabel)
+		: nullptr;
+	if (fork) {
+		fork->setMarkedText(tr::link(
+			Core::ForkRepositoryName(),
+			Core::ForkRepositoryUrl()));
+		fork->setLinksTrusted();
+	}
+
 	_footer->heightValue(
 	) | rpl::on_next([=] {
-		_telegram->moveToLeft(st::mainMenuFooterLeft, _footer->height() - st::mainMenuTelegramBottom - _telegram->height());
-		_version->moveToLeft(st::mainMenuFooterLeft, _footer->height() - st::mainMenuVersionBottom - _version->height());
+		const auto bottom = _footer->height() - ForkLineHeight();
+		_telegram->moveToLeft(st::mainMenuFooterLeft, bottom - st::mainMenuTelegramBottom - _telegram->height());
+		_version->moveToLeft(st::mainMenuFooterLeft, bottom - st::mainMenuVersionBottom - _version->height());
+		if (fork) {
+			fork->moveToLeft(st::mainMenuFooterLeft, _footer->height() - st::mainMenuVersionBottom - fork->height());
+		}
 	}, _footer->lifetime());
 
 	rpl::combine(
@@ -890,7 +910,7 @@ void MainMenu::updateInnerControlsGeometry() {
 	const auto available = height() - st::mainMenuCoverHeight - contentHeight;
 	const auto footerHeight = std::max(
 		available,
-		st::mainMenuFooterHeightMin);
+		st::mainMenuFooterHeightMin + ForkLineHeight());
 	if (_footer->height() != footerHeight) {
 		_footer->resize(_footer->width(), footerHeight);
 	}

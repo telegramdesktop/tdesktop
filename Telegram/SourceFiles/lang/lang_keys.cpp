@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/const_string.h"
 #include "lang/lang_file_parser.h"
+#include "lang/lang_jalali.h"
 #include "ui/integration.h"
 #include "ui/text/text_utilities.h"
 
@@ -23,14 +24,15 @@ inline QString langDateMaybeWithYear(
 		QDate date,
 		WithYear withYear,
 		WithoutYear withoutYear) {
-	const auto month = date.month();
+	const auto shown = Lang::ToCalendar(date);
+	const auto month = shown.month;
 	if (month <= 0 || month > 12) {
 		return u"MONTH_ERR"_q;
 	};
-	const auto year = date.year();
-	const auto current = QDate::currentDate();
-	const auto currentYear = current.year();
-	const auto currentMonth = current.month();
+	const auto year = shown.year;
+	const auto current = Lang::ToCalendar(QDate::currentDate());
+	const auto currentYear = current.year;
+	const auto currentMonth = current.month;
 	if (year != currentYear) {
 		const auto yearIsMuchGreater = [](int year, int otherYear) {
 			return (year > otherYear + 1);
@@ -51,6 +53,14 @@ inline QString langDateMaybeWithYear(
 		}
 	}
 	return withoutYear(month, year);
+}
+
+[[nodiscard]] QString JalaliMaybeWithYear(QDate date) {
+	return langDateMaybeWithYear(date, [&](int month, int year) {
+		return Lang::JalaliDayOfMonthYear(date);
+	}, [&](int month, int year) {
+		return Lang::JalaliDayOfMonth(date);
+	});
 }
 
 using namespace Lang;
@@ -83,6 +93,9 @@ QString langFullName(
 }
 
 QString langDayOfMonth(const QDate &date) {
+	if (JalaliCalendar()) {
+		return JalaliMaybeWithYear(date);
+	}
 	auto day = date.day();
 	return langDateMaybeWithYear(date, [&](int month, int year) {
 		return tr::lng_month_day_year(
@@ -104,6 +117,9 @@ QString langDayOfMonth(const QDate &date) {
 }
 
 QString langDayOfMonthFull(const QDate &date) {
+	if (JalaliCalendar()) {
+		return JalaliMaybeWithYear(date);
+	}
 	auto day = date.day();
 	return langDateMaybeWithYear(date, [day](int month, int year) {
 		return tr::lng_month_day_year(
@@ -125,6 +141,13 @@ QString langDayOfMonthFull(const QDate &date) {
 }
 
 QString langDayOfMonthShort(const QDate &date) {
+	if (JalaliCalendar()) {
+		return langDateMaybeWithYear(date, [&](int month, int year) {
+			return JalaliShort(date);
+		}, [&](int month, int year) {
+			return JalaliDayOfMonth(date);
+		});
+	}
 	auto day = date.day();
 	return langDateMaybeWithYear(date, [&](int month, int year) {
 		return QLocale().toString(
@@ -152,10 +175,10 @@ QString langMonthOfYearFull(int month, int year) {
 }
 
 QString langMonthFull(const QDate &date) {
-	const auto text = langDateMaybeWithYear(date, [](int month, int year) {
-		return langMonthOfYearFull(month, year);
+	const auto text = langDateMaybeWithYear(date, [&](int month, int year) {
+		return CalendarMonthYear(date);
 	}, [](int month, int year) {
-		return Month(month)(tr::now);
+		return CalendarMonth(month);
 	});
 	// The month heads a section, even where months are lowercase.
 	return Ui::Text::Capitalized(text);
