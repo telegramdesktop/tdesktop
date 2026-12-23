@@ -1536,7 +1536,7 @@ struct AuthorSelector {
 [[nodiscard]] AuthorSelector AuthorRowSelector(
 		not_null<Main::Session*> session,
 		FullReplyTo reply,
-		Fn<void(not_null<Data::Thread*>)> chosen) {
+		Fn<void(not_null<PeerListRow*>)> clicked) {
 	const auto item = session->data().message(reply.messageId);
 	if (!item) {
 		return {};
@@ -1551,7 +1551,9 @@ struct AuthorSelector {
 
 	class AuthorController final : public PeerListController {
 	public:
-		AuthorController(not_null<PeerData*> peer, Fn<void()> click)
+		AuthorController(
+			not_null<PeerData*> peer,
+			Fn<void(not_null<PeerListRow*>)> click)
 		: _peer(peer)
 		, _click(std::move(click)) {
 		}
@@ -1567,13 +1569,8 @@ struct AuthorSelector {
 		void loadMoreRows() override {
 		}
 		void rowClicked(not_null<PeerListRow*> row) override {
-			if (RecipientRow::ShowLockedError(
-					this,
-					row,
-					WriteMoneyRestrictionError)) {
-				return;
-			} else if (const auto onstack = _click) {
-				onstack();
+			if (const auto onstack = _click) {
+				onstack(row);
 			}
 		}
 		Main::Session &session() const override {
@@ -1582,7 +1579,7 @@ struct AuthorSelector {
 
 	private:
 		const not_null<PeerData*> _peer;
-		Fn<void()> _click;
+		Fn<void(not_null<PeerListRow*>)> _click;
 		rpl::lifetime _lifetime;
 
 	};
@@ -1595,15 +1592,12 @@ struct AuthorSelector {
 		tr::lng_reply_in_author()));
 	Ui::AddSkip(container);
 
-	const auto activate = [=] {
-		chosen(from->owner().history(from));
-	};
 	const auto delegate = container->lifetime().make_state<
 		PeerListContentDelegateSimple
 	>();
 	const auto controller = container->lifetime().make_state<
 		AuthorController
-	>(from, activate);
+	>(from, std::move(clicked));
 	controller->setStyleOverrides(&st::peerListSingleRow);
 	const auto content = container->add(object_ptr<PeerListContent>(
 		container,
@@ -1644,7 +1638,7 @@ struct AuthorSelector {
 	return {
 		.content = std::move(result),
 		.overrideKey = overrideKey,
-		.activate = activate,
+		.activate = [=] { controller->rowClicked(content->rowAt(0)); },
 	};
 }
 
@@ -1669,7 +1663,12 @@ void ShowReplyToChatBox(
 			_authorRow = AuthorRowSelector(
 				session,
 				reply,
-				[=](Chosen thread) { _singleChosen.fire_copy(thread); });
+				[=](not_null<PeerListRow*> row) {
+					if (!showLockedError(row)) {
+						const auto peer = row->peer();
+						_singleChosen.fire_copy(peer->owner().history(peer));
+					}
+				});
 			if (_authorRow.content) {
 				setStyleOverrides(&st::peerListSmallSkips);
 			}
