@@ -1541,9 +1541,11 @@ struct AuthorSelector {
 	if (!item) {
 		return {};
 	}
-	const auto displayFrom = item->displayFrom();
-	const auto from = displayFrom ? displayFrom : item->from().get();
-	if (!from->isUser() || from == item->history()->peer || from->isSelf()) {
+	const auto from = item->displayFrom();
+	if (!from
+		|| !from->isUser()
+		|| from == item->history()->peer
+		|| from->isSelf()) {
 		return {};
 	}
 
