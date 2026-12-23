@@ -233,27 +233,23 @@ elseif (APPLE)
     add_dependencies(TelegramWidgetHelper_bundle TelegramWidgetHelper)
     add_dependencies(Telegram TelegramWidgetHelper_bundle)
 else()
+    include(GNUInstallDirs)
     set(widget_helper_folder TelegramHelpers)
-    set(widget_helper_pinned ON)
-    if (DESKTOP_APP_USE_PACKAGED)
-        include(GNUInstallDirs)
-        set(widget_helper_destination "${CMAKE_INSTALL_BINDIR}/TelegramHelpers")
-        if (NOT DESKTOP_APP_SPECIAL_TARGET)
-            file(RELATIVE_PATH widget_helper_folder
-                "${CMAKE_INSTALL_FULL_BINDIR}"
-                "${CMAKE_INSTALL_FULL_LIBEXECDIR}/TelegramDesktop")
-            set(widget_helper_destination "${CMAKE_INSTALL_LIBEXECDIR}/TelegramDesktop")
-            set(widget_helper_pinned OFF)
-        endif()
-        install(TARGETS TelegramWidgetHelper RUNTIME DESTINATION "${widget_helper_destination}")
+    set(widget_helper_destination "${CMAKE_INSTALL_BINDIR}/TelegramHelpers")
+    if (NOT DESKTOP_APP_SPECIAL_TARGET)
+        file(RELATIVE_PATH widget_helper_folder
+            "${CMAKE_INSTALL_FULL_BINDIR}"
+            "${CMAKE_INSTALL_FULL_LIBEXECDIR}/TelegramDesktop")
+        set(widget_helper_destination "${CMAKE_INSTALL_LIBEXECDIR}/TelegramDesktop")
     endif()
+    install(TARGETS TelegramWidgetHelper RUNTIME DESTINATION "${widget_helper_destination}")
 
     set_target_properties(TelegramWidgetHelper PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:Telegram>/${widget_helper_folder}"
     )
     set_property(SOURCE ${src_loc}/platform/linux/widget_helper_linux.cpp APPEND PROPERTY COMPILE_DEFINITIONS
         "TDESKTOP_WIDGET_HELPER_PATH=\"${widget_helper_folder}/TelegramWidgetHelper\"")
-    if (widget_helper_pinned)
+    if (DESKTOP_APP_SPECIAL_TARGET)
         if (NOT CMAKE_STRIP)
             message(FATAL_ERROR
                 "TelegramWidgetHelper is stripped outside Debug, but no strip tool "
