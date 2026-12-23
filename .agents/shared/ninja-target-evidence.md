@@ -121,7 +121,8 @@ by `ninja -t compdb -x`; ordered `-DNAME[=V]`, `-D NAME`, `-UNAME`, `-U NAME`
 (later wins, `-DX=0` is defined). A bare joined `-include<path>` (not the
 value of `-Xarch_<arch>`) is read like the separate `-include <path>`: a GCC
 PCH when `<path>.gch` is a graph input, otherwise a non-PCH forced include.
-The macOS widget helper carries this form:
+The macOS widget helper of a build with a special target carries this
+form:
 `Telegram/cmake/widget_helper_hardening.cmake` adds
 `-include<build>/Telegram/gen/widget_helper_typed_malloc.h` as a guard
 include. A link object operand may have `.`
