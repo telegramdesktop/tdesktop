@@ -961,11 +961,14 @@ void Widget::chosenRow(const ChosenRow &row) {
 				history));
 		} else if (const auto info
 				= history->peer->asChannel()->communityInfo()) {
-			if (controller()->openedCommunity().current() == info) {
-				controller()->closeCommunity();
-			} else {
+			if (controller()->openedCommunity().current() != info) {
 				controller()->openCommunity(info);
 				hideChildList();
+			} else if (controller()->windowId().type
+				!= Window::SeparateType::Community) {
+				controller()->closeCommunity();
+			} else {
+				_subsectionTopBar->toggleSearch(false, anim::type::instant);
 			}
 		}
 		return;

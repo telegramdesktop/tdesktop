@@ -1989,7 +1989,9 @@ SessionController::SessionController(
 	session->addWindow(this);
 
 	crl::on_main(this, [=] {
-		activateFirstChatsFilter();
+		// With folders loaded, the list already started on the default.
+		_filtersActivated = isPrimary()
+			&& session->data().chatsFilters().loaded();
 		setupPremiumToast();
 	});
 
@@ -2504,16 +2506,8 @@ bool SessionController::showForumInDifferentWindow(
 		&& (windowId().type != SeparateType::News)) {
 		return false;
 	}
-	const auto account = not_null(&session().account());
-	auto primary = Core::App().separateWindowFor(account);
-	if (!primary) {
-		Core::App().domain().activate(account);
-		primary = Core::App().separateWindowFor(account);
-	}
-	if (primary && &primary->account() == account) {
-		primary->sessionController()->showForum(forum, params, showAtMsgId);
-		primary->activate();
-	}
+	const auto primary = EnsurePrimaryWindowFor(&session().account());
+	primary->sessionController()->showForum(forum, params, showAtMsgId);
 	return true;
 }
 

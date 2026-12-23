@@ -215,4 +215,7 @@ private:
 
 [[nodiscard]] QString LogoutConfirmationText(Main::Account *account);
 
+[[nodiscard]] not_null<Controller*> EnsurePrimaryWindowFor(
+	not_null<Main::Account*> account);
+
 } // namespace Window

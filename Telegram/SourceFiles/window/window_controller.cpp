@@ -737,4 +737,13 @@ rpl::lifetime &Controller::lifetime() {
 	return _lifetime;
 }
 
+not_null<Controller*> EnsurePrimaryWindowFor(
+		not_null<Main::Account*> account) {
+	auto &app = Core::App();
+	if (!app.separateWindowFor(account)) {
+		app.domain().activate(account);
+	}
+	return app.ensureSeparateWindowFor(account);
+}
+
 } // namespace Window

@@ -297,7 +297,8 @@ void SearchByHashtag(ClickContext context, const QString &tag) {
 	if (!controller) {
 		return;
 	}
-	if (controller->openedFolder().current()) {
+	if (controller->openedFolder().current()
+		&& !controller->windowId().folder()) {
 		controller->closeFolder();
 	}
 

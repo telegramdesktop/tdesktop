@@ -61,7 +61,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "inline_bots/inline_bot_layout_item.h"
 #include "lang/lang_keys.h"
 #include "main/main_app_config.h"
-#include "main/main_domain.h"
 #include "main/main_session.h"
 #include "media/audio/media_audio.h"
 #include "media/player/media_player_instance.h"
@@ -907,20 +906,26 @@ void MainWidget::searchMessages(
 		return;
 	}
 	auto tags = Data::SearchTagsFromQuery(query);
-	const auto type = _controller->windowId().type;
-	const auto archiveWindow = (type == Window::SeparateType::Archive);
+	const auto key = (tags.empty() || inChat.sublist())
+		? inChat
+		: session().data().history(session().user());
+	const auto id = windowId();
+	const auto peer = key.peer();
+	const auto forum = peer ? peer->forum() : nullptr;
+	const auto matches = forum
+		&& (forum == id.forum()
+			|| forum == _controller->shownForum().current());
 	if (_dialogs
-		&& (type != Window::SeparateType::News)
-		&& (!archiveWindow || inChat.folder())
+		&& (id.type != Window::SeparateType::News)
+		&& (id.type != Window::SeparateType::Archive || key.folder())
+		&& (id.type != Window::SeparateType::Forum || matches)
 		&& (!ForceComposeSearchOneColumn.value()
 			|| !isOneColumn()
 			|| (inChat.peer()
 				&& inChat.peer()->isChannel()
 				&& inChat.peer()->asChannel()->isCommunity()))) {
 		auto state = Dialogs::SearchState{
-			.inChat = ((tags.empty() || inChat.sublist())
-				? inChat
-				: session().data().history(session().user())),
+			.inChat = key,
 			.fromPeer = inChat ? searchFrom : nullptr,
 			.tags = tags,
 			.query = tags.empty() ? query : QString(),
@@ -930,36 +935,30 @@ void MainWidget::searchMessages(
 		_dialogs->searchMessages(std::move(state));
 		if (isOneColumn()) {
 			_controller->clearSectionStack();
-		} else {
-			_dialogs->setInnerFocus();
 		}
 	} else {
-		if (const auto sublist = inChat.sublist()) {
+		if (const auto sublist = key.sublist()) {
 			using namespace HistoryView;
 			controller()->showSection(
 				std::make_shared<ChatMemento>(ChatViewId{
 					.history = sublist->owningHistory(),
 					.sublist = sublist,
 				}));
-		} else if (!tags.empty()) {
-			inChat = controller()->session().data().history(
-				controller()->session().user());
 		}
 		if ((!_mainSection
-			|| !_mainSection->searchInChatEmbedded(query, inChat, searchFrom))
-			&& !_history->searchInChatEmbedded(query, inChat, searchFrom)) {
-			const auto account = not_null(&session().account());
-			if (const auto window = Core::App().windowFor(account)) {
-				if (const auto controller = window->sessionController()) {
-					if (controller->content().get() != this) {
-						controller->widget()->activate();
-						controller->content()->searchMessages(
-							query,
-							inChat,
-							searchFrom);
-					}
-				}
+			|| !_mainSection->searchInChatEmbedded(query, key, searchFrom))
+			&& !_history->searchInChatEmbedded(query, key, searchFrom)
+			&& !isPrimary()) {
+			const auto account = &session().account();
+			const auto primary = Window::EnsurePrimaryWindowFor(account);
+			primary->hideSettingsAndLayer();
+			const auto target = primary->sessionController();
+			if (!key) {
+				target->closeForum();
+				target->closeFolder();
+				target->closeCommunity();
 			}
+			target->searchMessages(query, key, searchFrom);
 		}
 	}
 }
@@ -1493,19 +1492,12 @@ bool MainWidget::showHistoryInDifferentWindow(
 	} else if (params.preferCurrentWindow) {
 		return false;
 	}
-	const auto account = not_null(&session().account());
-	auto primary = Core::App().separateWindowFor(account);
-	if (!primary) {
-		Core::App().domain().activate(account);
-		primary = Core::App().separateWindowFor(account);
-	}
-	if (primary && &primary->account() == account) {
-		primary->sessionController()->showPeerHistory(
-			peerId,
-			params,
-			showAtMsgId);
-		primary->activate();
-	}
+	const auto account = &session().account();
+	const auto primary = Window::EnsurePrimaryWindowFor(account);
+	primary->sessionController()->showPeerHistory(
+		peerId,
+		params,
+		showAtMsgId);
 	return true;
 }
 

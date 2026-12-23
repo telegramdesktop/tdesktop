@@ -7587,12 +7587,15 @@ bool HistoryWidget::searchInChatEmbedded(
 		PeerData *searchFrom) {
 	const auto peer = chat.peer(); // windows todo
 	const auto type = controller()->windowId().type;
-	const auto archiveOrNews = (type == Window::SeparateType::Archive)
-		|| (type == Window::SeparateType::News);
+	const auto allowedInList = (type == Window::SeparateType::Archive)
+		|| (type == Window::SeparateType::News)
+		|| (type == Window::SeparateType::Forum
+			&& chat.history()
+			&& !searchFrom);
 	if (!peer
 		|| ((Window::SeparateId(peer) != controller()->windowId())
 			&& !controller()->isPrimary()
-			&& !archiveOrNews)) {
+			&& !allowedInList)) {
 		return false;
 	} else if (_peer != peer) {
 		const auto weak = base::make_weak(this);
