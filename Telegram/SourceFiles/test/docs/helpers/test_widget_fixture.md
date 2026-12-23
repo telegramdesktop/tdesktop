@@ -1109,7 +1109,9 @@ packs, the fixture and the seams they use need no change for it.
   not run (no macOS before 27.0.1 was available).
   A macOS packaged build builds, stages and runs the same helper as every
   other non-store macOS build: the helper links no Qt, so the external Qt
-  of the packaged workflow (Homebrew's) never reaches it. Every Linux build
+  of the packaged workflow (Homebrew's) never reaches it; like any macOS
+  build without a special target it starts that helper unchecked
+  (**The shared helper** below). Every Linux build
   defines the helper. A package-managed build, one with no special target
   (distributions, Snap and Flathub), installs it into
   `${CMAKE_INSTALL_LIBEXECDIR}/TelegramDesktop/` and builds it at the same
@@ -1243,7 +1245,12 @@ packs, the fixture and the seams they use need no change for it.
   such a client reads none at the start. A mismatch, or a
   check that cannot complete, fails the start: the client kills the
   suspended child, or spawns none when its own identity or the static
-  slice check is what failed (**Runtime log and deaths** below).
+  slice check is what failed (**Runtime log and deaths** below). Only a
+  build with a special target (`mac`, `macstore`) generates that header
+  and checks anything (`TDESKTOP_WIDGET_HELPER_PINNED`): any other macOS
+  build, packaged or a development one, logs `Tgw: The widget helper is
+  not pinned in a package-managed build.` and resumes the suspended
+  child unchecked.
   The helper moves to the working directory `/` itself, in
   `WidgetHelper::Adopt()` before it adopts the channel. It has no Qt,
   lib_base, crl or framework, its Debug build neither: it is built from its
@@ -1295,9 +1302,10 @@ packs, the fixture and the seams they use need no change for it.
   literals, one per line, for the start's check above. Ad hoc Xcode and
   Ninja builds, `build_mac.py`'s included, stage that file unchanged
   (`build_mac.py`'s universal app merges the two slices with `lipo`,
-  which keeps each slice byte for byte), so each staged slice has the
-  recorded CDHash, and `codesign --verify --deep --strict` of the Xcode
-  app and of `build_mac.py`'s universal app passes. Release and
+  which keeps each slice byte for byte), so in a build with a special
+  target each staged slice has the recorded CDHash, and `codesign
+  --verify --deep --strict` of the Xcode app and of `build_mac.py`'s
+  universal app passes. Release and
   certificate signing go through `Telegram/build/sign_mac.py`, which
   `build.sh`, the canary workflow, `build_mac.py`'s Debug app and a
   POST_BUILD step of Telegram's Xcode target call, the Mac App Store
@@ -1451,11 +1459,13 @@ packs, the fixture and the seams they use need no change for it.
   entitlements and another identifier, which the start refuses. No
   helper build carries `get-task-allow`, so a
   debugger cannot attach to the helper; observe it from the client and
-  through its stderr. A running client refuses every later start once its
+  through its stderr. In a build with a special target a running client
+  refuses every later start once its
   own executable or its signed `Info.plist` changed on disk, as a
   rebuild, a re-sign or a reinstall under it can do: start a fresh client
   after each. A client whose code a debugger modified may lose its valid
-  status and refuse the same way (not measured). To test a refusal,
+  status and refuse the same way (not measured). To test a refusal in
+  such a build,
   replace only `Contents/Helpers/TelegramWidgetHelper` in a copy of the
   bundle: the client's own identity stays valid, and the check reads the
   replacement.
@@ -3531,7 +3541,8 @@ packs, the fixture and the seams they use need no change for it.
   (`Tgw::HostedChannel()`), before the host's creation time
   that `loadedMs` counts from, so its `loadedMs` does not include the
   spawn itself; it can include the helper's own start-up and lockdown
-  before its engine answers. On macOS the spawn includes the identity
+  before its engine answers. On macOS the spawn of a build with a
+  special target includes the identity
   checks of **The shared helper**, under a certificate-signed client the
   static reading of each helper slice too, Security calls without a time
   bound of their own, and on Linux in the `TelegramHelpers` layout the read and
