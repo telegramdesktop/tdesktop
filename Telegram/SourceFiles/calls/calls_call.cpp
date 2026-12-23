@@ -670,8 +670,12 @@ void Call::setupOutgoingVideo() {
 	}) | rpl::on_next([=](Webrtc::DeviceResolvedId deviceId) {
 		const auto &id = deviceId.value;
 		_videoCaptureDeviceId = id;
-		if (_videoCapture) {
-			_videoCapture->switchToDevice(id.toStdString(), false);
+		if (const auto &camera = _videoCapture) {
+			camera->switchToDevice(id.toStdString(), false);
+			if (Platform::IsMac() && !isSharingCamera()) {
+				// Outlive the native disable it queues on macOS.
+				camera->withNativeImplementation([camera](void *) {});
+			}
 			if (_instance) {
 				_instance->sendVideoDeviceUpdated();
 			}
