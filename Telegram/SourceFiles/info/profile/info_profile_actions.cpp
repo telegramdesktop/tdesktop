@@ -127,6 +127,7 @@ namespace {
 
 constexpr auto kDay = Data::WorkingInterval::kDay;
 constexpr auto kPeerIdLinkIndex = uint16(1);
+constexpr auto kBotApiChannelIdShift = int64(1'000'000'000'000);
 
 class DraggableUrlClickHandler final : public UrlClickHandler {
 public:
@@ -293,6 +294,41 @@ void SetupAboutPeerIdDrag(
 				u"internal:~peer_id~:copy:"_q + id,
 				id));
 	}, label->lifetime());
+}
+
+[[nodiscard]] QString BotApiPeerId(not_null<PeerData*> peer) {
+	const auto bare = int64(peer->id.value & PeerId::kChatTypeMask);
+	return QString::number(peer->isChannel()
+		? (-kBotApiChannelIdShift - bare)
+		: peer->isChat()
+		? -bare
+		: bare);
+}
+
+[[nodiscard]] rpl::producer<bool> IsMutualContactValue(
+		not_null<UserData*> user) {
+	return rpl::combine(
+		IsContactValue(user),
+		Data::PeerFlagValue(user.get(), UserDataFlag::MutualContact)
+	) | rpl::map([](bool contact, bool mutual) {
+		return contact && mutual;
+	});
+}
+
+[[nodiscard]] not_null<Ui::RpWidget*> CreateMutualContactIcon(
+		not_null<QWidget*> parent,
+		not_null<UserData*> user) {
+	const auto result = Ui::CreateChild<Ui::RpWidget>(parent.get());
+	result->setAttribute(Qt::WA_TransparentForMouseEvents);
+	result->resize(
+		st::infoProfileLabeledButtonQr.width,
+		st::infoProfileLabeledButtonQr.height);
+	result->paintRequest() | rpl::on_next([=] {
+		auto p = QPainter(result);
+		st::contactsMutualIcon.paintInCenter(p, result->rect());
+	}, result->lifetime());
+	result->showOn(IsMutualContactValue(user));
+	return result;
 }
 
 [[nodiscard]] bool AreNonTrivialHours(const Data::WorkingHours &hours) {
@@ -1683,6 +1719,27 @@ BlockPart DetailsFiller::makeInfo() {
 				}
 			});
 	};
+	const auto addPeerIdLine = [&] {
+		const auto id = BotApiPeerId(_peer);
+		const auto url = u"internal:~peer_id~:copy:"_q + id;
+		const auto label = addInfoOneLine(
+			tr::lng_info_id_label(),
+			rpl::single(tr::link(id, url)),
+			QString()).text;
+		label->setLink(
+			kPeerIdLinkIndex,
+			std::make_shared<DraggableUrlClickHandler>(url, id));
+		label->setContextMenuHook([=](
+				Ui::FlatLabel::ContextMenuRequest request) {
+			request.menu->addAction(tr::lng_context_copy_id(tr::now), [=] {
+				Core::App().openInternalUrl(
+					url,
+					QVariant::fromValue(ClickHandlerContext{
+						.sessionWindow = weak,
+					}));
+			});
+		});
+	};
 	if (const auto user = _peer->asUser()) {
 		if (user->session().supportMode()) {
 			addInfoLineGeneric(
@@ -1779,6 +1836,11 @@ BlockPart DetailsFiller::makeInfo() {
 				qrButton->setVisible(hasUsername);
 			}, qrButton->lifetime());
 		} else {
+			const auto mutual = CreateMutualContactIcon(
+				phoneLine.text->parentWidget(),
+				user);
+			fitLabelToButton(mutual, phoneLine.text, rightSkip);
+			fitLabelToButton(mutual, phoneLine.subtext, rightSkip);
 			UsernamesValue(_peer) | rpl::on_next([=](const auto &u) {
 				qrButton->setVisible(!u.empty());
 			}, qrButton->lifetime());
@@ -1786,6 +1848,8 @@ BlockPart DetailsFiller::makeInfo() {
 		fitLabelToButton(qrButton, usernameLine.text, rightSkip);
 		fitLabelToButton(qrButton, usernameLine.subtext, rightSkip);
 		qrButton->setClickedCallback(showQr);
+
+		addPeerIdLine();
 
 		if (!user->isBot()) {
 			tracker.track(result->add(
@@ -1880,6 +1944,10 @@ BlockPart DetailsFiller::makeInfo() {
 				Ui::DefaultShowFillPeerQrBoxCallback(show, peer);
 				return false;
 			});
+		}
+
+		if (!_topic) {
+			addPeerIdLine();
 		}
 
 		if (const auto channel = _topic ? nullptr : _peer->asChannel()) {

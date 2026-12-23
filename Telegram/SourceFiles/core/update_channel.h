@@ -32,6 +32,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #define TDESKTOP_CANARY_METADATA_MSG_ID 0
 #endif // TDESKTOP_CANARY_METADATA_MSG_ID
 
+#ifndef TDESKTOP_FORK_UPDATE_URL
+#define TDESKTOP_FORK_UPDATE_URL ""
+#endif // TDESKTOP_FORK_UPDATE_URL
+
 namespace Core {
 
 inline constexpr auto BuildUpdateChannel = Updates::Channel(
@@ -41,8 +45,11 @@ inline constexpr auto BuildIsCanary
 	= (BuildUpdateChannel == Updates::Channel::CanaryPublic)
 	|| (BuildUpdateChannel == Updates::Channel::CanaryPrivate);
 
+inline constexpr char ForkUpdateUrl[] = TDESKTOP_FORK_UPDATE_URL;
+inline constexpr auto BuildIsFork = (sizeof(ForkUpdateUrl) > 1);
+
 static_assert(!BuildIsCanary || CanaryBuildCounter > 0);
-static_assert(BuildIsCanary || CanaryBuildCounter == 0);
+static_assert(BuildIsCanary || BuildIsFork || CanaryBuildCounter == 0);
 
 // The string-valued defines are passed as bare tokens and stringified,
 // so they are only ever defined when non-empty: stringifying an empty

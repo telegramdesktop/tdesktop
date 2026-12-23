@@ -75,6 +75,8 @@ set(TDESKTOP_CANARY_PUBLIC_CHANNEL "" CACHE STRING "Public canary channel userna
 set(TDESKTOP_CANARY_PRIVATE_CHANNEL_ID "0" CACHE STRING "Private canary channel numeric id (canary-private builds).")
 set(TDESKTOP_CANARY_METADATA_MSG_ID "0" CACHE STRING "Fixed metadata message id in the canary channel.")
 
+set(TDESKTOP_FORK_UPDATE_URL "" CACHE STRING "Updates feed folder of a fork, replaces the Telegram updates feeds.")
+
 # CI passes these straight from repository variables, an unset variable
 # arrives as an empty string and must mean "not configured", not an
 # empty macro body.
@@ -105,8 +107,8 @@ if (tdesktop_update_channel_value GREATER 1)
     if (TDESKTOP_CANARY_COUNTER LESS_EQUAL 0)
         message(FATAL_ERROR "Canary channels require a positive TDESKTOP_CANARY_COUNTER.")
     endif()
-elseif (NOT TDESKTOP_CANARY_COUNTER EQUAL 0)
-    message(FATAL_ERROR "TDESKTOP_CANARY_COUNTER requires a canary TDESKTOP_UPDATE_CHANNEL.")
+elseif (NOT TDESKTOP_CANARY_COUNTER EQUAL 0 AND TDESKTOP_FORK_UPDATE_URL STREQUAL "")
+    message(FATAL_ERROR "TDESKTOP_CANARY_COUNTER requires a canary TDESKTOP_UPDATE_CHANNEL or TDESKTOP_FORK_UPDATE_URL.")
 endif()
 
 target_compile_definitions(Telegram
@@ -121,6 +123,9 @@ if (NOT TDESKTOP_CANARY_COMMIT STREQUAL "")
 endif()
 if (NOT TDESKTOP_CANARY_PUBLIC_CHANNEL STREQUAL "")
     target_compile_definitions(Telegram PRIVATE TDESKTOP_CANARY_PUBLIC_CHANNEL=${TDESKTOP_CANARY_PUBLIC_CHANNEL})
+endif()
+if (NOT TDESKTOP_FORK_UPDATE_URL STREQUAL "")
+    target_compile_definitions(Telegram PRIVATE TDESKTOP_FORK_UPDATE_URL="${TDESKTOP_FORK_UPDATE_URL}")
 endif()
 
 if (APPLE)

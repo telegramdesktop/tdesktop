@@ -46,6 +46,17 @@ public:
 		int y,
 		int outerWidth) override;
 
+	QSize rightActionSize() const override;
+	QMargins rightActionMargins() const override;
+	bool rightActionDisabled() const override;
+	void rightActionPaint(
+		QPainter &p,
+		int x,
+		int y,
+		int outerWidth,
+		bool selected,
+		bool actionSelected) override;
+
 private:
 	const Fn<bool()> _selecting;
 	Ui::RoundCheckbox _check;
@@ -81,6 +92,36 @@ void SelectableContactRow::paintUserpicOverlay(
 		+ st.checkbox.selectWidth
 		- st::defaultPeerListCheck.size;
 	_check.paint(p, x + shift, y + shift, outerWidth);
+}
+
+QSize SelectableContactRow::rightActionSize() const {
+	const auto user = peer()->asUser();
+	return (user && user->isMutualContact())
+		? st::contactsMutualIcon.size()
+		: QSize();
+}
+
+QMargins SelectableContactRow::rightActionMargins() const {
+	const auto rowHeight = st::contactsWithStories.item.height;
+	return QMargins(
+		st::contactsMutualIconSkip,
+		(rowHeight - st::contactsMutualIcon.height()) / 2,
+		st::contactsMutualIconRight,
+		0);
+}
+
+bool SelectableContactRow::rightActionDisabled() const {
+	return true;
+}
+
+void SelectableContactRow::rightActionPaint(
+		QPainter &p,
+		int x,
+		int y,
+		int outerWidth,
+		bool selected,
+		bool actionSelected) {
+	st::contactsMutualIcon.paint(p, x, y, outerWidth);
 }
 
 class ContactsListController final

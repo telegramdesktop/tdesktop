@@ -62,6 +62,10 @@ contactsSortButton: IconButton(defaultIconButton) {
 contactsSortOnlineIcon: icon{{ "contacts_online", boxTitleCloseFg }};
 contactsSortOnlineIconOver: icon{{ "contacts_online", boxTitleCloseFgOver }};
 
+contactsMutualIcon: icon{{ "contacts_mutual-16x16", windowActiveTextFg }};
+contactsMutualIconSkip: 8px;
+contactsMutualIconRight: 38px;
+
 contactsSortHeaderHeight: 29px;
 contactsSortHeaderFont: font(13px);
 contactsSortHeaderPosition: point(16px, 7px);

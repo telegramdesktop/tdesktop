@@ -429,6 +429,8 @@ void start() {
 
 	const auto canary = Core::BuildIsCanary
 		? u", canary: #%1"_q.arg(Core::CanaryBuildCounter)
+		: Core::BuildIsFork
+		? u", fork: #%1"_q.arg(Core::CanaryBuildCounter)
 		: QString();
 	LOG(("Launched version: %1, install beta: %2%3, debug mode: %4"
 		).arg(AppVersion

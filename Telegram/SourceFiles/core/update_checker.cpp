@@ -183,7 +183,8 @@ private:
 	QString validateLatestUrl(
 		uint64 availableVersion,
 		bool isAvailableAlpha,
-		QString url) const;
+		QString url,
+		uint32 counter = 0) const;
 
 	std::unique_ptr<QNetworkAccessManager> _manager;
 	QNetworkReply *_reply = nullptr;
@@ -533,7 +534,8 @@ enum class ManifestAdoption {
 
 	const auto canary
 		= (verified->envelope.channel == Updates::Channel::CanaryPublic)
-		|| (verified->envelope.channel == Updates::Channel::CanaryPrivate);
+		|| (verified->envelope.channel == Updates::Channel::CanaryPrivate)
+		|| BuildIsFork;
 	if (!Updates::ExtractUpdateFiles(
 			*uncompressed,
 			verified->envelope.version,
@@ -760,8 +762,12 @@ HttpChecker::HttpChecker(bool testing) : Checker(testing) {
 void HttpChecker::start() {
 	const auto updaterVersion = Platform::AutoUpdateVersion();
 	const auto path = Local::readAutoupdatePrefix()
-		+ qstr("/current")
-		+ (updaterVersion > 1 ? QString::number(updaterVersion) : QString());
+		+ (BuildIsFork
+			? u"/update.json"_q
+			: (u"/current"_q
+				+ (updaterVersion > 1
+					? QString::number(updaterVersion)
+					: QString())));
 	auto url = QUrl(path);
 	DEBUG_LOG(("Update Info: requesting update state"));
 	auto request = QNetworkRequest(url);
@@ -871,6 +877,7 @@ std::optional<QString> HttpChecker::parseResponse(
 	auto bestAvailableVersion = 0ULL;
 	auto bestIsAvailableAlpha = false;
 	auto bestLink = QString();
+	auto bestCounter = uint32(0);
 	const auto accumulate = [&](
 			uint64 version,
 			bool isAlpha,
@@ -888,6 +895,7 @@ std::optional<QString> HttpChecker::parseResponse(
 			return false;
 		}
 		bestLink = (*link).toString();
+		bestCounter = uint32(map.value("counter").toInt());
 		return true;
 	};
 	const auto result = ParseCommonMap(response, testing(), accumulate);
@@ -897,18 +905,24 @@ std::optional<QString> HttpChecker::parseResponse(
 	return validateLatestUrl(
 		bestAvailableVersion,
 		bestIsAvailableAlpha,
-		Local::readAutoupdatePrefix() + bestLink);
+		Local::readAutoupdatePrefix() + bestLink,
+		bestCounter);
 }
 
 QString HttpChecker::validateLatestUrl(
 		uint64 availableVersion,
 		bool isAvailableAlpha,
-		QString url) const {
+		QString url,
+		uint32 counter) const {
 	const auto myVersion = isAvailableAlpha
 		? cAlphaVersion()
 		: uint64(AppVersion);
 	const auto validVersion = (cAlphaVersion() || !isAvailableAlpha);
-	if (!validVersion || availableVersion <= myVersion) {
+	const auto isNewer = (BuildIsFork && !isAvailableAlpha)
+		? (Updates::MakeUpdateVersion(uint32(availableVersion), counter)
+			> RunningUpdateVersion())
+		: (availableVersion > myVersion);
+	if (!validVersion || !isNewer) {
 		return QString();
 	}
 	const auto versionUrl = url.replace(
@@ -1838,7 +1852,7 @@ void Updater::start(bool forceWait) {
 				proxyChanged();
 			}, _proxyLifetime);
 		}
-		if (BuildIsCanary || HttpGoesAroundProxy()) {
+		if (BuildIsCanary || (HttpGoesAroundProxy() && !BuildIsFork)) {
 			// Canary builds discover updates only through their own MTP
 			// channels, the v1 HTTP feed serves other channels.
 			startImplementation(&_httpImplementation, nullptr);
@@ -1849,9 +1863,11 @@ void Updater::start(bool forceWait) {
 		}
 		startImplementation(
 			&_mtpImplementation,
-			std::make_unique<MtpChecker>(
-				LookupCanaryPrivateSession(_session),
-				_testing));
+			(BuildIsFork
+				? nullptr
+				: std::make_unique<MtpChecker>(
+					LookupCanaryPrivateSession(_session),
+					_testing)));
 
 		_checking.fire({});
 	} else {
@@ -2133,7 +2149,8 @@ namespace {
 				ClearAll();
 				return false;
 			}
-			if (!BuildIsCanary || canaryVersion <= RunningUpdateVersion()) {
+			if ((!BuildIsCanary && !BuildIsFork)
+				|| canaryVersion <= RunningUpdateVersion()) {
 				LOG(("Update Error: cant install canary version %1 having version %2").arg(canaryVersion).arg(RunningUpdateVersion()));
 				ClearAll();
 				return false;

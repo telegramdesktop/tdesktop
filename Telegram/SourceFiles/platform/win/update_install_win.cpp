@@ -556,7 +556,8 @@ bool RemoveStaging(const QString &path) {
 	const auto version = verified->envelope.version;
 	const auto canary
 		= (verified->envelope.channel == Core::Updates::Channel::CanaryPublic)
-		|| (verified->envelope.channel == Core::Updates::Channel::CanaryPrivate);
+		|| (verified->envelope.channel == Core::Updates::Channel::CanaryPrivate)
+		|| Core::BuildIsFork;
 	auto uncompressed = Core::Updates::DecompressUpdatePayload(*verified, &error);
 	verified.reset();
 	if (!uncompressed) {

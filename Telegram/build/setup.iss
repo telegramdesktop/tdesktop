@@ -1,7 +1,12 @@
 #define MyAppShortName "Telegram"
 #define MyAppName "Telegram Desktop"
-#define MyAppPublisher "Telegram FZ-LLC"
-#define MyAppURL "https://desktop.telegram.org"
+#ifdef MyForkURL
+  #define MyAppPublisher "Unofficial build"
+  #define MyAppURL MyForkURL
+#else
+  #define MyAppPublisher "Telegram FZ-LLC"
+  #define MyAppURL "https://desktop.telegram.org"
+#endif
 #define MyAppExeName "Telegram.exe"
 #define MyAppId "53F49750-6209-4FBF-9CA8-7A333C87D1ED"
 #define CurrentYear GetDateTimeString('yyyy','','')
@@ -34,7 +39,9 @@ CloseApplications=force
 DisableDirPage=no
 DisableProgramGroupPage=no
 WizardStyle=modern
+#ifndef MyForkURL
 SignTool=sha256
+#endif
 
 #ifndef MyOutputBaseFilename
   #if MyBuildTarget == "winarm"

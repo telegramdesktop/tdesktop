@@ -297,6 +297,7 @@ public:
 	[[nodiscard]] ContactStatus contactStatus() const;
 	[[nodiscard]] bool isContact() const;
 	void setIsContact(bool is);
+	[[nodiscard]] bool isMutualContact() const;
 	[[nodiscard]] bool isCloseFriend() const;
 	void setIsCloseFriend(bool is);
 

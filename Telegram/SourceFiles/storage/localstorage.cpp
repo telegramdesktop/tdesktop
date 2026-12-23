@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/file_location.h"
+#include "core/update_channel.h"
 #include "core/update_checker.h"
 #include "core/version.h"
 #include "data/data_document.h"
@@ -560,7 +561,7 @@ const QString &readAutoupdatePrefixRaw() {
 }
 
 void writeAutoupdatePrefix(const QString &prefix) {
-	if (Core::UpdaterDisabled()) {
+	if (Core::UpdaterDisabled() || Core::BuildIsFork) {
 		return;
 	}
 
@@ -582,6 +583,9 @@ void writeAutoupdatePrefix(const QString &prefix) {
 QString readAutoupdatePrefix() {
 	Expects(!Core::UpdaterDisabled());
 
+	if (Core::BuildIsFork) {
+		return QString::fromLatin1(Core::ForkUpdateUrl);
+	}
 	static const auto RegExp = QRegularExpression("/+$");
 	auto result = readAutoupdatePrefixRaw();
 	return result.replace(RegExp, QString());

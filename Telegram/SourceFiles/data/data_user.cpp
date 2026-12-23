@@ -866,6 +866,10 @@ bool UserData::isContact() const {
 	return (contactStatus() == ContactStatus::Contact);
 }
 
+bool UserData::isMutualContact() const {
+	return isContact() && (flags() & UserDataFlag::MutualContact);
+}
+
 bool UserData::isCloseFriend() const {
 	return (flags() & UserDataFlag::CloseFriend);
 }
