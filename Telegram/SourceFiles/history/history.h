@@ -240,6 +240,8 @@ public:
 	[[nodiscard]] bool unreadCountRefreshNeeded(MsgId readTillId) const;
 
 	void setUnreadCount(int newUnreadCount);
+	[[nodiscard]] MsgId pendingReadTill() const;
+	void setPendingReadTill(MsgId till);
 	void setUnreadMark(bool unread);
 	void setFakeUnreadWhileOpened(bool enabled);
 	[[nodiscard]] bool fakeUnreadWhileOpened() const;
@@ -717,6 +719,8 @@ private:
 	std::optional<MsgId> _inboxReadBefore;
 	std::optional<MsgId> _outboxReadBefore;
 	std::optional<int> _unreadCount;
+	MsgId _pendingReadTill = 0;
+	int _pendingReadCount = 0;
 	int _unreadPollVotesCount = 0;
 	std::optional<HistoryItem*> _lastMessage;
 	std::optional<HistoryItem*> _lastServerMessage;

@@ -2388,6 +2388,23 @@ bool History::useMyUnreadInParent() const {
 	return !isForum() && !amMonoforumAdmin();
 }
 
+MsgId History::pendingReadTill() const {
+	return _pendingReadTill;
+}
+
+void History::setPendingReadTill(MsgId till) {
+	{
+		const auto notifier = unreadStateChangeNotifier(
+			useMyUnreadInParent());
+		_pendingReadTill = till;
+		_pendingReadCount = till ? unreadCount() : 0;
+		if (isLinkedCommunityMember()) {
+			_communityInfo->oneUnreadStateChanged();
+		}
+	}
+	updateChatListEntry();
+}
+
 void History::setUnreadCount(int newUnreadCount) {
 	Expects(folderKnown());
 
@@ -2396,6 +2413,12 @@ void History::setUnreadCount(int newUnreadCount) {
 	}
 	const auto notifier = unreadStateChangeNotifier(useMyUnreadInParent());
 	_unreadCount = newUnreadCount;
+	if (_pendingReadTill) {
+		accumulate_min(_pendingReadCount, newUnreadCount);
+		if (!_pendingReadCount) {
+			_pendingReadTill = 0;
+		}
+	}
 
 	const auto lastOutgoing = [&] {
 		const auto last = lastMessage();
@@ -2911,8 +2934,8 @@ Dialogs::BadgesState History::adjustBadgesStateByFolder(
 
 Dialogs::UnreadState History::computeUnreadState() const {
 	auto result = Dialogs::UnreadState();
-	const auto count = _unreadCount.value_or(0);
-	const auto mark = !count && unreadMark();
+	const auto count = unreadCount() - _pendingReadCount;
+	const auto mark = !count && !_pendingReadTill && unreadMark();
 	const auto muted = this->muted();
 	result.messages = count;
 	result.chats = count ? 1 : 0;
