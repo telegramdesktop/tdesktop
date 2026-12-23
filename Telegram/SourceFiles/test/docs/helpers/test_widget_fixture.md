@@ -1110,17 +1110,16 @@ packs, the fixture and the seams they use need no change for it.
   A macOS packaged build builds, stages and runs the same helper as every
   other non-store macOS build: the helper links no Qt, so the external Qt
   of the packaged workflow (Homebrew's) never reaches it. Every Linux build
-  defines the helper. A package-managed build, one with packaged libraries
-  (`DESKTOP_APP_USE_PACKAGED`) and no special target (distributions, Snap
-  and Flathub), installs it into
+  defines the helper. A package-managed build, one with no special target
+  (distributions, Snap and Flathub), installs it into
   `${CMAKE_INSTALL_LIBEXECDIR}/TelegramDesktop/` and builds it at the same
   place relative to its built binary (`../libexec/TelegramDesktop/` with
   the default directories); every other build, the official tarball's
-  (packaged too, with the special target `linux`) and the Docker
-  development builds included, puts it into `TelegramHelpers/` next to the
-  binary, and the install rule of a packaged one into
-  `${CMAKE_INSTALL_BINDIR}/TelegramHelpers/` (**The shared helper**
-  below). The release scripts, `Telegram/build/docker/build.sh` and
+  (with the special target `linux`) and the Docker development builds
+  included, puts it into `TelegramHelpers/` next to the binary, and its
+  install rule into `${CMAKE_INSTALL_BINDIR}/TelegramHelpers/` (**The
+  shared helper** below). The release scripts,
+  `Telegram/build/docker/build.sh` and
   `Telegram/build/build.sh`, carry `TelegramHelpers/TelegramWidgetHelper`
   as the build left it into the tarball and its v2 update package, and
   the canary workflow's Linux job into its update and its portable
