@@ -48,8 +48,6 @@ int gConfigScale = style::kScaleAuto;
 RecentStickerPreload gRecentStickersPreload;
 RecentStickerPack gRecentStickers;
 
-RecentHashtagPack gRecentWriteHashtags, gRecentSearchHashtags;
-
 bool gPasswordRecovered = false;
 int32 gPasscodeBadTries = 0;
 crl::time gPasscodeLastTry = 0;

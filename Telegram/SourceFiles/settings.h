@@ -96,8 +96,6 @@ DeclareSetting(RecentStickerPreload, RecentStickersPreload);
 DeclareRefSetting(RecentStickerPack, RecentStickers);
 
 typedef QList<QPair<QString, ushort>> RecentHashtagPack;
-DeclareRefSetting(RecentHashtagPack, RecentWriteHashtags);
-DeclareSetting(RecentHashtagPack, RecentSearchHashtags);
 
 DeclareSetting(bool, PasswordRecovered);
 

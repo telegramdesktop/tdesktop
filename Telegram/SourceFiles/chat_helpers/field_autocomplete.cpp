@@ -662,7 +662,7 @@ void FieldAutocomplete::updateFiltered(bool resetScroll) {
 		}
 	} else if (_type == Type::Hashtags) {
 		const auto listAllSuggestions = _filter.isEmpty();
-		const auto &recent = cRecentWriteHashtags();
+		const auto &recent = _session->local().recentSentHashtags();
 		hrows.reserve(recent.size());
 		for (const auto &item : recent) {
 			const auto &tag = item.first;
@@ -1645,18 +1645,8 @@ void FieldAutocomplete::Inner::mousePressEvent(QMouseEvent *e) {
 			&& (_mrows->empty()
 				? (_sel >= 0 && _sel < _hrows->size())
 				: isRemovableMentionRow(_sel))) {
-			auto writeRecent = false;
 			if (_mrows->empty()) {
-				const auto toRemove = _hrows->at(_sel);
-				auto &recent = cRefRecentWriteHashtags();
-				for (auto i = recent.begin(); i != recent.cend();) {
-					if (i->first == toRemove) {
-						i = recent.erase(i);
-						writeRecent = true;
-					} else {
-						++i;
-					}
-				}
+				_session->local().removeRecentSentHashtag(_hrows->at(_sel));
 			} else {
 				const auto &row = _mrows->at(_sel);
 				switch (row.source) {
@@ -1669,9 +1659,6 @@ void FieldAutocomplete::Inner::mousePressEvent(QMouseEvent *e) {
 				case MentionRow::Source::MentionCandidate:
 					break;
 				}
-			}
-			if (writeRecent) {
-				_show->session().local().writeRecentHashtagsAndBots();
 			}
 			_parent->updateFiltered();
 
@@ -2109,15 +2096,7 @@ void InitFieldAutocomplete(
 
 	const auto check = [=] {
 		auto parsed = ParseMentionHashtagBotCommandQuery(field, features());
-		if (parsed.query.isEmpty()) {
-		} else if (parsed.query[0] == '#'
-			&& cRecentWriteHashtags().isEmpty()
-			&& cRecentSearchHashtags().isEmpty()) {
-			peer->session().local().readRecentHashtagsAndBots();
-		} else if (parsed.query[0] == '@'
-			&& peer->session().recentInlineBots().list().empty()) {
-			peer->session().local().readRecentHashtagsAndBots();
-		} else if (parsed.query[0] == '/'
+		if (parsed.query.startsWith('/')
 			&& peer->isUser()
 			&& !peer->asUser()->isBot()
 			&& (!shortcutMessages
@@ -2125,7 +2104,8 @@ void InitFieldAutocomplete(
 				|| peer->starsPerMessageChecked() != 0)) {
 			parsed = {};
 		}
-		if (!parsed.query.isEmpty() && parsed.query[0] == '@') {
+		if (parsed.query.startsWith('@')) {
+			peer->session().local().readRecentHashtagsAndBots();
 			peer->session().topGuestChatBots().reload();
 		}
 		raw->showFiltered(peer, parsed.query, parsed.fromStart);

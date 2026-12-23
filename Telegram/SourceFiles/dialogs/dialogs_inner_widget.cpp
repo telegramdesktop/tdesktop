@@ -4969,10 +4969,7 @@ void InnerWidget::onHashtagFilterUpdate(QStringView newFilter) {
 		return;
 	}
 	_hashtagFilter = newFilter.toString();
-	if (cRecentSearchHashtags().isEmpty() && cRecentWriteHashtags().isEmpty()) {
-		session().local().readRecentHashtagsAndBots();
-	}
-	auto &recent = cRecentSearchHashtags();
+	const auto &recent = session().local().recentSearchHashtags();
 	_hashtagResults.clear();
 	if (!recent.isEmpty()) {
 		_hashtagResults.reserve(
@@ -6426,16 +6423,7 @@ bool InnerWidget::chooseHashtag() {
 	}
 	const auto &hashtag = _hashtagResults[_hashtagSelected];
 	if (_hashtagDeleteSelected) {
-		auto recent = cRecentSearchHashtags();
-		for (auto i = recent.begin(); i != recent.cend();) {
-			if (i->first == hashtag->tag) {
-				i = recent.erase(i);
-			} else {
-				++i;
-			}
-		}
-		cSetRecentSearchHashtags(recent);
-		session().local().writeRecentHashtagsAndBots();
+		session().local().removeRecentSearchHashtag(hashtag->tag);
 		_refreshHashtagsRequests.fire({});
 		selectByMouse(QCursor::pos());
 	} else {

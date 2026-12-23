@@ -861,6 +861,8 @@ void Account::reset() {
 	_cacheBigFileTotalSizeLimit = Database::Settings().totalSizeLimit;
 	_cacheBigFileTotalTimeLimit = Database::Settings().totalTimeLimit;
 	_mediaLastPlaybackPosition.clear();
+	_recentSentHashtags.clear();
+	_recentSearchHashtags.clear();
 
 	const auto wvbots = _webviewStorageIdBots.path;
 	const auto wvother = _webviewStorageIdOther.path;
@@ -2850,13 +2852,10 @@ void Account::readSavedGifs() {
 }
 
 void Account::writeRecentHashtagsAndBots() {
-	const auto &write = cRecentWriteHashtags();
-	const auto &search = cRecentSearchHashtags();
 	const auto &bots = _owner->session().recentInlineBots().list();
+	const auto &write = _recentSentHashtags;
+	const auto &search = _recentSearchHashtags;
 
-	if (write.isEmpty() && search.isEmpty() && bots.empty()) {
-		readRecentHashtagsAndBots();
-	}
 	if (write.isEmpty() && search.isEmpty() && bots.empty()) {
 		if (_recentHashtagsAndBotsKey) {
 			ClearKey(_recentHashtagsAndBotsKey, _basePath);
@@ -2938,8 +2937,8 @@ void Account::readRecentHashtagsAndBots() {
 			search.push_back({ tag.trimmed(), count });
 		}
 	}
-	cSetRecentWriteHashtags(write);
-	cSetRecentSearchHashtags(search);
+	_recentSentHashtags = std::move(write);
+	_recentSearchHashtags = std::move(search);
 
 	if (!hashtags.stream.atEnd()) {
 		hashtags.stream >> botsCount;
@@ -2967,12 +2966,11 @@ void Account::readRecentHashtagsAndBots() {
 	}
 }
 
-std::optional<RecentHashtagPack> Account::saveRecentHashtags(
-		Fn<RecentHashtagPack()> getPack,
+void Account::saveRecentHashtags(
+		RecentHashtagPack &recent,
 		const QString &text) {
 	auto found = false;
 	auto m = QRegularExpressionMatch();
-	auto recent = getPack();
 	for (auto i = 0, next = 0
 		; (m = TextUtilities::RegExpHashtag(false).match(text, i)).hasMatch()
 		; i = next) {
@@ -2990,36 +2988,53 @@ std::optional<RecentHashtagPack> Account::saveRecentHashtags(
 		if (TextUtilities::RegExpHashtagExclude().match(tag).hasMatch()) {
 			continue;
 		}
-		if (!found
-			&& cRecentWriteHashtags().isEmpty()
-			&& cRecentSearchHashtags().isEmpty()) {
+		if (!found) {
 			readRecentHashtagsAndBots();
-			recent = getPack();
+			found = true;
 		}
-		found = true;
 		Local::incrementRecentHashtag(recent, tag);
 	}
-	return found ? base::make_optional(recent) : std::nullopt;
+	if (found) {
+		writeRecentHashtagsAndBots();
+	}
+}
+
+void Account::removeRecentHashtag(
+		RecentHashtagPack &recent,
+		const QString &tag) {
+	readRecentHashtagsAndBots();
+	const auto removed = recent.removeIf([&](const auto &entry) {
+		return entry.first == tag;
+	});
+	if (removed) {
+		writeRecentHashtagsAndBots();
+	}
 }
 
 void Account::saveRecentSentHashtags(const QString &text) {
-	const auto result = saveRecentHashtags(
-		[] { return cRecentWriteHashtags(); },
-		text);
-	if (result) {
-		cSetRecentWriteHashtags(*result);
-		writeRecentHashtagsAndBots();
-	}
+	saveRecentHashtags(_recentSentHashtags, text);
 }
 
 void Account::saveRecentSearchHashtags(const QString &text) {
-	const auto result = saveRecentHashtags(
-		[] { return cRecentSearchHashtags(); },
-		text);
-	if (result) {
-		cSetRecentSearchHashtags(*result);
-		writeRecentHashtagsAndBots();
-	}
+	saveRecentHashtags(_recentSearchHashtags, text);
+}
+
+const RecentHashtagPack &Account::recentSentHashtags() {
+	readRecentHashtagsAndBots();
+	return _recentSentHashtags;
+}
+
+const RecentHashtagPack &Account::recentSearchHashtags() {
+	readRecentHashtagsAndBots();
+	return _recentSearchHashtags;
+}
+
+void Account::removeRecentSentHashtag(const QString &tag) {
+	removeRecentHashtag(_recentSentHashtags, tag);
+}
+
+void Account::removeRecentSearchHashtag(const QString &tag) {
+	removeRecentHashtag(_recentSearchHashtags, tag);
 }
 
 void Account::writeExportSettings(const Export::Settings &settings) {

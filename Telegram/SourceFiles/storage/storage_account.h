@@ -176,6 +176,10 @@ public:
 	void readRecentHashtagsAndBots();
 	void saveRecentSentHashtags(const QString &text);
 	void saveRecentSearchHashtags(const QString &text);
+	[[nodiscard]] const RecentHashtagPack &recentSentHashtags();
+	[[nodiscard]] const RecentHashtagPack &recentSearchHashtags();
+	void removeRecentSentHashtag(const QString &tag);
+	void removeRecentSearchHashtag(const QString &tag);
 
 	void writeExportSettings(const Export::Settings &settings);
 	[[nodiscard]] Export::Settings readExportSettings();
@@ -338,9 +342,8 @@ private:
 	void readMediaLastPlaybackPositions();
 	void writeMediaLastPlaybackPositions();
 
-	std::optional<RecentHashtagPack> saveRecentHashtags(
-		Fn<RecentHashtagPack()> getPack,
-		const QString &text);
+	void saveRecentHashtags(RecentHashtagPack &recent, const QString &text);
+	void removeRecentHashtag(RecentHashtagPack &recent, const QString &tag);
 
 	template <typename Type>
 	void writePrefImpl(std::string_view key, Type value);
@@ -419,6 +422,8 @@ private:
 	bool _mediaLastPlaybackPositionsRead = false;
 
 	std::vector<std::pair<DocumentId, crl::time>> _mediaLastPlaybackPosition;
+	RecentHashtagPack _recentSentHashtags;
+	RecentHashtagPack _recentSearchHashtags;
 
 	Webview::StorageId _webviewStorageIdBots;
 	Webview::StorageId _webviewStorageIdOther;
