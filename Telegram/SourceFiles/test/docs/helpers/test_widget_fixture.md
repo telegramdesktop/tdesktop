@@ -1123,10 +1123,12 @@ packs, the fixture and the seams they use need no change for it.
   `TelegramHelpers/TelegramWidgetHelper` as the build left it into the
   tarball and its v2 update package, and the canary workflow's Linux job
   into its update and its portable archive
-  ([Verification](#verification)): outside Debug the helper target of a
-  build in that layout has already stripped the file in its own POST_BUILD
-  (`CMAKE_STRIP`, a full strip) before its digest was generated, and the
-  scripts run neither `strip` nor `minidebug.sh` on it. An
+  ([Verification](#verification)): outside Debug the helper target of
+  these builds, which have a special target, has already stripped the
+  file in its own POST_BUILD
+  (`Telegram/build/minidebug.sh`, a full strip that keeps the function
+  names in `.gnu_debugdata`) before its digest was generated, and the
+  scripts run neither `strip` nor `minidebug.sh` on it again. An
   update creates a missing `TelegramHelpers/` with mode 0755, the umask
   applied, as the Linux Updater does for every install folder it adds, and
   replaces the file; whoever repackages the official tarball
@@ -1546,11 +1548,11 @@ packs, the fixture and the seams they use need no change for it.
   in the Docker tree), and only these builds compile
   `widget_helper_linux.cpp` with `TDESKTOP_WIDGET_HELPER_PINNED`.
   Outside Debug that final file is already stripped: the helper target's
-  own POST_BUILD runs `CMAKE_STRIP` on it with no options (GNU strip's
-  `--strip-all`: no `.debug_*` section, no symbol table) before the
-  generator reads it, as on macOS, and a configure of these builds
-  without a strip tool fails with `TelegramWidgetHelper is stripped
-  outside Debug, but no strip tool was found (CMAKE_STRIP).`. A Debug
+  own POST_BUILD runs `Telegram/build/minidebug.sh` on it (`strip -s`: no
+  `.debug_*` section, no symbol table, the function symbols kept
+  xz-compressed in `.gnu_debugdata`) before the generator reads it, as
+  the release scripts do with Telegram itself; the script takes `nm`,
+  `objcopy`, `strip` and `xz` from `PATH`. A Debug
   helper keeps its debug sections, and a package-managed build's helper
   is left as its build links it. The cloned child then executes the
   checked descriptor, never the path: it places it at descriptor 4 with
