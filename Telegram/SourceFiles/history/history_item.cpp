@@ -2682,10 +2682,10 @@ void HistoryItem::applyEdition(const MTPDmessageService &message) {
 		clearDependencyMessage();
 		unarmMediaDestroy();
 		UpdateComponents(0);
+		_flags &= ~MessageFlag::DisplayFromChecked;
 		createServiceFromMtp(message);
 		applyServiceDateEdition(message);
 		finishEditionToEmpty();
-		_flags &= ~MessageFlag::DisplayFromChecked;
 	} else if (message.vaction().type() == mtpc_messageActionConferenceCall) {
 		_isServiceMessage = true;
 		removeFromSharedMediaIndex();

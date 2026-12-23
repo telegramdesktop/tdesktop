@@ -343,7 +343,7 @@ QString ReplySenderNameForSelectedCopy(
 		if (const auto from = message->displayFrom()) {
 			return from->name();
 		}
-		return message->author()->name();
+		return message->displayHiddenSenderInfo()->name;
 	} else if (fields.externalPeerId) {
 		return item->history()->owner().peer(fields.externalPeerId)->name();
 	}

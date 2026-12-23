@@ -63,7 +63,7 @@ QString MessageAccessibilityName(
 			const auto replyFrom = message->displayFrom();
 			const auto replyName = replyFrom
 				? replyFrom->name()
-				: QString();
+				: message->displayHiddenSenderInfo()->name;
 			const auto replyText = message->inReplyText().text;
 			if (!replyName.isEmpty() || !replyText.isEmpty()) {
 				lines.push_back(tr::lng_sr_message_reply_to(
@@ -545,7 +545,7 @@ QString MessageSubItemValue(
 				const auto replyFrom = message->displayFrom();
 				const auto replyName = replyFrom
 					? replyFrom->name()
-					: QString();
+					: message->displayHiddenSenderInfo()->name;
 				const auto replyText = message->inReplyText().text;
 				if (!replyName.isEmpty() || !replyText.isEmpty()) {
 					return tr::lng_sr_message_reply_to(

@@ -577,10 +577,7 @@ PeerData *Reply::sender(
 			return forwarded->originalSender;
 		}
 	}
-	if (const auto from = message->displayFrom()) {
-		return from;
-	}
-	return message->author().get();
+	return message->displayFrom();
 }
 
 QString Reply::senderName(
@@ -600,7 +597,7 @@ QString Reply::senderName(
 			return forwarded->originalHiddenSenderInfo->name;
 		}
 	}
-	return QString();
+	return data->resolvedMessage->displayHiddenSenderInfo()->name;
 }
 
 QString Reply::senderName(
@@ -1130,12 +1127,6 @@ TextWithEntities Reply::ComposePreviewName(
 		not_null<History*> history,
 		not_null<HistoryItem*> to,
 		const FullReplyTo &replyTo) {
-	const auto sender = [&] {
-		if (const auto from = to->displayFrom()) {
-			return not_null(from);
-		}
-		return to->author();
-	}();
 	if (const auto media = ((replyTo.todoItemId
 				|| !replyTo.pollOption.isEmpty())
 			&& to->computeUnavailableReason().isEmpty())
@@ -1155,6 +1146,7 @@ TextWithEntities Reply::ComposePreviewName(
 				tr::marked);
 		}
 	}
+	const auto sender = to->displayFrom();
 	const auto toPeer = to->history()->peer;
 	const auto displayAsExternal = (to->history() != history);
 	const auto groupNameAdded = displayAsExternal
@@ -1168,7 +1160,11 @@ TextWithEntities Reply::ComposePreviewName(
 	if (displayAsExternal && !groupNameAdded) {
 		nameFull.append(Reply::PeerEmoji(sender));
 	}
-	nameFull.append(shorten ? sender->shortName() : sender->name());
+	nameFull.append(!sender
+		? to->displayHiddenSenderInfo()->name
+		: shorten
+		? sender->shortName()
+		: sender->name());
 	if (groupNameAdded) {
 		nameFull.append(' ').append(Reply::PeerEmoji(toPeer));
 		nameFull.append(toPeer->name());
