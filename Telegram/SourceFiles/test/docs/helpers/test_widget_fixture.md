@@ -1111,27 +1111,25 @@ packs, the fixture and the seams they use need no change for it.
   other non-store macOS build: the helper links no Qt, so the external Qt
   of the packaged workflow (Homebrew's) never reaches it; like any macOS
   build without a special target it starts that helper unchecked
-  (**The shared helper** below). Every Linux build
-  defines the helper. A package-managed build, one with no special target
-  (distributions, Snap and Flathub), installs it into
-  `${CMAKE_INSTALL_LIBEXECDIR}/TelegramDesktop/` and builds it at the same
-  place relative to its built binary (`../libexec/TelegramDesktop/` with
-  the default directories); every other build, the official tarball's
-  (with the special target `linux`) and the Docker development builds
-  included, puts it into `TelegramHelpers/` next to the binary, and its
-  install rule into `${CMAKE_INSTALL_BINDIR}/TelegramHelpers/` (**The
-  shared helper** below). The release scripts,
-  `Telegram/build/docker/build.sh` and
-  `Telegram/build/build.sh`, carry `TelegramHelpers/TelegramWidgetHelper`
-  as the build left it into the tarball and its v2 update package, and
-  the canary workflow's Linux job into its update and its portable
-  archive ([Verification](#verification)): outside Debug the helper
-  target of a build in that layout has already stripped the file in its
-  own POST_BUILD (`CMAKE_STRIP`, a full strip) before its digest was
-  generated, and the scripts run neither `strip` nor `minidebug.sh` on
-  it. An update creates a missing `TelegramHelpers/` with mode 0755, the
-  umask applied, as the Linux Updater does for every install folder it
-  adds, and replaces the file; whoever repackages the official tarball
+  (**The shared helper** below). Every Linux build defines the helper. A
+  package-managed build, one with no special target (distributions, Snap
+  and Flathub), installs it into
+  `${CMAKE_INSTALL_LIBEXECDIR}/TelegramDesktop/`; the install rule of a
+  build with a special target (the official tarball's, `linux`) puts it
+  into `${CMAKE_INSTALL_BINDIR}/TelegramHelpers/`. In the build
+  tree every build puts it into `TelegramHelpers/` next to the binary
+  (**The shared helper** below). The release scripts,
+  `Telegram/build/docker/build.sh` and `Telegram/build/build.sh`, carry
+  `TelegramHelpers/TelegramWidgetHelper` as the build left it into the
+  tarball and its v2 update package, and the canary workflow's Linux job
+  into its update and its portable archive
+  ([Verification](#verification)): outside Debug the helper target of a
+  build in that layout has already stripped the file in its own POST_BUILD
+  (`CMAKE_STRIP`, a full strip) before its digest was generated, and the
+  scripts run neither `strip` nor `minidebug.sh` on it. An
+  update creates a missing `TelegramHelpers/` with mode 0755, the umask
+  applied, as the Linux Updater does for every install folder it adds, and
+  replaces the file; whoever repackages the official tarball
   must keep that file, unchanged, next to the binary. A Telegram that
   keeps running from the same install while another instance installs an
   update, with another working folder or as another user of a shared
@@ -1493,18 +1491,20 @@ packs, the fixture and the seams they use need no change for it.
   `libstdc++.so.6` and `libgcc_s.so.1`. Its file is
   `TelegramHelpers/TelegramWidgetHelper` next to the client's binary
   (`out/Debug/TelegramHelpers/TelegramWidgetHelper` in the Docker
-  tree, the tarball layout) or, in a package-managed build,
+  tree, the tarball layout) or, in an installed package-managed build,
   `<libexecdir>/TelegramDesktop/TelegramWidgetHelper`
   (`/usr/libexec/TelegramDesktop/` with the prefix `/usr`,
   `/app/libexec/TelegramDesktop/` inside Flatpak,
   `$SNAP/usr/libexec/TelegramDesktop/` in the Snap). The client finds it
   as `cExeDir()`, the canonical directory of its own binary that it
-  resolved once at start from `/proc/<pid>/exe`, joined with the relative
-  path CMake fixed at configure time (`TDESKTOP_WIDGET_HELPER_PATH`, a
-  definition on `widget_helper_linux.cpp` only:
-  `TelegramHelpers/TelegramWidgetHelper`, or the path from the bindir to
-  the libexec folder, `../libexec/TelegramDesktop/TelegramWidgetHelper`
-  with the default directories) and cleaned lexically (`QDir::cleanPath`).
+  resolved once at start from `/proc/<pid>/exe`, joined with
+  `TelegramHelpers/TelegramWidgetHelper` or, only in a package-managed
+  build and only when no file exists there, with the path from the bindir
+  to the libexec folder that CMake fixed at configure time
+  (`TDESKTOP_WIDGET_HELPER_FALLBACK_PATH`, a definition on
+  `widget_helper_linux.cpp` only,
+  `../libexec/TelegramDesktop/TelegramWidgetHelper` with the default
+  directories), and cleaned lexically (`QDir::cleanPath`).
   So a binary started through a symlink or renamed, as the Snap's
   `telegram-desktop` is, finds it. The path does not follow a folder
   moved under a running Telegram: from a moved tarball folder that
@@ -1518,8 +1518,8 @@ packs, the fixture and the seams they use need no change for it.
   absolute directory while Telegram moves, and that Telegram misses it;
   package tooling installs at the configured prefix, staged with
   `DESTDIR`, where the path holds. A package-managed build looks the
-  file up at every start. In the `TelegramHelpers` layout, that of every
-  build but a package-managed one, the client takes the file once, at
+  file up at every start. In a build with a special target, the only one
+  that pins the helper, the client takes the file once, at
   launch, where it can start a helper (outside Flatpak, on x86_64 and
   aarch64): `Platform::WidgetHelper::Hold()`, the first call of
   `Platform::start()` and so before any widget, opens the path
@@ -1576,7 +1576,7 @@ packs, the fixture and the seams they use need no change for it.
   build.` before each start, on both spawn paths, and its cloned child
   executes the file by path (`execve`), so the build string is its only
   check. After an upgrade replaced the file under a running Telegram, in
-  the `TelegramHelpers` layout that Telegram keeps starting the file it
+  a build with a special target that Telegram keeps starting the file it
   held (`/proc/<pid>/exe` of its helper then reads `<path> (deleted)`),
   and one that holds none checks the new file; in a package-managed
   build it runs the new file, whose build string differs, so the opening
@@ -1606,8 +1606,8 @@ packs, the fixture and the seams they use need no change for it.
   environment of the portal's sandbox, not the client's. That helper is
   not the client's child, and the pid in the main log is the portal's, not
   one in the client's PID namespace. Only a package-managed build, such as
-  Flathub's, starts it there: the portal executes a path, so a build in
-  the `TelegramHelpers` layout fails every start inside Flatpak with `the
+  Flathub's, starts it there: the portal executes a path, so a build
+  with a special target fails every start inside Flatpak with `the
   widget helper's build identity cannot be checked through the Flatpak
   portal`, before any portal call (a reading of the code, not run).
   On both Linux spawn paths, for the direct-download macOS helper above
@@ -3451,7 +3451,7 @@ packs, the fixture and the seams they use need no change for it.
   the status are the stable part; the message is the system's.
   On Linux the error is `clone failed: <reason>` when the clone without
   namespaces fails as well, or `<call> failed: <reason>` for another
-  failed call of the spawn. In the `TelegramHelpers` layout the check of
+  failed call of the spawn. In a build with a special target the check of
   **The shared helper** gives `fcntl failed: <reason>` when it cannot
   duplicate the held descriptor, `fstat failed: <reason>` and, only in a
   Telegram that holds none, `open failed: <reason>` (`open failed: No
@@ -3474,7 +3474,7 @@ packs, the fixture and the seams they use need no change for it.
   unknown` on both spawn paths when the client has no directory of its
   own (an empty `cExeDir()`) and, inside Flatpak, `the widget helper's
   build identity cannot be checked through the Flatpak portal` for a
-  build in the `TelegramHelpers` layout, or for a package-managed one `the
+  build with a special target, or for a package-managed one `the
   Flatpak portal is unavailable: <message>` or `Spawn failed: <message>`,
   with the D-Bus error's message. Inside Flatpak the portal's sandbox,
   not the client, executes the file: when a `Spawn` that returned a pid
@@ -3545,7 +3545,7 @@ packs, the fixture and the seams they use need no change for it.
   special target includes the identity
   checks of **The shared helper**, under a certificate-signed client the
   static reading of each helper slice too, Security calls without a time
-  bound of their own, and on Linux in the `TelegramHelpers` layout the read and
+  bound of their own, and on Linux in such a build the read and
   SHA-256 of the whole helper file; in the Mac App Store build the start
   waits for the service's two replies, at most 15 s together, and takes
   about 10 s when launchd defers it. Inside Flatpak it is a synchronous
