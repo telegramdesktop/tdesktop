@@ -11,7 +11,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/posix/widget_channel_posix.h"
 #include "platform/posix/widget_reaping_posix.h"
 #include "platform/posix/widget_stderr_posix.h"
-#include "widget_helper_identity.h"
 
 #include <QtCore/QCryptographicHash>
 
@@ -26,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <unistd.h>
 
 namespace Platform::WidgetHelper {
+#ifdef TDESKTOP_WIDGET_HELPER_PINNED
 namespace {
 
 #if defined __arm64__
@@ -325,6 +325,7 @@ void CFReleaser::operator()(CFTypeRef value) const {
 }
 
 } // namespace
+#endif // TDESKTOP_WIDGET_HELPER_PINNED
 
 namespace details {
 
@@ -344,6 +345,7 @@ QByteArray BundledPath(const char *relative) {
 	}
 }
 
+#ifdef TDESKTOP_WIDGET_HELPER_PINNED
 RequirementText HelperRequirementText(
 		const QString &identifier,
 		const QByteArray &path,
@@ -407,6 +409,7 @@ RequirementText HelperRequirementText(
 		CFDictionaryGetValue(information.get(), kSecCodeInfoCertificates),
 		path);
 }
+#endif // TDESKTOP_WIDGET_HELPER_PINNED
 
 } // namespace details
 
@@ -537,6 +540,7 @@ constexpr auto kCpuType = cpu_type_t(CPU_TYPE_X86_64);
 	return QString();
 }
 
+#ifdef TDESKTOP_WIDGET_HELPER_PINNED
 [[nodiscard]] QString CheckStarted(
 		pid_t pid,
 		const Requirement &requirement) {
@@ -570,6 +574,7 @@ constexpr auto kCpuType = cpu_type_t(CPU_TYPE_X86_64);
 		? refused(SecurityError("SecCodeCheckValidity", checked))
 		: QString();
 }
+#endif // TDESKTOP_WIDGET_HELPER_PINNED
 
 [[nodiscard]] QString Abandon(pid_t pid, const QString &error) {
 	const auto cleanup = CompleteChild(pid, 0, kAbandonWait);
@@ -628,6 +633,7 @@ Launched Launch(const QStringList &arguments) {
 	if (!prepared.isEmpty()) {
 		return { .error = std::move(prepared) };
 	}
+#ifdef TDESKTOP_WIDGET_HELPER_PINNED
 	auto text = details::HelperRequirementText(
 		QString::fromLatin1(details::kIdentifier),
 		path,
@@ -639,6 +645,10 @@ Launched Launch(const QStringList &arguments) {
 	if (!requirement.error.isEmpty()) {
 		return { .error = std::move(requirement.error) };
 	}
+#else // TDESKTOP_WIDGET_HELPER_PINNED
+	LOG(("Tgw: The widget helper is not pinned "
+		"in a package-managed build."));
+#endif // TDESKTOP_WIDGET_HELPER_PINNED
 
 	auto token = QByteArray::number(kChannelDescriptor);
 	auto encoded = std::vector<QByteArray>();
@@ -681,10 +691,12 @@ Launched Launch(const QStringList &arguments) {
 		return { .error = SystemError("posix_spawn", error) };
 	}
 	const auto child = *pid;
+#ifdef TDESKTOP_WIDGET_HELPER_PINNED
 	const auto refused = CheckStarted(child, requirement);
 	if (!refused.isEmpty()) {
 		return { .error = Abandon(child, refused) };
 	}
+#endif // TDESKTOP_WIDGET_HELPER_PINNED
 	const auto resumeError = (kill(child, SIGCONT) == 0) ? 0 : errno;
 	if (resumeError) {
 		return { .error = Abandon(child, SystemError("kill", resumeError)) };
