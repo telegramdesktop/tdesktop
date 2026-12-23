@@ -240,21 +240,20 @@ elseif (APPLE)
     add_dependencies(Telegram TelegramWidgetHelper_bundle)
 else()
     include(GNUInstallDirs)
-    set(widget_helper_folder TelegramHelpers)
     set(widget_helper_destination "${CMAKE_INSTALL_BINDIR}/TelegramHelpers")
     if (NOT DESKTOP_APP_SPECIAL_TARGET)
-        file(RELATIVE_PATH widget_helper_folder
+        file(RELATIVE_PATH widget_helper_fallback
             "${CMAKE_INSTALL_FULL_BINDIR}"
             "${CMAKE_INSTALL_FULL_LIBEXECDIR}/TelegramDesktop")
+        set_property(SOURCE ${src_loc}/platform/linux/widget_helper_linux.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+            "TDESKTOP_WIDGET_HELPER_FALLBACK_PATH=\"${widget_helper_fallback}/TelegramWidgetHelper\"")
         set(widget_helper_destination "${CMAKE_INSTALL_LIBEXECDIR}/TelegramDesktop")
     endif()
     install(TARGETS TelegramWidgetHelper RUNTIME DESTINATION "${widget_helper_destination}")
 
     set_target_properties(TelegramWidgetHelper PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:Telegram>/${widget_helper_folder}"
+        RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:Telegram>/TelegramHelpers"
     )
-    set_property(SOURCE ${src_loc}/platform/linux/widget_helper_linux.cpp APPEND PROPERTY COMPILE_DEFINITIONS
-        "TDESKTOP_WIDGET_HELPER_PATH=\"${widget_helper_folder}/TelegramWidgetHelper\"")
     if (DESKTOP_APP_SPECIAL_TARGET)
         if (NOT CMAKE_STRIP)
             message(FATAL_ERROR

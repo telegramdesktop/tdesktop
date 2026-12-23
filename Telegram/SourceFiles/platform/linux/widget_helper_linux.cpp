@@ -181,8 +181,13 @@ SpawnPlan::~SpawnPlan() {
 	if (directory.isEmpty()) {
 		return std::string();
 	}
-	const auto path = directory
-		+ QString::fromUtf8(TDESKTOP_WIDGET_HELPER_PATH);
+	auto path = directory + u"TelegramHelpers/TelegramWidgetHelper"_q;
+#ifdef TDESKTOP_WIDGET_HELPER_FALLBACK_PATH
+	if (!QFile::exists(path)) {
+		path = directory
+			+ QString::fromUtf8(TDESKTOP_WIDGET_HELPER_FALLBACK_PATH);
+	}
+#endif // TDESKTOP_WIDGET_HELPER_FALLBACK_PATH
 	return QFile::encodeName(QDir::cleanPath(path)).toStdString();
 }
 
