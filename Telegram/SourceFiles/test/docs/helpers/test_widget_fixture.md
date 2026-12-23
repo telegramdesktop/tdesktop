@@ -1109,7 +1109,9 @@ packs, the fixture and the seams they use need no change for it.
   not run (no macOS before 27.0.1 was available).
   A macOS packaged build builds, stages and runs the same helper as every
   other non-store macOS build: the helper links no Qt, so the external Qt
-  of the packaged workflow (Homebrew's) never reaches it. Every Linux build
+  of the packaged workflow (Homebrew's) never reaches it; like any macOS
+  build without a special target it starts that helper unchecked
+  (**The shared helper** below). Every Linux build
   defines the helper. A package-managed build, one with no special target
   (distributions, Snap and Flathub), installs it into
   `${CMAKE_INSTALL_LIBEXECDIR}/TelegramDesktop/` and builds it at the same
@@ -1203,8 +1205,9 @@ packs, the fixture and the seams they use need no change for it.
   responsible process (`responsibility_spawnattrs_setdisclaim`), so that
   TCC does not count the helper's requests under the client's grants:
   `responsibility_get_pid_responsible_for_pid` of the helper returns the
-  helper's own pid. Before it resumes the helper with `SIGCONT`, the
-  client checks the dynamic code identity of the suspended child, the
+  helper's own pid. Before it resumes the helper with `SIGCONT`, a
+  client of a build with a special target checks the dynamic code
+  identity of the suspended child, the
   slice it actually runs (`SecCodeCopyGuestWithAttributes` by its pid,
   then `SecCodeCheckValidity` with one requirement), so a file put at the
   helper's path runs no code of its own unless it passes. A
@@ -1243,7 +1246,12 @@ packs, the fixture and the seams they use need no change for it.
   such a client reads none at the start. A mismatch, or a
   check that cannot complete, fails the start: the client kills the
   suspended child, or spawns none when its own identity or the static
-  slice check is what failed (**Runtime log and deaths** below).
+  slice check is what failed (**Runtime log and deaths** below). Only a
+  build with a special target (`mac`, `macstore`) generates that header
+  and checks anything (`TDESKTOP_WIDGET_HELPER_PINNED`): any other macOS
+  build, packaged or a development one, logs `Tgw: The widget helper is
+  not pinned in a package-managed build.` and resumes the suspended
+  child unchecked.
   The helper moves to the working directory `/` itself, in
   `WidgetHelper::Adopt()` before it adopts the channel. It has no Qt,
   lib_base, crl or framework, its Debug build neither: it is built from its
@@ -1295,9 +1303,10 @@ packs, the fixture and the seams they use need no change for it.
   literals, one per line, for the start's check above. Ad hoc Xcode and
   Ninja builds, `build_mac.py`'s included, stage that file unchanged
   (`build_mac.py`'s universal app merges the two slices with `lipo`,
-  which keeps each slice byte for byte), so each staged slice has the
-  recorded CDHash, and `codesign --verify --deep --strict` of the Xcode
-  app and of `build_mac.py`'s universal app passes. Release and
+  which keeps each slice byte for byte), so in a build with a special
+  target each staged slice has the recorded CDHash, and `codesign
+  --verify --deep --strict` of the Xcode app and of `build_mac.py`'s
+  universal app passes. Release and
   certificate signing go through `Telegram/build/sign_mac.py`, which
   `build.sh`, the canary workflow, `build_mac.py`'s Debug app and a
   POST_BUILD step of Telegram's Xcode target call, the Mac App Store
@@ -1446,16 +1455,19 @@ packs, the fixture and the seams they use need no change for it.
   entitlements, and refuses before the spawn an ad hoc one, the build's
   own too, and a same-leaf one with another entitlement set (an added
   key, the integer 1 for a boolean or a missing key, on either slice). A
-  copy signed with a certificate for a test needs `sign_mac.py` too:
+  copy of a build with a special target signed with a certificate for a
+  test needs `sign_mac.py` too:
   `codesign --force --deep` of the app gives the helper Telegram's
   entitlements and another identifier, which the start refuses. No
   helper build carries `get-task-allow`, so a
   debugger cannot attach to the helper; observe it from the client and
-  through its stderr. A running client refuses every later start once its
+  through its stderr. In a build with a special target a running client
+  refuses every later start once its
   own executable or its signed `Info.plist` changed on disk, as a
   rebuild, a re-sign or a reinstall under it can do: start a fresh client
   after each. A client whose code a debugger modified may lose its valid
-  status and refuse the same way (not measured). To test a refusal,
+  status and refuse the same way (not measured). To test a refusal in
+  such a build,
   replace only `Contents/Helpers/TelegramWidgetHelper` in a copy of the
   bundle: the client's own identity stays valid, and the check reads the
   replacement.
@@ -3350,10 +3362,11 @@ packs, the fixture and the seams they use need no change for it.
   whose helper cannot start dies with `the widget helper could not start:
   <error>`, the seam's error such as `posix_spawn failed: <reason>` on
   macOS (`posix_spawn failed: No such file or directory` when the bundle
-  of an ad hoc or unsigned client has no
-  `Contents/Helpers/TelegramWidgetHelper`, which such a client never
-  checks before the spawn; a certificate-signed client's static check
-  opens the file first, below) or a Windows gate error. On Windows the file
+  has no `Contents/Helpers/TelegramWidgetHelper` and the client does not
+  check the file before the spawn, as an ad hoc or unsigned one or any
+  client of a build without a special target; the static check of a
+  certificate-signed client of a build with one opens the file first,
+  below) or a Windows gate error. On Windows the file
   is checked through the handle it is started from (**The Windows helper**
   above), so a missing file reads `could not hold
   modules\<arch>\TelegramWidgetHelper.exe: CreateFileW failed: The system
@@ -3387,7 +3400,8 @@ packs, the fixture and the seams they use need no change for it.
   The main log adds `Tgw Error: The widget helper could not start:
   <error>.`. The Mac
   App Store build's errors are listed under **The Mac App Store service**.
-  On macOS outside the Mac App Store build a certificate-signed client
+  On macOS outside the Mac App Store build, only in a build with a
+  special target (no other checks the helper), a certificate-signed client
   refuses a helper that fails the static slice check of **The shared
   helper** before any spawn, with no cleanup: `the widget helper failed
   the signer check: the <arch> slice's entitlements differ from this
@@ -3536,7 +3550,8 @@ packs, the fixture and the seams they use need no change for it.
   (`Tgw::HostedChannel()`), before the host's creation time
   that `loadedMs` counts from, so its `loadedMs` does not include the
   spawn itself; it can include the helper's own start-up and lockdown
-  before its engine answers. On macOS the spawn includes the identity
+  before its engine answers. On macOS the spawn of a build with a
+  special target includes the identity
   checks of **The shared helper**, under a certificate-signed client the
   static reading of each helper slice too, Security calls without a time
   bound of their own, and on Linux in the `TelegramHelpers` layout the read and
