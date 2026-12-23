@@ -4008,12 +4008,14 @@ not_null<Ui::ChatTheme*> SessionController::currentChatTheme() const {
 }
 
 void SessionController::setChatStyleTheme(
-		const std::shared_ptr<Ui::ChatTheme> &theme) {
-	if (_chatStyleTheme.lock() == theme) {
+		const std::shared_ptr<Ui::ChatTheme> &theme,
+		Ui::ChatSurface surface) {
+	if (_chatStyleTheme.lock() == theme
+		&& _chatStyle->surface() == surface) {
 		return;
 	}
 	_chatStyleTheme = theme;
-	_chatStyle->apply(theme.get());
+	_chatStyle->apply(theme.get(), surface);
 }
 
 void SessionController::clearCachedChatThemes() {
@@ -4348,7 +4350,8 @@ void SessionController::openPeerStories(
 }
 
 HistoryView::PaintContext SessionController::preparePaintContext(
-		Ui::ChatPaintContextArgs &&args) {
+		Ui::ChatPaintContextArgs &&args,
+		const Ui::ChatStyle *style) {
 	const auto visibleAreaTopLocal = content()->mapFromGlobal(
 		args.visibleAreaPositionGlobal).y();
 	const auto area = QRect(
@@ -4362,7 +4365,7 @@ HistoryView::PaintContext SessionController::preparePaintContext(
 		args.visibleAreaWidth,
 		content()->height());
 	return args.theme->preparePaintContext(
-		_chatStyle.get(),
+		style ? style : _chatStyle.get(),
 		viewport,
 		area,
 		args.clip,

@@ -685,7 +685,9 @@ ChatPaintContext ChatTheme::preparePaintContext(
 		.st = st,
 		.bubblesPattern = _bubblesBackgroundPattern.get(),
 		.bubblesPatternAverage = _bubblesBackgroundAverage,
-		.backgroundAverage = _backgroundAverage,
+		.backgroundAverage = (st->surface() == ChatSurface::Page)
+			? PageSurfaceColor(*st)
+			: _backgroundAverage,
 		.viewport = viewport,
 		.area = area,
 		.clip = clip,

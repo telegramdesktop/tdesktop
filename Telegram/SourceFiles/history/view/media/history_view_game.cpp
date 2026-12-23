@@ -90,12 +90,13 @@ QSize Game::countOptimalSize() {
 				st::webPageDescriptionStyle,
 				marked,
 				Ui::WebpageTextDescriptionOptions());
-			if (!_attach) {
-				_description.updateSkipBlock(
-					_parent->skipBlockWidth(),
-					_parent->skipBlockHeight());
-			}
+			_descriptionFromData = true;
 		}
+	}
+	if (_descriptionFromData && !_attach) {
+		_description.updateSkipBlock(
+			_parent->skipBlockWidth(),
+			_parent->skipBlockHeight());
 	}
 	if (_title.isEmpty() && !title.isEmpty()) {
 		_title.setText(
@@ -212,7 +213,7 @@ TextSelection Game::fromDescriptionSelection(
 }
 
 void Game::draw(QPainter &p, const PaintContext &context) const {
-	if (width() < st::msgPadding.left() + st::msgPadding.right() + 1) {
+	if (tooNarrowToPaint()) {
 		return;
 	}
 
@@ -341,7 +342,7 @@ void Game::draw(QPainter &p, const PaintContext &context) const {
 TextState Game::textState(QPoint point, StateRequest request) const {
 	auto result = TextState(_parent);
 
-	if (width() < st::msgPadding.left() + st::msgPadding.right() + 1) {
+	if (tooNarrowToPaint()) {
 		return result;
 	}
 
@@ -489,6 +490,9 @@ void Game::playAnimation(bool autoplay) {
 }
 
 QMargins Game::inBubblePadding() const {
+	if (_parent->bubbleless()) {
+		return _parent->bubblePadding();
+	}
 	return {
 		st::msgPadding.left(),
 		isBubbleTop() ? st::msgPadding.left() : st::mediaInBubbleSkip,
@@ -522,6 +526,7 @@ int Game::bottomInfoPadding() const {
 void Game::parentTextUpdated() {
 	if (const auto media = _parent->data()->media()) {
 		const auto consumed = media->consumedMessageText();
+		_descriptionFromData = false;
 		if (!consumed.text.isEmpty()) {
 			const auto context = Core::TextContext({
 				.session = &history()->session(),

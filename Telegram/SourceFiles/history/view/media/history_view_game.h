@@ -113,6 +113,7 @@ private:
 	int _gameTagWidth = 0;
 	int _descriptionLines = 0;
 	int _titleLines = 0;
+	bool _descriptionFromData = false;
 
 	Ui::Text::String _title;
 	Ui::Text::String _description;

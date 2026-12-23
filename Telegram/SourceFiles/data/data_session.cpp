@@ -407,8 +407,9 @@ Session::Session(not_null<Main::Session*> session)
 		for (const auto &[item, views] : _views) {
 			for (const auto &view : views) {
 				if (view->displayFrom() == update.peer
-					&& view->displayFromName()
-					&& view->hasBubble()) {
+					&& (view->hasPlainNameLine()
+						|| (view->displayFromName()
+							&& view->hasBubble()))) {
 					view->setPendingResize();
 					affected.push_back(base::make_weak(view.get()));
 				}

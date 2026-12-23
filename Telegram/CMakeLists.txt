@@ -1313,6 +1313,8 @@ PRIVATE
     history/view/history_view_about_view.h
     history/view/history_view_bottom_info.cpp
     history/view/history_view_bottom_info.h
+    history/view/history_view_button_glare.cpp
+    history/view/history_view_button_glare.h
     history/view/history_view_chat_preview.cpp
     history/view/history_view_chat_preview.h
     history/view/history_view_chat_section.cpp
@@ -1362,8 +1364,11 @@ PRIVATE
     history/view/history_view_list_widget.cpp
     history/view/history_view_list_widget.h
     history/view/history_view_list_widget_kept.cpp
+    history/view/history_view_list_widget_plain.cpp
     history/view/history_view_message.cpp
     history/view/history_view_message.h
+    history/view/history_view_name_line.cpp
+    history/view/history_view_name_line.h
     history/view/history_view_object.h
     history/view/history_view_paid_reaction_toast.cpp
     history/view/history_view_paid_reaction_toast.h
@@ -1373,6 +1378,7 @@ PRIVATE
     history/view/history_view_pinned_section.h
     history/view/history_view_pinned_tracker.cpp
     history/view/history_view_pinned_tracker.h
+    history/view/history_view_plain_layout.cpp
     history/view/history_view_quick_action.cpp
     history/view/history_view_quick_action.h
     history/view/history_view_reaction_preview.cpp

@@ -46,6 +46,7 @@ public:
 	[[nodiscard]] bool matches(FullMsgId itemId) const;
 	[[nodiscard]] int height() const;
 	[[nodiscard]] bool belowMessageInfo() const;
+	void setFlat(bool flat);
 
 	void draw(
 		QPainter &p,

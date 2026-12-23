@@ -12,6 +12,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 class QPainter;
 
+namespace style {
+struct HistoryFileLayout;
+} // namespace style
+
 struct HistoryDocumentNamed;
 struct HistoryDocumentThumbed;
 
@@ -74,7 +78,9 @@ public:
 		return false;
 	}
 	QMargins bubbleMargins() const override;
+	int bubbleWidthLimit() const override;
 
+	QMargins paddingForGrouping() const override;
 	QSize sizeForGroupingOptimal(int maxWidth, bool last) const override;
 	QSize sizeForGrouping(int width) const override;
 	int widenGroupingMaxWidth(int current, bool last) override;
@@ -117,6 +123,13 @@ private:
 		Full,
 		Grouped,
 	};
+
+	[[nodiscard]] const style::HistoryFileLayout &fileLayout(
+		bool thumbed,
+		LayoutMode mode = LayoutMode::Full) const;
+	[[nodiscard]] int countTopMinus() const;
+	[[nodiscard]] int transcribeSkip() const;
+	[[nodiscard]] int controlsWidth(int width) const;
 
 	void draw(
 		QPainter &p,
@@ -216,6 +229,10 @@ bool DrawThumbnailAsSongCover(
 	const std::shared_ptr<Data::DocumentMedia> &dataMedia,
 	const QRect &rect,
 	const style::color *selectionOverlay = nullptr);
+
+[[nodiscard]] const style::HistoryFileLayout &DocumentFileLayout(
+	not_null<const Element*> view,
+	bool thumbed);
 
 rpl::producer<> TTLVoiceStops(FullMsgId fullId);
 

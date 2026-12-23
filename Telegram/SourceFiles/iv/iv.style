@@ -1382,6 +1382,9 @@ messageMarkdown: Markdown(defaultMarkdown) {
 	groupedMedia: messageMarkdownGroupedMedia;
 	failure: messageMarkdownFailure;
 }
+messageMarkdownBubbleless: Markdown(messageMarkdown) {
+	textPadding: msgBubblelessPadding;
+}
 messageMarkdownOut: Markdown(messageMarkdown) {
 	textPalette: TextPalette(outTextPalette) {
 		markBg: msgOutReplyBarColor;

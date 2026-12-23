@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/cached_round_corners.h"
 #include "ui/item_text_options.h"
 #include "ui/power_saving.h"
+#include "ui/rect.h"
 
 #include "styles/style_chat.h"
 
@@ -183,7 +184,8 @@ QSize Invoice::countOptimalSize() {
 
 QSize Invoice::countCurrentSize(int newWidth) {
 	accumulate_min(newWidth, maxWidth());
-	auto innerWidth = newWidth - st::msgPadding.left() - st::msgPadding.right();
+	const auto padding = inBubblePadding();
+	auto innerWidth = newWidth - rect::m::sum::h(padding);
 
 	auto lineHeight = UnitedLineHeight();
 
@@ -224,7 +226,6 @@ QSize Invoice::countCurrentSize(int newWidth) {
 		&& isBubbleBottom()) {
 		newHeight += _parent->skipBlockHeight();
 	}
-	auto padding = inBubblePadding();
 	newHeight += padding.top() + padding.bottom();
 
 	return { newWidth, newHeight };
@@ -247,7 +248,7 @@ void Invoice::refreshParentId(not_null<HistoryItem*> realParent) {
 }
 
 void Invoice::draw(QPainter &p, const PaintContext &context) const {
-	if (width() < st::msgPadding.left() + st::msgPadding.right() + 1) return;
+	if (tooNarrowToPaint()) return;
 	auto paintw = width();
 
 	const auto st = context.st;
@@ -363,7 +364,7 @@ void Invoice::draw(QPainter &p, const PaintContext &context) const {
 TextState Invoice::textState(QPoint point, StateRequest request) const {
 	auto result = TextState(_parent);
 
-	if (width() < st::msgPadding.left() + st::msgPadding.right() + 1) {
+	if (tooNarrowToPaint()) {
 		return result;
 	}
 	auto paintw = width();
@@ -488,6 +489,9 @@ TextForMimeData Invoice::selectedText(TextSelection selection) const {
 }
 
 QMargins Invoice::inBubblePadding() const {
+	if (_parent->bubbleless()) {
+		return _parent->bubblePadding();
+	}
 	auto lshift = st::msgPadding.left();
 	auto rshift = st::msgPadding.right();
 	auto bshift = isBubbleBottom() ? st::msgPadding.top() : st::mediaInBubbleSkip;

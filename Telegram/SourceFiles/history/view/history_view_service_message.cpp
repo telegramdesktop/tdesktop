@@ -201,8 +201,8 @@ void SetText(Ui::Text::String &text, const QString &content) {
 
 [[nodiscard]] Ui::BubbleRounding KeyboardRounding() {
 	return Ui::BubbleRounding{
-		.topLeft = Ui::BubbleCornerRounding::Large,
-		.topRight = Ui::BubbleCornerRounding::Large,
+		.topLeft = Ui::BubbleCornerRounding::Small,
+		.topRight = Ui::BubbleCornerRounding::Small,
 		.bottomLeft = Ui::BubbleCornerRounding::Large,
 		.bottomRight = Ui::BubbleCornerRounding::Large,
 	};

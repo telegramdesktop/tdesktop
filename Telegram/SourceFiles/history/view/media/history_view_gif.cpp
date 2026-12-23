@@ -374,7 +374,7 @@ QSize Gif::countOptimalSize() {
 		: st::maxMediaSize;
 	const auto minWidth = std::clamp(
 		_parent->minWidthForMedia(),
-		(_parent->hasBubble()
+		((_parent->hasBubble() && !_parent->bubbleless())
 			? st::historyPhotoBubbleMinWidth
 			: st::minPhotoSize),
 		maxMediaWidth);
@@ -391,10 +391,12 @@ QSize Gif::countOptimalSize() {
 				+ 2 * (st::msgDateImgDelta + st::msgDateImgPadding.x()));
 	}
 	if (_parent->hasBubble()) {
-		maxWidth = std::max(maxWidth, _parent->textualMaxWidth());
-		minHeight = adjustHeightForLessCrop(
-			scaled,
-			{ maxWidth, minHeight });
+		if (!_parent->bubbleless()) {
+			maxWidth = std::max(maxWidth, _parent->textualMaxWidth());
+			minHeight = adjustHeightForLessCrop(
+				scaled,
+				{ maxWidth, minHeight });
+		}
 	} else if (isUnwrapped()) {
 		const auto item = _parent->data();
 		auto via = item->Get<HistoryMessageVia>();
@@ -442,21 +444,23 @@ QSize Gif::countCurrentSize(int newWidth) {
 				+ 2 * (st::msgDateImgDelta + st::msgDateImgPadding.x()));
 	}
 	if (_parent->hasBubble()) {
-		accumulate_max(newWidth, _parent->minWidthForMedia());
-		auto captionMaxWidth = _parent->textualMaxWidth();
-		const auto botTop = _parent->Get<FakeBotAboutTop>();
-		if (botTop) {
-			accumulate_max(captionMaxWidth, botTop->maxWidth);
+		if (!_parent->bubbleless()) {
+			accumulate_max(newWidth, _parent->minWidthForMedia());
+			auto captionMaxWidth = _parent->textualMaxWidth();
+			const auto botTop = _parent->Get<FakeBotAboutTop>();
+			if (botTop) {
+				accumulate_max(captionMaxWidth, botTop->maxWidth);
+			}
+			const auto maxWithCaption = std::min(
+				st::msgMaxWidth,
+				captionMaxWidth);
+			newWidth = std::min(
+				std::max(newWidth, maxWithCaption),
+				thumbMaxWidth);
+			newHeight = adjustHeightForLessCrop(
+				scaled,
+				{ newWidth, newHeight });
 		}
-		const auto maxWithCaption = std::min(
-			st::msgMaxWidth,
-			captionMaxWidth);
-		newWidth = std::min(
-			std::max(newWidth, maxWithCaption),
-			thumbMaxWidth);
-		newHeight = adjustHeightForLessCrop(
-			scaled,
-			{ newWidth, newHeight });
 	} else if (isUnwrapped()) {
 		accumulate_max(newWidth, _parent->reactionsOptimalWidth());
 

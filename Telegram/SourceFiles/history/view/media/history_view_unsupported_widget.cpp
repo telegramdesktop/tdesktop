@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_element.h"
 #include "lang/lang_keys.h"
+#include "ui/rect.h"
 
 #include "styles/style_chat.h"
 
@@ -32,19 +33,19 @@ UnsupportedWidget::UnsupportedWidget(not_null<Element*> parent)
 UnsupportedWidget::~UnsupportedWidget() = default;
 
 QSize UnsupportedWidget::countOptimalSize() {
+	const auto padding = inBubblePadding();
 	const auto height = _card.resizeGetHeight(st::unsupportedNoticeMaxWidth);
 	return {
-		st::msgPadding.left() + _card.width() + st::msgPadding.right(),
-		topSkip() + height + bottomSkip(),
+		rect::m::sum::h(padding) + _card.width(),
+		rect::m::sum::v(padding) + height,
 	};
 }
 
 QSize UnsupportedWidget::countCurrentSize(int newWidth) {
-	const auto available = std::max(
-		newWidth - st::msgPadding.left() - st::msgPadding.right(),
-		0);
+	const auto padding = inBubblePadding();
+	const auto available = std::max(newWidth - rect::m::sum::h(padding), 0);
 	const auto height = _card.resizeGetHeight(available);
-	return { newWidth, topSkip() + height + bottomSkip() };
+	return { newWidth, rect::m::sum::v(padding) + height };
 }
 
 void UnsupportedWidget::draw(QPainter &p, const PaintContext &context) const {
@@ -96,24 +97,26 @@ bool UnsupportedWidget::customInfoLayout() const {
 	return false;
 }
 
-int UnsupportedWidget::topSkip() const {
-	return isBubbleTop() ? st::msgPadding.left() : 0;
-}
-
-int UnsupportedWidget::bottomSkip() const {
-	if (!isBubbleBottom()) {
-		return 0;
+QMargins UnsupportedWidget::inBubblePadding() const {
+	if (_parent->bubbleless()) {
+		return _parent->bubblePadding();
 	}
 	const auto info = _parent->hidesBottomInfo()
 		? 0
 		: (st::mediaInBubbleSkip + _parent->skipBlockHeight());
-	return st::msgPadding.bottom() + info;
+	return {
+		st::msgPadding.left(),
+		isBubbleTop() ? st::msgPadding.left() : 0,
+		st::msgPadding.right(),
+		isBubbleBottom() ? (st::msgPadding.bottom() + info) : 0,
+	};
 }
 
 QRect UnsupportedWidget::cardRect() const {
+	const auto padding = inBubblePadding();
 	return QRect(
-		st::msgPadding.left(),
-		topSkip(),
+		padding.left(),
+		padding.top(),
 		_card.width(),
 		_card.height());
 }

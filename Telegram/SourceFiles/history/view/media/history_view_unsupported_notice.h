@@ -37,6 +37,7 @@ public:
 	[[nodiscard]] bool customInfoLayout() const override;
 
 private:
+	[[nodiscard]] QMargins cardMargins() const;
 	[[nodiscard]] QRect buttonRect() const;
 
 	Ui::UnsupportedNoticeCard _card;

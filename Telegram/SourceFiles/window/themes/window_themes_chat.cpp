@@ -274,6 +274,22 @@ Ui::ChatThemeBubblesData PrepareBubblesData(
 	};
 }
 
+Ui::ChatThemeDescriptor ChatThemeColorsDescriptor(
+		const Data::CloudTheme &theme,
+		Data::CloudThemeType type,
+		bool dark) {
+	const auto i = theme.settings.find(type);
+	Assert(i != end(theme.settings));
+	return {
+		.key = { theme.id, dark },
+		.preparePalette = PreparePaletteCallback(
+			dark,
+			i->second.accentColor),
+		.bubblesData = PrepareBubblesData(theme, type),
+		.basedOnDark = dark,
+	};
+}
+
 std::unique_ptr<Preview> PreviewFromChatTheme(
 		const Data::CloudTheme &theme,
 		bool dark) {
@@ -282,14 +298,6 @@ std::unique_ptr<Preview> PreviewFromChatTheme(
 		return nullptr;
 	}
 	const auto &settings = theme.settings.find(*used)->second;
-	auto descriptor = Ui::ChatThemeDescriptor{
-		.key = { theme.id, dark },
-		.preparePalette = PreparePaletteCallback(
-			dark,
-			settings.accentColor),
-		.bubblesData = PrepareBubblesData(theme, *used),
-		.basedOnDark = dark,
-	};
 	auto result = std::make_unique<Preview>();
 	result->object.cloud = theme;
 	result->object.pathRelative
@@ -297,7 +305,7 @@ std::unique_ptr<Preview> PreviewFromChatTheme(
 		= CachedThemePath(theme.id);
 	{
 		const auto built = std::make_unique<Ui::ChatTheme>(
-			std::move(descriptor));
+			ChatThemeColorsDescriptor(theme, *used, dark));
 		result->instance.palette.finalize();
 		result->instance.palette = *built->palette();
 	}

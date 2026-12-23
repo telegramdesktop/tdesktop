@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/item_text_options.h"
 #include "ui/painter.h"
 #include "ui/power_saving.h"
+#include "ui/rect.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
@@ -298,11 +299,18 @@ void Media::drawPurchasedTag(
 	});
 }
 
+bool Media::tooNarrowToPaint() const {
+	return width() < rect::m::sum::h(_parent->bubblePadding()) + 1;
+}
+
 void Media::fillImageShadow(
 		QPainter &p,
 		QRect rect,
 		Ui::BubbleRounding rounding,
 		const PaintContext &context) const {
+	if (_parent->bubbleless()) {
+		return;
+	}
 	const auto sti = context.imageStyle();
 	auto corners = Ui::CornersPixmaps();
 	const auto choose = [&](int index) -> QPixmap {
@@ -574,8 +582,7 @@ Ui::Text::String Media::createCaption(not_null<HistoryItem*> item) const {
 		return {};
 	}
 	const auto minResizeWidth = st::minPhotoSize
-		- st::msgPadding.left()
-		- st::msgPadding.right();
+		- rect::m::sum::h(_parent->bubblePadding());
 	auto result = Ui::Text::String(minResizeWidth);
 	const auto context = Core::TextContext({
 		.session = &history()->session(),
@@ -641,6 +648,9 @@ TextState Media::getStateGrouped(
 
 Ui::BubbleRounding Media::adjustedBubbleRounding(RectParts square) const {
 	auto result = bubbleRounding();
+	if (_parent->bubbleless()) {
+		return result;
+	}
 	using Corner = Ui::BubbleCornerRounding;
 	const auto adjust = [&](bool round, Corner already, RectPart corner) {
 		return (already == Corner::Tail || !round || (square & corner))

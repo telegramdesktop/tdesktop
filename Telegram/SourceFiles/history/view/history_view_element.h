@@ -161,6 +161,9 @@ public:
 		const FullMsgId &context) = 0;
 	virtual void elementHandleViaClick(not_null<UserData*> bot) = 0;
 	virtual ElementChatMode elementChatMode() = 0;
+	virtual bool elementBubblelessIncoming() {
+		return false;
+	}
 	virtual not_null<Ui::PathShiftGradient*> elementPathShiftGradient() = 0;
 	virtual void elementReplyTo(const FullReplyTo &to) = 0;
 	virtual void elementStartInteraction(not_null<const Element*> view) = 0;
@@ -472,6 +475,7 @@ public:
 		HeavyCustomEmoji         = 0x1000,
 		SummaryShown             = 0x2000,
 		UnavailableReasonShown   = 0x4000,
+		Bubbleless               = 0x8000,
 	};
 	using Flags = base::flags<Flag>;
 	friend inline constexpr auto is_flag_type(Flag) { return true; }
@@ -492,6 +496,8 @@ public:
 	[[nodiscard]] ReplyKeyboard *inlineReplyKeyboard() const;
 	[[nodiscard]] Context context() const;
 	void refreshDataId();
+	virtual void refreshBubbleless() {
+	}
 
 	[[nodiscard]] PeerData *displayFrom() const;
 
@@ -527,6 +533,10 @@ public:
 
 	[[nodiscard]] bool isTopicRootReply() const;
 
+	[[nodiscard]] bool bubbleless() const;
+	[[nodiscard]] const style::margins &bubblePadding() const;
+	[[nodiscard]] bool hasPlainNameLine() const;
+	[[nodiscard]] QRect plainUserpicGeometry() const;
 	[[nodiscard]] bool hidesBottomInfo() const;
 	[[nodiscard]] int skipBlockWidth() const;
 	[[nodiscard]] int skipBlockHeight() const;
@@ -839,6 +849,8 @@ protected:
 
 	void clearSpecialOnlyEmoji();
 	void checkSpecialOnlyEmoji();
+
+	[[nodiscard]] bool setBubbleless(bool bubbleless);
 
 	void setupReactions(Element *replacing);
 	void refreshReactions();

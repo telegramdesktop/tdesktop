@@ -343,6 +343,7 @@ private:
 	void updateInnerVisibleArea();
 	void updateControlsGeometry();
 	void updateAdaptiveLayout();
+	void refreshBottomShadow();
 	void saveHistoryScrollState(const ListMemento &state);
 	void saveState(not_null<ChatMemento*> memento);
 	void setNewsPost(FullMsgId id);
@@ -590,6 +591,7 @@ private:
 	QPointer<ListWidget> _inner;
 	object_ptr<TopBarWidget> _topBar;
 	object_ptr<Ui::PlainShadow> _topBarShadow;
+	base::unique_qptr<Ui::PlainShadow> _bottomShadow;
 	object_ptr<Ui::InnerDropdown> _membersDropdown = { nullptr };
 	base::Timer _membersDropdownShowTimer;
 	std::unique_ptr<HistoryView::PaidReactionToast> _paidReactionToast;

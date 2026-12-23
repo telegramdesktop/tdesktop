@@ -146,6 +146,7 @@ private:
 		const FullMsgId &context) override;
 	void listHandleViaClick(not_null<UserData*> bot) override;
 	not_null<Ui::ChatTheme*> listChatTheme() override;
+	not_null<const Ui::ChatStyle*> listChatStyle() override;
 	CopyRestrictionType listCopyRestrictionType(HistoryItem *item) override;
 	CopyRestrictionType listCopyMediaRestrictionType(
 		not_null<HistoryItem*> item) override;
@@ -262,7 +263,7 @@ private:
 	rpl::variable<QString> _shortcut;
 	rpl::variable<Container> _container;
 	rpl::variable<int> _count;
-	std::shared_ptr<Ui::ChatStyle> _style;
+	const std::unique_ptr<Ui::ChatStyle> _style;
 	std::shared_ptr<Ui::ChatTheme> _theme;
 	QPointer<ListWidget> _inner;
 	std::unique_ptr<Ui::RpWidget> _controlsWrap;
@@ -336,9 +337,10 @@ ShortcutMessages::ShortcutMessages(
 , _history(_session->data().history(_session->user()->id))
 , _shortcutId(shortcutId)
 , _container(std::move(containerValue))
+, _style(std::make_unique<Ui::ChatStyle>(_session->colorIndicesValue()))
 , _cornerButtons(
 		_scroll,
-		controller->chatStyle(),
+		_style.get(),
 		static_cast<HistoryView::CornerButtonsDelegate*>(this)) {
 	const auto messages = &_session->data().shortcutMessages();
 	if (const auto shortcut = messages->lookupShortcut(shortcutId)) {
@@ -371,9 +373,14 @@ ShortcutMessages::ShortcutMessages(
 		_scroll->updateBars();
 	}, _scroll->lifetime());
 
-	_style = std::make_shared<Ui::ChatStyle>(_session->colorIndicesValue());
 	_theme = std::shared_ptr<Ui::ChatTheme>(
 		Window::Theme::DefaultChatThemeOn(lifetime()));
+	rpl::single(rpl::empty) | rpl::then(
+		controller->chatStyle()->paletteChanged()
+	) | rpl::on_next([=] {
+		const auto theme = controller->chatStyleTheme();
+		_style->apply(theme ? theme.get() : _theme.get());
+	}, lifetime());
 
 	_inner = Ui::CreateChild<ListWidget>(
 		this,
@@ -998,6 +1005,10 @@ void ShortcutMessages::listHandleViaClick(not_null<UserData*> bot) {
 
 not_null<Ui::ChatTheme*> ShortcutMessages::listChatTheme() {
 	return _theme.get();
+}
+
+not_null<const Ui::ChatStyle*> ShortcutMessages::listChatStyle() {
+	return _style.get();
 }
 
 CopyRestrictionType ShortcutMessages::listCopyRestrictionType(

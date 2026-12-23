@@ -50,6 +50,11 @@ class ChatStyle;
 struct BubblePattern;
 struct ReactionBackgroundCache;
 
+enum class ChatSurface : uchar {
+	Wallpaper,
+	Page,
+};
+
 inline constexpr auto kColorPatternsCount = Text::kMaxQuoteOutlines;
 inline constexpr auto kColorIndexCount = uint8(1 << 6);
 inline constexpr auto kSimpleColorIndexCount = uint8(7);
@@ -362,7 +367,9 @@ public:
 	ChatStyle &operator=(const ChatStyle &other) = delete;
 	~ChatStyle();
 
-	void apply(not_null<ChatTheme*> theme);
+	void apply(
+		not_null<ChatTheme*> theme,
+		ChatSurface surface = ChatSurface::Wallpaper);
 	void applyCustomPalette(const style::palette *palette);
 	void applyAdjustedServiceBg(QColor serviceBg);
 	void paintReactionBackground(
@@ -372,6 +379,9 @@ public:
 
 	[[nodiscard]] bool dark() const {
 		return _dark;
+	}
+	[[nodiscard]] ChatSurface surface() const {
+		return _surface;
 	}
 
 	[[nodiscard]] std::span<Text::SpecialColor> highlightColors() const;
@@ -785,6 +795,7 @@ private:
 	ColorIndicesCompressed _colorIndices;
 
 	bool _dark = false;
+	ChatSurface _surface = ChatSurface::Wallpaper;
 	int _paletteVersion = 0;
 
 	rpl::event_stream<> _paletteChanged;

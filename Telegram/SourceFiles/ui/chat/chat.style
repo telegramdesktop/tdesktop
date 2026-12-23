@@ -23,8 +23,20 @@ msgMinWidth: 160px;
 msgPhotoSize: 33px;
 msgPhotoSkip: 40px;
 msgPadding: margins(11px, 8px, 11px, 8px);
+msgBubblelessPadding: margins(0px, 0px, 0px, 0px);
+msgBubblelessSkip: 7px;
+msgBubblelessPostSkip: 6px;
+msgBubblelessBotSkip: 3px;
+msgBubblelessReactionsSkip: 7px;
+msgBubblelessMediaReactionsSkip: 8px;
 msgTagBadgePadding: margins(5px, -1px, 5px, 0px);
 msgTagBadgeBoostSkip: 2px;
+nameLineUserpicSize: 16px;
+nameLineUserpicSkip: 4px;
+nameLineTagSkip: 6px;
+nameLineTimeSkip: 5px;
+nameLineTagMaxWidth: 88px;
+nameLineSignatureMaxWidth: 58px;
 
 tagInfoIcon: icon {{ "chat/large_user_tag-48x48", windowFgActive }};
 tagInfoIconPadding: margins(8px, 8px, 8px, 8px);
@@ -393,6 +405,17 @@ msgFileThumbLayout: HistoryFileLayout {
 	thumbSize: 72px;
 	thumbSkip: 14px;
 }
+msgFileLayoutBubbleless: HistoryFileLayout(msgFileLayout) {
+	padding: margins(0px, 0px, 10px, 0px);
+	nameTop: 4px;
+	statusTop: 26px;
+}
+msgFileThumbLayoutBubbleless: HistoryFileLayout(msgFileThumbLayout) {
+	padding: margins(0px, 0px, 10px, 0px);
+	nameTop: 5px;
+	statusTop: 25px;
+	linkTop: 49px;
+}
 msgFileLayoutGrouped: HistoryFileLayout(msgFileLayout) {
 	padding: margins(12px, 5px, 10px, 5px);
 	nameTop: 9px;
@@ -403,6 +426,12 @@ msgFileThumbLayoutGrouped: HistoryFileLayout(msgFileThumbLayout) {
 	nameTop: 8px;
 	statusTop: 28px;
 	linkTop: 52px;
+}
+msgFileLayoutGroupedBubbleless: HistoryFileLayout(msgFileLayoutGrouped) {
+	padding: margins(0px, 5px, 10px, 5px);
+}
+msgFileThumbLayoutGroupedBubbleless: HistoryFileLayout(msgFileThumbLayoutGrouped) {
+	padding: margins(0px, 3px, 10px, 3px);
 }
 attachPreviewLayout: HistoryFileLayout {
 	padding: margins(0px, 0px, 0px, 0px);
@@ -545,6 +574,7 @@ historyChecklistBottomTop: -4px;
 
 historyViewButtonHeight: 48px;
 historyViewButtonMargins: margins(10px, 5px, 10px, 10px);
+historyViewButtonFlatMargins: margins(0px, 5px, 0px, 10px);
 historyViewButtonTextStyle: semiboldTextStyle;
 
 historyPageButtonLine: 1px;

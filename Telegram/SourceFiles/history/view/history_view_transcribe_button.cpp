@@ -257,7 +257,7 @@ void TranscribeButton::paint(
 			context.st->historyFastTranscribeIcon().paintInCenter(p, r);
 		}
 
-		auto pen = QPen(st::msgServiceFg);
+		auto pen = QPen(context.st->msgServiceFg());
 		pen.setCapStyle(Qt::RoundCap);
 		p.setPen(pen);
 		if (staticLoading) [[unlikely]] {

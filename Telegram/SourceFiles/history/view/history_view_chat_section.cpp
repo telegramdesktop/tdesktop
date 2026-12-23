@@ -118,6 +118,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
+#include "ui/widgets/shadow.h"
 #include "ui/rect.h"
 #include "ui/screen_reader_mode.h"
 #include "ui/ui_utility.h"
@@ -462,12 +463,14 @@ ChatWidget::ChatWidget(
 		_scroll->updateBars();
 	}, _scroll->lifetime());
 
-	Window::ChatThemeValueFromPeer(
-		controller,
-		_peer
-	) | rpl::on_next([=](std::shared_ptr<Ui::ChatTheme> &&theme) {
+	rpl::combine(
+		Window::ChatThemeValueFromPeer(controller, _peer),
+		listBubblelessIncomingValue()
+	) | rpl::on_next([=](std::shared_ptr<Ui::ChatTheme> theme, bool) {
 		_theme = std::move(theme);
-		controller->setChatStyleTheme(_theme);
+		refreshChatStyle(_theme);
+		refreshBottomShadow();
+		update();
 	}, lifetime());
 
 	setupRoot();
@@ -1161,6 +1164,9 @@ void ChatWidget::orderWidgets() {
 	}
 	_topBar->raise();
 	_topBarShadow->raise();
+	if (_bottomShadow) {
+		_bottomShadow->raise();
+	}
 	if (_kbScroll) {
 		_kbScroll->raise();
 	}
@@ -3161,6 +3167,7 @@ void ChatWidget::validateSubsectionTabs() {
 		if (_subsectionTabs) {
 			_subsectionTabsLifetime.destroy();
 			_subsectionTabs = nullptr;
+			_inner->overrideChatMode(std::nullopt);
 			updateControlsGeometry();
 
 			if (const auto forum = _history->asForum()
@@ -3186,6 +3193,7 @@ void ChatWidget::validateSubsectionTabs() {
 	_subsectionTabs->removeRequests() | rpl::on_next([=] {
 		_subsectionTabsLifetime.destroy();
 		_subsectionTabs = nullptr;
+		_inner->overrideChatMode(std::nullopt);
 		updateControlsGeometry();
 	}, _subsectionTabsLifetime);
 	_subsectionTabs->layoutRequests() | rpl::on_next([=] {
@@ -4233,6 +4241,26 @@ void ChatWidget::updateAdaptiveLayout() {
 	_topBarShadow->moveToLeft(
 		controller()->adaptive().isOneColumn() ? 0 : st::lineWidth,
 		_topBar->height());
+	refreshBottomShadow();
+}
+
+void ChatWidget::refreshBottomShadow() {
+	const auto had = (_bottomShadow != nullptr);
+	if (_subsectionTabs && _subsectionTabs->bottomSkip() > 0) {
+		_bottomShadow = nullptr; // The tabs have the same line at their top.
+	} else {
+		const auto tabsLine = (_subsectionTabs
+			&& _subsectionTabs->leftSkip() > 0)
+			? st::lineWidth
+			: 0;
+		updateBottomShadow(
+			_bottomShadow,
+			this,
+			_scroll->geometry().adjusted(tabsLine, 0, 0, 0));
+	}
+	if (_bottomShadow && !had) {
+		orderWidgets();
+	}
 }
 
 Dialogs::RowDescriptor ChatWidget::activeChat() const {
@@ -4298,7 +4326,7 @@ QPixmap ChatWidget::grabForShowAnimation(const Window::SectionSlideParams &param
 	if (_supportAutocomplete) {
 		_supportAutocomplete->hide();
 	}
-	auto result = Ui::GrabWidget(this);
+	auto result = grabWithChatStyle(this, _theme);
 	if (hideTopBarShadow) {
 		_topBarShadow->show();
 	}
@@ -4946,6 +4974,7 @@ void ChatWidget::updateControlsGeometry() {
 		_inner->resizeToWidth(scrollSize.width(), _scroll->height());
 		_skipScrollEvent = false;
 	}
+	refreshBottomShadow();
 	if (!_scroll->isHidden()) {
 		if (!_inner->keepsPosition()) {
 			if (wasAtBottom) {
@@ -5020,7 +5049,7 @@ void ChatWidget::paintEvent(QPaintEvent *e) {
 	const auto aboveHeight = _topBar->height();
 	const auto bg = e->rect().intersected(
 		QRect(0, aboveHeight, width(), height() - aboveHeight));
-	SectionWidget::PaintBackground(controller(), _theme.get(), this, bg);
+	paintChatBackground(this, _theme.get(), bg);
 
 	const auto bar = suggestOptionsBarRect();
 	if (!bar.isEmpty()) {
@@ -5158,6 +5187,7 @@ void ChatWidget::showAnimatedHook(
 }
 
 void ChatWidget::showFinishedHook() {
+	applyChatStyle(_theme);
 	_topBar->setAnimatingMode(false);
 	const auto replaced = _bottom->hasOpenChatButton()
 		|| _bottom->hasAboutHiddenAuthor()

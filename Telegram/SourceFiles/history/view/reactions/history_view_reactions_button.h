@@ -61,6 +61,7 @@ struct ButtonParameters {
 	int visibleTop = 0;
 	int visibleBottom = 0;
 	bool outside = false;
+	bool textWins = false;
 	bool cursorLeft = false;
 };
 
@@ -86,6 +87,7 @@ public:
 
 	[[nodiscard]] bool expandUp() const;
 	[[nodiscard]] bool isHidden() const;
+	[[nodiscard]] bool isExpanded() const;
 	[[nodiscard]] QRect geometry() const;
 	[[nodiscard]] int expandedHeight() const;
 	[[nodiscard]] int scroll() const;
@@ -149,7 +151,10 @@ public:
 
 	void updateButton(ButtonParameters parameters);
 	void paint(QPainter &p, const PaintContext &context);
-	[[nodiscard]] TextState buttonTextState(QPoint position) const;
+	[[nodiscard]] TextState buttonTextState(
+		QPoint position,
+		bool textWins = false) const;
+	[[nodiscard]] bool overExpandedButton(QPoint position) const;
 	void remove(FullMsgId context);
 
 	[[nodiscard]] bool consumeWheelEvent(not_null<QWheelEvent*> e);

@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Ui {
 struct ChatThemeBubblesData;
+struct ChatThemeDescriptor;
 } // namespace Ui
 
 namespace Window {
@@ -28,6 +29,11 @@ struct Preview;
 [[nodiscard]] Ui::ChatThemeBubblesData PrepareBubblesData(
 	const Data::CloudTheme &theme,
 	Data::CloudThemeType type);
+
+[[nodiscard]] Ui::ChatThemeDescriptor ChatThemeColorsDescriptor(
+	const Data::CloudTheme &theme,
+	Data::CloudThemeType type,
+	bool dark);
 
 [[nodiscard]] std::unique_ptr<Preview> PreviewFromChatTheme(
 	const Data::CloudTheme &theme,

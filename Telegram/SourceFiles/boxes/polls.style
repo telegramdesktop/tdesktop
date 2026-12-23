@@ -36,7 +36,6 @@ historyPollFillingMin: 4px;
 historyPollFillingHeight: 4px;
 historyPollFillingRadius: 2px;
 historyPollFillingBgOpacity: 0.15;
-historyPollFillingBottom: 2px;
 historyPollFillingTop: 6px;
 historyPollFillingRight: 4px;
 historyPollRadio: Radio(defaultRadio) {

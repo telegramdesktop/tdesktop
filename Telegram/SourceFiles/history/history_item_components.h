@@ -593,6 +593,9 @@ public:
 	bool isEnoughSpace(int width, const style::BotKeyboardButton &st) const;
 	void setStyle(std::unique_ptr<Style> &&s);
 	void resize(int width, int height);
+	[[nodiscard]] int width() const {
+		return _width;
+	}
 
 	// what width and height will best fit this keyboard
 	int naturalWidth() const;

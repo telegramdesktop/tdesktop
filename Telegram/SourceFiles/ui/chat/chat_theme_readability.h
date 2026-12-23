@@ -35,4 +35,7 @@ void EnsureBubblesReadable(
 [[nodiscard]] std::vector<QColor> DarkenUnderWhiteText(
 	std::vector<QColor> colors);
 
+[[nodiscard]] QColor PageSurfaceColor(const style::palette &palette);
+void AdjustPaletteForPage(const style::palette &palette);
+
 } // namespace Ui

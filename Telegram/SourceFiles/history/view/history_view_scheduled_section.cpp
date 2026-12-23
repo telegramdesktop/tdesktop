@@ -192,12 +192,14 @@ ScheduledWidget::ScheduledWidget(
 		_scroll->updateBars();
 	}, _scroll->lifetime());
 
-	Window::ChatThemeValueFromPeer(
-		controller,
-		history->peer
-	) | rpl::on_next([=](std::shared_ptr<Ui::ChatTheme> &&theme) {
+	rpl::combine(
+		Window::ChatThemeValueFromPeer(controller, history->peer),
+		listBubblelessIncomingValue()
+	) | rpl::on_next([=](std::shared_ptr<Ui::ChatTheme> theme, bool) {
 		_theme = std::move(theme);
-		controller->setChatStyleTheme(_theme);
+		refreshChatStyle(_theme);
+		refreshBottomShadow();
+		update();
 	}, lifetime());
 
 	if (_forumTopic) {
@@ -1139,6 +1141,14 @@ void ScheduledWidget::updateAdaptiveLayout() {
 	_topBarShadow->moveToLeft(
 		controller()->adaptive().isOneColumn() ? 0 : st::lineWidth,
 		_topBar->height());
+	refreshBottomShadow();
+}
+
+void ScheduledWidget::refreshBottomShadow() {
+	updateBottomShadow(_bottomShadow, this, _scroll->geometry());
+	if (_bottomShadow) {
+		_bottomShadow->stackUnder(_topBar.data());
+	}
 }
 
 not_null<History*> ScheduledWidget::history() const {
@@ -1160,7 +1170,7 @@ QPixmap ScheduledWidget::grabForShowAnimation(const Window::SectionSlideParams &
 	_topBar->updateControlsVisibility();
 	if (params.withTopBarShadow) _topBarShadow->hide();
 	_composeControls->showForGrab();
-	auto result = Ui::GrabWidget(this);
+	auto result = grabWithChatStyle(this, _theme);
 	if (params.withTopBarShadow) _topBarShadow->show();
 	return result;
 }
@@ -1286,6 +1296,7 @@ void ScheduledWidget::updateControlsGeometry() {
 		_inner->resizeToWidth(scrollSize.width(), _scroll->height());
 		_skipScrollEvent = false;
 	}
+	refreshBottomShadow();
 	if (!_scroll->isHidden()) {
 		if (newScrollTop) {
 			_scroll->scrollToY(*newScrollTop);
@@ -1312,8 +1323,7 @@ void ScheduledWidget::paintEvent(QPaintEvent *e) {
 	//auto ms = crl::now();
 	//_historyDownShown.step(ms);
 
-	const auto clip = e->rect();
-	SectionWidget::PaintBackground(controller(), _theme.get(), this, clip);
+	paintChatBackground(this, _theme.get(), e->rect());
 }
 
 void ScheduledWidget::onScroll() {
@@ -1487,6 +1497,7 @@ void ScheduledWidget::showAnimatedHook(
 }
 
 void ScheduledWidget::showFinishedHook() {
+	applyChatStyle(_theme);
 	_topBar->setAnimatingMode(false);
 	_composeControls->showFinished();
 	_inner->showFinished();

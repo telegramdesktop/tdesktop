@@ -397,6 +397,7 @@ struct MarkdownArticleBubbleEdges {
 	bool bottom = false;
 	bool mediaAbove = false;
 	bool infoBelow = false;
+	bool standalone = false;
 	Ui::BubbleRounding corners;
 
 	friend inline bool operator==(
@@ -428,6 +429,7 @@ public:
 	MarkdownArticle &operator=(MarkdownArticle &&) noexcept;
 
 	void setRenderer(std::shared_ptr<MathRenderer> renderer);
+	bool setStyle(const style::Markdown &st);
 	void setMediaBlockHost(MediaBlockHost *host);
 	void setMediaPixelScale(double scale);
 	void setTextRepaintCallbacks(

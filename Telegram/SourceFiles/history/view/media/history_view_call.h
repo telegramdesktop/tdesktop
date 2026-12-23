@@ -46,6 +46,9 @@ private:
 
 	QSize countOptimalSize() override;
 
+	[[nodiscard]] int contentLeft() const;
+	[[nodiscard]] int countTopMinus() const;
+
 	const int _duration = 0;
 	const State _state = {};
 	const bool _conference = false;

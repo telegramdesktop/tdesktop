@@ -235,6 +235,9 @@ public:
 	virtual void checkAnimation() {
 	}
 
+	[[nodiscard]] virtual QMargins paddingForGrouping() const {
+		return {};
+	}
 	[[nodiscard]] virtual QSize sizeForGroupingOptimal(
 			int maxWidth,
 			bool last) const {
@@ -435,6 +438,7 @@ protected:
 	}
 
 	[[nodiscard]] bool usesBubblePattern(const PaintContext &context) const;
+	[[nodiscard]] bool tooNarrowToPaint() const;
 
 	void fillImageShadow(
 		QPainter &p,

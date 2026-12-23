@@ -808,55 +808,81 @@ void BuildCloudThemesSection(SectionBuilder &builder) {
 	});
 }
 
+void BuildPlainModeSection(SectionBuilder &builder) {
+	builder.addDivider();
+	builder.addSkip();
+	const auto toggle = builder.addButton({
+		.id = u"chat/plain-mode"_q,
+		.title = tr::lng_settings_plain_mode(),
+		.st = &st::settingsButtonNoIcon,
+		.toggled = Core::App().settings().plainModeValue(),
+		.keywords = { u"plain"_q, u"bubbles"_q },
+	});
+	if (toggle) {
+		toggle->toggledChanges(
+		) | rpl::on_next([](bool toggled) {
+			Core::App().settings().setPlainMode(toggled);
+		}, toggle->lifetime());
+	}
+	builder.addSkip();
+	builder.addDividerText(tr::lng_settings_plain_mode_about());
+}
+
 void BuildChatBackgroundSection(SectionBuilder &builder) {
 	const auto controller = builder.controller();
 	const auto highlights = builder.highlights();
+	if (!controller && Core::App().settings().plainMode()) {
+		return;
+	}
 
-	builder.addDivider();
-	builder.addSkip();
-	builder.addSubsectionTitle({
-		.id = u"chat/wallpapers"_q,
-		.title = tr::lng_settings_section_background(),
-		.keywords = { u"background"_q, u"wallpaper"_q, u"image"_q },
-		.icon = { &st::menuIconPhoto },
-	});
-	builder.add([controller, highlights](const WidgetContext &ctx) {
-		SetupChatBackground(controller, ctx.container.get(), highlights);
-		return SectionBuilder::WidgetToAdd{};
-	});
+	builder.scope([&] {
+		builder.addSkip();
+		builder.addSubsectionTitle({
+			.id = u"chat/wallpapers"_q,
+			.title = tr::lng_settings_section_background(),
+			.keywords = { u"background"_q, u"wallpaper"_q, u"image"_q },
+			.icon = { &st::menuIconPhoto },
+		});
+		builder.add([controller, highlights](const WidgetContext &ctx) {
+			SetupChatBackground(controller, ctx.container.get(), highlights);
+			return SectionBuilder::WidgetToAdd{};
+		});
 
-	builder.add(nullptr, [] {
-		return SearchEntry{
-			.id = u"chat/wallpapers-set"_q,
-			.title = tr::lng_settings_bg_from_gallery(tr::now),
-			.keywords = { u"gallery"_q, u"wallpaper"_q },
-		};
-	});
+		builder.add(nullptr, [] {
+			return SearchEntry{
+				.id = u"chat/wallpapers-set"_q,
+				.title = tr::lng_settings_bg_from_gallery(tr::now),
+				.keywords = { u"gallery"_q, u"wallpaper"_q },
+			};
+		});
 
-	builder.add(nullptr, [] {
-		return SearchEntry{
-			.id = u"chat/wallpapers-choose-photo"_q,
-			.title = tr::lng_settings_bg_from_file(tr::now),
-			.keywords = { u"file"_q, u"photo"_q, u"upload"_q },
-		};
-	});
+		builder.add(nullptr, [] {
+			return SearchEntry{
+				.id = u"chat/wallpapers-choose-photo"_q,
+				.title = tr::lng_settings_bg_from_file(tr::now),
+				.keywords = { u"file"_q, u"photo"_q, u"upload"_q },
+			};
+		});
 
-	builder.add(nullptr, [] {
-		return SearchEntry{
-			.id = u"chat/adaptive-layout"_q,
-			.title = tr::lng_settings_adaptive_wide(tr::now),
-			.keywords = { u"adaptive"_q, u"wide"_q, u"layout"_q },
-			.checkIcon = Core::App().settings().adaptiveForWide()
-				? SearchEntryCheckIcon::Checked
-				: SearchEntryCheckIcon::Unchecked,
-		};
-	});
+		builder.add(nullptr, [] {
+			return SearchEntry{
+				.id = u"chat/adaptive-layout"_q,
+				.title = tr::lng_settings_adaptive_wide(tr::now),
+				.keywords = { u"adaptive"_q, u"wide"_q, u"layout"_q },
+				.checkIcon = Core::App().settings().adaptiveForWide()
+					? SearchEntryCheckIcon::Checked
+					: SearchEntryCheckIcon::Unchecked,
+			};
+		});
+
+		builder.addDivider();
+	}, Core::App().settings().plainModeValue(
+	) | rpl::map(!rpl::mappers::_1));
 }
 
 void BuildChatListQuickActionSection(SectionBuilder &builder) {
 	const auto controller = builder.controller();
 
-	builder.addDivider();
 	builder.addSkip();
 	builder.addSubsectionTitle(tr::lng_settings_quick_dialog_action_title());
 	builder.add([controller](const WidgetContext &ctx) {
@@ -1128,6 +1154,7 @@ void BuildChatSectionContent(SectionBuilder &builder) {
 	BuildThemeOptionsSection(builder);
 	BuildThemeSettingsSection(builder);
 	BuildCloudThemesSection(builder);
+	BuildPlainModeSection(builder);
 	BuildChatBackgroundSection(builder);
 	BuildChatListQuickActionSection(builder);
 	BuildMessagesSection(builder);

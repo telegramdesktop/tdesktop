@@ -39,8 +39,7 @@ public:
 	[[nodiscard]] bool customInfoLayout() const override;
 
 private:
-	[[nodiscard]] int topSkip() const;
-	[[nodiscard]] int bottomSkip() const;
+	[[nodiscard]] QMargins inBubblePadding() const;
 	[[nodiscard]] QRect cardRect() const;
 
 	Ui::UnsupportedNoticeCard _card;

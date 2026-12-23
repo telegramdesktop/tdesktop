@@ -130,7 +130,8 @@ private:
 	void toggleRipple(Task &task, bool pressed);
 	void toggleCompletion(int id);
 
-	[[nodiscard]] int bottomButtonHeight() const;
+	[[nodiscard]] int countTopSkip() const;
+	[[nodiscard]] int footerHeight() const;
 
 	const not_null<TodoListData*> _todolist;
 	int _todoListVersion = 0;

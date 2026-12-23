@@ -466,6 +466,7 @@ void InlineList::paint(
 	const auto skip = (size - st::reactionInlineImage) / 2;
 	const auto tags = areTags();
 	const auto inbubble = (_data.flags & Data::Flag::InBubble);
+	const auto plain = (_data.flags & Data::Flag::Bubbleless);
 	const auto flipped = (_data.flags & Data::Flag::Flipped);
 	p.setFont(tags ? st::reactionInlineTagFont : st::semiboldFont);
 	for (const auto &button : _buttons) {
@@ -515,7 +516,9 @@ void InlineList::paint(
 				color = (!chosen
 					? st->msgServiceBg()
 					: button.paid
-					? st->creditsBg2()
+					? (plain ? st->creditsBg3() : st->creditsBg2())
+					: plain
+					? st->activeButtonBg()
 					: st->msgServiceFg())->c;
 			}
 
@@ -539,7 +542,11 @@ void InlineList::paint(
 			button.image = _owner->resolveReactionImageFor(button.id);
 		}
 
-		const auto textFg = !inbubble
+		const auto textFg = (plain && chosen)
+			? (button.paid
+				? st->historyFileInIconFg()
+				: st->activeButtonFg())
+			: !inbubble
 			? (chosen
 				? QPen(AdaptChosenServiceFg(st->msgServiceBg()->c))
 				: st->msgServiceFg())
@@ -974,7 +981,11 @@ InlineListData InlineListDataFromMessage(not_null<Element*> view) {
 		}
 	}
 	result.flags = (view->hasOutLayout() ? Flag::OutLayout : Flag())
-		| (view->embedReactionsInBubble() ? Flag::InBubble : Flag())
+		| (view->bubbleless()
+			? Flag::Bubbleless
+			: view->embedReactionsInBubble()
+			? Flag::InBubble
+			: Flag())
 		| (item->reactionsAreTags() ? Flag::Tags : Flag())
 		| (item->isService() ? Flag::Centered : Flag());
 	return result;

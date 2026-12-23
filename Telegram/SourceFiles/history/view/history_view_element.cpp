@@ -41,6 +41,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_unsupported_notice.h"
 #include "history/view/reactions/history_view_reactions.h"
 #include "history/view/reactions/history_view_reactions_button.h"
+#include "history/view/history_view_button_glare.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_message.h"
 #include "history/view/history_view_read_metrics_tracker.h"
@@ -167,8 +168,7 @@ private:
 	};
 	mutable base::flat_map<CacheKey, CachedBg> _cachedBg;
 	mutable base::flat_map<CacheKey, QPainterPath> _cachedOutline;
-	mutable std::unique_ptr<Ui::GlareEffect> _glare;
-	Fn<void()> _repaint;
+	mutable ButtonGlare _glare;
 
 };
 
@@ -176,7 +176,7 @@ KeyboardStyle::KeyboardStyle(
 	const style::BotKeyboardButton &st,
 	Fn<void()> repaint)
 : ReplyKeyboard::Style(st)
-, _repaint(std::move(repaint)) {
+, _glare(std::move(repaint)) {
 }
 
 void KeyboardStyle::paintButtonStart(
@@ -205,16 +205,18 @@ Images::CornersMaskRef KeyboardStyle::buttonRounding(
 	using Radius = CachedCornerRadius;
 	using Corner = BubbleCornerRounding;
 	auto result = CornersMaskRef(CachedCornersMasks(Radius::BubbleSmall));
-	if (sides & RectPart::Bottom) {
-		const auto &large = CachedCornersMasks(Radius::BubbleLarge);
-		auto round = [&](RectPart side, int index) {
-			if ((sides & side) && (outer[index] == Corner::Large)) {
-				result.p[index] = &large[index];
-			}
-		};
-		round(RectPart::Left, kBottomLeft);
-		round(RectPart::Right, kBottomRight);
-	}
+	const auto &large = CachedCornersMasks(Radius::BubbleLarge);
+	const auto round = [&](RectPart vert, RectPart horiz, int index) {
+		if ((sides & vert)
+			&& (sides & horiz)
+			&& (outer[index] == Corner::Large)) {
+			result.p[index] = &large[index];
+		}
+	};
+	round(RectPart::Top, RectPart::Left, kTopLeft);
+	round(RectPart::Top, RectPart::Right, kTopRight);
+	round(RectPart::Bottom, RectPart::Left, kBottomLeft);
+	round(RectPart::Bottom, RectPart::Right, kBottomRight);
 	return result;
 }
 
@@ -340,8 +342,12 @@ void KeyboardStyle::paintButtonLoading(
 		Ui::BubbleRounding rounding) const {
 	Expects(st != nullptr);
 
+	const auto page = (st->surface() == Ui::ChatSurface::Page)
+		&& (color == HistoryMessageMarkupButton::Color::Normal);
 	if (anim::Disabled()) {
-		const auto &icon = st->historySendingInvertedIcon();
+		const auto &icon = page
+			? st->historySendingIcon()
+			: st->historySendingInvertedIcon();
 		icon.paint(
 			p,
 			rect::right(rect) - icon.width() - st::msgBotKbIconPadding,
@@ -350,12 +356,15 @@ void KeyboardStyle::paintButtonLoading(
 		return;
 	}
 
+	const auto glareColor = page
+		? st->msgServiceFg()->c
+		: st::premiumButtonFg->c;
 	const auto key = CacheKey{ rounding.key(), color };
 	auto &cachedBg = _cachedBg[key];
 	if (!cachedBg.image.isNull()) {
-		if (_glare && _glare->glare.birthTime) {
-			const auto progress = _glare->progress(crl::now());
-			const auto w = _glare->width;
+		if (const auto glare = _glare.validate(page, glareColor, outerWidth)) {
+			const auto progress = glare->progress(crl::now());
+			const auto w = glare->width;
 			const auto h = rect.height();
 			const auto x = (-w) + (w * 2) * progress;
 
@@ -365,7 +374,7 @@ void KeyboardStyle::paintButtonLoading(
 				auto painter = QPainter(&frame);
 				auto hq = PainterHighQualityEnabler(painter);
 				painter.setPen(Qt::NoPen);
-				painter.drawTiledPixmap(x, 0, w, h, _glare->pixmap, 0, 0);
+				painter.drawTiledPixmap(x, 0, w, h, glare->pixmap, 0, 0);
 
 				auto path = QPainterPath();
 				path.addRect(Rect(rect.size()));
@@ -373,7 +382,7 @@ void KeyboardStyle::paintButtonLoading(
 
 				constexpr auto kBgOutlineAlpha = 0.5;
 				constexpr auto kFgOutlineAlpha = 0.8;
-				const auto &c = st::premiumButtonFg->c;
+				const auto &c = glareColor;
 				painter.setPen(Qt::NoPen);
 				painter.setBrush(c);
 				painter.setOpacity(kBgOutlineAlpha);
@@ -382,7 +391,7 @@ void KeyboardStyle::paintButtonLoading(
 				{
 					constexpr auto kShiftLeft = 0.01;
 					constexpr auto kShiftRight = 0.99;
-					auto stops = _glare->computeGradient(c).stops();
+					auto stops = glare->computeGradient(c).stops();
 					stops[1] = {
 						std::clamp(progress, kShiftLeft, kShiftRight),
 						QColor(c.red(), c.green(), c.blue(), kFgOutlineAlpha),
@@ -398,14 +407,6 @@ void KeyboardStyle::paintButtonLoading(
 				painter.drawImage(0, 0, cachedBg.image);
 			}
 			p.drawImage(rect.x(), rect.y(), frame);
-		} else {
-			_glare = std::make_unique<Ui::GlareEffect>();
-			_glare->width = outerWidth;
-
-			constexpr auto kTimeout = crl::time(0);
-			constexpr auto kDuration = crl::time(1100);
-			const auto color = st::premiumButtonFg->c;
-			_glare->validate(color, _repaint, kTimeout, kDuration);
 		}
 	}
 }
@@ -1502,7 +1503,9 @@ void Element::paintSwipeReplyIcon(
 			: reachRatio,
 		0.,
 		1.);
-	auto pen = Window::Theme::IsNightMode()
+	const auto foregroundArc = Window::Theme::IsNightMode()
+		|| (context.st->surface() == Ui::ChatSurface::Page);
+	auto pen = foregroundArc
 		? QPen(anim::with_alpha(context.st->msgServiceFg()->c, 0.3))
 		: QPen(context.st->msgServiceBg());
 	pen.setWidthF(strokeWidth - (1. * (reachScale / kBouncePart)));
@@ -1608,7 +1611,8 @@ bool Element::isTopicRootReply() const {
 }
 
 bool Element::hidesBottomInfo() const {
-	return data()->isWelcomeTemplate()
+	return bubbleless()
+		|| data()->isWelcomeTemplate()
 		|| (data()->isFakeHistoryItem()
 			&& context() == Context::MediaEditor);
 }
@@ -1895,7 +1899,8 @@ OnlyEmojiAndSpaces Element::isOnlyEmojiAndSpaces() const {
 }
 
 int Element::richPageWidthFor(int textWidth) const {
-    return textWidth + st::msgPadding.left() + st::msgPadding.right();
+	const auto &padding = bubblePadding();
+	return textWidth + padding.left() + padding.right();
 }
 
 int Element::textHeightFor(int textWidth) const {
@@ -2959,9 +2964,10 @@ int Element::textualMaxWidth() const {
 	if (const auto rich = richpage()) {
 		return rich->article.maxWidth();
 	}
-	return st::msgPadding.left()
+	const auto &padding = bubblePadding();
+	return padding.left()
 		+ (hasVisibleText() ? text().maxWidth() : 0)
-		+ st::msgPadding.right();
+		+ padding.right();
 }
 
 auto Element::verticalRepaintRange() const -> VerticalRepaintRange {

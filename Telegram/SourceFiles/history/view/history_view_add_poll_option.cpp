@@ -41,6 +41,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/dynamic_thumbnails.h"
+#include "ui/rect.h"
 #include "window/section_widget.h"
 #include "window/window_session_controller.h"
 
@@ -543,9 +544,11 @@ void ShowAddPollOptionOverlay(
 				return false;
 			}
 			const auto mediaPos = v->mediaTopLeft();
-			const auto innerWidth = v->innerGeometry().width()
-				- st::msgPadding.left()
-				- st::msgPadding.right();
+			const auto outerWidth = v->bubbleless()
+				? media->width()
+				: v->innerGeometry().width();
+			const auto innerWidth = outerWidth
+				- rect::m::sum::h(v->bubblePadding());
 			const auto rect = media->addOptionRect(innerWidth);
 			raw->updatePosition(
 				QPoint(

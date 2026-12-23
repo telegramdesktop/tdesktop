@@ -336,16 +336,17 @@ QSize Photo::countOptimalSize() {
 	const auto maxMediaWidth = hostedInstantView
 		? std::max(scaled.width(), st::maxMediaSize)
 		: st::maxMediaSize;
+	const auto bubble = _parent->hasBubble() && !_parent->bubbleless();
 	const auto minWidth = std::clamp(
 		_parent->minWidthForMedia(),
-		(_parent->hasBubble()
+		(bubble
 			? st::historyPhotoBubbleMinWidth
 			: st::minPhotoSize),
 		maxMediaWidth);
 	const auto maxActualWidth = std::max(scaled.width(), minWidth);
 	auto maxWidth = std::max(maxActualWidth, scaled.height());
 	auto minHeight = std::max(scaled.height(), st::minPhotoSize);
-	if (_parent->hasBubble()) {
+	if (bubble) {
 		const auto botTop = _parent->Get<FakeBotAboutTop>();
 		const auto captionMaxWidth = _parent->textualMaxWidth();
 		if (botTop || !_parent->data()->isFakeAboutView()) {
@@ -375,9 +376,10 @@ QSize Photo::countCurrentSize(int newWidth) {
 	const auto thumbMaxWidth = hostedInstantView
 		? std::max(newWidth, 1)
 		: std::min(newWidth, st::maxMediaSize);
+	const auto bubble = _parent->hasBubble() && !_parent->bubbleless();
 	const auto minWidth = std::clamp(
 		_parent->minWidthForMedia(),
-		std::min(thumbMaxWidth, _parent->hasBubble()
+		std::min(thumbMaxWidth, bubble
 			? st::historyPhotoBubbleMinWidth
 			: st::minPhotoSize),
 		thumbMaxWidth);
@@ -393,7 +395,7 @@ QSize Photo::countCurrentSize(int newWidth) {
 			hostedInstantView ? newWidth : maxWidth());
 	newWidth = std::max(pix.width(), minWidth);
 	auto newHeight = std::max(pix.height(), st::minPhotoSize);
-	if (_parent->hasBubble()) {
+	if (bubble) {
 		auto captionMaxWidth = _parent->textualMaxWidth();
 		const auto botTop = _parent->Get<FakeBotAboutTop>();
 		if (botTop) {

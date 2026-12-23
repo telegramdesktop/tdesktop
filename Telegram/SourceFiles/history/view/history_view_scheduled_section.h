@@ -212,6 +212,7 @@ private:
 	void updateInnerVisibleArea();
 	void updateControlsGeometry();
 	void updateAdaptiveLayout();
+	void refreshBottomShadow();
 	[[nodiscard]] auto createIdentityMementoTyped()
 		-> std::shared_ptr<ScheduledMemento>;
 	void saveState(not_null<ScheduledMemento*> memento);
@@ -306,6 +307,7 @@ private:
 	QPointer<ListWidget> _inner;
 	object_ptr<TopBarWidget> _topBar;
 	object_ptr<Ui::PlainShadow> _topBarShadow;
+	base::unique_qptr<Ui::PlainShadow> _bottomShadow;
 	std::unique_ptr<ComposeControls> _composeControls;
 	QPointer<SendFilesBox> _sendFilesBox;
 	bool _skipScrollEvent = false;

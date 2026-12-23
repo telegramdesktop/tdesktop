@@ -83,6 +83,11 @@ bool Button::isHidden() const {
 	return (_state == State::Hidden) && !_opacityAnimation.animating();
 }
 
+bool Button::isExpanded() const {
+	return (_state == State::Inside)
+		&& (_expandedHeight > _collapsed.height());
+}
+
 QRect Button::geometry() const {
 	return _geometry;
 }
@@ -154,8 +159,9 @@ void Button::applyParameters(
 	const auto active = inner.marginsAdded(
 		st::reactionCornerActiveAreaPadding
 	).contains(parameters.pointer);
-	const auto inside = inner.contains(parameters.pointer)
-		|| (active && (_state == State::Inside));
+	const auto inside = !parameters.textWins
+		&& (inner.contains(parameters.pointer)
+			|| (active && (_state == State::Inside)));
 	if (_state != State::Inside && !_heightAnimation.animating()) {
 		updateExpandDirection(parameters);
 	}
@@ -557,8 +563,8 @@ ClickHandlerPtr Manager::resolveButtonLink(const ReactionId &id) const {
 	return _reactionsLinks.emplace(id, std::move(handler)).first->second;
 }
 
-TextState Manager::buttonTextState(QPoint position) const {
-	if (overCurrentButton(position)) {
+TextState Manager::buttonTextState(QPoint position, bool textWins) const {
+	if (!textWins && overCurrentButton(position)) {
 		auto result = TextState(nullptr, computeButtonLink(position));
 		result.itemId = _buttonContext;
 		return result;
@@ -573,6 +579,10 @@ bool Manager::overCurrentButton(QPoint position) const {
 		return false;
 	}
 	return _button && buttonInner().contains(position);
+}
+
+bool Manager::overExpandedButton(QPoint position) const {
+	return overCurrentButton(position) && _button->isExpanded();
 }
 
 void Manager::remove(FullMsgId context) {

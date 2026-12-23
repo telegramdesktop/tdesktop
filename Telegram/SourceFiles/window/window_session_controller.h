@@ -65,6 +65,7 @@ class FormController;
 namespace Ui {
 class LayerWidget;
 class ChatStyle;
+enum class ChatSurface : uchar;
 class ChatTheme;
 struct ChatThemeKey;
 struct ChatPaintContext;
@@ -712,7 +713,12 @@ public:
 		const Data::CloudTheme &data,
 		const Data::WallPaper &paper,
 		Data::CloudThemeType type);
-	void setChatStyleTheme(const std::shared_ptr<Ui::ChatTheme> &theme);
+	void setChatStyleTheme(
+		const std::shared_ptr<Ui::ChatTheme> &theme,
+		Ui::ChatSurface surface = {});
+	[[nodiscard]] std::shared_ptr<Ui::ChatTheme> chatStyleTheme() const {
+		return _chatStyleTheme.lock();
+	}
 	void clearCachedChatThemes();
 	void pushLastUsedChatTheme(const std::shared_ptr<Ui::ChatTheme> &theme);
 	[[nodiscard]] not_null<Ui::ChatTheme*> currentChatTheme() const;
@@ -739,7 +745,8 @@ public:
 		bool afterReload = false);
 
 	[[nodiscard]] Ui::ChatPaintContext preparePaintContext(
-		Ui::ChatPaintContextArgs &&args);
+		Ui::ChatPaintContextArgs &&args,
+		const Ui::ChatStyle *style = nullptr);
 	[[nodiscard]] not_null<const Ui::ChatStyle*> chatStyle() const {
 		return _chatStyle.get();
 	}

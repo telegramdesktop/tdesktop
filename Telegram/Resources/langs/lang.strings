@@ -810,6 +810,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 "lng_settings_section_filters" = "Folders";
 
+"lng_settings_plain_mode" = "Plain mode";
+"lng_settings_plain_mode_about" = "All chats show messages without bubbles.";
+
 "lng_settings_section_background" = "Chat wallpaper";
 "lng_settings_bg_from_gallery" = "Choose from gallery";
 "lng_settings_bg_from_file" = "Choose from file";

@@ -93,16 +93,16 @@ QSize Call::countOptimalSize() {
 		+ st::historyCallIconPosition.x();
 	auto maxWidth = std::max(
 		st::historyCallWidth,
-		st::historyCallLeft + std::max(_textWidth, statusWidth) + iconSkip);
-	auto minHeight = st::historyCallHeight;
-	if (!isBubbleTop()) {
-		minHeight -= st::msgFileTopMinus;
+		contentLeft() + std::max(_textWidth, statusWidth) + iconSkip);
+	auto minHeight = st::historyCallHeight - countTopMinus();
+	if (_parent->bubbleless()) {
+		minHeight -= st::historyCallTop;
 	}
 	return { maxWidth, minHeight };
 }
 
 void Call::draw(QPainter &p, const PaintContext &context) const {
-	if (width() < st::msgPadding.left() + st::msgPadding.right() + 1) return;
+	if (tooNarrowToPaint()) return;
 	auto paintw = width();
 
 	const auto stm = context.messageStyle();
@@ -110,9 +110,9 @@ void Call::draw(QPainter &p, const PaintContext &context) const {
 	accumulate_min(paintw, maxWidth());
 
 	auto nameleft = 0, nametop = 0, statustop = 0;
-	auto topMinus = isBubbleTop() ? 0 : st::msgFileTopMinus;
+	auto topMinus = countTopMinus();
 
-	nameleft = st::historyCallLeft;
+	nameleft = contentLeft();
 	nametop = st::historyCallTop - topMinus;
 	statustop = st::historyCallStatusTop - topMinus;
 
@@ -150,6 +150,20 @@ void Call::draw(QPainter &p, const PaintContext &context) const {
 	Ui::DrawTextLeft(p, statusleft, statustop, paintw, _status);
 
 	icon.paint(p, paintw - st::historyCallIconPosition.x() - icon.width(), st::historyCallIconPosition.y() - topMinus, paintw);
+}
+
+int Call::contentLeft() const {
+	return _parent->bubbleless()
+		? _parent->bubblePadding().left()
+		: st::historyCallLeft;
+}
+
+int Call::countTopMinus() const {
+	return _parent->bubbleless()
+		? st::historyCallTop
+		: isBubbleTop()
+		? 0
+		: st::msgFileTopMinus;
 }
 
 TextState Call::textState(QPoint point, StateRequest request) const {

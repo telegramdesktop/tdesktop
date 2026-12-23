@@ -95,6 +95,7 @@ private:
 
 	QSize countOptimalSize() override;
 	QSize countCurrentSize(int newWidth) override;
+	[[nodiscard]] int countInnerWidth(int outerWidth) const;
 
 	[[nodiscard]] bool showVotes() const;
 	[[nodiscard]] PollData::VoteRestriction knownVoteRestriction() const;

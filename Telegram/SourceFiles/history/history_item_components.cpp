@@ -1129,13 +1129,11 @@ void ReplyKeyboard::paint(
 			using Corner = Ui::BubbleCornerRounding;
 			buttonRounding.topLeft = ((!y)
 				&& !x
-				&& !st
 				&& (rounding.topLeft == Corner::Large))
 				? Corner::Large
 				: Corner::Small;
 			buttonRounding.topRight = ((!y)
 				&& (x + 1 == count)
-				&& !st
 				&& (rounding.topRight == Corner::Large))
 				? Corner::Large
 				: Corner::Small;
