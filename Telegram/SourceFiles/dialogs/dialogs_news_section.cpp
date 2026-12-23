@@ -41,12 +41,22 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 
 #include <QtGui/QWindow>
+#include <QtWidgets/QApplication>
 
 #include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
 #include "styles/style_info.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_widgets.h"
+
+// Named a friend by QEvent for QtTest, QtWebEngine borrows it as well.
+class QSpontaneKeyEvent {
+public:
+	static void SetSpontaneous(not_null<QEvent*> e) {
+		e->setSpontaneous();
+	}
+
+};
 
 namespace Dialogs {
 namespace {
@@ -188,6 +198,31 @@ void WatchTouchWindow(
 		session->lifetime().add([=] { Map.remove(session); });
 	}
 	return i->second;
+}
+
+void FinishWheelGesture(not_null<Ui::ElasticScroll*> scroll) {
+	scroll->returnToOverscrollDefaults();
+
+	auto end = QWheelEvent(
+		QPointF(),
+		QPointF(),
+		QPoint(),
+		QPoint(),
+		Qt::NoButton,
+		QGuiApplication::keyboardModifiers(),
+		Qt::ScrollEnd,
+		false);
+	QSpontaneKeyEvent::SetSpontaneous(&end);
+
+	// Qt releases the grab before filtering, even if another widget owns it.
+	const auto filter = base::unique_qptr<QObject>(
+		base::install_event_filter(qApp, [](not_null<QEvent*> e) {
+			return (e->type() == QEvent::Wheel)
+				? base::EventFilterResult::Cancel
+				: base::EventFilterResult::Continue;
+		}));
+	const auto popup = QApplication::activePopupWidget();
+	qApp->notify(popup ? popup : scroll.get(), &end);
 }
 
 } // namespace
@@ -886,6 +921,7 @@ void NewsSection::keepForYou() {
 	QCoreApplication::sendEvent(scroll, &cancel);
 	list->park();
 	scroll->setParent(nullptr);
+	FinishWheelGesture(scroll);
 	KeptForYou(&session()) = object_ptr<Ui::ElasticScroll>::fromRaw(scroll);
 }
 
