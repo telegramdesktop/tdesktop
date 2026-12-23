@@ -23,8 +23,8 @@ takes the same listing and attempts while the helper renders widgets
 the App-Sandboxed XPC service `Contents/XPCServices/TelegramWidgetHelper.xpc`,
 and the probe runs there with the differences of
 [Mac App Store](#mac-app-store). On Linux the helper is `TelegramWidgetHelper` too,
-in `TelegramHelpers/` next to the client's binary or in a package-managed
-build's `libexec/TelegramDesktop/`, and its Debug build's lockdown hook
+in `TelegramHelpers/` next to the client's binary or in an installed
+package's `libexec/TelegramDesktop/`, and its Debug build's lockdown hook
 again runs a probe, that of
 `test/test_widget_helper_probe_lockdown_linux.cpp`: it runs its own probe
 in forked copies of the helper and around the real
@@ -1059,10 +1059,11 @@ With `probe` or `probe-unsandboxed` the client appends the same argv tail
 on both of its spawn paths, so the helper runs as `<helper path> 3 <mode>
 <cwd> <data>`. A direct clone executes the descriptor of
 `TelegramHelpers/TelegramWidgetHelper` next to the client's binary that
-the client opened and checked against its build's SHA-256, or the
-package's `libexec/TelegramDesktop/TelegramWidgetHelper` by path in a
-package-managed build; inside Flatpak the portal's argv starts
-`/app/libexec/TelegramDesktop/TelegramWidgetHelper`
+the client opened and checked against its build's SHA-256; a
+package-managed build executes that file by path, unchecked, or, when it
+does not exist, the package's
+`libexec/TelegramDesktop/TelegramWidgetHelper`; inside Flatpak the
+portal's argv starts `/app/libexec/TelegramDesktop/TelegramWidgetHelper`
 ([Remote engines](test_widget_fixture.md#remote-engines) says how the
 client finds and checks that path). The hook,
 `Test::WidgetHelperProbeLockdown()` in
