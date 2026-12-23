@@ -84,18 +84,24 @@ private:
 
 	static constexpr auto kTabsCount = 2;
 
+	static void UpdateListVisibleArea(const List &list);
+	static void SetupNewPostsButton(const List &tab);
+
 	void setupList(int index, Api::NewsFeedType type);
+	[[nodiscard]] List createTab(
+		not_null<Ui::ElasticScroll*> scroll,
+		Api::NewsFeedType type);
 	[[nodiscard]] List createList(
 		not_null<Ui::ElasticScroll*> scroll,
 		Api::NewsFeedType type,
 		int topSkip = 0);
 	void setupSearch();
+	void keepForYou();
 	void showTab(int index);
 	void updateSearchQuery(const QString &query);
 	void sendSearch();
 	void updateSearchVisibility();
 	void updateControlsGeometry();
-	void updateListVisibleArea(const List &list);
 	void closeSearch();
 	void requestClose();
 	void retireSettingsSaved();

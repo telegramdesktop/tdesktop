@@ -27,6 +27,7 @@ namespace Api {
 namespace {
 
 constexpr auto kAddedFeedFilterId = 0;
+constexpr auto kNewPostsDelay = int64(600);
 constexpr auto kReadRetryDelay = crl::time(5000);
 constexpr auto kReadRetryDelayMax = crl::time(600'000);
 constexpr auto kRefreshPeersPerRequest = 100;
@@ -303,11 +304,11 @@ NewsFeed::NewsFeed(
 	Expects(query.isEmpty() || type == NewsFeedType::ForYou);
 }
 
-void NewsFeed::requestNext(int limit) {
-	if (_requestId || _full) {
+void NewsFeed::requestNext(int limit, bool refresh) {
+	if (_requestId || (_full && !refresh)) {
 		return;
 	} else if (_type == NewsFeedType::ForYou) {
-		requestForYou(limit);
+		requestForYou(limit, refresh);
 		return;
 	}
 	using Flag = MTPfeed_getFeed::Flag;
@@ -336,42 +337,52 @@ void NewsFeed::requestNext(int limit) {
 	}).send();
 }
 
-void NewsFeed::requestForYou(int limit) {
+void NewsFeed::requestForYou(int limit, bool refresh) {
+	if (_query.isEmpty() && (refresh || _delivered.empty())) {
+		_requestedAt = QDateTime::currentSecsSinceEpoch();
+	}
 	using Flag = MTPfeed_getForYou::Flag;
 	_requestId = _api.request(MTPfeed_GetForYou(
-		MTP_flags(_query.isEmpty() ? Flag() : Flag::f_query),
+		MTP_flags((_query.isEmpty() ? Flag() : Flag::f_query)
+			| (refresh ? Flag::f_refresh : Flag())),
 		MTP_string(_query),
 		MTP_int(limit)
 	)).done([=](const MTPfeed_ForYouFeed &result) {
-		_requestId = 0;
-		applyForYou(result.data());
+		applyForYou(result.data(), refresh);
 	}).fail([=](const MTP::Error &error) {
 		_requestId = 0;
-		CloseNewsOnError(_session, error);
+		if (!CloseNewsOnError(_session, error) && refresh) {
+			_pages.fire(NewsFeedPage{ .refresh = true });
+		}
 	}).send();
 }
 
+void NewsFeed::resumeAfterPrepend() {
+	_full = false;
+}
+
 void NewsFeed::requestAds(Fn<void(Data::SponsoredForNews&&)> done) {
-	if (_adsRequestId || _adsFinished || !_query.isEmpty()) {
+	if (_adsRequestId || !_query.isEmpty()) {
 		return;
 	}
 	using Flag = MTPfeed_getSponsoredMessages::Flag;
 	_adsRequestId = _api.request(MTPfeed_GetSponsoredMessages(
 		MTP_flags((_type == NewsFeedType::ForYou) ? Flag::f_for_you : Flag())
 	)).done([=](const MTPmessages_SponsoredMessages &result) {
-		_adsRequestId = 0;
 		auto batch = _session->sponsoredMessages().parseForNews(result);
-		if (batch.list.empty()) {
-			_adsFinished = true;
-		}
+		_adsRequestId = 0;
 		done(std::move(batch));
 	}).fail([=](const MTP::Error &error) {
 		_adsRequestId = 0;
-		_adsFinished = true;
-		if (!CloseNewsOnError(_session, error)) {
-			done(Data::SponsoredForNews());
-		}
+		CloseNewsOnError(_session, error);
+		done(Data::SponsoredForNews());
 	}).handleAllErrors().send();
+}
+
+bool NewsFeed::newDue() const {
+	const auto now = QDateTime::currentSecsSinceEpoch();
+	return !_requestId
+		&& (now < _requestedAt || now - _requestedAt >= kNewPostsDelay);
 }
 
 bool NewsFeed::loading() const {
@@ -425,13 +436,16 @@ void NewsFeed::applyPage(const MTPDfeed_feedMessages &data) {
 	_pages.fire(std::move(page));
 }
 
-void NewsFeed::applyForYou(const MTPDfeed_forYouFeed &data) {
+void NewsFeed::applyForYou(const MTPDfeed_forYouFeed &data, bool refresh) {
 	const auto owner = &_session->data();
 	owner->processUsers(data.vusers());
 	owner->processChats(data.vchats());
 
 	const auto &items = data.vitems().v;
-	auto page = NewsFeedPage{ .units = int(items.size()) };
+	auto page = NewsFeedPage{
+		.units = int(items.size()),
+		.refresh = refresh,
+	};
 	auto loaded = HistoryItemsList();
 	page.ids.reserve(items.size());
 	page.ranks.reserve(items.size());
@@ -476,12 +490,14 @@ void NewsFeed::applyForYou(const MTPDfeed_forYouFeed &data) {
 		});
 	}
 	// A search portion without a new post ends that search.
-	if (items.isEmpty() || (!_query.isEmpty() && page.ids.empty())) {
+	if (!refresh
+		&& (items.isEmpty() || (!_query.isEmpty() && page.ids.empty()))) {
 		_full = true;
 	}
 	_session->api().newsReadMark().notifyExistingPostsLoaded(
 		std::move(loaded));
 	page.advanced = !page.ids.empty();
+	_requestId = 0;
 	_pages.fire(std::move(page));
 }
 

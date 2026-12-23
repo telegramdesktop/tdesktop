@@ -32,9 +32,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/shadow.h"
 #include "ui/widgets/sliding_tabs.h"
+#include "ui/wrap/fade_wrap.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
+#include "window/window_controller.h"
 #include "window/window_separate_id.h"
 #include "window/window_session_controller.h"
 
@@ -173,6 +175,19 @@ void WatchTouchWindow(
 		return true;
 	}
 	return false;
+}
+
+[[nodiscard]] object_ptr<Ui::ElasticScroll> &KeptForYou(
+		not_null<Main::Session*> session) {
+	static auto Map = base::flat_map<
+		not_null<Main::Session*>,
+		object_ptr<Ui::ElasticScroll>>();
+	auto i = Map.find(session);
+	if (i == end(Map)) {
+		i = Map.emplace(session, nullptr).first;
+		session->lifetime().add([=] { Map.remove(session); });
+	}
+	return i->second;
 }
 
 } // namespace
@@ -518,9 +533,18 @@ NewsSection::NewsSection(
 		controller->showSettings(Settings::NewsId());
 	}, lifetime());
 
+	_active = controller->session().api().newsSettings().openAdded() ? 1 : 0;
 	setupList(0, Api::NewsFeedType::ForYou);
 	setupList(1, Api::NewsFeedType::Added);
 	setupSearch();
+
+	_topBar->expandedValue(
+	) | rpl::on_next([=](bool expanded) {
+		for (const auto &[scroll, list] : _lists) {
+			list->setExpanded(expanded);
+		}
+		_results.list->setExpanded(expanded);
+	}, lifetime());
 
 	for (auto i = 0; i != kTabsCount; ++i) {
 		const auto list = _lists[i].list;
@@ -534,13 +558,16 @@ NewsSection::NewsSection(
 		});
 	}
 	events(
-	) | rpl::filter([](not_null<QEvent*> e) {
-		return (e->type() == QEvent::Show);
-	}) | rpl::on_next([=] {
-		WatchTouchWindow(touches, window());
+	) | rpl::on_next([=](not_null<QEvent*> e) {
+		if (e->type() == QEvent::Show) {
+			WatchTouchWindow(touches, window());
+		} else if (e->type() == QEvent::Hide
+			&& controller->adaptive().isOneColumn()
+			&& controller->mainSectionShown()) {
+			_lists[0].list->_returned = true;
+		}
 	}, lifetime());
 
-	_active = controller->session().api().newsSettings().openAdded() ? 1 : 0;
 	_body->showTab(_active, anim::type::instant);
 
 	rpl::combine(
@@ -580,7 +607,9 @@ NewsSection::NewsSection(
 	_lists[_active].list->start();
 }
 
-NewsSection::~NewsSection() = default;
+NewsSection::~NewsSection() {
+	keepForYou();
+}
 
 Fn<void()> NewsSection::startSettingsVisit() {
 	retireSettingsSaved();
@@ -629,24 +658,55 @@ void NewsSection::reloadAdded() {
 
 void NewsSection::setupList(int index, Api::NewsFeedType type) {
 	const auto tab = _body->tab(index);
-	_lists[index] = createList(
-		tab->add(
-			object_ptr<Ui::ElasticScroll>(tab),
-			style::margins(),
-			style::al_justify),
-		type,
-		st::infoProfileTabsStrip.height);
-	const auto scroll = _lists[index].scroll;
+	const auto listOf = [](not_null<Ui::ElasticScroll*> scroll) {
+		return static_cast<NewsList*>(scroll->widget());
+	};
+	auto scroll = (type == Api::NewsFeedType::ForYou)
+		? std::move(KeptForYou(&session()))
+		: object_ptr<Ui::ElasticScroll>(nullptr);
+	if (scroll && !listOf(scroll.data())->attach(controller())) {
+		scroll.destroy();
+	}
+	const auto kept = (scroll.data() != nullptr);
+	if (!kept) {
+		scroll.create(tab);
+	}
+	const auto raw = tab->add(
+		std::move(scroll),
+		style::margins(),
+		style::al_justify);
+	_lists[index] = kept
+		? List{ .scroll = raw, .list = listOf(raw) }
+		: createTab(raw, type);
 	const auto list = _lists[index].list;
 	list->_tabSelected = [=] {
 		return (_active == index) && _searchQuery.isEmpty();
 	};
-	base::install_event_filter(list, window(), [=](not_null<QEvent*> e) {
-		if (e->type() == QEvent::WindowStateChange) {
+	const auto forYou = (type == Api::NewsFeedType::ForYou);
+	base::install_event_filter(window(), [=](not_null<QEvent*> e) {
+		const auto activated = forYou && (e->type() == QEvent::WindowActivate);
+		if (activated) {
+			const auto chatCovers = isHidden();
+			list->_returned = chatCovers
+				|| !controller()->window().locked();
+		} else if (forYou && e->type() == QEvent::Hide) {
+			list->_returned = true;
+		}
+		if (activated || e->type() == QEvent::WindowStateChange) {
 			list->checkPreload();
 		}
 		return base::EventFilterResult::Continue;
-	});
+	}, lifetime());
+}
+
+NewsSection::List NewsSection::createTab(
+		not_null<Ui::ElasticScroll*> scroll,
+		Api::NewsFeedType type) {
+	const auto result = createList(
+		scroll,
+		type,
+		st::infoProfileTabsStrip.height);
+	const auto list = result.list;
 	base::install_event_filter(scroll, [=](not_null<QEvent*> e) {
 		if (e->type() != QEvent::KeyPress) {
 			return base::EventFilterResult::Continue;
@@ -662,12 +722,15 @@ void NewsSection::setupList(int index, Api::NewsFeedType type) {
 	});
 	if (type == Api::NewsFeedType::ForYou) {
 		list->setupSwipe(scroll);
+		SetupNewPostsButton(result);
 	}
 	const auto save = Ui::CreateChild<NewsInterestsSaveButton>(
 		scroll,
 		list->saveStateValue());
 	save->setClickedCallback([=] {
-		list->save([=] { return startSettingsVisit(); });
+		if (const auto section = FindNewsSection(list->_session)) {
+			list->save([=] { return section->startSettingsVisit(); });
+		}
 	});
 
 	const auto fade = Ui::CreateChild<Ui::RpWidget>(scroll);
@@ -693,6 +756,58 @@ void NewsSection::setupList(int index, Api::NewsFeedType type) {
 			button.height() + 2 * skip);
 	}, fade->lifetime());
 	fade->showOn(save->shownValue());
+	return result;
+}
+
+void NewsSection::SetupNewPostsButton(const List &tab) {
+	const auto scroll = tab.scroll;
+	const auto list = tab.list;
+	const auto wrap = Ui::CreateChild<Ui::FadeWrap<Ui::RoundButton>>(
+		scroll,
+		object_ptr<Ui::RoundButton>(
+			scroll,
+			tr::lng_news_new_posts(),
+			st::newsNewPostsButton));
+
+	rpl::combine(
+		scroll->widthValue(),
+		wrap->widthValue()
+	) | rpl::on_next([=](int width, int buttonWidth) {
+		const auto &strip = st::infoProfileTabsStrip;
+		wrap->moveToLeft(
+			(width - buttonWidth) / 2,
+			strip.height - strip.margin.bottom() + st::newsNewPostsSkip);
+	}, wrap->lifetime());
+
+	list->_unseen.value(
+	) | rpl::map(
+		rpl::mappers::_1 > 0
+	) | rpl::distinct_until_changed(
+	) | rpl::on_next([=](bool shown) {
+		wrap->toggle(
+			shown,
+			scroll->isVisible() ? anim::type::normal : anim::type::instant);
+	}, wrap->lifetime());
+
+	const auto move = [=](int top) {
+		list->_correctingScroll = true;
+		scroll->scrollToY(top);
+		list->_correctingScroll = false;
+	};
+	const auto animation = wrap->lifetime().make_state<
+		Ui::Animations::Simple>();
+	wrap->entity()->setClickedCallback([=] {
+		animation->stop();
+		list->_autoLoad = false;
+		const auto from = std::min(scroll->scrollTop(), scroll->height());
+		move(from);
+		animation->start([=](float64 value) {
+			const auto top = int(base::SafeRound(value));
+			if (top < scroll->scrollTop()) {
+				move(top);
+			}
+		}, from, 0, st::slideDuration, anim::sineInOut);
+	});
 }
 
 NewsSection::List NewsSection::createList(
@@ -727,22 +842,17 @@ NewsSection::List NewsSection::createList(
 
 	scroll->scrolls(
 	) | rpl::on_next([=] {
-		updateListVisibleArea(result);
-	}, lifetime());
+		UpdateListVisibleArea(result);
+	}, scroll->lifetime());
 
 	list->heightValue(
 	) | rpl::on_next([=] {
-		updateListVisibleArea(result);
-	}, lifetime());
+		UpdateListVisibleArea(result);
+	}, list->lifetime());
 
 	list->scrollToRequests(
 	) | rpl::on_next([=](int top) {
 		scroll->scrollToY(top);
-	}, lifetime());
-
-	_topBar->expandedValue(
-	) | rpl::on_next([=](bool expanded) {
-		list->setExpanded(expanded);
 	}, list->lifetime());
 
 	return result;
@@ -763,6 +873,20 @@ void NewsSection::setupSearch() {
 	) | rpl::on_next([=] {
 		sendSearch();
 	}, lifetime());
+}
+
+void NewsSection::keepForYou() {
+	const auto [scroll, list] = _lists[0];
+	if (!list->worthKeeping()) {
+		return;
+	}
+	scroll->setCustomTouchProcess(nullptr);
+	_body->tab(0)->detachRows();
+	auto cancel = QTouchEvent(QEvent::TouchCancel);
+	QCoreApplication::sendEvent(scroll, &cancel);
+	list->park();
+	scroll->setParent(nullptr);
+	KeptForYou(&session()) = object_ptr<Ui::ElasticScroll>::fromRaw(scroll);
 }
 
 void NewsSection::showTab(int index) {
@@ -792,6 +916,9 @@ void NewsSection::updateSearchQuery(const QString &query) {
 	_results.scroll->scrollToY(0);
 	if (query.isEmpty()) {
 		_searchTimer.cancel();
+		if (window()->isActiveWindow()) {
+			_lists[0].list->_returned = false;
+		}
 	} else {
 		_searchTimer.callOnce(kSearchRequestDelay);
 	}
@@ -886,9 +1013,9 @@ void NewsSection::showFinishedHook() {
 	// showFinished() has just shown every child.
 	updateSearchVisibility();
 	for (const auto &list : _lists) {
-		updateListVisibleArea(list);
+		UpdateListVisibleArea(list);
 	}
-	updateListVisibleArea(_results);
+	UpdateListVisibleArea(_results);
 	if (base::take(_settingsSavedPending)) {
 		showSettingsSaved();
 	}
@@ -916,6 +1043,9 @@ void NewsSection::updateControlsGeometry() {
 	_strip->moveToLeft(stripLeft, 0);
 
 	const auto bodyHeight = std::max(height() - top, 0);
+	if (_lists[0].list->width() != width()) {
+		_lists[0].scroll->setFixedHeight(bodyHeight);
+	}
 	for (const auto &[scroll, list] : _lists) {
 		list->resizeToWidth(width());
 
@@ -942,12 +1072,22 @@ void NewsSection::updateControlsGeometry() {
 	}
 
 	for (const auto &list : _lists) {
-		updateListVisibleArea(list);
+		UpdateListVisibleArea(list);
 	}
-	updateListVisibleArea(_results);
+	UpdateListVisibleArea(_results);
+
+	const auto &[scroll, list] = _lists[0];
+	const auto scrollTopMax = scroll->scrollTopMax();
+	if (scroll->scrollTop() > scrollTopMax
+		&& !scroll->position().overscroll
+		&& !list->_anchor.row) {
+		list->_correctingScroll = true;
+		scroll->scrollToY(scrollTopMax);
+		list->_correctingScroll = false;
+	}
 }
 
-void NewsSection::updateListVisibleArea(const List &list) {
+void NewsSection::UpdateListVisibleArea(const List &list) {
 	const auto top = list.scroll->scrollTop();
 	list.list->setVisibleTopBottom(top, top + list.scroll->height());
 }

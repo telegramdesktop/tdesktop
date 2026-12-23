@@ -31,6 +31,10 @@ namespace HistoryView {
 class ReadMetricsTracker;
 } // namespace HistoryView
 
+namespace Main {
+class Session;
+} // namespace Main
+
 namespace Ui {
 class ElasticScroll;
 class PopupMenu;
@@ -69,6 +73,9 @@ public:
 	~NewsList();
 
 	void start();
+	void park();
+	[[nodiscard]] bool attach(
+		not_null<Window::SessionController*> controller);
 	void search(const QString &query);
 	void retryLoading();
 	void checkActivation();
@@ -103,6 +110,7 @@ private:
 	struct Anchor {
 		Ui::NewsRow *row = nullptr;
 		int shift = 0;
+		bool past = false;
 	};
 	struct Hidden {
 		base::unique_qptr<NewsHiddenCard> card;
@@ -122,6 +130,10 @@ private:
 	};
 	using Rows = std::vector<std::unique_ptr<Ui::NewsRow>>;
 
+	void setController(Window::SessionController *controller);
+	[[nodiscard]] bool hasPosts() const;
+	[[nodiscard]] bool worthKeeping() const;
+	void removeForbidden();
 	void installFeed(std::unique_ptr<Api::NewsFeed> feed);
 	void reload();
 	void applyReloaded(const Api::NewsFeedPage &page);
@@ -130,6 +142,7 @@ private:
 	void queueTranslate();
 	void translateSome();
 	void applyPage(const Api::NewsFeedPage &page);
+	void moveAbove(int added);
 	void holdInterests();
 	void decideInterests();
 	void saveInterests(not_null<NewsInterestsBlock*> block);
@@ -196,12 +209,17 @@ private:
 	void clearData();
 	void resetData();
 
-	void requestAds();
-	[[nodiscard]] int placeAd(int row, int posts, int top, int newWidth);
-	void finishAds(int bottom);
+	void requestAds(Ads &ads);
+	[[nodiscard]] int placeAd(
+		Ads *ads,
+		int row,
+		int posts,
+		int top,
+		int newWidth);
+	void finishAds(Ads &ads, int bottom);
 	void removeAd(not_null<NewsAd*> ad);
 	void queueAdsCheck();
-	void checkVisibleAds();
+	void checkVisibleAds(Ads &ads);
 	void checkAdsRefill(int reached = 0);
 
 	[[nodiscard]] std::optional<Api::Recommendation> rowRecommendation(
@@ -236,7 +254,7 @@ private:
 	void paintSwipe(QPainter &p, not_null<const Ui::NewsRow*> row) const;
 
 	void mutate(Fn<void()> mutation);
-	[[nodiscard]] Anchor findAnchor() const;
+	[[nodiscard]] Anchor findAnchor(bool always = false) const;
 	void moveAnchorFrom(Rows::const_iterator i);
 	void restoreAnchor();
 	void refreshEmpty();
@@ -245,9 +263,11 @@ private:
 	void visibleAreaUpdated();
 	void refreshShownPeers();
 	void checkPreload();
-	[[nodiscard]] int portionLimit() const;
+	[[nodiscard]] int portionLimit(bool first = false) const;
 	[[nodiscard]] int rowsBottom() const;
 	void unloadDistantRows();
+	void checkUnseen();
+	void setUnseen(int count);
 	[[nodiscard]] bool markingRead() const;
 	void markSeen();
 	void readSeen();
@@ -266,12 +286,13 @@ private:
 	void open(not_null<Ui::NewsRow*> row);
 	void confirmUnsubscribe(not_null<ChannelData*> channel);
 
-	const not_null<Window::SessionController*> _controller;
+	const not_null<Main::Session*> _session;
+	Window::SessionController *_controller = nullptr;
 	const Api::NewsFeedType _type;
 	const int _topSkip = 0;
 	std::unique_ptr<Api::NewsFeed> _feed;
 	std::unique_ptr<Api::NewsFeed> _pendingFeed;
-	std::unique_ptr<Ads> _ads;
+	std::vector<Ads> _ads;
 	std::unique_ptr<NewsTranslator> _translator;
 	QString _query;
 	Fn<bool()> _tabSelected;
@@ -309,11 +330,12 @@ private:
 	rpl::event_stream<int> _scrollToRequests;
 	rpl::variable<base::flat_set<not_null<PeerData*>>> _shownPeers;
 	rpl::variable<std::optional<int>> _save;
+	rpl::variable<int> _unseen = 0;
 	std::optional<int> _sourcesQuestion;
 	int _visibleTop = 0;
 	int _visibleBottom = 0;
 	int _adsReach = 0;
-	int _saveBottomPadding = 0;
+	int _bottomPadding = 0;
 	int _offerRows = 0;
 	int _issuedLimit = 0;
 	int _sampleUnits = 0;
@@ -325,6 +347,9 @@ private:
 	bool _trailingWheel = false;
 	bool _correctingScroll = false;
 	bool _shown = false;
+	bool _parked = false;
+	bool _returned = false;
+	bool _adsCheckQueued = false;
 	bool _receivedPage = false;
 	bool _readCheckQueued = false;
 	bool _readMetricsQueued = false;

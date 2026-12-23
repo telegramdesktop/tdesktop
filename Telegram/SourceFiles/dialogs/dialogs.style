@@ -547,6 +547,13 @@ newsInterestsSaveBadgePadding: 4px;
 newsInterestsSaveBadgeFont: font(12px semibold);
 newsInterestsSaveBadgeSkip: 7px;
 newsInterestsSaveBottom: 19px;
+newsNewPostsButton: RoundButton(defaultActiveButton) {
+	fullRadius: true;
+	icon: icon {{ "dialogs/news_new_posts-10x10", activeButtonFg }};
+	iconOver: icon {{ "dialogs/news_new_posts-10x10", activeButtonFgOver }};
+	iconPosition: point(-5px, 12px);
+}
+newsNewPostsSkip: 8px;
 newsTranslateOfferAccept: RoundButton(defaultActiveButton) {
 	width: -24px;
 	height: newsInterestsPillHeight;

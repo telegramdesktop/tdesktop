@@ -12,6 +12,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/ui/dialogs_news_row.h"
 #include "ui/widgets/buttons.h"
 
+namespace Main {
+class Session;
+} // namespace Main
+
 namespace Ui {
 class DynamicImage;
 class EmptyUserpic;
@@ -32,6 +36,7 @@ public:
 		Data::SponsoredMessage ad);
 	~NewsAd();
 
+	void setController(Window::SessionController *controller);
 	void setExpanded(bool expanded);
 	[[nodiscard]] bool expanded() const;
 	void setSeparator(bool separator);
@@ -52,7 +57,8 @@ private:
 	void openLink();
 	void showMenu();
 
-	const not_null<Window::SessionController*> _controller;
+	const not_null<Main::Session*> _session;
+	Window::SessionController *_controller = nullptr; // Null while News is closed.
 	const Data::SponsoredMessage _ad;
 	const not_null<Ui::RoundButton*> _pill;
 	base::unique_qptr<Ui::PopupMenu> _menu;
