@@ -289,16 +289,10 @@ jobs:
           macdeployqt build/Telegram.app
           codesign --remove-signature build/Telegram.app
 
-      - name: Move artifact.
-        if: env.UPLOAD_ARTIFACT == 'true'
-        run: |
-          cd $REPO_NAME/build
-          mkdir artifact
-          mv Telegram.app artifact/
       - uses: actions/upload-artifact@v7
         if: env.UPLOAD_ARTIFACT == 'true'
         name: Upload artifact.
         with:
           name: ${{ env.ARTIFACT_NAME }}
-          path: ${{ env.REPO_NAME }}/build/artifact/
+          path: ${{ env.REPO_NAME }}/build/*.app
           retention-days: 1
