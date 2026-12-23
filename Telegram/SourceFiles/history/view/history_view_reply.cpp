@@ -154,6 +154,38 @@ template <typename PaintShape>
 	return result;
 }
 
+[[nodiscard]] bool PreparePlainIcon(
+		TextWithEntities &text,
+		bool picture,
+		bool voice) {
+	const auto &list = text.entities;
+	const auto i = ranges::find_if(list, [](const EntityInText &entity) {
+		return (entity.type() == EntityType::CustomEmoji)
+			&& !Data::ParseCustomEmojiData(entity.data());
+	});
+	const auto found = (i != list.end());
+	const auto leading = found && !i->offset();
+	if (found && (picture || voice)) {
+		auto from = i->offset();
+		auto till = from + i->length();
+		if (voice) {
+			if (till < text.text.size() && text.text[till].isSpace()) {
+				++till;
+			} else if (from > 0 && text.text[from - 1].isSpace()) {
+				--from;
+			}
+		}
+		text = Ui::Text::Mid(text, 0, from).append(
+			Ui::Text::Mid(text, till));
+	}
+	if (voice && !picture) {
+		text = Ui::Text::IconEmoji(
+			&st::plainReplyVoiceIcon
+		).append(std::move(text));
+	}
+	return !picture && (voice || leading);
+}
+
 [[nodiscard]] QString StateText(not_null<const HistoryMessageReply*> data) {
 	const auto &fields = data->fields();
 	return ((fields.messageId || fields.storyId) && !data->unavailable())
@@ -444,11 +476,15 @@ void Reply::update(
 		: (messagePoll && fields.pollOption.isEmpty())
 		? &messagePoll->attachedMedia
 		: nullptr;
+	const auto plain = view->bubbleless();
+	const auto pollPreview = pollMediaPtr
+		&& (pollMediaPtr->photo
+			|| (pollMediaPtr->document
+				&& (!plain || pollMediaPtr->document->hasThumbnail())));
 	const auto hasPreview = !restricted
 		&& ((story && story->hasReplyPreview())
 			|| hasMediaPreview
-			|| (pollMediaPtr
-				&& (pollMediaPtr->photo || pollMediaPtr->document)));
+			|| pollPreview);
 	_hasPreview = hasPreview ? 1 : 0;
 	_displaying = data->displaying() ? 1 : 0;
 	_multiline = data->multiline() ? 1 : 0;
@@ -462,7 +498,7 @@ void Reply::update(
 		.session = &view->history()->session(),
 		.repaint = repaint,
 	}));
-	const auto text = (!_displaying && data->unavailable())
+	auto text = (!_displaying && data->unavailable())
 		? TextWithEntities()
 		: task
 		? Ui::Text::Colorized(task->completionDate
@@ -481,7 +517,9 @@ void Reply::update(
 		})).append(pollAnswer->text)
 		: messagePoll
 		? Ui::Text::Colorized(
-			Ui::Text::IconEmoji(&st::historyPollReplyIcon)
+			Ui::Text::IconEmoji(plain
+				? &st::dialogsMiniPollIcon
+				: &st::historyPollReplyIcon)
 		).append(messagePoll->question)
 		: (message && (restricted || quote.empty() || !fields.manualQuote))
 		? message->inReplyText()
@@ -489,7 +527,9 @@ void Reply::update(
 		? quote
 		: story
 		? Ui::Text::Colorized(
-			Ui::Text::IconEmoji(&st::historyReplyStoryIcon)
+			Ui::Text::IconEmoji(plain
+				? &st::dialogsMiniStoryIcon
+				: &st::historyReplyStoryIcon)
 		).append(story->inReplyText())
 		: externalMedia
 		? externalMedia->toPreview({
@@ -501,7 +541,26 @@ void Reply::update(
 			.ignoreTopic = true,
 		}).text
 		: TextWithEntities();
-	if (view->bubbleless()) {
+	if (!_displaying
+		|| !hasMediaPreview
+		|| !previewMedia->hasSpoilerForPreview()) {
+		_spoiler = nullptr;
+	} else if (!_spoiler) {
+		_spoiler = std::make_unique<Ui::SpoilerAnimation>(repaint);
+	}
+	if (plain) {
+		const auto shown = message ? media : externalMedia;
+		const auto document = shown ? shown->document() : nullptr;
+		const auto voice = document && document->isVoiceMessage();
+		const auto quoted = !quote.empty()
+			&& (!message || fields.manualQuote);
+		// Written words can have icons of their own, for example formulas.
+		const auto label = task
+			|| messagePoll
+			|| (!quoted && (story || (shown && !shown->webpage())));
+		_plainIcon = (_displaying
+			&& label
+			&& PreparePlainIcon(text, _hasPreview, voice)) ? 1 : 0;
 		updatePlain(view, data, text, helper.context());
 		return;
 	}
@@ -518,13 +577,6 @@ void Reply::update(
 
 	if (_displaying) {
 		setLinkFrom(view, data);
-		if (!hasMediaPreview || !previewMedia->hasSpoilerForPreview()) {
-			_spoiler = nullptr;
-		} else if (!_spoiler) {
-			_spoiler = std::make_unique<Ui::SpoilerAnimation>(repaint);
-		}
-	} else {
-		_spoiler = nullptr;
 	}
 }
 
@@ -534,7 +586,6 @@ void Reply::updatePlain(
 		const TextWithEntities &text,
 		const Ui::Text::MarkedContext &context) {
 	_ripple.animation = nullptr;
-	_spoiler = nullptr;
 	_expandable = 0;
 	if (_displaying) {
 		updatePlainAuthor(view, data);
@@ -544,12 +595,17 @@ void Reply::updatePlain(
 		_colorPeer = nullptr;
 		_hiddenSenderColorIndexPlusOne = 0;
 		_link = nullptr;
+		_hasPreview = 0;
 	}
 	_hasBackgroundEmoji = hasBackgroundEmoji();
+	auto options = Ui::ItemTextServiceOptions();
+	if (_plainIcon) {
+		options.dir = Qt::LeftToRight;
+	}
 	_text.setMarkedText(
 		st::plainLineStyle,
 		_displaying ? PlainText(text) : tr::marked(StateText(data)),
-		Ui::ItemTextServiceOptions(),
+		options,
 		context);
 }
 
@@ -993,80 +1049,16 @@ void Reply::paint(
 	if (w > st::historyReplyPadding.left()) {
 		if (_displaying) {
 			if (hasPreview) {
-				const auto data = view->data()->Get<HistoryMessageReply>();
-				const auto message = data
-					? data->resolvedMessage.get()
-					: nullptr;
-				const auto media = message ? message->media() : nullptr;
-				const auto messagePoll = media ? media->poll() : nullptr;
-				const auto pollAnswer = (messagePoll
-						&& !data->fields().pollOption.isEmpty())
-					? messagePoll->answerByOption(
-						data->fields().pollOption)
-					: nullptr;
-				const auto pollMediaPtr = pollAnswer
-					? &pollAnswer->media
-					: (messagePoll
-						&& data->fields().pollOption.isEmpty())
-					? &messagePoll->attachedMedia
-					: nullptr;
-				const auto image = [&]() -> Image* {
-					if (pollMediaPtr) {
-						if (pollMediaPtr->photo) {
-							return pollMediaPtr->photo->getReplyPreview(
-								message);
-						} else if (pollMediaPtr->document) {
-							return pollMediaPtr->document->getReplyPreview(
-								message);
-						}
-					}
-					if (media) {
-						return media->replyPreview();
-					}
-					if (!data || message) {
-						return nullptr;
-					}
-					if (data->resolvedStory) {
-						return data->resolvedStory->replyPreview();
-					}
-					if (data->fields().externalMedia) {
-						return data->fields().externalMedia
-							->replyPreview();
-					}
-					return nullptr;
-				}();
-				if (image) {
-					auto to = style::rtlrect(
+				paintPreview(
+					p,
+					view,
+					context,
+					style::rtlrect(
 						x + st::historyReplyPreviewMargin.left(),
 						y + st::historyReplyPreviewMargin.top(),
 						st::historyReplyPreview,
 						st::historyReplyPreview,
-						w + 2 * x);
-					const auto preview = image->pixSingle(
-						image->size() / style::DevicePixelRatio(),
-						{
-							.colored = (context.selected()
-								? &st->msgStickerOverlay()
-								: nullptr),
-							.options = Images::Option::RoundSmall,
-							.outer = to.size(),
-						});
-					p.drawPixmap(to.x(), to.y(), preview);
-					const auto mediaEditor = (view->context()
-						== Context::MediaEditor);
-					if (_spoiler && !mediaEditor) {
-						view->clearCustomEmojiRepaint();
-						FillPreviewSpoiler(
-							p,
-							to,
-							preview,
-							Ui::DefaultImageSpoiler().frame(
-								_spoiler->index(
-									context.now,
-									pausedSpoiler)),
-							_spoilerCache);
-					}
-				}
+						w + 2 * x));
 			}
 			const auto textw = w
 				- st::historyReplyPadding.left()
@@ -1140,6 +1132,74 @@ void Reply::paint(
 					_stateText,
 					x + w - textLeft - st::historyReplyPadding.right()));
 		}
+	}
+}
+
+void Reply::paintPreview(
+		QPainter &p,
+		not_null<const Element*> view,
+		const Ui::ChatPaintContext &context,
+		QRect to) const {
+	const auto data = view->data()->Get<HistoryMessageReply>();
+	const auto message = data ? data->resolvedMessage.get() : nullptr;
+	const auto media = message ? message->media() : nullptr;
+	const auto messagePoll = media ? media->poll() : nullptr;
+	const auto pollAnswer = (messagePoll
+			&& !data->fields().pollOption.isEmpty())
+		? messagePoll->answerByOption(data->fields().pollOption)
+		: nullptr;
+	const auto pollMediaPtr = pollAnswer
+		? &pollAnswer->media
+		: (messagePoll && data->fields().pollOption.isEmpty())
+		? &messagePoll->attachedMedia
+		: nullptr;
+	const auto image = [&]() -> Image* {
+		if (pollMediaPtr) {
+			if (pollMediaPtr->photo) {
+				return pollMediaPtr->photo->getReplyPreview(message);
+			} else if (pollMediaPtr->document) {
+				return pollMediaPtr->document->getReplyPreview(message);
+			}
+		}
+		if (media) {
+			return media->replyPreview();
+		}
+		if (!data || message) {
+			return nullptr;
+		}
+		if (data->resolvedStory) {
+			return data->resolvedStory->replyPreview();
+		}
+		if (data->fields().externalMedia) {
+			return data->fields().externalMedia->replyPreview();
+		}
+		return nullptr;
+	}();
+	if (!image) {
+		return;
+	}
+	const auto args = Images::PrepareArgs{
+		.colored = (context.selected()
+			? &context.st->msgStickerOverlay()
+			: nullptr),
+		.options = Images::Option::RoundSmall,
+		.outer = to.size(),
+	};
+	const auto preview = view->bubbleless()
+		? image->pix(to.size(), args)
+		: image->pixSingle(image->size() / style::DevicePixelRatio(), args);
+	p.drawPixmap(to.x(), to.y(), preview);
+	const auto mediaEditor = (view->context() == Context::MediaEditor);
+	if (_spoiler && !mediaEditor) {
+		const auto paused = context.paused || On(PowerSaving::kChatSpoiler);
+		view->clearCustomEmojiRepaint();
+		FillPreviewSpoiler(
+			p,
+			to,
+			preview,
+			Ui::DefaultImageSpoiler().frame(
+				_spoiler->index(context.now, paused)),
+			_spoilerCache);
 	}
 }
 

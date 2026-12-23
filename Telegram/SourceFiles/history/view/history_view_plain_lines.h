@@ -17,6 +17,7 @@ struct Reply::PlainLayout {
 	QRect rect;
 	int iconSkip = 0;
 	int nameWidth = 0;
+	int firstLeft = 0;
 	int firstWidth = 0;
 	int secondWidth = 0;
 };

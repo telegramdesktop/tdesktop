@@ -55,6 +55,12 @@ plainLineUserpicPadding: margins(0px, 4px, 4px, 0px);
 plainReplySkip: 3px;
 plainReplyUserpicSize: 15px;
 plainReplyUserpicPadding: margins(0px, 3px, 4px, 0px);
+plainReplyPreviewSize: 13px;
+plainReplyIconSkip: 3px;
+plainReplyVoiceIcon: IconEmoji {
+	icon: icon {{ "settings/premium/voice-18x18", windowFg }};
+	padding: margins(0px, 1px, 3px, 0px);
+}
 plainLinePressPadding: margins(6px, 3px, 6px, 3px);
 plainLinePressRadius: 10px;
 plainCurveRight: 3px;

@@ -67,16 +67,10 @@ constexpr auto kPressOpacityLight = 0.11;
 	return result;
 }
 
-[[nodiscard]] int PlainNameSkip(const Reply::PlainLayout &layout) {
-	return layout.nameWidth
-		? (layout.nameWidth + st::plainLineNameSkip)
-		: 0;
-}
-
 [[nodiscard]] Ui::Text::GeometryDescriptor PlainTextGeometry(
 		const Reply::PlainLayout &layout,
 		bool *outElided = nullptr) {
-	const auto skip = PlainNameSkip(layout);
+	const auto skip = layout.firstLeft;
 	const auto first = layout.firstWidth;
 	const auto second = layout.secondWidth;
 	return { .layout = [=](int line) {
@@ -211,15 +205,25 @@ Reply::PlainLayout Reply::layoutPlain(
 		int secondLimit) const {
 	const auto natural = _text.maxWidth();
 	const auto available = column - iconSkip;
-	auto result = PlainLayout{ .iconSkip = iconSkip };
+	const auto pictureSkip = st::plainReplyUserpicPadding.right();
+	auto result = PlainLayout{
+		.iconSkip = iconSkip,
+		.firstLeft = _hasPreview
+			? (st::plainReplyPreviewSize + pictureSkip)
+			: 0,
+	};
 	if (!_name.isEmpty()) {
+		const auto skip = result.firstLeft
+			+ (_plainIcon ? st::plainReplyIconSkip : st::plainLineNameSkip);
 		const auto limit = std::max(
 			available / 2,
-			available - st::plainLineNameSkip - natural);
+			available - skip - natural);
 		result.nameWidth = std::max(std::min(_name.maxWidth(), limit), 1);
+		result.firstLeft = result.nameWidth + skip;
 	}
-	const auto skip = PlainNameSkip(result);
-	result.firstWidth = std::max(std::min(natural, available - skip), 1);
+	result.firstWidth = std::max(
+		std::min(natural, available - result.firstLeft),
+		1);
 	if (natural > result.firstWidth) {
 		result.secondWidth = std::max(secondLimit - iconSkip, 1);
 	}
@@ -230,10 +234,10 @@ Reply::PlainLayout Reply::layoutPlain(
 	const auto rtl = ranges::any_of(
 		_text.countLinesGeometry(natural),
 		&Ui::Text::LineLayoutInfo::rtl);
-	const auto first = skip + result.firstWidth;
+	const auto first = result.firstLeft + result.firstWidth;
 	const auto last = result.secondWidth ? result.secondWidth : first;
 	const auto width = std::max({
-		result.nameWidth,
+		_hasPreview ? (result.firstLeft - pictureSkip) : result.nameWidth,
 		size.width,
 		rtl ? first : 0,
 		(rtl || elided) ? last : 0,
@@ -288,6 +292,18 @@ void Reply::paintPlain(
 			.availableWidth = layout.nameWidth,
 			.elisionLines = 1,
 		});
+	}
+	if (_hasPreview) {
+		const auto size = st::plainReplyPreviewSize;
+		const auto left = layout.firstLeft
+			- st::plainReplyUserpicPadding.right()
+			- size;
+		const auto top = (st::plainLineStyle.lineHeight - size) / 2;
+		paintPreview(
+			p,
+			view,
+			context,
+			QRect(position + QPoint(left, top), QSize(size, size)));
 	}
 	p.setPen(grey);
 	view->prepareCustomEmojiPaint(_text);

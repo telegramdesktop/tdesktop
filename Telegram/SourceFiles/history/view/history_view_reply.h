@@ -162,6 +162,11 @@ private:
 	void updatePlainAuthor(
 		not_null<Element*> view,
 		not_null<HistoryMessageReply*> data);
+	void paintPreview(
+		QPainter &p,
+		not_null<const Element*> view,
+		const Ui::ChatPaintContext &context,
+		QRect to) const;
 
 	[[nodiscard]] PeerData *sender(
 		not_null<const Element*> view,
@@ -202,6 +207,7 @@ private:
 	mutable uint8 _previewHidden : 1 = 0;
 	mutable uint8 _displaying : 1 = 0;
 	mutable uint8 _multiline : 1 = 0;
+	uint8 _plainIcon : 1 = 0;
 
 };
 
