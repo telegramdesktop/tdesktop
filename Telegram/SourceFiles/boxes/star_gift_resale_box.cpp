@@ -1381,7 +1381,7 @@ void ShowGiftMarketSentToast(
 				tr::marked));
 	}) | rpl::flatten_latest(
 	) | rpl::map([](TextWithEntities &&text, const TextWithEntities &view) {
-		return text.append(' ').append(tr::link(view));
+		return text.append('\n').append(tr::link(view));
 	});
 }
 
