@@ -255,15 +255,9 @@ else()
         RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:Telegram>/TelegramHelpers"
     )
     if (DESKTOP_APP_SPECIAL_TARGET)
-        if (NOT CMAKE_STRIP)
-            message(FATAL_ERROR
-                "TelegramWidgetHelper is stripped outside Debug, but no strip tool "
-                "was found (CMAKE_STRIP).")
-        endif()
-
         # Strip here, nothing may change the helper after its identity is taken.
         add_custom_command(TARGET TelegramWidgetHelper POST_BUILD
-            COMMAND "$<$<NOT:$<CONFIG:Debug>>:${CMAKE_STRIP};$<TARGET_FILE:TelegramWidgetHelper>>"
+            COMMAND "$<$<NOT:$<CONFIG:Debug>>:${CMAKE_CURRENT_SOURCE_DIR}/build/minidebug.sh;$<TARGET_FILE:TelegramWidgetHelper>>"
             COMMAND_EXPAND_LISTS
             VERBATIM
         )
