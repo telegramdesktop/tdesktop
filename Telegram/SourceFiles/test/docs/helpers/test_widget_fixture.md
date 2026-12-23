@@ -1849,9 +1849,10 @@ packs, the fixture and the seams they use need no change for it.
   `.com.apple.containermanagerd.metadata.plist` a shell cannot remove
   (`EPERM`; remove them in Finder), and a production-named one would
   belong to the real Telegram Lite later. Clone the Store product (`cp -c
-  -R`), set Telegram's `CFBundleIdentifier` to the test id, remove
-  `CFBundleURLTypes` and `CFBundleDocumentTypes` so that the copy never
-  becomes the `tg://` handler, set the service's `CFBundleIdentifier` to
+  -R`), set Telegram's `CFBundleIdentifier` to the test id, add
+  `LSUIElement` with the value true, remove `CFBundleURLTypes` and
+  `CFBundleDocumentTypes` so that the copy never becomes the `tg://`
+  handler, set the service's `CFBundleIdentifier` to
   `<test id>.WidgetHelper` and re-sign the service ad hoc with that
   identifier, the hardened runtime and `TelegramWidgetHelper.entitlements`
   (exactly that file: `sign_mac.py` checks it, and the stand-in-signed
@@ -1871,8 +1872,12 @@ packs, the fixture and the seams they use need no change for it.
   service gets neither. Sign each identifier with one signer only: a
   container keeps its first signer, and another one risks a container
   prompt or refusal during a run, so a leaf refusal and an ad hoc pin
-  refusal each take their own identifier. Launch with `workspace.py
-  test-run --exe "<copy>/Contents/MacOS/Telegram Lite" --portable-root
+  refusal each take their own identifier. `LSUIElement` has to be there
+  before any of these signatures, ad hoc ones included: `test-run` launches
+  such a copy as it is, without a Dock icon, and in its default hidden mode
+  refuses a Store copy without it, because it would have to sign it again.
+  Launch with `workspace.py test-run --exe
+  "<copy>/Contents/MacOS/Telegram Lite" --portable-root
   <leg> --run-dir <leg>/run`; inside the App Sandbox `HOME` and the
   single-instance socket are in the container, so `CFFIXED_USER_HOME` is
   not needed. `--env` values reach Telegram only, never the service. A
@@ -3591,7 +3596,8 @@ packs, the fixture and the seams they use need no change for it.
   `stragglers_killed_after`, and after it kills a quiet client the helper
   ends on the end of its channel, on Windows and Linux also as below. A
   run that must show no helper outlived it looks for the helper's own file
-  itself: `Contents/Helpers/TelegramWidgetHelper` on macOS,
+  itself: `Contents/Helpers/TelegramWidgetHelper` of the launched bundle
+  (`launched_exe` in the report) on macOS,
   `Contents/XPCServices/TelegramWidgetHelper.xpc/Contents/MacOS/TelegramWidgetHelper`
   in the Mac App Store build, a process whose `/proc/<pid>/exe` is the
   client's `TelegramHelpers/TelegramWidgetHelper` or libexec helper on
@@ -3884,7 +3890,10 @@ universal client's x86_64 slice and the unsigned Ninja x86_64 client each
 served from the helper's x86_64 slice with its recorded CDHash. A helper
 file without read permission failed the check three times
 (`SecCodeCopyGuestWithAttributes`, 100013) with no engine in process,
-and the next widget died latched without a fourth start; not run: a
+and the next widget died latched without a fourth start; to repeat such a
+leg, set `LSUIElement` in the client's `Info.plist` and sign it before
+taking the permission away, since `test-run` cannot make its hidden copy
+of a bundle with an unreadable helper; not run: a
 Developer ID signature or notarization, a certificate-signed Xcode build,
 a Release client, the store and packaged builds and macOS before 27.0.1.
 

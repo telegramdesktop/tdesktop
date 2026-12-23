@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import plistlib
+import re
 import shlex
 import shutil
 import signal
@@ -34,7 +35,9 @@ def setUpModule():
 	global ISOLATED_AI_MAIN
 	previous = {
 		key: os.environ.get(key)
-		for key in ("AI_TDESKTOP_ROOT", "TDESKTOP_WINDOWS_BUILD_WAIT")
+		for key in (
+			"AI_TDESKTOP_ROOT", "TDESKTOP_TEST_WINDOW", "TDESKTOP_WINDOWS_BUILD_WAIT",
+		)
 	}
 	root = Path(tempfile.mkdtemp(prefix="workspace-test-")).resolve()
 
@@ -50,6 +53,7 @@ def setUpModule():
 
 	unittest.addModuleCleanup(restore)
 	os.environ["AI_TDESKTOP_ROOT"] = str(root)
+	os.environ.pop("TDESKTOP_TEST_WINDOW", None)
 	os.environ.pop("TDESKTOP_WINDOWS_BUILD_WAIT", None)
 	state = workspace.build_reservation_path()
 	if root not in state.parents:
@@ -2261,6 +2265,9 @@ def patched_background_launch(bundle, launcher):
 		mock.patch.object(
 			workspace, "background_launch_bundle", return_value=bundle,
 		),
+		mock.patch.object(
+			workspace, "hidden_launch_bundle", side_effect=lambda bundle: bundle,
+		),
 		mock.patch.object(workspace, "MACOS_OPEN_TOOL", str(launcher)),
 	):
 		yield
@@ -2525,6 +2532,52 @@ def compile_background_client(bundle):
 		plistlib.dumps({"CFBundleExecutable": exe.name})
 	)
 	return exe
+
+
+def sign_fixture(path, *options):
+	subprocess.run(
+		["/usr/bin/codesign", "--force", "--sign", "-", *options, str(path)],
+		stderr=subprocess.PIPE,
+		check=True,
+	)
+
+
+def make_signed_bundle(debug, entitlement="com.apple.security.device.camera"):
+	bundle = debug / "Telegram.app"
+	contents = bundle / "Contents"
+	exe = compile_c_fixture(contents / "MacOS" / "Telegram", SLEEPER_SOURCE)
+	sign_fixture(compile_c_fixture(contents / "Helpers" / "Helper", SLEEPER_SOURCE))
+	(contents / "Info.plist").write_bytes(plistlib.dumps({
+		"CFBundleExecutable": exe.name,
+		"CFBundleIdentifier": "com.example.TestRunFixture",
+	}))
+	entitlements = debug / "fixture.entitlements"
+	entitlements.write_bytes(plistlib.dumps({entitlement: True}))
+	sign_fixture(bundle, "--options", "runtime", "--entitlements", str(entitlements))
+	return bundle, exe
+
+
+def signed_facts(bundle):
+	shown = subprocess.run(
+		["/usr/bin/codesign", "-dv", "--entitlements", "-", "--xml", str(bundle)],
+		stdout=subprocess.PIPE,
+		stderr=subprocess.PIPE,
+		text=True,
+		check=True,
+	)
+	return (
+		re.search(r"^Identifier=.+$", shown.stderr, re.MULTILINE)[0],
+		re.search(r" flags=(\S+)", shown.stderr)[1],
+		shown.stdout,
+	)
+
+
+def bundle_files(bundle):
+	return {
+		path.relative_to(bundle).as_posix(): (path.read_bytes(), path.stat().st_mtime_ns)
+		for path in bundle.rglob("*")
+		if path.is_file()
+	}
 
 
 def background_client_env(script, seconds, record, announced):
@@ -4726,6 +4779,162 @@ class MechanicsTest(unittest.TestCase):
 				self.assertEqual(stderr_path.read_bytes(), b"")
 				self.assertTrue((run_dir / "launcher_output.txt").is_file())
 
+	@needs_macos
+	def test_test_run_launches_a_signed_copy_without_a_dock_icon(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary).resolve()
+			debug = make_portable_root(root)
+			bundle, exe = make_signed_bundle(debug)
+			copy = debug / "Telegram-test-run-hidden.app"
+			copied = copy / "Contents" / "MacOS" / "Telegram"
+			helper = Path("Contents", "Helpers", "Helper")
+			launcher = write_argv_recording_exe(root / "open")
+			original = bundle_files(bundle)
+			runs = []
+
+			def run(launched, **options):
+				run_dir = root / f"run{len(runs)}"
+				runs.append(run_dir)
+				with mock.patch.object(workspace, "MACOS_OPEN_TOOL", str(launcher)):
+					result = run_test_run(exe, run_dir, **options)
+				self.assertEqual(result["launch_method"], "background")
+				self.assertEqual(result["exe"], str(exe))
+				portable = options.get("portable_root")
+				self.assertEqual(result["portable_root"], str(portable or debug))
+				self.assertEqual(result["launched_exe"], str(
+					launched / "Contents" / "MacOS" / "Telegram"
+				))
+				argv = read_argv(run_dir)
+				self.assertEqual(argv[:5], ["-g", "-n", "-W", "-a", str(launched)])
+				self.assertEqual(argv[argv.index("-noupdate") + 1:], [
+					"-workdir", str(portable / workspace.PORTABLE_LIVE),
+				] if portable else [])
+
+			run(bundle, window="native")
+			run(bundle, env=["TDESKTOP_TEST_WINDOW=native"])
+			with mock.patch.dict(os.environ, {"TDESKTOP_TEST_WINDOW": "native"}):
+				run(bundle)
+			activated = run_test_run(exe, root / "activated", activate=True)
+			self.assertEqual(activated["launch_method"], "exec")
+			self.assertEqual(activated["launched_exe"], str(exe))
+			self.assertFalse(copy.exists())
+
+			run(copy)
+			self.assertEqual(bundle_files(bundle), original)
+			info = workspace.bundle_info(copy)
+			self.assertIs(info.pop("LSUIElement"), True)
+			info.pop(workspace.HIDDEN_COPY_SOURCE)
+			self.assertEqual(info, workspace.bundle_info(bundle))
+			self.assertEqual(signed_facts(copy), signed_facts(bundle))
+			self.assertEqual(
+				(copy / helper).read_bytes(), (bundle / helper).read_bytes(),
+			)
+			subprocess.run(
+				["/usr/bin/codesign", "--verify", "--deep", "--strict", str(copy)],
+				check=True,
+			)
+
+			made = copied.stat().st_ino
+			run(copy, window="hidden", portable_root=make_portable_root(root / "other"))
+			self.assertEqual(copied.stat().st_ino, made)
+
+			sign_fixture(compile_c_fixture(
+				bundle / helper, "int main(void) { return 7; }\n",
+			))
+			run(copy)
+			self.assertNotEqual(copied.stat().st_ino, made)
+			self.assertEqual(
+				(copy / helper).read_bytes(), (bundle / helper).read_bytes(),
+			)
+
+			(bundle / helper).chmod(0o500)
+			run(copy)
+			self.assertEqual(stat.S_IMODE((copy / helper).stat().st_mode), 0o500)
+
+			shutil.rmtree(copy)
+			subprocess.run(
+				["/usr/bin/codesign", "--remove-signature", str(bundle)], check=True,
+			)
+			run(copy)
+			self.assertEqual(signed_facts(copy)[0], "Identifier=com.example.TestRunFixture")
+
+			shutil.rmtree(copy)
+			(bundle / "Contents" / "Info.plist").write_bytes(plistlib.dumps({
+				**workspace.bundle_info(bundle), "LSUIElement": True,
+			}))
+			sign_fixture(bundle)
+			original = bundle_files(bundle)
+			run(bundle)
+			self.assertEqual(bundle_files(bundle), original)
+			self.assertFalse(copy.exists())
+
+	@needs_macos
+	def test_test_run_launches_nothing_without_a_hidden_copy(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary).resolve()
+			launcher = write_argv_recording_exe(root / "open")
+			certified = write_fake_exe(
+				root / "codesign",
+				'echo "Executable=/code object is not signed at all" >&2\n'
+				'echo "Signature size=9012" >&2\n',
+				"",
+			)
+
+			def refused(name, exe, expected, tool=workspace.MACOS_CODESIGN_TOOL):
+				with (
+					self.subTest(name),
+					mock.patch.object(workspace, "MACOS_OPEN_TOOL", str(launcher)),
+					mock.patch.object(workspace, "MACOS_CODESIGN_TOOL", str(tool)),
+				):
+					with self.assertRaisesRegex(workspace.WorkspaceError, expected):
+						run_test_run(exe, root / name)
+					self.assertFalse((root / name / "argv.txt").exists())
+
+			_, sandboxed = make_signed_bundle(
+				make_portable_root(root / "store"), "com.apple.security.app-sandbox",
+			)
+			refused("sandboxed", sandboxed, "Set LSUIElement")
+			bundle, exe = make_signed_bundle(make_portable_root(root / "own"))
+			refused("certified", exe, "Set LSUIElement", certified)
+			helper = bundle / "Contents" / "Helpers" / "Helper"
+			subprocess.run(
+				["/usr/bin/codesign", "--remove-signature", str(helper)], check=True,
+			)
+			refused("unsigned helper", exe, "codesign exited with 1")
+			copy = workspace.hidden_copy_of(bundle)
+			self.assertFalse(copy.exists())
+			sign_fixture(helper)
+			self.assertEqual(workspace.hidden_launch_bundle(bundle), copy)
+			self.assertFalse(copy.with_suffix(".partial").exists())
+
+	@needs_macos
+	def test_test_cleanup_ends_and_deletes_the_hidden_copy(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			debug = Path(temporary).resolve() / "out"
+			bundle, exe = make_signed_bundle(debug)
+			copy = workspace.hidden_launch_bundle(bundle)
+			copy.with_suffix(".partial").mkdir()
+			(debug / "Telegram-hidden.app").mkdir()
+			sleeper = owned_process(
+				self, [str(copy / "Contents" / "MacOS" / "Telegram"), "60"],
+			)
+			kept = run_command(
+				workspace.command_test_cleanup, exe=str(exe), delete_exe=False,
+			)
+			self.assertEqual(kept["killed"], [sleeper.pid])
+			self.assertEqual(sleeper.wait(timeout=60), -signal.SIGKILL)
+			self.assertIs(kept["deleted_copy"], False)
+			self.assertTrue(copy.is_dir())
+			deleted = run_command(
+				workspace.command_test_cleanup, exe=str(exe), delete_exe=True,
+			)
+			self.assertIs(deleted["deleted_copy"], True)
+			self.assertIs(deleted["deleted_exe"], True)
+			self.assertEqual(
+				{path.name for path in debug.glob("*.*")},
+				{"Telegram.app", "Telegram-hidden.app", "fixture.entitlements"},
+			)
+
 	def test_test_run_activate_keeps_the_direct_launch_for_a_macos_bundle(self):
 		variable = workspace.LAUNCH_ACTIVATION_VARIABLE
 		with (
@@ -6419,6 +6628,10 @@ class MechanicsTest(unittest.TestCase):
 						for entry in excluded["client_processes"]
 					}
 					self.assertEqual(result["launch_method"], "background")
+					self.assertEqual(
+						result["launched_exe"],
+						str(workspace.client_executables(exe)[1]),
+					)
 					self.assertLessEqual(
 						{marks["launcher"], client, helper["pid"]}, set(scope.seen),
 					)
@@ -13493,6 +13706,26 @@ class AccountKeysTest(unittest.TestCase):
 					workspace.account_keys_state() / "next-turn.json"
 				))
 
+	@needs_macos
+	def test_ends_a_client_left_running_from_the_hidden_copy(self):
+		bundle, exe = make_signed_bundle(make_keys_root(self.root / "own"))
+		copy = workspace.hidden_launch_bundle(bundle)
+		launcher = write_argv_recording_exe(self.root / "open")
+		sleeper = owned_process(
+			self, [str(copy / "Contents" / "MacOS" / "Telegram"), "60"],
+		)
+		with (
+			mock.patch.object(workspace, "MACOS_OPEN_TOOL", str(launcher)),
+			mock.patch.object(workspace, "ACCOUNT_KEYS_WAIT_MAX", 0.5),
+			mock.patch.object(workspace, "ACCOUNT_KEYS_POLL_INTERVAL", 0.1),
+			contextlib.redirect_stderr(io.StringIO()),
+		):
+			report = run_test_run(exe, self.root / "run")
+		self.assertIsNone(report["account_keys_wait"])
+		self.assertEqual(report["stragglers_killed"], [sleeper.pid])
+		self.assertEqual(sleeper.wait(timeout=60), -signal.SIGKILL)
+		self.assertEqual(report["verdict_hint"], "complete")
+
 	def test_names_only_clients_it_cannot_read_and_sees_macos_launches(self):
 		source = make_keys_root(self.root / "source")
 		ours = workspace.account_keys(source / workspace.PORTABLE_GOLDEN)
@@ -13503,6 +13736,8 @@ class AccountKeysTest(unittest.TestCase):
 			copy_keys_root(source, other / "side --args -testagent -noupdate"),
 		)
 		bundle = self.root / "own" / "Telegram.app"
+		exe = bundle / "Contents" / "MacOS" / "Telegram"
+		launched = workspace.client_executables(exe)[-1]
 		ambiguous = self.root / "ambiguous"
 		telegram = self.root / "bin" / "Telegram"
 		network = Path("//server/share") / workspace.PORTABLE_LIVE
@@ -13542,7 +13777,10 @@ class AccountKeysTest(unittest.TestCase):
 			process_row(474747, r"\\?\C:\Windows\system32\svchost.exe", "svchost.exe"),
 			process_row(484848, "//server/share/Telegram.exe", "Telegram"),
 			opened(494949, bundle),
+			opened(494950, workspace.app_bundle_of(launched)),
+			process_row(494951, launched, str(launched), "-testagent", "-noupdate"),
 			opened(505050, other / "Telegram.app"),
+			opened(505051, workspace.hidden_copy_of(other / "Telegram.app")),
 			opened(
 				525252, other / "Telegram.app", "/runs/capture -workdir /logs/job",
 				f" -workdir {other_live}",
@@ -13569,9 +13807,7 @@ class AccountKeysTest(unittest.TestCase):
 			mock.patch.object(workspace.os, "lstat", side_effect=lstat),
 		):
 			holders = workspace.account_keys_clients(
-				ours,
-				bundle / "Contents" / "MacOS" / "Telegram",
-				bundle.parent / workspace.PORTABLE_LIVE,
+				ours, exe, bundle.parent / workspace.PORTABLE_LIVE,
 			)
 		self.assertIn(other_live / "tdata", touched)
 		for path in touched:
@@ -13587,6 +13823,7 @@ class AccountKeysTest(unittest.TestCase):
 				(434343, "copy", UNREAD),
 				(444444, str(dotted), UNREAD),
 				(505050, str(other_live), CLIENT_KEYS),
+				(505051, str(other_live), CLIENT_KEYS),
 				(525252, str(other_live), CLIENT_KEYS),
 				(535353, str(side_live), CLIENT_KEYS),
 				(545454, str(args_live), CLIENT_KEYS),

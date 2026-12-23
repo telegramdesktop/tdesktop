@@ -91,6 +91,8 @@ LSAPPINFO_ASN_PATTERN = re.compile(r"ASN:0x[0-9a-fA-F]+-0x[0-9a-fA-F]+:")
 LSAPPINFO_NAME_PATTERN = re.compile(r'"(.*)"\s+ASN:')
 LAUNCH_ACTIVATION_VARIABLE = "QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM"
 MACOS_OPEN_TOOL = "/usr/bin/open"
+MACOS_CODESIGN_TOOL = "/usr/bin/codesign"
+HIDDEN_COPY_SOURCE = "TestRunHiddenCopySource"
 BUILD_LOCK_PROCESS_NAMES = {
 	"cl.exe",
 	"cmake.exe",
@@ -4176,7 +4178,7 @@ def portable_root_for(exe, override):
 	return bundle.parent if bundle is not None else exe.parent
 
 
-def background_launch_bundle(exe, platform=None):
+def macos_bundle_of(exe, platform=None):
 	platform = sys.platform if platform is None else platform
 	bundle = app_bundle_of(exe)
 	if (
@@ -4185,13 +4187,99 @@ def background_launch_bundle(exe, platform=None):
 		or exe.parent != bundle / "Contents" / "MacOS"
 	):
 		return None
+	return bundle
+
+
+def bundle_info(bundle):
 	try:
 		info = plistlib.loads((bundle / "Contents" / "Info.plist").read_bytes())
 	except (OSError, ValueError, xml.parsers.expat.ExpatError):
-		return None
-	if isinstance(info, dict) and info.get("CFBundleExecutable") == exe.name:
+		return {}
+	return info if isinstance(info, dict) else {}
+
+
+def background_launch_bundle(exe, platform=None):
+	bundle = macos_bundle_of(exe, platform)
+	if bundle and bundle_info(bundle).get("CFBundleExecutable") == exe.name:
 		return bundle
 	return None
+
+
+def hidden_copy_of(bundle):
+	return bundle.with_name(f"{bundle.stem}-test-run-hidden.app")
+
+
+def client_executables(exe):
+	bundle = macos_bundle_of(exe)
+	if bundle is None:
+		return [exe]
+	return [exe, hidden_copy_of(bundle) / "Contents" / "MacOS" / exe.name]
+
+
+def remove_hidden_copy(bundle):
+	copy = hidden_copy_of(bundle)
+	found = [path for path in (copy, copy.with_suffix(".partial")) if path.exists()]
+	for path in found:
+		shutil.rmtree(path)
+	return bool(found)
+
+
+def bundle_state(bundle):
+	state = hashlib.sha256()
+	for path in sorted(bundle.rglob("*")):
+		status = path.lstat()
+		if not stat.S_ISDIR(status.st_mode):
+			facts = (status.st_mode, status.st_size, status.st_mtime_ns)
+			state.update(f"{path.relative_to(bundle)} {facts}\n".encode())
+	return state.hexdigest()
+
+
+def run_macos_tool(*argv):
+	result = subprocess.run(
+		argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+	)
+	if result.returncode:
+		raise WorkspaceError(
+			f"{argv[0]} exited with {result.returncode}: {result.stdout.strip()}"
+		)
+
+
+def hidden_launch_bundle(bundle):
+	info = bundle_info(bundle)
+	if info.get("LSUIElement") is True:
+		return bundle
+	info["LSUIElement"] = True
+	info[HIDDEN_COPY_SOURCE] = bundle_state(bundle)
+	copy = hidden_copy_of(bundle)
+	exe = copy / "Contents" / "MacOS" / info["CFBundleExecutable"]
+	if bundle_info(copy) == info and exe.is_file():
+		return copy
+	signature = subprocess.run(
+		[MACOS_CODESIGN_TOOL, "-dv", "--entitlements", "-", "--xml", str(bundle)],
+		stdout=subprocess.PIPE,
+		stderr=subprocess.PIPE,
+	)
+	entitlements = plistlib.loads(signature.stdout) if signature.stdout else {}
+	unsigned = os.fsencode(f"{bundle}: code object is not signed at all")
+	if (
+		{b"Signature=adhoc", unsigned}.isdisjoint(signature.stderr.splitlines())
+		or entitlements.get("com.apple.security.app-sandbox")
+	):
+		raise WorkspaceError(
+			f"Cannot copy {bundle} for a launch without a Dock icon: a certificate or "
+			"App Sandbox signature is not made again. Set LSUIElement to true in its "
+			"Info.plist before signing it, or use --window native"
+		)
+	remove_hidden_copy(bundle)
+	partial = copy.with_suffix(".partial")
+	run_macos_tool("/bin/cp", "-cR", str(bundle), str(partial))
+	(partial / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
+	run_macos_tool(
+		MACOS_CODESIGN_TOOL, "--force", "--sign", "-",
+		"--preserve-metadata=identifier,entitlements,flags", str(partial),
+	)
+	partial.rename(copy)
+	return copy
 
 
 def unique_destination(directory, name):
@@ -4313,17 +4401,18 @@ def processes_with_executable(exe):
 		stderr=subprocess.PIPE,
 		text=True,
 	)
+	values = [str(path) for path in client_executables(exe)]
 	for line in result.stdout.splitlines():
 		parts = line.strip().split(None, 1)
 		if len(parts) != 2 or not parts[0].isdigit():
 			continue
 		pid, comm = int(parts[0]), parts[1]
-		if comm == value:
+		if comm in values:
 			pids.append(pid)
 			continue
 		if sys.platform.startswith("linux"):
 			try:
-				if os.readlink(f"/proc/{pid}/exe") == value:
+				if os.readlink(f"/proc/{pid}/exe") in values:
 					pids.append(pid)
 			except OSError:
 				continue
@@ -6651,6 +6740,7 @@ def account_keys_clients(ours, exe, live):
 	if not any(record["pid"] == os.getpid() for record in records):
 		return None
 	clients = ("telegram", exe.stem.casefold())
+	own = client_executables(exe)
 	shared = {}
 	holders = []
 	for record in records:
@@ -6658,8 +6748,8 @@ def account_keys_clients(ours, exe, live):
 		bundle = launcher_bundle(record)
 		if (
 			record["pid"] == os.getpid()
-			or (executable and same_path(executable, exe))
-			or (bundle is not None and exe.is_relative_to(bundle))
+			or (executable and any(same_path(executable, path) for path in own))
+			or (bundle is not None and any(path.is_relative_to(bundle) for path in own))
 		):
 			continue
 		client = executable
@@ -6899,7 +6989,11 @@ def launch_test_run(
 	launch_args = ["-testagent", "-noupdate"]
 	if workdir is not None:
 		launch_args += ["-workdir", str(workdir)]
+	launched_exe = exe
 	bundle = None if args.activate else background_launch_bundle(exe)
+	if bundle is not None and environment.get("TDESKTOP_TEST_WINDOW") != "native":
+		bundle = hidden_launch_bundle(bundle)
+		launched_exe = bundle / "Contents" / "MacOS" / exe.name
 	if bundle is None:
 		launch = [str(exe), *launch_args]
 	else:
@@ -6913,7 +7007,7 @@ def launch_test_run(
 		]
 
 	monitor = (
-		HostLoadMonitor(host_load, None if bundle is None else exe)
+		HostLoadMonitor(host_load, None if bundle is None else launched_exe)
 		if host_load is not None
 		else None
 	)
@@ -7064,6 +7158,7 @@ def launch_test_run(
 		"input_during_run": input_during_run,
 		"launch_activation": "allowed" if args.activate else "suppressed",
 		"launch_method": "exec" if bundle is None else "background",
+		"launched_exe": str(launched_exe),
 		"launcher_exit_code": launcher_exit_code,
 		"log_path": str(log_path) if log_path.is_file() else None,
 		"markers": parse_test_log(log_text, run_dir),
@@ -7093,7 +7188,9 @@ def command_test_cleanup(args):
 	if args.delete_exe and exe.is_file():
 		exe.unlink()
 		deleted = True
+	bundle = macos_bundle_of(exe) if args.delete_exe else None
 	print(json.dumps({
+		"deleted_copy": bundle is not None and remove_hidden_copy(bundle),
 		"deleted_exe": deleted,
 		"exe": str(exe),
 		"killed": killed,
@@ -9740,8 +9837,8 @@ def parse_args():
 	window.add_argument("--activate", action="store_true")
 	window.add_argument(
 		"--window", choices=("hidden", "native"),
-		help="Keep main windows off screen (macOS default) or show native windows. "
-		"Use --activate for actual OS focus.",
+		help="Keep main windows off screen and an app bundle out of the Dock (macOS "
+		"default) or show native windows. Use --activate for actual OS focus.",
 	)
 	test_run.add_argument("--env", action="append")
 	test_run.add_argument("--keep-relaunched", type=float)

@@ -3,10 +3,15 @@
 [Harness guide](../README.md) · [Helper index](helpers/README.md)
 
 On macOS a default `workspace.py test-run` launch of an app bundle's main
-executable does not activate the client: it launches the bundle through
-LaunchServices in the background, with Qt's own launch activation switched off
-(`.agents/shared/test-loop.md`, Launch activation; the report reads
-`launch_method: "background"`). The client starts as an inactive application
+executable does not activate the client: it launches a copy of the bundle
+through LaunchServices in the background, with Qt's own launch activation
+switched off (`.agents/shared/test-loop.md`, Launch activation; the report
+reads `launch_method: "background"`). The copy, `Telegram-test-run-hidden.app`
+beside `Telegram.app`, has `LSUIElement` in its `Info.plist`: the client has no
+Dock icon and no menu bar for the whole run, and it finds the same portable
+folder. A check that depends on the Dock icon or the menu bar uses
+`test-run --window native`, which launches `Telegram.app` itself in the same
+way and shows its windows. The client starts as an inactive application
 and its windows open behind the frontmost application's. A window shown
 already covered reads `isExposed()` true until the window server first reports
 a change for it, so `exposed=1` is no proof that it is on screen; after such a
@@ -73,12 +78,15 @@ the client as a direct child process of `test-run`. macOS then checks privacy
 (TCC) permissions, such as the microphone, against the app that started
 `test-run` (the terminal app, or the app that runs the agent), not against
 the Telegram Debug bundle. macOS calls that app the client's "responsible
-process". So the client reads, requests and uses that app's permission. The
-default background launch (`open -g` through LaunchServices) makes Telegram
-its own responsible process, so the client gets Telegram's own permission. A
-run whose result depends on Telegram's own privacy permission, such as the
-microphone, must use the default launch (the report reads
-`launch_method: "background"`). Run 1 of
+process". So the client reads, requests and uses that app's permission. A
+background launch (`open -g` through LaunchServices) makes the launched bundle
+its own responsible process. The hidden copy of the default launch has the
+bundle identifier of `Telegram.app` but another ad hoc signature, whose
+designated requirement is its own cdhash. So macOS is expected to keep the
+permissions of the two apart, as it does after a rebuild, and may ask again
+for the copy. A run whose result depends on Telegram's own privacy permission,
+such as the microphone, must use `--window native` (the report reads
+`launch_method: "background"`, and `launched_exe` equals `exe`). Run 1 of
 `2026/12/02/keep-a-muted-voice-chat-join-from-freezing-while-the-microphone-permission-is-undecided`
 (`work/test.md`) used `--activate`. There `tccd` named the app that ran the
 agent as the responsible process, and `coreaudiod` quietly refused a

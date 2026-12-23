@@ -121,7 +121,7 @@ mkdir -p "${TASK_DIR:?}/.local" &&
   test ! -e "$clone" &&
   cp -c -R out/Debug/Telegram.app "$clone" &&
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $id" \
-    "$clone/Contents/Info.plist" &&
+    -c "Add :LSUIElement bool true" "$clone/Contents/Info.plist" &&
   codesign --force --sign - \
     --preserve-metadata=entitlements,flags,runtime "$clone" &&
   codesign --verify "$clone" &&
@@ -132,7 +132,9 @@ The chain stops at the first failed step; only a run that ends by printing
 `clone=<path>` made a usable clone (`codesign --verify` exited 0). Launch
 that path as `$clone` below. `codesign -dvv "$clone"` shows
 `Identifier=<id>`. For an id with a display name in the table, also
-`Set :CFBundleName` to it, as the mark task did.
+`Set :CFBundleName` to it, as the mark task did. With `LSUIElement` true
+`test-run` launches the clone itself, without a Dock icon; without it, it
+would launch a second copy that it makes beside the clone, with the same id.
 
 Each leg gets its own ignored `.local/` sandbox whose
 `test_TelegramForcePortable` is a `cp -R` copy of the golden; a UN leg adds
@@ -234,6 +236,7 @@ cut after `req:` (the excerpts' header; ids task `work/test.md` preamble).
 
 Do not mint an id to measure any of these.
 
+- A clone with `LSUIElement`: every run cited here used a clone without it.
 - Persistence of usernoted's modern record across a reboot or a usernoted
   restart, and macOS versions other than 27.0.1 (mark task `task.md` Facts
   to recheck).
