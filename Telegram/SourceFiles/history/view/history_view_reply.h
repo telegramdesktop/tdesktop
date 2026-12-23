@@ -70,6 +70,8 @@ void FillPreviewSpoiler(
 
 class Reply final : public RuntimeComponent<Reply, Element> {
 public:
+	struct PlainLayout;
+
 	Reply();
 	Reply(const Reply &other) = delete;
 	Reply(Reply &&other) = delete;
@@ -104,7 +106,22 @@ public:
 		bool inBubble) const;
 	void unloadPersistentAnimation();
 
-	void createRippleAnimation(not_null<const Element*> view, QSize size);
+	[[nodiscard]] PlainLayout layoutPlain(
+		int top,
+		int column,
+		int iconSkip,
+		int secondLimit) const;
+	void paintPlain(
+		QPainter &p,
+		not_null<const Element*> view,
+		const Ui::ChatPaintContext &context,
+		QPoint origin,
+		const PlainLayout &layout,
+		bool pressed) const;
+
+	void createRippleAnimation(
+		not_null<const Element*> view,
+		QSize size) const;
 	void saveRipplePoint(QPoint point) const;
 	void addRipple();
 	void stopLastRipple();
@@ -135,6 +152,14 @@ private:
 	[[nodiscard]] QSize countMultilineOptimalSize(
 		int firstLineSkip) const;
 	void setLinkFrom(
+		not_null<Element*> view,
+		not_null<HistoryMessageReply*> data);
+	void updatePlain(
+		not_null<Element*> view,
+		not_null<HistoryMessageReply*> data,
+		const TextWithEntities &text,
+		const Ui::Text::MarkedContext &context);
+	void updatePlainAuthor(
 		not_null<Element*> view,
 		not_null<HistoryMessageReply*> data);
 

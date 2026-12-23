@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_group_call_bar.h" // UserpicInRow.
 #include "history/view/history_view_name_line.h"
+#include "history/view/history_view_plain_lines.h"
 #include "history/view/history_view_reply.h"
 #include "history/view/history_view_reply_button.h"
 #include "history/view/history_view_rich_quote.h"
@@ -908,7 +909,7 @@ bool Message::prepareRichPageTextRect(QRect &trect) const {
 			&& !displayForwardedFrom()) {
 			trect.setTop(trect.top() + st::msgNameFont->height);
 		}
-		if (const auto reply = Get<Reply>()) {
+		if (const auto reply = headerReply()) {
 			trect.setTop(trect.top() + reply->height());
 		}
 		if (const auto summaryHeader = Get<SummaryHeader>()) {
@@ -1457,6 +1458,7 @@ QSize Message::performCountOptimalSize() {
 		RemoveComponents(SummaryHeader::Bit());
 	}
 	refreshBubbleless();
+	refreshPlainLines();
 	validateInlineKeyboard(markup);
 	updateViewButtonExistence();
 	if (_viewButton) {
@@ -1501,10 +1503,10 @@ QSize Message::performCountOptimalSize() {
 		_reactions->initDimensions();
 	}
 
-	const auto reply = Get<Reply>();
-	if (reply) {
+	if (const auto reply = Get<Reply>()) {
 		reply->update(this, replyData);
 	}
+	const auto reply = headerReply();
 	const auto summaryHeader = Get<SummaryHeader>();
 	if (summaryHeader) {
 		if (showSummaryReply) {
@@ -1513,7 +1515,7 @@ QSize Message::performCountOptimalSize() {
 	}
 
 	if (bubble) {
-		const auto forwarded = item->Get<HistoryMessageForwarded>();
+		const auto forwarded = headerForwarded();
 		const auto via = item->Get<HistoryMessageVia>();
 		const auto entry = logEntryOriginal();
 		if (forwarded) {
@@ -2334,6 +2336,7 @@ void Message::draw(QPainter &p, PaintContext context) const {
 		p.restore();
 	}
 
+	paintPlainLines(p, context);
 	if (hasPlainNameLine()) {
 		paintNameLine(p, context);
 	}
@@ -2341,7 +2344,15 @@ void Message::draw(QPainter &p, PaintContext context) const {
 	if (const auto reply = Get<Reply>()) {
 		if (const auto replyData = item->Get<HistoryMessageReply>()) {
 			if (reply->isNameUpdated(this, replyData)) {
-				const_cast<Message*>(this)->setPendingResize();
+				const auto view = const_cast<Message*>(this);
+				view->setPendingResize();
+				if (bubbleless()) {
+					crl::on_main(view, [=] {
+						if (view->pendingResize()) {
+							view->history()->owner().requestViewResize(view);
+						}
+					});
+				}
 			}
 		}
 	}
@@ -3017,14 +3028,14 @@ void Message::paintReplyInfo(
 		QPainter &p,
 		QRect &trect,
 		const PaintContext &context) const {
-	if (const auto reply = Get<Reply>()) {
+	if (const auto reply = headerReply()) {
 		reply->paint(
 			p,
 			this,
 			context,
 			trect.x(),
 			trect.y(),
-			bubblelessHeaderWidth(trect.width(), reply->maxWidth()),
+			trect.width(),
 			true);
 		trect.setY(trect.y() + reply->height());
 	}
@@ -3349,7 +3360,7 @@ PointState Message::pointState(QPoint point) const {
 		return PointState::Outside;
 	}
 
-	if ((hasPlainNameLine() && plainHeaderGeometry().contains(point))
+	if ((bubbleless() && plainHeaderGeometry().contains(point))
 		|| (plainFooterHeight() && plainCommentsGeometry().contains(point))) {
 		return PointState::Inside;
 	}
@@ -3561,7 +3572,7 @@ void Message::clickHandlerPressedChanged(
 		}
 	} else if (_viewButton) {
 		_viewButton->checkLink(handler, pressed);
-	} else if (const auto reply = Get<Reply>()
+	} else if (const auto reply = headerReply()
 		; reply && (handler == reply->link())) {
 		toggleReplyRipple(pressed);
 	} else if (const auto summaryHeader = Get<SummaryHeader>()
@@ -3681,9 +3692,7 @@ void Message::toggleReplyRipple(bool pressed) {
 			const auto geometry = countGeometry();
 			const auto margins = reply->margins();
 			const auto size = QSize(
-				bubblelessHeaderWidth(
-					geometry.width() - padding.left() - padding.right(),
-					reply->maxWidth()),
+				geometry.width() - padding.left() - padding.right(),
 				reply->height() - margins.top() - margins.bottom());
 			reply->createRippleAnimation(this, size);
 		}
@@ -4057,6 +4066,9 @@ TextState Message::textState(
 		QPoint point,
 		StateRequest request) const {
 	_fromLinkRipplePointSet = 0;
+	if (const auto lines = Get<PlainLines>()) {
+		lines->forwardHit = false;
+	}
 
 	const auto item = data();
 	const auto media = this->media();
@@ -4084,7 +4096,8 @@ TextState Message::textState(
 		}
 	}
 
-	if (getStateNameLine(point, &result)) {
+	if (getStatePlainLines(point, request, &result)
+		|| getStateNameLine(point, &result)) {
 		return result;
 	}
 
@@ -4698,14 +4711,14 @@ bool Message::getStateReplyInfo(
 		QPoint point,
 		QRect &trect,
 		not_null<TextState*> outResult) const {
-	if (const auto reply = Get<Reply>()) {
+	if (const auto reply = headerReply()) {
 		const auto margins = reply->margins();
 		const auto height = reply->height();
 		if (point.y() >= trect.top() && point.y() < trect.top() + height) {
 			const auto g = QRect(
 				trect.x(),
 				trect.y() + margins.top(),
-				bubblelessHeaderWidth(trect.width(), reply->maxWidth()),
+				trect.width(),
 				height - margins.top() - margins.bottom());
 			if (g.contains(point)) {
 				if (const auto link = reply->link()) {
@@ -5436,8 +5449,7 @@ Reactions::ButtonParameters Message::reactionButtonParameters(
 	result.center = geometry.topLeft() + relativeCenter;
 	if (reactionState.itemId != result.context
 		&& !geometry.contains(position)
-		&& !(hasPlainNameLine()
-			&& plainHeaderGeometry().contains(position))) {
+		&& !(bubbleless() && plainHeaderGeometry().contains(position))) {
 		result.outside = true;
 	}
 	const auto minSkip = (st::reactionCornerShadow.left()
@@ -5471,8 +5483,7 @@ ReplyButton::ButtonParameters Message::replyButtonParameters(
 	}
 	if (replyState.itemId != result.context
 		&& !geometry.contains(position)
-		&& !(hasPlainNameLine()
-			&& plainHeaderGeometry().contains(position))) {
+		&& !(bubbleless() && plainHeaderGeometry().contains(position))) {
 		result.outside = true;
 	}
 	result.link = fastReplyLink();
@@ -5938,7 +5949,8 @@ bool Message::displayFromName() const {
 }
 
 bool Message::displayForwardedFrom() const {
-	return data()->displayForwardedFrom();
+	return (!bubbleless() || Has<PsaTooltipState>())
+		&& data()->displayForwardedFrom();
 }
 
 bool Message::hasOutLayout() const {
@@ -6434,7 +6446,7 @@ void Message::updateMediaInBubbleState() {
 		return displayFromName()
 			|| displayedTopicButton()
 			|| displayForwardedFrom()
-			|| Has<Reply>()
+			|| displayReply()
 			|| Has<EphemeralBadge>()
 			|| item->Has<HistoryMessageVia>();
 	};
@@ -6532,7 +6544,7 @@ auto Message::countRichPageBubbleEdges() const
 		|| displayedTopicButton()
 		|| displayForwardedFrom()
 		|| item->Has<HistoryMessageVia>()
-		|| Has<Reply>()
+		|| displayReply()
 		|| Has<SummaryHeader>()
 		|| Has<FakeBotAboutTop>()
 		|| (mediaDisplayed && _invertMedia);
@@ -6661,7 +6673,7 @@ QRect Message::innerGeometry() const {
 			}
 		}
 		// Skip displayForwardedFrom() until there are no animations for it.
-		if (const auto reply = Get<Reply>()) {
+		if (const auto reply = headerReply()) {
 			// See paintReplyInfo().
 			cut(reply->height());
 		}
@@ -6848,6 +6860,7 @@ int Message::resizeContentGetHeight(int newWidth) {
 		- (centeredView ? st::msgMargin.left() : wideSkip);
 	if (bubbleless()) {
 		contentWidth = bubblelessColumnWidth(newWidth);
+		layoutPlainLines(newWidth, contentWidth);
 	} else if (hasFromPhoto()) {
 		if (const auto size = rightActionSize()) {
 			contentWidth -= size->width() + (st::msgPhotoSkip - st::historyFastShareSize);
@@ -6934,7 +6947,6 @@ int Message::resizeContentGetHeight(int newWidth) {
 		: nullptr;
 	const auto ephemeralBadge = Get<EphemeralBadge>();
 	if (bubble) {
-		auto reply = Get<Reply>();
 		auto via = item->Get<HistoryMessageVia>();
 		const auto check = factcheckBlock();
 		const auto entry = logEntryOriginal();
@@ -7053,10 +7065,9 @@ int Message::resizeContentGetHeight(int newWidth) {
 			newHeight += fwdheight;
 		}
 
-		if (reply) {
-			newHeight += reply->resizeToWidth(bubblelessHeaderWidth(
-				contentWidth - rect::m::sum::h(bubblePadding()),
-				reply->maxWidth()));
+		if (const auto reply = headerReply()) {
+			newHeight += reply->resizeToWidth(
+				contentWidth - rect::m::sum::h(bubblePadding()));
 		}
 		if (const auto summaryHeader = Get<SummaryHeader>()) {
 			newHeight += summaryHeader->resizeToWidth(bubblelessHeaderWidth(

@@ -1379,6 +1379,8 @@ PRIVATE
     history/view/history_view_pinned_tracker.cpp
     history/view/history_view_pinned_tracker.h
     history/view/history_view_plain_layout.cpp
+    history/view/history_view_plain_lines.cpp
+    history/view/history_view_plain_lines.h
     history/view/history_view_quick_action.cpp
     history/view/history_view_quick_action.h
     history/view/history_view_reaction_preview.cpp

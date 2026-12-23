@@ -400,8 +400,8 @@ QSize Gif::countOptimalSize() {
 	} else if (isUnwrapped()) {
 		const auto item = _parent->data();
 		auto via = item->Get<HistoryMessageVia>();
-		auto reply = _parent->Get<Reply>();
-		auto forwarded = item->Get<HistoryMessageForwarded>();
+		auto reply = _parent->headerReply();
+		auto forwarded = _parent->headerForwarded();
 		if (forwarded) {
 			forwarded->create(via, item);
 		}
@@ -466,8 +466,8 @@ QSize Gif::countCurrentSize(int newWidth) {
 
 		const auto item = _parent->data();
 		auto via = item->Get<HistoryMessageVia>();
-		auto reply = _parent->Get<Reply>();
-		auto forwarded = item->Get<HistoryMessageForwarded>();
+		auto reply = _parent->headerReply();
+		auto forwarded = _parent->headerForwarded();
 		RefreshEphemeralPlate(_parent, _ephemeral.text);
 		if (via || reply || forwarded || !_ephemeral.text.isEmpty()) {
 			auto additional = additionalWidth(reply, via, forwarded);
@@ -639,8 +639,8 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 	auto usex = 0, usew = paintw;
 	const auto unwrapped = isUnwrapped();
 	const auto via = unwrapped ? item->Get<HistoryMessageVia>() : nullptr;
-	const auto reply = unwrapped ? _parent->Get<Reply>() : nullptr;
-	const auto forwarded = unwrapped ? item->Get<HistoryMessageForwarded>() : nullptr;
+	const auto reply = unwrapped ? _parent->headerReply() : nullptr;
+	const auto forwarded = unwrapped ? _parent->headerForwarded() : nullptr;
 	const auto rightAligned = unwrapped && rightLayout;
 	if (via || reply || forwarded || !_ephemeral.text.isEmpty()) {
 		usew = maxWidth() - additionalWidth(reply, via, forwarded);
@@ -1417,8 +1417,8 @@ TextState Gif::textState(QPoint point, StateRequest request) const {
 	const auto item = _parent->data();
 	auto usew = paintw, usex = 0;
 	const auto via = unwrapped ? item->Get<HistoryMessageVia>() : nullptr;
-	const auto reply = unwrapped ? _parent->Get<Reply>() : nullptr;
-	const auto forwarded = unwrapped ? item->Get<HistoryMessageForwarded>() : nullptr;
+	const auto reply = unwrapped ? _parent->headerReply() : nullptr;
+	const auto forwarded = unwrapped ? _parent->headerForwarded() : nullptr;
 	const auto rightAligned = unwrapped && rightLayout;
 	if (via || reply || forwarded || !_ephemeral.text.isEmpty()) {
 		usew = maxWidth() - additionalWidth(reply, via, forwarded);
@@ -1686,9 +1686,9 @@ QRect Gif::roundThumbRect() const {
 	const auto unwrapped = isUnwrapped();
 	auto usew = paintw, usex = 0;
 	const auto via = unwrapped ? item->Get<HistoryMessageVia>() : nullptr;
-	const auto reply = unwrapped ? _parent->Get<Reply>() : nullptr;
+	const auto reply = unwrapped ? _parent->headerReply() : nullptr;
 	const auto forwarded = unwrapped
-		? item->Get<HistoryMessageForwarded>()
+		? _parent->headerForwarded()
 		: nullptr;
 	if (via || reply || forwarded || !_ephemeral.text.isEmpty()) {
 		usew = maxWidth() - additionalWidth(reply, via, forwarded);
@@ -2164,8 +2164,8 @@ QRect Gif::contentRectForReactions() const {
 	const auto rightAligned = _parent->hasRightLayout();
 	const auto item = _parent->data();
 	const auto via = item->Get<HistoryMessageVia>();
-	const auto reply = _parent->Get<Reply>();
-	const auto forwarded = item->Get<HistoryMessageForwarded>();
+	const auto reply = _parent->headerReply();
+	const auto forwarded = _parent->headerForwarded();
 	if (via || reply || forwarded || !_ephemeral.text.isEmpty()) {
 		usew = maxWidth() - additionalWidth(reply, via, forwarded);
 	}
@@ -2223,11 +2223,10 @@ QPoint Gif::resolveCustomInfoRightBottom() const {
 }
 
 int Gif::additionalWidth() const {
-	const auto item = _parent->data();
 	return additionalWidth(
-		_parent->Get<Reply>(),
-		item->Get<HistoryMessageVia>(),
-		item->Get<HistoryMessageForwarded>());
+		_parent->headerReply(),
+		_parent->data()->Get<HistoryMessageVia>(),
+		_parent->headerForwarded());
 }
 
 bool Gif::isUnwrapped() const {
@@ -2412,8 +2411,8 @@ int Gif::bubbleWidthLimit() const {
 	}
 	const auto item = _parent->data();
 	const auto via = item->Get<HistoryMessageVia>();
-	const auto reply = _parent->Get<Reply>();
-	const auto forwarded = item->Get<HistoryMessageForwarded>();
+	const auto reply = _parent->headerReply();
+	const auto forwarded = _parent->headerForwarded();
 	const auto content = maxWidth() - additionalWidth(reply, via, forwarded);
 	return content
 		+ st::msgReplyPadding.left()

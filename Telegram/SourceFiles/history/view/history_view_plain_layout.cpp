@@ -48,7 +48,7 @@ bool Element::hasPlainNameLine() const {
 }
 
 QRect Element::plainUserpicGeometry() const {
-	const auto top = marginTop();
+	const auto top = marginTop() + plainLinesHeight();
 	if (hasFromPhoto()) {
 		return QRect(
 			st::historyPhotoLeft,
@@ -106,7 +106,7 @@ QRect Message::bubblelessContentRect() const {
 	const auto bareMedia = media && media->isDisplayed() && !drawBubble();
 	const auto top = marginTop() + plainHeaderHeight();
 	return QRect(
-		st::msgMargin.left() + (hasFromPhoto() ? st::msgPhotoSkip : 0),
+		bubblelessColumnLeft(),
 		top,
 		bareMedia ? std::min(column, media->width()) : column,
 		height() - top - marginBottom());
@@ -125,7 +125,9 @@ QRect Message::servicePreMessageRect(QRect content) const {
 }
 
 int Message::plainHeaderHeight() const {
-	if (!hasPlainNameLine()) {
+	const auto lines = plainLinesHeight();
+	const auto name = hasPlainNameLine() ? st::msgNameFont->height : 0;
+	if (!lines && !name) {
 		return 0;
 	}
 	const auto mediaOnTop = [&] {
@@ -142,15 +144,17 @@ int Message::plainHeaderHeight() const {
 			&& rich->article.bubbleEdges().top
 			&& (rich->article.edgeBlocks().top == Block::VisualMedia);
 	}();
-	return st::msgNameFont->height
-		+ (mediaOnTop ? st::mediaInBubbleSkip : 0);
+	return lines + name + (mediaOnTop ? st::mediaInBubbleSkip : 0);
+}
+
+int Message::bubblelessColumnLeft() const {
+	return st::msgMargin.left() + (hasFromPhoto() ? st::msgPhotoSkip : 0);
 }
 
 int Message::bubblelessColumnWidth(int width) const {
 	const auto column = hasFromPhoto();
 	const auto narrow = (delegate()->elementChatMode()
 		== ElementChatMode::Narrow);
-	const auto left = st::msgMargin.left() + (column ? st::msgPhotoSkip : 0);
 	auto right = column
 		? (st::msgMargin.right() - st::msgPhotoSkip)
 		: narrow
@@ -167,7 +171,7 @@ int Message::bubblelessColumnWidth(int width) const {
 			st::historyFastShareLeft + actionWidth,
 		});
 	}
-	return std::max(width - left - right, 1);
+	return std::max(width - bubblelessColumnLeft() - right, 1);
 }
 
 void Message::resizeBubblelessMedia(int contentWidth) {
@@ -206,9 +210,7 @@ int Message::plainReplyCenter() const {
 
 void Message::fitPlainSelectionCheck(QPainter &p, QRect check) const {
 	const auto row = bubblelessRowRect();
-	const auto left = st::msgMargin.left()
-		+ (hasFromPhoto() ? st::msgPhotoSkip : 0)
-		+ bubblelessColumnWidth(width());
+	const auto left = bubblelessColumnLeft() + bubblelessColumnWidth(width());
 	const auto free = width() - left - st::historyScroll.deltax;
 	const auto full = check.width() + st::msgSelectionCheck.width;
 	const auto scale = std::clamp(free / float64(full), 0., 1.);

@@ -500,7 +500,15 @@ private:
 	void fitPlainSelectionCheck(QPainter &p, QRect check) const;
 	[[nodiscard]] NameLineLayout nameLineLayout() const;
 	[[nodiscard]] QRect plainEffectIconGeometry() const;
+	void refreshPlainLines();
+	void layoutPlainLines(int newWidth, int contentWidth);
+	void paintPlainLines(QPainter &p, const PaintContext &context) const;
+	[[nodiscard]] bool getStatePlainLines(
+		QPoint point,
+		StateRequest request,
+		not_null<TextState*> outResult) const;
 	[[nodiscard]] bool hasSummarizeButton() const;
+	[[nodiscard]] int bubblelessColumnLeft() const;
 	[[nodiscard]] int bubblelessColumnWidth(int width) const;
 	[[nodiscard]] int bubblelessKeyboardWidth(int contentWidth) const;
 	[[nodiscard]] QRect mediaEffectRect(QRect bubble) const;

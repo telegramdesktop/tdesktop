@@ -41,10 +41,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_dialogs.h"
 #include "styles/style_polls.h"
 
+#include <QtCore/QTextBoundaryFinder>
+
 namespace HistoryView {
 namespace {
 
 constexpr auto kNonExpandedLinesLimit = 5;
+constexpr auto kPlainNameLimit = 13;
+constexpr auto kPlainTextLimit = 300;
 
 [[nodiscard]] QImage MakeTaskImage() {
 	const auto diameter = st::normalFont->ascent;
@@ -127,6 +131,45 @@ template <typename PaintShape>
 		p.setBrush(white);
 		p.drawRoundedRect(rect, line * 2, line * 2);
 	});
+}
+
+[[nodiscard]] int CutPosition(const QString &text, int limit) {
+	auto finder = QTextBoundaryFinder(QTextBoundaryFinder::Grapheme, text);
+	finder.setPosition(limit);
+	return finder.isAtBoundary()
+		? limit
+		: std::max(int(finder.toPreviousBoundary()), 0);
+}
+
+[[nodiscard]] QString PlainName(const QString &name) {
+	if (name.size() <= kPlainNameLimit + 1) {
+		return name;
+	}
+	const auto cut = CutPosition(name, kPlainNameLimit);
+	return cut ? (name.left(cut).trimmed() + Ui::kQEllipsis) : name;
+}
+
+[[nodiscard]] TextWithEntities PlainText(const TextWithEntities &text) {
+	auto result = Ui::Text::Filtered(
+		text,
+		{ EntityType::CustomEmoji, EntityType::Spoiler });
+	if (result.text.size() > kPlainTextLimit) {
+		result = Ui::Text::Mid(
+			result,
+			0,
+			CutPosition(result.text, kPlainTextLimit));
+		result.append(Ui::kQEllipsis);
+	}
+	return result;
+}
+
+[[nodiscard]] QString StateText(not_null<const HistoryMessageReply*> data) {
+	const auto &fields = data->fields();
+	return ((fields.messageId || fields.storyId) && !data->unavailable())
+		? tr::lng_profile_loading(tr::now)
+		: fields.storyId
+		? tr::lng_deleted_story(tr::now)
+		: tr::lng_deleted_message(tr::now);
 }
 
 } // namespace
@@ -467,6 +510,10 @@ void Reply::update(
 			.ignoreTopic = true,
 		}).text
 		: TextWithEntities();
+	if (view->bubbleless()) {
+		updatePlain(view, data, text, helper.context());
+		return;
+	}
 	_text.setMarkedText(
 		st::defaultTextStyle,
 		text,
@@ -487,6 +534,75 @@ void Reply::update(
 		}
 	} else {
 		_spoiler = nullptr;
+	}
+}
+
+void Reply::updatePlain(
+		not_null<Element*> view,
+		not_null<HistoryMessageReply*> data,
+		const TextWithEntities &text,
+		const Ui::Text::MarkedContext &context) {
+	_ripple.animation = nullptr;
+	_spoiler = nullptr;
+	_expandable = 0;
+	if (_displaying) {
+		updatePlainAuthor(view, data);
+		setLinkFrom(view, data);
+	} else {
+		_name.clear();
+		_colorPeer = nullptr;
+		_hiddenSenderColorIndexPlusOne = 0;
+		_link = nullptr;
+	}
+	_hasBackgroundEmoji = hasBackgroundEmoji();
+	_text.setMarkedText(
+		st::plainLineStyle,
+		_displaying ? PlainText(text) : tr::marked(StateText(data)),
+		Ui::ItemTextServiceOptions(),
+		context);
+}
+
+void Reply::updatePlainAuthor(
+		not_null<Element*> view,
+		not_null<HistoryMessageReply*> data) {
+	const auto item = view->data();
+	const auto &fields = data->fields();
+	const auto message = data->resolvedMessage.get();
+	const auto from = sender(view, data);
+	auto name = from ? from->shortName() : senderName(view, data, true);
+	const auto hidden = (message && !from)
+		? message->originalHiddenSenderInfo()
+		: nullptr;
+	const auto displayed = view->displayFrom();
+	const auto displayedHidden = displayed
+		? nullptr
+		: item->displayHiddenSenderInfo();
+	const auto same = from
+		? (from == displayed)
+		: (displayedHidden && displayedHidden->name == name);
+	const auto external = data->displayAsExternal(item) && !fields.storyId;
+	const auto shown = external
+		|| (!same && !view->history()->peer->isUser());
+	_colorPeer = from;
+	_hiddenSenderColorIndexPlusOne = (from || name.isEmpty())
+		? 0
+		: hidden
+		? (hidden->colorIndex + 1)
+		: (Data::DecideColorIndex(Data::FakePeerIdForJustName(name)) + 1);
+	if (from) {
+		_nameVersion = from->nameVersion();
+	}
+	if (name.isEmpty() && external && fields.externalPeerId) {
+		const auto owner = &view->history()->owner();
+		name = owner->peer(fields.externalPeerId)->shortName();
+	}
+	if (shown && !name.isEmpty()) {
+		_name.setText(
+			st::plainLineNameStyle,
+			PlainName(name),
+			Ui::NameTextOptions());
+	} else {
+		_name.clear();
 	}
 }
 
@@ -610,12 +726,17 @@ QString Reply::senderName(
 bool Reply::isNameUpdated(
 		not_null<const Element*> view,
 		not_null<HistoryMessageReply*> data) const {
-	if (hasBackgroundEmoji() != _hasBackgroundEmoji) {
+	const auto plain = view->bubbleless();
+	if (plain && !_displaying) {
+		return false;
+	} else if (hasBackgroundEmoji() != _hasBackgroundEmoji) {
 		return true;
 	}
 	if (const auto from = sender(view, data)) {
 		if (_nameVersion < from->nameVersion()) {
-			updateName(view, data, from);
+			if (!plain) {
+				updateName(view, data, from);
+			}
 			return true;
 		}
 	}
@@ -707,14 +828,9 @@ void Reply::updateName(
 			st::normalFont->height);
 	_maxWidth = std::max(nameMaxWidth, optimalTextSize.width());
 	if (!data->displaying()) {
-		const auto unavailable = data->unavailable();
-		_stateText = ((fields.messageId || fields.storyId) && !unavailable)
-			? tr::lng_profile_loading(tr::now)
-			: fields.storyId
-			? tr::lng_deleted_story(tr::now)
-			: tr::lng_deleted_message(tr::now);
+		_stateText = StateText(data);
 		const auto phraseWidth = st::msgDateFont->width(_stateText);
-		_maxWidth = unavailable
+		_maxWidth = data->unavailable()
 			? phraseWidth
 			: std::max(_maxWidth, phraseWidth);
 	} else {
@@ -1082,16 +1198,18 @@ void Reply::paint(
 
 void Reply::createRippleAnimation(
 		not_null<const Element*> view,
-		QSize size) {
+		QSize size) const {
 	_ripple.animation = std::make_unique<Ui::RippleAnimation>(
 		st::defaultRippleAnimation,
 		Ui::RippleAnimation::RoundRectMask(
 			size,
 			st::messageQuoteStyle.radius),
 		[=] {
-			view->repaint(_ripple.lastPaintedPoint.isNull()
-				? QRect()
-				: QRect(_ripple.lastPaintedPoint, size));
+			const auto reply = view->Get<Reply>();
+			const auto point = reply
+				? reply->_ripple.lastPaintedPoint
+				: QPoint();
+			view->repaint(point.isNull() ? QRect() : QRect(point, size));
 		});
 }
 

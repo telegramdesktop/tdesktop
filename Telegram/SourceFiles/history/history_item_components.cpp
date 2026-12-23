@@ -406,17 +406,19 @@ void HistoryMessageForwarded::create(
 		kMarkupTextOptions,
 		context);
 
-	text.setLink(
-		1,
-		IsForwardedFromChannel(originalSender)
-			? HistoryView::VisitForwardHeaderLink(
-				JumpToMessageClickHandler(originalSender, originalId))
-			: originalSender
-			? originalSender->openLink()
-			: HiddenSenderInfo::ForwardClickHandler());
+	text.setLink(1, sourceLink());
 	if (via) {
 		text.setLink(2, via->link);
 	}
+}
+
+ClickHandlerPtr HistoryMessageForwarded::sourceLink() const {
+	return IsForwardedFromChannel(originalSender)
+		? HistoryView::VisitForwardHeaderLink(
+			JumpToMessageClickHandler(originalSender, originalId))
+		: originalSender
+		? originalSender->openLink()
+		: HiddenSenderInfo::ForwardClickHandler();
 }
 
 ReplyFields ReplyFields::clone(not_null<HistoryItem*> parent) const {

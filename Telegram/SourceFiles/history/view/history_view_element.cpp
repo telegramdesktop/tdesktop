@@ -44,6 +44,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_button_glare.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_message.h"
+#include "history/view/history_view_plain_lines.h"
 #include "history/view/history_view_read_metrics_tracker.h"
 #include "history/view/history_view_reply.h"
 #include "history/view/history_view_reply_button.h"
@@ -2880,7 +2881,11 @@ bool Element::hasFromName() const {
 }
 
 bool Element::displayReply() const {
-	return Has<Reply>();
+	return headerReply() != nullptr;
+}
+
+const Reply *Element::headerReply() const {
+	return bubbleless() ? nullptr : Get<Reply>();
 }
 
 bool Element::displayFromName() const {
@@ -2893,6 +2898,12 @@ TopicButton *Element::displayedTopicButton() const {
 
 bool Element::displayForwardedFrom() const {
 	return false;
+}
+
+const HistoryMessageForwarded *Element::headerForwarded() const {
+	return (bubbleless() && !displayForwardedFrom())
+		? nullptr
+		: data()->Get<HistoryMessageForwarded>();
 }
 
 bool Element::hasOutLayout() const {
@@ -3170,6 +3181,9 @@ void Element::unloadHeavyPart() {
 		_text.unloadPersistentAnimation();
 		if (const auto reply = Get<Reply>()) {
 			reply->unloadPersistentAnimation();
+		}
+		if (const auto lines = Get<PlainLines>()) {
+			lines->forward.unloadPersistentAnimation();
 		}
 	}
 }

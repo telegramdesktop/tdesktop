@@ -211,6 +211,7 @@ struct HistoryMessageForwarded
 	[[nodiscard]] TextWithEntities phrase(
 		const HistoryMessageVia *via,
 		TextWithEntities userpic = {}) const;
+	[[nodiscard]] ClickHandlerPtr sourceLink() const;
 
 	[[nodiscard]] bool forwardOfForward() const {
 		return savedFromSender || savedFromHiddenSenderInfo;

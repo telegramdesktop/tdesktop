@@ -19,6 +19,7 @@ class HistoryBlock;
 class HistoryItem;
 class UserData;
 struct HistoryMessageReply;
+struct HistoryMessageForwarded;
 struct PreparedServiceText;
 struct HistoryMessageReplyMarkup;
 class ReplyKeyboard;
@@ -537,6 +538,7 @@ public:
 	[[nodiscard]] const style::margins &bubblePadding() const;
 	[[nodiscard]] bool hasPlainNameLine() const;
 	[[nodiscard]] QRect plainUserpicGeometry() const;
+	[[nodiscard]] int plainLinesHeight() const;
 	[[nodiscard]] bool hidesBottomInfo() const;
 	[[nodiscard]] int skipBlockWidth() const;
 	[[nodiscard]] int skipBlockHeight() const;
@@ -677,9 +679,11 @@ public:
 	[[nodiscard]] virtual bool displayFromPhoto() const;
 	[[nodiscard]] virtual bool hasFromName() const;
 	[[nodiscard]] bool displayReply() const;
+	[[nodiscard]] const Reply *headerReply() const;
 	[[nodiscard]] virtual bool displayFromName() const;
 	[[nodiscard]] virtual TopicButton *displayedTopicButton() const;
 	[[nodiscard]] virtual bool displayForwardedFrom() const;
+	[[nodiscard]] const HistoryMessageForwarded *headerForwarded() const;
 	[[nodiscard]] virtual bool hasOutLayout() const;
 	[[nodiscard]] bool hasRightLayout() const;
 	[[nodiscard]] virtual bool drawBubble() const;

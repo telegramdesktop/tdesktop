@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "history/view/history_view_cursor_state.h"
+#include "history/view/history_view_plain_lines.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
@@ -234,7 +235,7 @@ ClickHandlerPtr Message::badgeBoostsLink(
 
 QRect Message::plainHeaderGeometry() const {
 	return QRect(
-		countGeometry().x(),
+		bubblelessColumnLeft(),
 		marginTop(),
 		bubblelessColumnWidth(width()),
 		plainHeaderHeight());
@@ -257,7 +258,7 @@ Message::NameLineLayout Message::nameLineLayout() const {
 
 	const auto item = data();
 	const auto header = plainHeaderGeometry();
-	const auto top = header.y();
+	const auto top = header.y() + plainLinesHeight();
 	const auto height = st::msgNameFont->height;
 	auto left = hasFromPhoto()
 		? header.x()
@@ -366,7 +367,8 @@ void Message::paintNameLine(QPainter &p, const PaintContext &context) const {
 			layout.status.topLeft(),
 			nameFg);
 	}
-	if (!layout.from) {
+	const auto lines = Get<PlainLines>();
+	if (!layout.from && (!lines || !lines->forwardHit)) {
 		if (const auto tooltip = Get<HiddenSenderTooltip>()) {
 			tooltip->linkRect = layout.name;
 		}
