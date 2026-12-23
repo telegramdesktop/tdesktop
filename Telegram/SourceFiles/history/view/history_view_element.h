@@ -537,6 +537,9 @@ public:
 	[[nodiscard]] bool bubbleless() const;
 	[[nodiscard]] const style::margins &bubblePadding() const;
 	[[nodiscard]] bool hasPlainNameLine() const;
+	[[nodiscard]] virtual bool hasPlainReply() const {
+		return false;
+	}
 	[[nodiscard]] QRect plainUserpicGeometry() const;
 	[[nodiscard]] int plainLinesHeight() const;
 	[[nodiscard]] bool hidesBottomInfo() const;

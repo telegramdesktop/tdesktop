@@ -8,15 +8,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_plain_lines.h"
 
 #include "data/data_peer.h"
+#include "data/data_session.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_message.h"
+#include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
 #include "ui/chat/chat_style.h"
 #include "ui/effects/animation_value.h"
 #include "ui/text/custom_emoji_instance.h"
+#include "ui/text/text_custom_emoji.h"
 #include "ui/text/text_utilities.h"
 #include "ui/dynamic_thumbnails.h"
+#include "ui/empty_userpic.h"
 #include "ui/item_text_options.h"
 #include "ui/painter.h"
 #include "ui/power_saving.h"
@@ -30,10 +34,8 @@ namespace HistoryView {
 namespace {
 
 constexpr auto kForwardColorIndex = uint8(5);
-constexpr auto kNameWidthShare = 0.3;
-constexpr auto kTextDateColorShare = 0.25;
-constexpr auto kCurveOpacityDark = 0.45;
-constexpr auto kCurveOpacityLight = 0.4;
+constexpr auto kCurveOpacity = 0.35;
+constexpr auto kCurveTurnShare = 0.75;
 constexpr auto kPressOpacityDark = 0.16;
 constexpr auto kPressOpacityLight = 0.11;
 
@@ -104,7 +106,6 @@ void PaintPressed(
 
 void PaintCurve(
 		QPainter &p,
-		const Ui::ChatPaintContext &context,
 		QRect userpic,
 		QPoint reply,
 		QColor color) {
@@ -114,15 +115,13 @@ void PaintCurve(
 	const auto start = userpic.y() - top;
 	const auto radius = std::min(
 		style::ConvertScaleExact(st::plainCurveRadius),
-		start - y);
+		(start - y) * kCurveTurnShare);
 	auto path = QPainterPath(QPointF(x, start));
 	path.lineTo(x, y + radius);
 	path.quadTo(x, y, x + radius, y);
 	path.lineTo(reply.x() - st::plainCurveRight, y);
 
-	auto pen = QPen(anim::with_alpha(
-		color,
-		context.st->dark() ? kCurveOpacityDark : kCurveOpacityLight));
+	auto pen = QPen(anim::with_alpha(color, kCurveOpacity));
 	pen.setWidthF(style::ConvertScaleExact(st::plainCurveStroke));
 	pen.setCapStyle(Qt::RoundCap);
 
@@ -138,25 +137,90 @@ void PaintCurve(
 
 } // namespace
 
+void Reply::updatePlainAuthor(
+		not_null<Element*> view,
+		not_null<HistoryMessageReply*> data) {
+	const auto &fields = data->fields();
+	const auto from = sender(view, data);
+	auto peer = from;
+	auto name = senderName(view, data, false);
+	if (name.isEmpty()
+		&& fields.externalPeerId
+		&& !fields.storyId
+		&& data->displayAsExternal(view->data())) {
+		peer = view->history()->owner().peer(fields.externalPeerId);
+		name = senderName(peer, false);
+	}
+	if (const auto watched = from ? from : peer) {
+		_nameVersion = watched->nameVersion();
+	}
+	const auto message = data->resolvedMessage.get();
+	const auto hidden = message
+		? message->originalHiddenSenderInfo()
+		: nullptr;
+	const auto colorIndex = peer
+		? peer->colorIndex()
+		: hidden
+		? hidden->colorIndex
+		: Data::DecideColorIndex(Data::FakePeerIdForJustName(name));
+	_colorPeer = peer;
+	_hiddenSenderColorIndexPlusOne = (peer || name.isEmpty())
+		? 0
+		: (colorIndex + 1);
+	if (name.isEmpty()) {
+		_name.clear();
+		return;
+	}
+	auto factory = [=](
+			QStringView entity,
+			const Ui::Text::MarkedContext &context)
+	-> std::unique_ptr<Ui::Text::CustomEmoji> {
+		const auto size = st::plainReplyUserpicSize;
+		if (peer) {
+			return std::make_unique<Ui::CustomEmoji::DynamicImageEmoji>(
+				entity.toString(),
+				Ui::MakeUserpicThumbnail(peer),
+				context.repaint,
+				st::plainReplyUserpicPadding,
+				size);
+		}
+		return std::make_unique<Ui::Text::PaletteDependentCustomEmoji>(
+			[=] {
+				const auto colors = Ui::EmptyUserpic::UserpicColor(colorIndex);
+				return Ui::EmptyUserpic(colors, name).generate(size).toImage();
+			},
+			entity.toString(),
+			st::plainReplyUserpicPadding);
+	};
+	auto options = Ui::NameTextOptions();
+	options.dir = Qt::LeftToRight;
+	_name.setMarkedText(
+		st::plainLineNameStyle,
+		Ui::Text::SingleCustomEmoji(u"userpic"_q).append(name),
+		options,
+		{
+			.repaint = [=] { view->customEmojiRepaint(); },
+			.customEmojiFactory = std::move(factory),
+		});
+}
+
 Reply::PlainLayout Reply::layoutPlain(
 		int top,
 		int column,
 		int iconSkip,
 		int secondLimit) const {
-	const auto named = !_name.isEmpty();
 	const auto natural = _text.maxWidth();
+	const auto available = column - iconSkip;
 	auto result = PlainLayout{ .iconSkip = iconSkip };
-	if (named) {
-		result.nameWidth = std::max(
-			std::min(_name.maxWidth(), int(column * kNameWidthShare)),
-			1);
+	if (!_name.isEmpty()) {
+		const auto limit = std::max(
+			available / 2,
+			available - st::plainLineNameSkip - natural);
+		result.nameWidth = std::max(std::min(_name.maxWidth(), limit), 1);
 	}
 	const auto skip = PlainNameSkip(result);
-	const auto available = column - iconSkip - skip;
-	result.firstWidth = std::max(
-		std::min({ natural, available, named ? available : (column / 2) }),
-		1);
-	if (named && natural > result.firstWidth) {
+	result.firstWidth = std::max(std::min(natural, available - skip), 1);
+	if (natural > result.firstWidth) {
 		result.secondWidth = std::max(secondLimit - iconSkip, 1);
 	}
 
@@ -207,25 +271,25 @@ void Reply::paintPlain(
 			p,
 			rect.topLeft() - QPoint(st::plainLineIconLeft, 0),
 			view->width(),
-			color);
+			grey);
 	} else {
 		PaintCurve(
 			p,
-			context,
 			view->plainUserpicGeometry(),
 			rect.topLeft(),
-			color);
+			grey);
 	}
 	const auto position = rect.topLeft() + QPoint(layout.iconSkip, 0);
 	if (layout.nameWidth) {
 		p.setPen(color);
+		view->prepareCustomEmojiPaint(_name);
 		_name.draw(p, {
 			.position = position,
 			.availableWidth = layout.nameWidth,
 			.elisionLines = 1,
 		});
 	}
-	p.setPen(anim::color(color, grey, kTextDateColorShare));
+	p.setPen(grey);
 	view->prepareCustomEmojiPaint(_text);
 	_text.draw(p, {
 		.position = position,
@@ -242,11 +306,17 @@ int Element::plainLinesHeight() const {
 	const auto lines = (bubbleless() && !isHidden())
 		? Get<PlainLines>()
 		: nullptr;
-	return lines
-		? std::max(
-			rect::bottom(lines->forwardRect),
-			rect::bottom(lines->reply.rect))
-		: 0;
+	return !lines
+		? 0
+		: lines->reply.rect.isEmpty()
+		? rect::bottom(lines->forwardRect)
+		: (rect::bottom(lines->reply.rect) + st::plainReplySkip);
+}
+
+bool Message::hasPlainReply() const {
+	return !_hideReply
+		&& data()->Has<HistoryMessageReply>()
+		&& computeBubbleless();
 }
 
 void Message::refreshPlainLines() {
@@ -304,7 +374,6 @@ void Message::layoutPlainLines(int newWidth, int contentWidth) {
 		: QRect();
 
 	const auto reply = Get<Reply>();
-	const auto curve = hasPlainNameLine() && hasFromPhoto();
 	const auto secondLimit = newWidth
 		- bubblelessColumnLeft()
 		- st::plainLineSecondRight;
@@ -312,7 +381,7 @@ void Message::layoutPlainLines(int newWidth, int contentWidth) {
 		? reply->layoutPlain(
 			forward ? (height + st::plainLineSkip) : 0,
 			contentWidth,
-			curve ? 0 : st::plainLineIconSkip,
+			hasFromPhoto() ? 0 : st::plainLineIconSkip,
 			std::min(contentWidth, secondLimit))
 		: Reply::PlainLayout();
 }

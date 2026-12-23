@@ -47,7 +47,6 @@ namespace HistoryView {
 namespace {
 
 constexpr auto kNonExpandedLinesLimit = 5;
-constexpr auto kPlainNameLimit = 13;
 constexpr auto kPlainTextLimit = 300;
 
 [[nodiscard]] QImage MakeTaskImage() {
@@ -139,14 +138,6 @@ template <typename PaintShape>
 	return finder.isAtBoundary()
 		? limit
 		: std::max(int(finder.toPreviousBoundary()), 0);
-}
-
-[[nodiscard]] QString PlainName(const QString &name) {
-	if (name.size() <= kPlainNameLimit + 1) {
-		return name;
-	}
-	const auto cut = CutPosition(name, kPlainNameLimit);
-	return cut ? (name.left(cut).trimmed() + Ui::kQEllipsis) : name;
 }
 
 [[nodiscard]] TextWithEntities PlainText(const TextWithEntities &text) {
@@ -562,50 +553,6 @@ void Reply::updatePlain(
 		context);
 }
 
-void Reply::updatePlainAuthor(
-		not_null<Element*> view,
-		not_null<HistoryMessageReply*> data) {
-	const auto item = view->data();
-	const auto &fields = data->fields();
-	const auto message = data->resolvedMessage.get();
-	const auto from = sender(view, data);
-	auto name = from ? from->shortName() : senderName(view, data, true);
-	const auto hidden = (message && !from)
-		? message->originalHiddenSenderInfo()
-		: nullptr;
-	const auto displayed = view->displayFrom();
-	const auto displayedHidden = displayed
-		? nullptr
-		: item->displayHiddenSenderInfo();
-	const auto same = from
-		? (from == displayed)
-		: (displayedHidden && displayedHidden->name == name);
-	const auto external = data->displayAsExternal(item) && !fields.storyId;
-	const auto shown = external
-		|| (!same && !view->history()->peer->isUser());
-	_colorPeer = from;
-	_hiddenSenderColorIndexPlusOne = (from || name.isEmpty())
-		? 0
-		: hidden
-		? (hidden->colorIndex + 1)
-		: (Data::DecideColorIndex(Data::FakePeerIdForJustName(name)) + 1);
-	if (from) {
-		_nameVersion = from->nameVersion();
-	}
-	if (name.isEmpty() && external && fields.externalPeerId) {
-		const auto owner = &view->history()->owner();
-		name = owner->peer(fields.externalPeerId)->shortName();
-	}
-	if (shown && !name.isEmpty()) {
-		_name.setText(
-			st::plainLineNameStyle,
-			PlainName(name),
-			Ui::NameTextOptions());
-	} else {
-		_name.clear();
-	}
-}
-
 bool Reply::expand() {
 	if (!_expandable || _expanded) {
 		return false;
@@ -732,13 +679,13 @@ bool Reply::isNameUpdated(
 	} else if (hasBackgroundEmoji() != _hasBackgroundEmoji) {
 		return true;
 	}
-	if (const auto from = sender(view, data)) {
-		if (_nameVersion < from->nameVersion()) {
-			if (!plain) {
-				updateName(view, data, from);
-			}
-			return true;
+	const auto from = sender(view, data);
+	const auto watched = (plain && !from) ? _colorPeer : from;
+	if (watched && _nameVersion < watched->nameVersion()) {
+		if (!plain) {
+			updateName(view, data, from);
 		}
+		return true;
 	}
 	return false;
 }
@@ -1303,6 +1250,7 @@ const TextWithEntities &Reply::ComposePreviewQuote(
 }
 
 void Reply::unloadPersistentAnimation() {
+	_name.unloadPersistentAnimation();
 	_text.unloadPersistentAnimation();
 }
 

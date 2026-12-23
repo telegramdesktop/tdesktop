@@ -45,18 +45,21 @@ plainLineNameStyle: TextStyle(plainLineStyle) {
 	font: font(12px semibold);
 }
 plainLineSkip: 2px;
-plainLineNameSkip: 3px;
+plainLineNameSkip: 5px;
 plainLineSecondRight: 48px;
 plainLineReplyIcon: icon {{ "mini_forward-flip_horizontal", historyPeer4NameFg }};
 plainLineIconLeft: 2px;
 plainLineIconSkip: 14px;
 plainLineUserpicSize: 13px;
 plainLineUserpicPadding: margins(0px, 4px, 4px, 0px);
+plainReplySkip: 3px;
+plainReplyUserpicSize: 15px;
+plainReplyUserpicPadding: margins(0px, 3px, 4px, 0px);
 plainLinePressPadding: margins(6px, 3px, 6px, 3px);
 plainLinePressRadius: 10px;
 plainCurveRight: 3px;
 plainCurveTop: 2.4;
-plainCurveRadius: 5.6;
+plainCurveRadius: 9.9;
 plainCurveStroke: 1.6;
 
 tagInfoIcon: icon {{ "chat/large_user_tag-48x48", windowFgActive }};

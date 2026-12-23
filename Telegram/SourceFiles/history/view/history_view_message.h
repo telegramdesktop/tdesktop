@@ -274,6 +274,7 @@ public:
 	bool displayFromName() const override;
 	bool displayForwardedFrom() const override;
 	bool hasOutLayout() const override;
+	bool hasPlainReply() const override;
 	bool drawBubble() const override;
 	bool hasBubble() const override;
 	TopicButton *displayedTopicButton() const override;
