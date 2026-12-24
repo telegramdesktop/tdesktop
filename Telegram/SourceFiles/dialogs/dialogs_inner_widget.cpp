@@ -6028,6 +6028,7 @@ void InnerWidget::selectSkip(int32 direction) {
 		}
 		scrollToDefaultSelected();
 	} else if (_state == WidgetState::Filtered) {
+		clearSecondaryMouseState();
 		if (_hashtagResults.empty()
 			&& _filterResults.empty()
 			&& _peerSearchResults.empty()
@@ -6566,7 +6567,7 @@ bool InnerWidget::chooseRow(
 	auto chosen = modifyChosenRow(computeChosenRow(), modifiers);
 	if (chosen.key) {
 		if (IsServerMsgId(chosen.message.fullId.msg)) {
-			session().local().saveRecentSearchHashtags(_filter);
+			session().local().saveRecentSearchHashtags(_searchState.query);
 		}
 		if (!chosen.message.fullId) {
 			if (const auto history = chosen.key.history()) {
