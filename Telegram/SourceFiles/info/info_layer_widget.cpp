@@ -55,12 +55,7 @@ not_null<Ui::RpWidget*> LayerWidget::floatPlayerWidget() {
 }
 
 void LayerWidget::floatPlayerToggleGifsPaused(bool paused) {
-	constexpr auto kReason = Window::GifPauseReason::RoundPlaying;
-	if (paused) {
-		_controller->enableGifPauseReason(kReason);
-	} else {
-		_controller->disableGifPauseReason(kReason);
-	}
+	_controller->setRoundPlayingGifsPaused(paused);
 }
 
 auto LayerWidget::floatPlayerGetSection(Window::Column column)

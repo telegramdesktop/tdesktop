@@ -126,6 +126,7 @@ private:
 	QPixmap _cache;
 	Ui::Animations::Simple _a_opacity;
 	base::Timer _hideTimer;
+	rpl::lifetime _gifPauseLifetime;
 
 };
 

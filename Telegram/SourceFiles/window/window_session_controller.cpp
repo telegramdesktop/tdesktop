@@ -2912,6 +2912,36 @@ rpl::producer<Dialogs::Key> SessionController::activeChatValue() const {
 	}) | rpl::distinct_until_changed();
 }
 
+rpl::lifetime SessionController::pauseGifs(GifPauseReason reason) {
+	if (reason == GifPauseReason::Any) {
+		return rpl::lifetime();
+	}
+	if (++_gifPauseCounts[reason] == 1) {
+		enableGifPauseReason(reason);
+	}
+	auto result = rpl::lifetime();
+	result.add([weak = base::make_weak(this), reason] {
+		if (const auto strong = weak.get()) {
+			if (const auto i = strong->_gifPauseCounts.find(reason)
+				; i != end(strong->_gifPauseCounts) && --i->second == 0) {
+				strong->_gifPauseCounts.erase(i);
+				strong->disableGifPauseReason(reason);
+			}
+		}
+	});
+	return result;
+}
+
+void SessionController::setRoundPlayingGifsPaused(bool paused) {
+	if (paused) {
+		if (!_roundPlayingPause) {
+			_roundPlayingPause = pauseGifs(GifPauseReason::RoundPlaying);
+		}
+	} else {
+		_roundPlayingPause.destroy();
+	}
+}
+
 void SessionController::enableGifPauseReason(GifPauseReason reason) {
 	if (!(_gifPauseReasons & reason)) {
 		auto notify = (static_cast<int>(_gifPauseReasons) < static_cast<int>(reason));

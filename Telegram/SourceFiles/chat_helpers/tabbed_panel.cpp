@@ -78,18 +78,21 @@ TabbedPanel::TabbedPanel(
 	_selector->setParent(this);
 	_selector->setRoundRadius(st::emojiPanRadius);
 	_selector->setAfterShownCallback([=](SelectorTab tab) {
-		if (_regularWindow) {
-			_regularWindow->enableGifPauseReason(_selector->level());
+		if (_regularWindow && !_hiding && !isHidden() && !_gifPauseLifetime) {
+			_gifPauseLifetime = _regularWindow->pauseGifs(_selector->level());
 		}
 	});
 	_selector->setBeforeHidingCallback([=](SelectorTab tab) {
-		if (_regularWindow) {
-			_regularWindow->disableGifPauseReason(_selector->level());
-		}
+		_gifPauseLifetime.destroy();
 	});
 	_selector->showRequests(
 	) | rpl::on_next([=] {
 		showFromSelector();
+	}, lifetime());
+	shownValue() | rpl::on_next([=](bool shown) {
+		if (!shown) {
+			_gifPauseLifetime.destroy();
+		}
 	}, lifetime());
 
 	resize(
@@ -306,6 +309,7 @@ void TabbedPanel::otherLeave() {
 }
 
 void TabbedPanel::hideFast() {
+	_gifPauseLifetime.destroy();
 	if (isHidden()) return;
 
 	if (_selector && !_selector->isHidden()) {
@@ -452,6 +456,7 @@ void TabbedPanel::toggleAnimated() {
 }
 
 void TabbedPanel::hideFinished() {
+	_gifPauseLifetime.destroy();
 	hide();
 	_a_show.stop();
 	_showAnimation.reset();
@@ -523,6 +528,10 @@ bool TabbedPanel::overlaps(const QRect &globalRect) const {
 
 TabbedPanel::~TabbedPanel() {
 	hideFast();
+	if (_selector->parent() == this) {
+		_selector->setAfterShownCallback(nullptr);
+		_selector->setBeforeHidingCallback(nullptr);
+	}
 	if (!_ownedSelector && _regularWindow) {
 		_regularWindow->takeTabbedSelectorOwnershipFrom(this);
 	}

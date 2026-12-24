@@ -532,8 +532,8 @@ public:
 
 	void showEditPeerBox(PeerData *peer);
 
-	void enableGifPauseReason(GifPauseReason reason);
-	void disableGifPauseReason(GifPauseReason reason);
+	[[nodiscard]] rpl::lifetime pauseGifs(GifPauseReason reason);
+	void setRoundPlayingGifsPaused(bool paused);
 	rpl::producer<> gifPauseLevelChanged() const {
 		return _gifPauseLevelChanged.events();
 	}
@@ -813,6 +813,8 @@ private:
 	void setupShortcuts();
 	void setupScreenshotProtection();
 	void checkOpenedFilter();
+	void enableGifPauseReason(GifPauseReason reason);
+	void disableGifPauseReason(GifPauseReason reason);
 	void suggestArchiveAndMute();
 	void activateFirstChatsFilter();
 	void applyActiveChatsFilter(FilterId id);
@@ -894,8 +896,10 @@ private:
 	rpl::variable<bool> _mainWidgetShown = false;
 	std::unique_ptr<FiltersMenu> _filters;
 
+	base::flat_map<GifPauseReason, int> _gifPauseCounts;
 	GifPauseReasons _gifPauseReasons = 0;
 	rpl::event_stream<> _gifPauseLevelChanged;
+	rpl::lifetime _roundPlayingPause;
 
 	// Depends on _gifPause*.
 	const std::unique_ptr<ChatHelpers::TabbedSelector> _tabbedSelector;

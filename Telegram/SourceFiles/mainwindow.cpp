@@ -474,7 +474,8 @@ void MainWindow::ensureLayerCreated() {
 	}, _layer->lifetime());
 
 	if (const auto controller = sessionController()) {
-		controller->enableGifPauseReason(Window::GifPauseReason::Layer);
+		_layer->lifetime().add(
+			controller->pauseGifs(Window::GifPauseReason::Layer));
 	}
 	InvokeQueued(this, [=] {
 		checkActivation();
@@ -495,9 +496,6 @@ void MainWindow::destroyLayer() {
 	}
 	layer = nullptr;
 
-	if (const auto controller = sessionController()) {
-		controller->disableGifPauseReason(Window::GifPauseReason::Layer);
-	}
 	if (resetFocus) {
 		setInnerFocus();
 	}

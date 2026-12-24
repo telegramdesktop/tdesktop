@@ -104,6 +104,7 @@ private:
 	crl::time _customDuration = 0;
 	bool _hideEmoji = false;
 	int _contentShiftY = 0;
+	rpl::lifetime _gifPauseLifetime;
 
 };
 

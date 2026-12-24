@@ -544,12 +544,7 @@ not_null<Ui::RpWidget*> MainWidget::floatPlayerWidget() {
 }
 
 void MainWidget::floatPlayerToggleGifsPaused(bool paused) {
-	constexpr auto kReason = Window::GifPauseReason::RoundPlaying;
-	if (paused) {
-		_controller->enableGifPauseReason(kReason);
-	} else {
-		_controller->disableGifPauseReason(kReason);
-	}
+	_controller->setRoundPlayingGifsPaused(paused);
 }
 
 auto MainWidget::floatPlayerGetSection(Window::Column column)

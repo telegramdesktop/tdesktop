@@ -56,6 +56,17 @@ MediaPreviewWidget::MediaPreviewWidget(
 			_cache = QPixmap();
 		}
 	}, lifetime());
+
+	shownValue() | rpl::on_next([=](bool shown) {
+		if (shown) {
+			if (!_gifPauseLifetime) {
+				_gifPauseLifetime = _controller->pauseGifs(
+					Window::GifPauseReason::MediaPreview);
+			}
+		} else {
+			_gifPauseLifetime.destroy();
+		}
+	}, lifetime());
 }
 
 QRect MediaPreviewWidget::updateArea() const {
@@ -115,8 +126,6 @@ void MediaPreviewWidget::paintEvent(QPaintEvent *e) {
 	if (!_a_shown.animating()) {
 		if (_hiding) {
 			hide();
-			_controller->disableGifPauseReason(
-				Window::GifPauseReason::MediaPreview);
 			return;
 		}
 	} else {
@@ -240,8 +249,6 @@ void MediaPreviewWidget::startShow() {
 	if (isHidden() || _a_shown.animating()) {
 		if (isHidden()) {
 			show();
-			_controller->enableGifPauseReason(
-				Window::GifPauseReason::MediaPreview);
 		}
 		_hiding = false;
 		const auto duration = _customDuration
@@ -643,11 +650,6 @@ void MediaPreviewWidget::clipCallback(
 	}
 }
 
-MediaPreviewWidget::~MediaPreviewWidget() {
-	if (!isHidden()) {
-		_controller->disableGifPauseReason(
-			Window::GifPauseReason::MediaPreview);
-	}
-}
+MediaPreviewWidget::~MediaPreviewWidget() = default;
 
 } // namespace Window

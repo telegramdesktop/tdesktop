@@ -4658,13 +4658,13 @@ void HistoryWidget::updateControlsVisibility() {
 			_botMenu->hide();
 		}
 		if (_tabbedPanel) {
-			_tabbedPanel->hide();
+			_tabbedPanel->hideFast();
 		}
 		if (_voiceRecordBar) {
 			_voiceRecordBar->dismiss();
 		}
 		if (_inlineResults) {
-			_inlineResults->hide();
+			_inlineResults->hideFast();
 		}
 		if (_sendRestriction) {
 			_sendRestriction->hide();
@@ -4857,7 +4857,7 @@ void HistoryWidget::updateControlsVisibility() {
 		_botKeyboardHide->hide();
 		_botCommandStart->hide();
 		if (_tabbedPanel) {
-			_tabbedPanel->hide();
+			_tabbedPanel->hideFast();
 		}
 		if (_voiceRecordBar) {
 			_voiceRecordBar->dismiss();
@@ -4866,7 +4866,7 @@ void HistoryWidget::updateControlsVisibility() {
 			_composeSearch->hideAnimated();
 		}
 		if (_inlineResults) {
-			_inlineResults->hide();
+			_inlineResults->hideFast();
 		}
 		if (_sendRestriction) {
 			_sendRestriction->show();

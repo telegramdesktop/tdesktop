@@ -350,15 +350,6 @@ bool AttachReactionPreviewToMenu(
 	preview->setCustomDuration(menu->st().showDuration);
 	preview->showPreview(origin, document);
 
-	// Menu hides children, so widget's own pause release never runs.
-	const auto weak = base::make_weak(controller);
-	QObject::connect(menu.get(), &QObject::destroyed, [weak] {
-		if (const auto strong = weak.get()) {
-			strong->disableGifPauseReason(
-				Window::GifPauseReason::MediaPreview);
-		}
-	});
-
 	const auto background = menu->useTransparency()
 		? nullptr
 		: Ui::CreateChild<Ui::RpWidget>(menu.get());

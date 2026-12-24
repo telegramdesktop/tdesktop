@@ -155,6 +155,7 @@ private:
 	mtpRequestId _inlineRequestId = 0;
 
 	rpl::event_stream<bool> _requesting;
+	rpl::lifetime _gifPauseLifetime;
 
 };
 
