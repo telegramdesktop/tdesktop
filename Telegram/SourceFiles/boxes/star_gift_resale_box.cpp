@@ -1808,7 +1808,6 @@ rpl::producer<> AddGiftMarketList(
 	const auto self = session->user();
 	*collections = MarketCollections(session);
 	auto options = LookupResaleGiftsOptions(self, false);
-	options.filter.sort = ResaleGiftsSort::Date;
 	options.fragmentShown = false;
 	const auto market = container->lifetime().make_state<GiftMarketState>();
 	market->collections = collections;
