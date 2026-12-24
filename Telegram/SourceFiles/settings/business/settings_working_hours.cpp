@@ -48,8 +48,10 @@ public:
 
 private:
 	void setupContent(not_null<Window::SessionController*> controller);
+	[[nodiscard]] Data::WorkingHours collect() const;
 	void save();
 
+	Data::WorkingHours _initial;
 	rpl::variable<Data::WorkingHours> _hours;
 	rpl::variable<bool> _enabled;
 
@@ -706,13 +708,23 @@ void WorkingHours::setupContent(
 	wrap->toggleOn(enabled->toggledValue());
 	wrap->finishAnimating();
 
+	_initial = collect();
+
 	Ui::ResizeFitChild(this, content);
 }
 
+Data::WorkingHours WorkingHours::collect() const {
+	return _enabled.current() ? _hours.current() : Data::WorkingHours();
+}
+
 void WorkingHours::save() {
+	const auto value = collect();
+	if (value == _initial) {
+		return;
+	}
 	const auto show = controller()->uiShow();
 	controller()->session().data().businessInfo().saveWorkingHours(
-		_enabled.current() ? _hours.current() : Data::WorkingHours(),
+		value,
 		[=](QString error) { show->showToast(error); });
 }
 

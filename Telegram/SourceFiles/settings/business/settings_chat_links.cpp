@@ -27,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
+#include "mtproto/mtproto_response.h"
 #include "settings/business/settings_recipients_helper.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/controls/emoji_button.h"
@@ -504,15 +505,20 @@ void EditChatLink(
 		if (std::exchange(*submitting, true)) {
 			return;
 		}
-		const auto done = crl::guard(window, [=](const auto&) {
+		const auto done = crl::guard(window, [=] {
 			window->showToast(tr::lng_chat_link_saved(tr::now));
 			close();
 		});
-		session->api().chatLinks().edit(
-			data.link,
-			data.title,
-			data.message,
-			done);
+		const auto fail = crl::guard(window, [=](const MTP::Error &error) {
+			*submitting = false;
+			MTP::ShowErrorFallback(window->uiShow(), error);
+		});
+		auto &links = session->api().chatLinks();
+		if (data.link.isEmpty()) {
+			links.create(data.title, data.message, done, fail);
+		} else {
+			links.edit(data.link, data.title, data.message, done, fail);
+		}
 	};
 	window->show(Box(
 		EditChatLinkBox,
@@ -752,25 +758,7 @@ void ChatLinks::setupContent(
 				PremiumFeature::ChatLinks);
 			return;
 		}
-		const auto submitting = std::make_shared<bool>();
-		const auto submit = [=](ChatLinkData data, Fn<void()> close) {
-			if (std::exchange(*submitting, true)) {
-				return;
-			}
-			const auto done = [=](const auto&) {
-				controller->showToast(tr::lng_chat_link_saved(tr::now));
-				close();
-			};
-			controller->session().api().chatLinks().create(
-				data.title,
-				data.message,
-				done);
-		};
-		controller->show(Box(
-			EditChatLinkBox,
-			controller,
-			ChatLinkData(),
-			crl::guard(this, submit)));
+		EditChatLink(controller, &controller->session(), ChatLinkData());
 	});
 
 	Ui::AddSkip(content);

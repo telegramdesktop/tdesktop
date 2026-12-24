@@ -52,6 +52,7 @@ public:
 
 private:
 	void setupContent(not_null<Window::SessionController*> controller);
+	[[nodiscard]] Data::BusinessLocation collect() const;
 	void save();
 
 	void setupPicker(not_null<Ui::VerticalLayout*> content);
@@ -61,6 +62,7 @@ private:
 	void chooseOnMap();
 
 	const Ui::LocationPickerConfig _config;
+	Data::BusinessLocation _initial;
 	rpl::variable<Data::BusinessLocation> _data;
 	rpl::variable<Data::CloudImage*> _map = nullptr;
 	base::weak_ptr<Ui::LocationPicker> _picker;
@@ -111,6 +113,7 @@ void Location::setupContent(
 	} else {
 		setupUnsupported(content);
 	}
+	_initial = collect();
 
 	Ui::ResizeFitChild(this, content);
 }
@@ -277,11 +280,19 @@ void Location::setupUnsupported(not_null<Ui::VerticalLayout*> content) {
 	});
 }
 
+Data::BusinessLocation Location::collect() const {
+	auto result = _data.current();
+	result.address = result.address.trimmed();
+	return result;
+}
+
 void Location::save() {
+	const auto value = collect();
+	if (value == _initial) {
+		return;
+	}
 	const auto fail = [=](QString error) {
 	};
-	auto value = _data.current();
-	value.address = value.address.trimmed();
 	controller()->session().data().businessInfo().saveLocation(value, fail);
 }
 
