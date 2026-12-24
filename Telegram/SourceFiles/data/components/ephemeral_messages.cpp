@@ -1122,6 +1122,10 @@ void EphemeralMessages::noteCallbackTopic(
 		PeerId botId,
 		MsgId topicRootId) {
 	if (!topicRootId || topicRootId == Data::ForumTopic::kGeneralId) {
+		const auto i = _callbackTopicHints.find(history);
+		if (i != end(_callbackTopicHints)) {
+			i->second.remove(botId);
+		}
 		return;
 	}
 	_callbackTopicHints[history][botId] = topicRootId;
