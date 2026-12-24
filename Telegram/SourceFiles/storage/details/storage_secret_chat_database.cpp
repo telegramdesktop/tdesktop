@@ -612,7 +612,7 @@ auto SecretChatDatabase::Open(
 		|| !SyncDirectoryToDisk(QString::fromUtf8(resolved))) {
 		return nullptr;
 	}
-	return std::move(result);
+	return result;
 }
 
 bool SecretChatDatabase::retryableError() const {

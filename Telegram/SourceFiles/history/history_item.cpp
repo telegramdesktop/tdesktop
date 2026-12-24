@@ -4614,7 +4614,7 @@ void HistoryItem::setReplyFields(
 }
 
 void HistoryItem::applyReplyTo(MsgId replyTo) {
-	if (const auto reply = Get<HistoryMessageReply>()) {
+	if (Has<HistoryMessageReply>()) {
 		setReplyFields(replyTo, MsgId(), false);
 		return;
 	}

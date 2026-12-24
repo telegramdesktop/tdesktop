@@ -131,6 +131,7 @@ if (APPLE)
         ${CMAKE_CURRENT_SOURCE_DIR}/SourceFiles/platform/mac/file_utilities_mac.mm
         ${CMAKE_CURRENT_SOURCE_DIR}/SourceFiles/platform/mac/notifications_manager_mac.mm
         ${CMAKE_CURRENT_SOURCE_DIR}/SourceFiles/platform/mac/notifications_manager_mac_un.mm
+        ${CMAKE_CURRENT_SOURCE_DIR}/SourceFiles/platform/mac/secret_chat_keystore_mac.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/SourceFiles/platform/mac/specific_mac.mm
         PROPERTIES COMPILE_OPTIONS -Wno-error=deprecated-declarations)
 endif()

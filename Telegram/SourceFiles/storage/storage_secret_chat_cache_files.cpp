@@ -67,7 +67,10 @@ bool SecretChatCacheFiles::remove(const QString &path) {
 	}
 	if (!Linked(path)) {
 		auto marker = QFile(Marker(path));
-		marker.open(QIODevice::WriteOnly | QIODevice::NewOnly);
+		if (!marker.open(QIODevice::WriteOnly | QIODevice::NewOnly)
+			&& !marker.exists()) {
+			LOG(("SecretChats Error: could not mark a cache for removal."));
+		}
 	}
 	return false;
 }

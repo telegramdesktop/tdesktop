@@ -557,6 +557,7 @@ void SecretWidget::sendVoice(const Controls::VoiceToSend &data) {
 		data.duration,
 		data.video,
 		data.videoSource,
+		rpl::producer<HistoryTranscription>(),
 		std::move(action));
 
 	_composeControls->cancelReplyMessage();

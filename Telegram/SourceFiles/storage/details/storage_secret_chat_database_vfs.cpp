@@ -26,7 +26,7 @@ int DeleteZeroingJournal(
 		tdesktop_sqlite3_vfs*,
 		const char *path,
 		int syncDirectory) {
-	if (const auto openFlag = JournalOpenFlag(path)) {
+	if (JournalOpenFlag(path)) {
 		auto exists = 0;
 		if (PlatformVfs->xAccess(
 			PlatformVfs,
