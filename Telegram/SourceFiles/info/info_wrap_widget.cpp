@@ -259,6 +259,8 @@ void WrapWidget::setupShortcuts() {
 		return;
 	}
 	_shortcutsSetup = true;
+	const auto boxShown = lifetime().make_state<rpl::variable<bool>>(
+		_controller->parentController()->boxShownValue());
 	const auto isSettings = [=] {
 		return _controller->section().type() == Section::Type::Settings;
 	};
@@ -275,7 +277,9 @@ void WrapWidget::setupShortcuts() {
 	) | rpl::filter([=] {
 		return (Core::App().activeWindow()
 				== &_controller->parentController()->window())
-			&& (requireTopBarSearch() || isSettings() || isContentSearch());
+			&& (requireTopBarSearch()
+				|| (isSettings() && !boxShown->current())
+				|| isContentSearch());
 	}) | rpl::on_next([=](not_null<Shortcuts::Request*> request) {
 		using Command = Shortcuts::Command;
 		request->check(Command::Search) && request->handle([=] {
