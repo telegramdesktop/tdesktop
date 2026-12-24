@@ -2360,6 +2360,10 @@ bool MainWidget::isMainSectionShown() const {
 	return _mainSection || _history->peer();
 }
 
+bool MainWidget::chatsSearchOpened() const {
+	return _dialogs && _dialogs->searchOpened();
+}
+
 Dialogs::RowDescriptor MainWidget::resolveChatNext(
 		Dialogs::RowDescriptor from) const {
 	return _dialogs ? _dialogs->resolveChatNext(from) : Dialogs::RowDescriptor();

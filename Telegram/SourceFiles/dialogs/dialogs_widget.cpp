@@ -2891,7 +2891,7 @@ void Widget::updateStoriesVisibility(anim::type animated) {
 		return;
 	}
 	const auto widthAnimation = !_widthAnimationCache.isNull();
-	const auto hiddenAnimated = searchHidesTopBarContent()
+	const auto hiddenAnimated = searchOpened()
 		|| (_openedFolder
 			&& _subsectionTopBar
 			&& _subsectionTopBar->searchMode());
@@ -4635,7 +4635,7 @@ bool Widget::showingSuggestionsDuringWidthAnimation() const {
 		&& _hidingSuggestions.empty();
 }
 
-bool Widget::searchHidesTopBarContent() const {
+bool Widget::searchOpened() const {
 	return _searchHasFocus
 		|| _searchSuggestionsLocked
 		|| !_searchState.query.isEmpty()
@@ -4649,7 +4649,7 @@ void Widget::updateTopBarActionsVisibility(anim::type animated) {
 	const auto hiddenInstant = _openedForum
 		|| showingSuggestionsDuringWidthAnimation()
 		|| _childList;
-	const auto hiddenAnimated = searchHidesTopBarContent();
+	const auto hiddenAnimated = searchOpened();
 	const auto hasStories = _stories && !_stories->empty();
 	const auto lockHiddenInstant = hiddenInstant
 		|| !session().domain().local().hasLocalPasscode()

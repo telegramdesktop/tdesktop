@@ -1917,7 +1917,18 @@ SessionController::SessionController(
 		session->data().chatsFilters().changed()
 	) | rpl::on_next([=] {
 		if (!_filtersActivated) {
+			const auto searching = !adaptive().isOneColumn()
+				&& content()->chatsSearchOpened();
 			processFiltersMenu();
+			if (searching
+				&& adaptive().isOneColumn()
+				&& content()->isMainSectionShown()) {
+				// Only one column fits now: the search stays, the chat closes.
+				clearSectionStack(SectionShow(
+					SectionShow::Way::ClearStack,
+					anim::type::instant));
+				widget()->setInnerFocus(); // checkOpenedFilter() needs it.
+			}
 		}
 		checkOpenedFilter();
 		crl::on_main(this, processFiltersMenu);
@@ -2304,12 +2315,14 @@ void SessionController::activateFirstChatsFilter() {
 		return;
 	}
 	_filtersActivated = true;
-	if (_openedFolder.current() || _openedCommunity.current()) {
-		// Not the user's choice, so an open Archive or community stays.
+	const auto main = widget()->sessionContent();
+	if (_openedFolder.current()
+		|| _openedCommunity.current()
+		|| (main && main->chatsSearchOpened())) {
+		// Not the user's choice: an open Archive, community or search stays.
 		return;
 	}
 	const auto id = session().data().chatsFilters().defaultId();
-	const auto main = widget()->sessionContent();
 	if (main && main->firstSection()) {
 		// Not the user's choice, so an open News stays over the chats list.
 		applyActiveChatsFilter(id);

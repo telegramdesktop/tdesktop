@@ -114,6 +114,7 @@ public:
 		const Window::SectionShow &params);
 	void setInnerFocus(bool unfocusSearch = false);
 	[[nodiscard]] bool searchHasFocus() const;
+	[[nodiscard]] bool searchOpened() const;
 
 	[[nodiscard]] Data::Forum *openedForum() const;
 
@@ -259,7 +260,6 @@ private:
 	void updateFrozenAccountBar();
 	void updateControlsVisibility(bool fast = false);
 	[[nodiscard]] bool showingSuggestionsDuringWidthAnimation() const;
-	[[nodiscard]] bool searchHidesTopBarContent() const;
 	void updateTopBarActionsVisibility(anim::type animated);
 	void updateLoadMoreChatsVisibility();
 	void updateStoriesVisibility(anim::type animated
