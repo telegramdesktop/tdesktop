@@ -38,7 +38,8 @@ namespace {
 
 constexpr auto kInNonChosenOpacity = 0.12;
 constexpr auto kOutNonChosenOpacity = 0.18;
-constexpr auto kMaxRecentUserpics = 3;
+constexpr auto kMaxRecentUserpics
+	= Data::MessageReactions::kMaxRecentUserpics;
 constexpr auto kMaxNicePerRow = 5;
 
 [[nodiscard]] QColor AdaptChosenServiceFg(QColor serviceBg) {
@@ -956,27 +957,37 @@ InlineListData InlineListDataFromMessage(not_null<Element*> view) {
 	} else {
 		const auto &recent = item->recentReactions();
 		const auto showUserpics = [&] {
-			if (recent.size() != result.reactions.size()) {
-				return false;
-			}
 			auto sum = 0;
 			for (const auto &reaction : result.reactions) {
-				if ((sum += reaction.count) > kMaxRecentUserpics) {
+				if (!reaction.count
+					|| (sum += reaction.count) > kMaxRecentUserpics) {
 					return false;
 				}
-				const auto i = recent.find(reaction.id);
-				if (i == end(recent) || reaction.count != i->second.size()) {
+				const auto &id = reaction.id;
+				const auto i = recent.find(id);
+				if (i != end(recent) && i->second.size() == reaction.count) {
+					continue;
+				}
+				const auto &peers = item->reactionParticipants(id);
+				if (peers.size() != reaction.count) {
 					return false;
 				}
 			}
 			return true;
 		}();
 		if (showUserpics) {
-			result.recent.reserve(recent.size());
-			for (const auto &[id, list] : recent) {
-				result.recent.emplace(id).first->second = list
-					| ranges::views::transform(&Data::RecentReaction::peer)
-					| ranges::to_vector;
+			using Data::RecentReaction;
+			result.recent.reserve(result.reactions.size());
+			for (const auto &reaction : result.reactions) {
+				const auto &id = reaction.id;
+				const auto i = recent.find(id);
+				if (i != end(recent) && i->second.size() == reaction.count) {
+					result.recent[id] = i->second
+						| ranges::views::transform(&RecentReaction::peer)
+						| ranges::to_vector;
+				} else {
+					result.recent[id] = item->reactionParticipants(id);
+				}
 			}
 		}
 	}

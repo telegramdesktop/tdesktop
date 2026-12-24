@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_histories.h"
+#include "data/data_message_reaction_participants.h"
 #include "data/data_peer_values.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
@@ -380,6 +381,7 @@ Reactions::Reactions(not_null<Session*> owner)
 		MessageUpdate::Flag::Destroyed
 	) | rpl::on_next([=](const MessageUpdate &update) {
 		const auto item = update.item;
+		_participants.remove(item);
 		_pollingItems.remove(item);
 		_pollItems.remove(item);
 		_repaintItems.remove(item);
@@ -1907,6 +1909,7 @@ MessageReactions::MessageReactions(not_null<HistoryItem*> item)
 }
 
 MessageReactions::~MessageReactions() {
+	clearParticipants();
 	cancelScheduledPaid();
 	if (const auto paid = _paid.get()) {
 		if (paid->sending > 0) {
@@ -1930,6 +1933,7 @@ void MessageReactions::add(const ReactionId &id, bool addToRecent) {
 	if (ranges::contains(chosen(), id)) {
 		return;
 	}
+	clearParticipants();
 	auto my = 0;
 	const auto tags = _item->reactionsAreTags();
 	if (tags) {
@@ -2003,6 +2007,7 @@ void MessageReactions::remove(const ReactionId &id) {
 			|| !ranges::contains(j->second, self, &RecentReaction::peer));
 		return;
 	}
+	clearParticipants();
 	i->my = false;
 	const auto tags = _item->reactionsAreTags();
 	const auto removed = !--i->count;
@@ -2048,6 +2053,24 @@ bool MessageReactions::removeFromParticipant(
 		}
 		return true;
 	};
+	if (const auto state = participants()) {
+		invalidate_weak_ptrs(state);
+		for (const auto &[id, entry] : state->entries) {
+			if (!ranges::contains(entry.peers, participant)) {
+				continue;
+			}
+			const auto i = _recent.find(id);
+			if (i == end(_recent)
+				|| !ranges::contains(
+					i->second,
+					participant,
+					&RecentReaction::peer)) {
+				decrementReactionCount(id, 1);
+				participantFound = true;
+				changed = true;
+			}
+		}
+	}
 	for (auto i = begin(_recent); i != end(_recent);) {
 		auto &list = i->second;
 		const auto was = int(list.size());
@@ -2092,6 +2115,9 @@ bool MessageReactions::removeFromParticipant(
 		&& !participantFound
 		&& decrementReactionCount(knownReaction, 1)) {
 		changed = true;
+	}
+	if (changed) {
+		clearParticipants();
 	}
 	return changed;
 }
@@ -2165,6 +2191,40 @@ bool MessageReactions::change(
 	if (owner.reactions().sending(_item)) {
 		// We'll apply non-stale data from the request response.
 		return false;
+	}
+	const auto skip = min && _item->hasUnreadReaction();
+	auto invalidated = false;
+	auto state = participants();
+	if (state
+		&& (!_item->canViewReactions() || _item->reactionsAreTags())) {
+		invalidated = !state->entries.empty();
+		clearParticipants();
+		state = nullptr;
+	} else if (state && !skip) {
+		const auto cutoff = crl::now() - kPollEach;
+		auto keep = (state->requested > cutoff);
+		for (auto &[id, entry] : state->entries) {
+			if (entry.updated > cutoff) {
+				keep = true;
+			} else if (!entry.peers.empty()) {
+				entry.peers.clear();
+				invalidated = true;
+			}
+		}
+		if (!keep) {
+			clearParticipants();
+			state = nullptr;
+		}
+	}
+	if (skip) {
+		// We can't update reactions from min if we have unread.
+		if (checkIfChanged(list, recent, min)) {
+			if (state) {
+				invalidate_weak_ptrs(state);
+			}
+			_item->updateReactionsUnknown();
+		}
+		return invalidated;
 	}
 	auto changed = false;
 	auto existing = base::flat_set<ReactionId>();
@@ -2304,7 +2364,10 @@ bool MessageReactions::change(
 			changed = true;
 		}
 	}
-	return changed;
+	if (changed && state) {
+		clearParticipants();
+	}
+	return changed || invalidated;
 }
 
 const std::vector<MessageReaction> &MessageReactions::list() const {
@@ -2469,6 +2532,7 @@ PeerId MessageReactions::localPaidShownPeer() const {
 }
 
 bool MessageReactions::clearCloudData() {
+	clearParticipants();
 	const auto result = !_list.empty();
 	_recent.clear();
 	_list.clear();

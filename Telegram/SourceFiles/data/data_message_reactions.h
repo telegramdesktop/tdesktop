@@ -28,6 +28,7 @@ namespace Data {
 class SavedSublist;
 class DocumentMedia;
 class Session;
+struct ReactionParticipants;
 
 struct Reaction {
 	ReactionId id;
@@ -176,6 +177,8 @@ public:
 		const MTPMessage &message);
 
 private:
+	friend class MessageReactions;
+
 	struct ImageSet {
 		QImage image;
 		std::shared_ptr<DocumentMedia> media;
@@ -352,6 +355,9 @@ private:
 	bool _waitingForEffects = false;
 
 	base::flat_map<FullMsgId, mtpRequestId> _sentRequests;
+	base::flat_map<
+		not_null<HistoryItem*>,
+		std::unique_ptr<ReactionParticipants>> _participants;
 
 	base::flat_map<not_null<HistoryItem*>, crl::time> _repaintItems;
 	base::Timer _repaintTimer;
@@ -399,6 +405,13 @@ public:
 	~MessageReactions();
 
 	using TopPaid = MessageReactionsTopPaid;
+	static constexpr auto kMaxRecentUserpics = 3;
+
+	[[nodiscard]] auto reactionParticipantsHandler(
+		const ReactionId &filter)
+		-> Fn<void(const MTPDmessages_messageReactionsList&)>;
+	[[nodiscard]] auto reactionParticipants(const ReactionId &id) const
+		-> const std::vector<not_null<PeerData*>> &;
 
 	void add(const ReactionId &id, bool addToRecent);
 	void remove(const ReactionId &id);
@@ -410,10 +423,6 @@ public:
 		const QVector<MTPMessagePeerReaction> &recent,
 		const QVector<MTPMessageReactor> &top,
 		bool min);
-	[[nodiscard]] bool checkIfChanged(
-		const QVector<MTPReactionCount> &list,
-		const QVector<MTPMessagePeerReaction> &recent,
-		bool min) const;
 	[[nodiscard]] const std::vector<MessageReaction> &list() const;
 	[[nodiscard]] auto recent() const
 		-> const base::flat_map<ReactionId, std::vector<RecentReaction>> &;
@@ -437,6 +446,19 @@ public:
 	bool clearCloudData();
 
 private:
+	[[nodiscard]] bool checkIfChanged(
+		const QVector<MTPReactionCount> &list,
+		const QVector<MTPMessagePeerReaction> &recent,
+		bool min) const;
+	[[nodiscard]] ReactionParticipants *participants() const;
+	void clearParticipants();
+	void applyParticipants(
+		ReactionParticipants &participants,
+		const MTPDmessages_messageReactionsList &data,
+		const ReactionId &filter,
+		int expected,
+		int request);
+
 	struct Paid {
 		std::vector<TopPaid> top;
 		PeerId scheduledShownPeer = 0;

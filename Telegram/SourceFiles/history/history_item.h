@@ -531,6 +531,11 @@ public:
 		Data::PaidReactionSend send,
 		bool success);
 	void updateReactionsUnknown();
+	[[nodiscard]] auto reactionParticipantsHandler(
+		const Data::ReactionId &filter)
+		-> Fn<void(const MTPDmessages_messageReactionsList&)>;
+	[[nodiscard]] auto reactionParticipants(const Data::ReactionId &id) const
+		-> const std::vector<not_null<PeerData*>> &;
 	[[nodiscard]] auto reactions() const
 		-> const std::vector<Data::MessageReaction> &;
 	[[nodiscard]] auto reactionsWithLocal() const

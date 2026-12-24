@@ -439,6 +439,12 @@ void Controller::loadMore(const ReactionId &reaction) {
 		? _allOffset
 		: _filteredOffset;
 
+	const auto item = offset.isEmpty()
+		? session().data().message(_itemId)
+		: nullptr;
+	const auto apply = item
+		? item->reactionParticipantsHandler(reaction)
+		: nullptr;
 	using Flag = MTPmessages_GetMessageReactionsList::Flag;
 	const auto flags = Flag(0)
 		| (offset.isEmpty() ? Flag(0) : Flag::f_offset)
@@ -482,6 +488,9 @@ void Controller::loadMore(const ReactionId &reaction) {
 		if (shown) {
 			setDescriptionText(QString());
 			delegate()->peerListRefreshRows();
+		}
+		if (apply) {
+			apply(result.data());
 		}
 	}).send();
 }

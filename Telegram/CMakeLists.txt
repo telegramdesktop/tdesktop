@@ -909,6 +909,8 @@ PRIVATE
     # data/data_messages.h
     data/data_message_reaction_id.cpp
     data/data_message_reaction_id.h
+    data/data_message_reaction_participants.cpp
+    data/data_message_reaction_participants.h
     data/data_message_reactions.cpp
     data/data_message_reactions.h
     data/data_msg_id.h

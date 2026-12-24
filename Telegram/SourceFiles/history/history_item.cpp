@@ -3975,6 +3975,22 @@ bool HistoryItem::removeReactionsFromParticipant(
 	return true;
 }
 
+auto HistoryItem::reactionParticipantsHandler(const Data::ReactionId &filter)
+-> Fn<void(const MTPDmessages_messageReactionsList&)> {
+	if (!canViewReactions()
+		|| reactionsAreTags()
+		|| _history->peer->isUser()) {
+		return {};
+	}
+	return _reactions->reactionParticipantsHandler(filter);
+}
+
+auto HistoryItem::reactionParticipants(const Data::ReactionId &id) const
+-> const std::vector<not_null<PeerData*>> & {
+	static const auto kEmpty = std::vector<not_null<PeerData*>>();
+	return _reactions ? _reactions->reactionParticipants(id) : kEmpty;
+}
+
 void HistoryItem::updateReactionsUnknown() {
 	_reactionsLastRefreshed = 1;
 }
@@ -5712,13 +5728,6 @@ bool HistoryItem::changeReactions(const MTPMessageReactions *reactions) {
 	const auto &list = data.vresults().v;
 	const auto &recent = data.vrecent_reactions().value_or_empty();
 	const auto &top = data.vtop_reactors().value_or_empty();
-	if (min && hasUnreadReaction()) {
-		// We can't update reactions from min if we have unread.
-		if (_reactions->checkIfChanged(list, recent, min)) {
-			updateReactionsUnknown();
-		}
-		return false;
-	}
 	return _reactions->change(list, recent, top, min);
 }
 
