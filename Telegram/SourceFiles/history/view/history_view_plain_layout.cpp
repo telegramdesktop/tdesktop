@@ -326,7 +326,7 @@ QRect Message::plainCommentsGeometry() const {
 
 Ui::BubbleRounding Message::bubblelessRounding() const {
 	using Corner = Ui::BubbleCornerRounding;
-	return {
+	return Ui::BubbleRounding{
 		.topLeft = Corner::Large,
 		.topRight = Corner::Large,
 		.bottomLeft = Corner::Large,
