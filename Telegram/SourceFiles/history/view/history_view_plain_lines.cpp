@@ -397,7 +397,7 @@ void Message::layoutPlainLines(int newWidth, int contentWidth) {
 		? reply->layoutPlain(
 			forward ? (height + st::plainLineSkip) : 0,
 			contentWidth,
-			hasFromPhoto() ? 0 : st::plainLineIconSkip,
+			displayFromPhoto() ? 0 : st::plainLineIconSkip,
 			std::min(contentWidth, secondLimit))
 		: Reply::PlainLayout();
 }
