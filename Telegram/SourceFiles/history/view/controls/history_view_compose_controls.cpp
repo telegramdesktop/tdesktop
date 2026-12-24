@@ -6657,6 +6657,10 @@ void ComposeControls::tryProcessKeyInput(not_null<QKeyEvent*> e) {
 	}
 }
 
+Ui::InputField *ComposeControls::imeRedirectField() const {
+	return _field->isVisible() ? _field.get() : nullptr;
+}
+
 void ComposeControls::initWebpageProcess() {
 	if (!_history) {
 		_preview = nullptr;
