@@ -86,6 +86,14 @@ struct LinkTerms {
 	ServedOperation operation;
 };
 
+class ProfileRow final : public PeerListRow {
+public:
+	explicit ProfileRow(not_null<PeerData*> peer);
+
+	QString generateName() override;
+
+};
+
 class WalletRow final : public PeerListRow {
 public:
 	explicit WalletRow(const QString &address);
@@ -167,10 +175,18 @@ private:
 
 };
 
+ProfileRow::ProfileRow(not_null<PeerData*> peer) : PeerListRow(peer) {
+	setSkipPeerBadge(true);
+}
+
+QString ProfileRow::generateName() {
+	return tr::lng_wallet_collectible_your_profile(tr::now);
+}
+
 WalletRow::WalletRow(const QString &address)
 : PeerListRow(Data::FakePeerIdForJustName(u"my-wallet"_q).value)
 , _chips(AddressChips::FromAddress(address)) {
-	setCustomStatus(tr::lng_wallet_collectible_assign_current(tr::now), true);
+	setCustomStatus(tr::lng_wallet_collectible_linked(tr::now), true);
 }
 
 void WalletRow::setCurrent(bool current) {
@@ -178,7 +194,7 @@ void WalletRow::setCurrent(bool current) {
 }
 
 QString WalletRow::generateName() {
-	return tr::lng_wallet_collectible_assign_wallet(tr::now);
+	return tr::lng_wallet_collectible_your_wallet(tr::now);
 }
 
 QString WalletRow::generateShortName() {
@@ -238,7 +254,7 @@ Main::Session &TargetsController::session() const {
 
 void TargetsController::prepare() {
 	delegate()->peerListAppendRow(
-		std::make_unique<PeerListRow>(_session->user()));
+		std::make_unique<ProfileRow>(_session->user()));
 	delegate()->peerListAppendRow(
 		std::make_unique<WalletRow>(_session->wallet().addressFriendly()));
 	const auto append = [&](const auto &list, const QString &section) {
@@ -293,9 +309,9 @@ void TargetsController::refreshStatus(
 	const auto user = peer->asUser();
 	const auto current = (peer.get() == holder);
 	const auto status = current
-		? tr::lng_wallet_collectible_assign_current(tr::now)
+		? tr::lng_wallet_collectible_linked(tr::now)
 		: peer->isSelf()
-		? tr::lng_group_call_join_as_personal(tr::now)
+		? peer->name()
 		: user
 		? Data::BotStatusText(user)
 		: FilterChatStatusText(peer);
@@ -369,39 +385,38 @@ void ShowAssignError(
 	}
 }
 
+[[nodiscard]] rpl::producer<TextWithEntities> TargetName(
+		not_null<PeerData*> peer) {
+	return (peer->isSelf()
+		? tr::lng_wallet_collectible_your_profile()
+		: Info::Profile::NameValue(peer)) | rpl::map(tr::bold);
+}
+
 [[nodiscard]] rpl::producer<TextWithEntities> ReassignText(
 		const QString &username,
 		PeerData *from,
 		bool wallet,
 		not_null<PeerData*> to) {
-	const auto name = tr::bold('@' + username);
-	auto used = from
+	auto name = rpl::single(tr::bold('@' + username));
+	return from
 		? (wallet
-			? tr::lng_wallet_collectible_reassign_both
-			: tr::lng_wallet_collectible_reassign_peer)(
+			? tr::lng_wallet_collectible_relink_both
+			: tr::lng_wallet_collectible_relink_peer)(
 				lt_username,
-				rpl::single(name),
+				std::move(name),
+				lt_from,
+				TargetName(from),
 				lt_name,
-				rpl::single(tr::bold(from->name())),
+				TargetName(to),
 				tr::marked)
 		: (wallet
-			? tr::lng_wallet_collectible_reassign_wallet
-			: tr::lng_wallet_collectible_reassign_none)(
+			? tr::lng_wallet_collectible_relink_wallet
+			: tr::lng_wallet_collectible_relink_none)(
 				lt_username,
-				rpl::single(name),
+				std::move(name),
+				lt_name,
+				TargetName(to),
 				tr::marked);
-	auto question = (wallet
-		? tr::lng_wallet_collectible_reassign_keep_wallet
-		: tr::lng_wallet_collectible_reassign_move)(
-			lt_name,
-			Info::Profile::NameValue(to) | rpl::map(tr::bold),
-			tr::marked);
-	return rpl::combine(
-		std::move(used),
-		std::move(question)
-	) | rpl::map([](TextWithEntities first, const TextWithEntities &second) {
-		return first.append(u"\n\n"_q).append(second);
-	});
 }
 
 [[nodiscard]] object_ptr<Ui::RpWidget> CreateReassignPictures(
@@ -671,7 +686,7 @@ void LinkBox(
 		bot,
 		(bot
 			? tr::lng_payment_confirm_title
-			: tr::lng_wallet_collectible_link_title)());
+			: tr::lng_wallet_collectible_link_wallet_title)());
 	const auto name = tr::bold('@' + terms.username);
 	const auto amount = PrepareGramAmountText(
 		terms.operation.messages.front().value);
@@ -679,7 +694,7 @@ void LinkBox(
 		object_ptr<Ui::FlatLabel>(
 			box,
 			(bot
-				? tr::lng_wallet_collectible_bot_text(
+				? tr::lng_wallet_collectible_link_bot_text(
 					lt_amount,
 					rpl::single(tr::bold(amount)),
 					lt_username,
@@ -687,7 +702,7 @@ void LinkBox(
 					lt_name,
 					Info::Profile::NameValue(bot) | rpl::map(tr::bold),
 					tr::marked)
-				: tr::lng_wallet_collectible_link_text(
+				: tr::lng_wallet_collectible_link_wallet_text(
 					lt_username,
 					rpl::single(name),
 					lt_amount,
@@ -821,7 +836,7 @@ void ReviewPayment(
 	};
 	if (payments.unclear(username)) {
 		state->show->showBox(Ui::MakeConfirmBox({
-			.text = tr::lng_wallet_collectible_bot_retry(
+			.text = tr::lng_wallet_collectible_link_bot_retry(
 				lt_username,
 				rpl::single(tr::bold('@' + username)),
 				tr::marked),
@@ -922,7 +937,7 @@ void ReassignBox(
 		box,
 		state->backdrop,
 		to,
-		tr::lng_wallet_collectible_reassign_title());
+		tr::lng_wallet_collectible_relink_title());
 	Ui::ConfirmBox(box, {
 		.text = ReassignText(state->username, from, state->wallet, to),
 		.confirmed = [=](Fn<void()> close) {
@@ -964,7 +979,7 @@ void TargetsBox(
 	box->setStyle(st::giveawayGiftCodeBox);
 	box->setWidth(st::boxWideWidth);
 	box->setMaxHeight(st::boxMaxListHeight);
-	box->setTitle(tr::lng_wallet_collectible_assign_title());
+	box->setTitle(tr::lng_wallet_collectible_link_username_to());
 
 	auto &lifetime = box->lifetime();
 	const auto delegate = lifetime.make_state<
@@ -1142,16 +1157,16 @@ UsernameAssignment AddUsernameAssignedLine(
 	if (state->wallet) {
 		auto text = state->holder.value(
 		) | rpl::map([](PeerData *peer) {
-			auto holder = tr::lng_wallet_collectible_assign_wallet(
-			) | rpl::map([](const QString &name) {
-				return tr::link(tr::marked(name).append(' ').append(
+			auto name = tr::lng_wallet_collectible_your_wallet(
+			) | rpl::map([](const QString &text) {
+				return tr::link(tr::marked(text).append(' ').append(
 					Ui::Text::IconEmoji(&st::textMoreIconEmoji)));
 			});
 			return (peer
-				? tr::lng_wallet_collectible_also_assigned_to
-				: tr::lng_wallet_collectible_assigned_to)(
-					lt_holder,
-					std::move(holder),
+				? tr::lng_wallet_collectible_also_linked_to
+				: tr::lng_wallet_collectible_linked_to)(
+					lt_name,
+					std::move(name),
 					tr::marked);
 		}) | rpl::flatten_latest();
 		const auto line = box->addRow(

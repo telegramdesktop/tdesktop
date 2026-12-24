@@ -232,7 +232,7 @@ void PaintSparkles(
 	userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
 	const auto label = Ui::CreateChild<Ui::FlatLabel>(
 		raw,
-		tr::lng_wallet_collectible_assigned_pill(
+		tr::lng_wallet_collectible_linked_to(
 			lt_name,
 			Info::Profile::NameValue(peer) | rpl::map(tr::bold),
 			tr::marked),
@@ -362,7 +362,7 @@ void CollectibleUsernameBox(
 	title->setAttribute(Qt::WA_TransparentForMouseEvents);
 	const auto subtitle = Ui::CreateChild<Ui::FlatLabel>(
 		cover,
-		tr::lng_wallet_chip_username(),
+		tr::lng_wallet_collectible_username(),
 		st::uniqueGiftSubtitle);
 	subtitle->setTextColorOverride(backdrop.textColor);
 	subtitle->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -451,7 +451,7 @@ void CollectibleUsernameBox(
 			.callback = transfer,
 		});
 		actions.push_back({
-			.text = tr::lng_wallet_collectible_assign(),
+			.text = tr::lng_wallet_collectible_link_to(),
 			.icon = rpl::single(&st::walletUsernameAssignIcon),
 			.callback = std::move(assignment.open),
 		});
