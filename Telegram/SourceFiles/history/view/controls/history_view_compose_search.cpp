@@ -608,12 +608,9 @@ void TopBar::requestSearchDelayed() {
 		_from.current(),
 		_searchTagsSelected
 	};
-	if (_typedRequests.contains(search)) {
-		requestSearch(false);
-		return;
-	}
-
-	_searchTimer.callOnce(AutoSearchTimeout);
+	// Opening a cached result can destroy the field during an edit.
+	const auto known = _typedRequests.contains(search);
+	_searchTimer.callOnce(known ? 0 : AutoSearchTimeout);
 }
 
 rpl::producer<SearchRequest> TopBar::searchRequests() const {

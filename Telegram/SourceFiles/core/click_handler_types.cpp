@@ -308,7 +308,7 @@ void SearchByHashtag(ClickContext context, const QString &tag) {
 	const auto inPeer = my.peer
 		? my.peer
 		: my.itemId
-		? data.message(my.itemId)->history()->peer.get()
+		? data.peer(my.itemId.peer).get()
 		: nullptr;
 	controller->content()->searchMessages(
 		tag + ' ',
