@@ -8,11 +8,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/external_control.h"
 
 #include "base/random.h"
+#include "base/timer.h"
 #include "boxes/connection_box.h"
 #include "boxes/stacked_box_actions.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "main/main_account.h"
 #include "main/main_domain.h"
+#include "mtproto/facade.h"
+#include "mtproto/proxy_check.h"
 #include "storage/localstorage.h"
 #include "storage/storage_domain.h"
 #include "ui/layers/generic_box.h"
@@ -20,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/toast/toast.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
+#include "ui/qt_object_factory.h"
 #include "ui/vertical_list.h"
 #include "window/themes/window_theme.h"
 #include "window/window_controller.h"
@@ -28,16 +33,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 #include "styles/style_widgets.h"
 
-#include <QtWidgets/QApplication>
-#include <QtWidgets/QWidget>
 #include <QtCore/QFileInfo>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtWidgets/QApplication>
+#include <QtWidgets/QWidget>
 
 namespace Core {
 namespace {
 
+constexpr auto kParallelChecks = 4;
+constexpr auto kProbeTimeout = crl::time(5000);
 constexpr auto kAutomationKey = std::string_view("automation.enabled");
 constexpr auto kUndoDuration = crl::time(8000);
 constexpr auto kThemeFileSizeLimit = 5 * 1024 * 1024;
@@ -306,19 +313,185 @@ void ShowUndoToast(const QString &text, Fn<void()> undo) {
 	return proxy ? proxies.indexInList(proxy) : -1;
 }
 
+using CheckState = MTP::ProxyCheckResult::State;
+
+[[nodiscard]] QJsonValue Availability(CheckState state) {
+	return (state == CheckState::NotTested)
+		? QJsonValue(QJsonValue::Null)
+		: QJsonValue(state == CheckState::Available);
+}
+
+[[nodiscard]] QJsonObject ProxyRow(
+		int index,
+		const MTP::ProxyData &proxy,
+		const MTP::ProxyCheckResult *check = nullptr) {
+	auto object = QJsonObject();
+	object.insert(u"id"_q, index);
+	object.insert(u"type"_q, ProxyTypeName(proxy.type));
+	object.insert(u"host"_q, check ? proxy.host : ProxyAddress(proxy));
+	object.insert(u"port"_q, int(proxy.port));
+	const auto selected = (proxy == App().settings().proxy().selected());
+	object.insert(u"selected"_q, selected);
+	if (check) {
+		object.insert(u"available"_q, Availability(check->state));
+		if (check->state == CheckState::Available) {
+			object.insert(u"ping_ms"_q, check->ping);
+		}
+	}
+	return object;
+}
+
+[[nodiscard]] QByteArray ProxyCheckResponse(
+		std::optional<int> index,
+		const std::vector<MTP::ProxyData> &proxies,
+		const std::vector<MTP::ProxyCheckResult> &results) {
+	if (results.empty() || !IsAppLaunched() || !AutomationEnabled()) {
+		return Error(u"proxy check cancelled"_q);
+	}
+	const auto &list = App().settings().proxy().list();
+	const auto changed = index
+		? (*index >= int(list.size()) || list[*index] != proxies.front())
+		: (list != proxies);
+	if (changed) {
+		return Error(u"proxy list changed"_q);
+	}
+	auto result = QJsonObject();
+	if (index) {
+		result = ProxyRow(*index, proxies.front(), &results.front());
+	} else {
+		auto rows = QJsonArray();
+		auto state = CheckState::Available;
+		for (auto i = 0; i != int(results.size()); ++i) {
+			rows.append(ProxyRow(i, proxies[i], &results[i]));
+			if (results[i].state == CheckState::Unavailable
+				|| state == CheckState::Available) {
+				state = results[i].state;
+			}
+		}
+		result.insert(u"available"_q, Availability(state));
+		result.insert(u"proxies"_q, rows);
+	}
+	result.insert(u"ok"_q, true);
+	return Pack(result);
+}
+
+class ProxyChecks final : public QObject {
+public:
+	ProxyChecks(
+		not_null<QObject*> context,
+		std::optional<int> index,
+		Fn<void(QByteArray)> reply);
+
+private:
+	void startNext(rpl::lifetime &slot);
+	void finish();
+
+	const std::optional<int> _index;
+	Fn<void(QByteArray)> _reply;
+	const not_null<MTP::Instance*> _mtp = &App().domain().active().mtp();
+	const bool _tryIPv6 = App().settings().proxy().tryIPv6();
+	std::vector<MTP::ProxyData> _proxies;
+	std::vector<MTP::ProxyCheckResult> _results;
+	std::array<rpl::lifetime, kParallelChecks> _active;
+	base::Timer _deadline{ [=] { finish(); } };
+	int _next = 0;
+	int _finished = 0;
+
+};
+
+ProxyChecks::ProxyChecks(
+	not_null<QObject*> context,
+	std::optional<int> index,
+	Fn<void(QByteArray)> reply)
+: QObject(context)
+, _index(index)
+, _reply(std::move(reply)) {
+	const auto &list = App().settings().proxy().list();
+	_proxies = index ? std::vector{ list[*index] } : list;
+	_results.resize(_proxies.size());
+	connect(
+		_mtp,
+		&QObject::destroyed,
+		this,
+		[=] {
+			_results.clear();
+			finish();
+		});
+	_deadline.callOnce(kProxyCheckDeadline);
+	for (auto &slot : _active) {
+		startNext(slot);
+	}
+}
+
+void ProxyChecks::startNext(rpl::lifetime &slot) {
+	if (_next == int(_proxies.size())) {
+		return;
+	}
+	const auto index = _next++;
+	slot = MTP::StartProxyCheck(
+		_mtp,
+		_proxies[index],
+		_tryIPv6,
+		[=, &slot](MTP::ProxyCheckResult result) {
+			_results[index] = result;
+			if (++_finished == int(_results.size())) {
+				finish();
+			} else {
+				startNext(slot);
+			}
+		},
+		kProbeTimeout);
+}
+
+void ProxyChecks::finish() {
+	if (auto reply = base::take(_reply)) {
+		for (auto &slot : _active) {
+			slot.destroy();
+		}
+		deleteLater();
+		reply(ProxyCheckResponse(_index, _proxies, _results));
+	}
+}
+
+[[nodiscard]] QByteArray HandleProxyCheck(
+		const QString &argument,
+		not_null<QObject*> context,
+		Fn<void(QByteArray)> reply) {
+	static auto running = QPointer<ProxyChecks>();
+	if (!reply) {
+		return Error(u"send proxy checks separately"_q);
+	} else if (running) {
+		return Error(u"proxy check already running"_q);
+	} else if (!App().domain().started()) {
+		return Error(u"account is not ready"_q);
+	}
+	const auto &proxies = App().settings().proxy();
+	auto index = std::optional<int>();
+	if (proxies.list().empty()) {
+		return Error(u"no proxies configured"_q);
+	} else if (argument.isEmpty()) {
+		index = proxies.indexInList(proxies.selected());
+		if (*index < 0) {
+			return Error(u"no proxy selected"_q);
+		}
+	} else if (argument != u"all"_q) {
+		const auto id = argument.toInt();
+		if (id < 0
+			|| id >= int(proxies.list().size())
+			|| QString::number(id) != argument) {
+			return Error(u"no such proxy"_q);
+		}
+		index = id;
+	}
+	running = Ui::CreateChild<ProxyChecks>(context, index, std::move(reply));
+	return {};
+}
+
 [[nodiscard]] QByteArray HandleProxyList() {
 	const auto &proxies = App().settings().proxy();
-	const auto selected = proxies.selected();
 	auto list = QJsonArray();
-	auto index = 0;
-	for (const auto &proxy : proxies.list()) {
-		auto object = QJsonObject();
-		object.insert(u"id"_q, index++);
-		object.insert(u"type"_q, ProxyTypeName(proxy.type));
-		object.insert(u"host"_q, ProxyAddress(proxy));
-		object.insert(u"port"_q, int(proxy.port));
-		object.insert(u"selected"_q, (proxy == selected));
-		list.append(object);
+	for (auto i = 0; i != int(proxies.list().size()); ++i) {
+		list.append(ProxyRow(i, proxies.list()[i]));
 	}
 	auto object = QJsonObject();
 	object.insert(u"ok"_q, true);
@@ -596,7 +769,10 @@ void RestoreTheme(const Window::Theme::Object &object) {
 
 } // namespace
 
-QByteArray HandleExternalControl(const QString &command) {
+QByteArray HandleExternalControl(
+		const QString &command,
+		not_null<QObject*> context,
+		Fn<void(QByteArray)> reply) {
 	if (!IsAppLaunched()) {
 		return Error(u"application is not launched"_q);
 	} else if (!AutomationEnabled()) {
@@ -626,6 +802,9 @@ QByteArray HandleExternalControl(const QString &command) {
 		return HandleLock();
 	} else if (command == u"proxies"_q) {
 		return HandleProxyList();
+	} else if (command == u"proxy-check"_q
+			|| command.startsWith(u"proxy-check:"_q)) {
+		return HandleProxyCheck(command.mid(12), context, std::move(reply));
 	} else if (command.startsWith(u"proxy-add:"_q)) {
 		return HandleProxyAdd(command.mid(10));
 	} else if (command.startsWith(u"proxy-remove:"_q)) {

@@ -111,6 +111,21 @@ namespace {
 	if (verb == u"list"_q) {
 		return Proxy{ u"proxies"_q };
 	}
+	if (verb == u"check"_q) {
+		auto result = Proxy{ u"proxy-check"_q };
+		const auto value = arguments.value(i + 1);
+		if (i + 1 < arguments.size() && !value.startsWith(u"--"_q)) {
+			auto ok = false;
+			const auto id = value.toInt(&ok);
+			if (value != u"all"_q
+				&& (!ok || id < 0 || QString::number(id) != value)) {
+				return std::nullopt;
+			}
+			result.argument = value;
+			++i;
+		}
+		return result;
+	}
 	const auto takesValue = (verb == u"add"_q)
 		|| (verb == u"remove"_q)
 		|| (verb == u"use"_q);

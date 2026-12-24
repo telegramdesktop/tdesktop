@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/basic_types.h"
 #include "core/cli/cli_ipc.h"
 #include "core/cli/cli_output.h"
+#include "core/external_control.h"
 #include "platform/platform_cli.h"
 #include "platform/platform_specific.h"
 
@@ -27,34 +28,61 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Core::Cli {
 namespace {
 
-[[nodiscard]] int PrintResponse(const QByteArray &data, bool json) {
+[[nodiscard]] int PrintResponse(
+		const QByteArray &data,
+		bool json,
+		bool checking) {
 	const auto result = QJsonDocument::fromJson(data).object();
 	const auto ok = result.value("ok");
-	if (!ok.isBool()) {
+	const auto available = result.value("available");
+	const auto code = (!ok.toBool() || available.isNull())
+		? 1
+		: (checking && !available.toBool()) ? 3 : 0;
+	if (!ok.isBool()
+		|| (checking
+			&& ok.toBool()
+			&& !available.isNull()
+			&& !available.isBool())) {
 		return PrintFailure(u"Invalid proxy response."_q);
 	} else if (json) {
 		const auto written = Platform::WriteCliOutput(
 			QJsonDocument(result).toJson(QJsonDocument::Compact) + '\n',
 			!ok.toBool());
-		return (written && ok.toBool()) ? 0 : 1;
+		return written ? code : 1;
 	} else if (!ok.toBool()) {
 		return PrintFailure(result.value("error").toString());
-	} else if (!result.contains("proxies")) {
+	} else if (!checking && !result.contains("proxies")) {
 		return 0;
 	}
-	auto text = u"ID\tType\tAddress\n"_q;
-	const auto list = result.value("proxies").toArray();
+	auto text = checking
+		? u"ID\tType\tAddress\tStatus\n"_q
+		: u"ID\tType\tAddress\n"_q;
+	const auto list = result.contains("proxies")
+		? result.value("proxies").toArray()
+		: QJsonArray{ result };
 	for (const auto &entry : list) {
 		const auto item = entry.toObject();
-		text += u"%1\t%2\t%3:%4%5\n"_q.arg(
+		text += u"%1\t%2\t%3:%4"_q.arg(
 			QString::number(item.value("id").toInt()),
 			item.value("type").toString(),
 			item.value("host").toString(),
-			QString::number(item.value("port").toInt()),
-			item.value("selected").toBool() ? u" *"_q : QString());
+			QString::number(item.value("port").toInt()));
+		if (checking) {
+			const auto status = item.value("available");
+			text += status.isNull()
+				? u"\tNot tested"_q
+				: status.toBool()
+				? u"\t%1 ms"_q.arg(item.value("ping_ms").toInt())
+				: u"\tUnavailable"_q;
+		} else if (item.value("selected").toBool()) {
+			text += u" *"_q;
+		}
+		text += '\n';
 	}
-	text += u"Mode: %1\n"_q.arg(result.value("mode").toString());
-	return Platform::WriteCliOutput(text.toUtf8(), false) ? 0 : 1;
+	if (!checking) {
+		text += u"Mode: %1\n"_q.arg(result.value("mode").toString());
+	}
+	return Platform::WriteCliOutput(text.toUtf8(), false) ? code : 1;
 }
 
 [[nodiscard]] QString DefaultDirectory() {
@@ -77,6 +105,7 @@ namespace {
 
 int RunProxy(const Proxy &proxy, const QString &directory) {
 	constexpr auto kTimeout = 10000;
+	constexpr auto kReplyGrace = 5000;
 	auto socket = QLocalSocket();
 	const auto name = ServerName(
 		directory.isEmpty() ? DefaultDirectory() : directory,
@@ -115,7 +144,11 @@ int RunProxy(const Proxy &proxy, const QString &directory) {
 	} else if (!Platform::LocalSocketPeerAllowed(socket.socketDescriptor())) {
 		return PrintFailure(u"Untrusted socket peer."_q);
 	}
-	auto deadline = QDeadlineTimer(kTimeout);
+	const auto checking = (proxy.command == u"proxy-check"_q);
+	const auto timeout = checking
+		? (kProxyCheckDeadline + kReplyGrace)
+		: kTimeout;
+	auto deadline = QDeadlineTimer(timeout);
 	if (socket.write(request) != request.size()) {
 		return PrintFailure(u"Could not send proxy command."_q);
 	}
@@ -137,7 +170,7 @@ int RunProxy(const Proxy &proxy, const QString &directory) {
 	const auto data = QByteArray::fromBase64(
 		reply.mid(5, reply.size() - 6),
 		QByteArray::AbortOnBase64DecodingErrors);
-	return PrintResponse(data, proxy.json);
+	return PrintResponse(data, proxy.json, checking);
 }
 
 } // namespace Core::Cli

@@ -93,6 +93,7 @@ template <bool ProxyHelp>
 			" [--workdir DIR]\n\n";
 		heading("Proxies");
 		row("list", "", "List saved proxies");
+		row("check", "[ID|all]", "Test the selected or saved proxies");
 		row("add", "LINK", "Save a proxy without enabling it");
 		row("remove", "ID|LINK", "Remove a saved proxy");
 		row("use", "ID|LINK", "Select and enable a saved proxy");
@@ -106,12 +107,19 @@ template <bool ProxyHelp>
 		section("Options", { Key::Json, Key::WorkDir });
 		text += '\n';
 		heading("Examples");
-		text += "  Telegram --proxy list --json\n"
+		text += "  Telegram --proxy check all --json\n"
+			"  Telegram --proxy list --json\n"
 			"  Telegram --proxy use 0\n"
 			"  Telegram --proxy add - < proxy.txt\n"
 			"\nRequires a running instance with local automation enabled.\n"
 			"IDs are positions in the current list, starting at 0.\n"
 			"Use '-' for LINK to keep secrets out of the command line.\n";
+		text += "\n";
+		heading("Check exit codes");
+		text += "  0  Available\n"
+			"  1  Command failed or check incomplete\n"
+			"  2  Invalid arguments\n"
+			"  3  At least one proxy unavailable or timed out\n";
 		return text;
 	}
 	heading(AppName.utf16().toUtf8());

@@ -9,6 +9,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Core {
 
-[[nodiscard]] QByteArray HandleExternalControl(const QString &command);
+inline constexpr auto kProxyCheckDeadline = 30000;
+
+[[nodiscard]] QByteArray HandleExternalControl(
+	const QString &command,
+	not_null<QObject*> context,
+	Fn<void(QByteArray)> reply);
 
 } // namespace Core

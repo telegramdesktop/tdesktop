@@ -562,12 +562,22 @@ void Sandbox::readClient(not_null<QLocalSocket*> socket) {
 	const auto guard = QPointer<QLocalSocket>(socket.get());
 	auto &action = message->action;
 	if (const auto control = std::get_if<Cli::Control>(&action)) {
+		const auto reply = [=](QByteArray payload) {
+			if (guard) {
+				guard->write("DATA:" + payload.toBase64() + ';');
+			}
+		};
 		for (const auto &command : control->commands) {
-			const auto payload = HandleExternalControl(command);
-			if (!guard) {
+			const auto payload = HandleExternalControl(
+				command,
+				socket,
+				(control->commands.size() == 1)
+					? reply
+					: Fn<void(QByteArray)>());
+			if (!guard || payload.isEmpty()) {
 				return;
 			}
-			socket->write("DATA:" + payload.toBase64() + ';');
+			reply(payload);
 		}
 		return;
 	}
