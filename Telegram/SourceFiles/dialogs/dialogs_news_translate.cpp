@@ -77,18 +77,12 @@ void NewsTranslator::setRules(const Api::NewsForYouSettings &settings) {
 	++_generation;
 	_api.request(base::take(_requestId)).cancel();
 	_to = settings.translateTo;
-	_skip.clear();
+	_skip = Api::NewsExcludedLanguages(settings);
+	if (const auto id = Api::NewsLanguageId(_to)) {
+		_skip.push_back(*id);
+	}
 	_misses.clear();
 	_held.clear();
-	const auto skip = [&](const QString &code) {
-		if (const auto id = Api::NewsLanguageId(code)) {
-			_skip.push_back(*id);
-		}
-	};
-	skip(_to);
-	for (const auto &code : settings.doNotTranslate) {
-		skip(code);
-	}
 }
 
 bool NewsTranslator::enabled() const {
@@ -119,16 +113,17 @@ void NewsTranslator::recognize(not_null<HistoryItem*> item) {
 	}
 }
 
-LanguageId NewsTranslator::language(not_null<HistoryItem*> item) const {
+std::optional<LanguageId> NewsTranslator::language(
+		not_null<HistoryItem*> item) const {
 	const auto i = _entries.find(item->fullId());
 	if (i == end(_entries)
 		|| !i->second.language
 		|| i->second.version != Version(item)
 		|| i->second.source != item->originalText()
 		|| !_available(item)) {
-		return LanguageId();
+		return std::nullopt;
 	}
-	return *i->second.language;
+	return i->second.language;
 }
 
 bool NewsTranslator::hasMisses() const {

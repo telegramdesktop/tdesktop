@@ -32,7 +32,8 @@ base::options::option<QString> OptionTranslateUrlTemplate({
 namespace Ui {
 
 std::unique_ptr<TranslateProvider> CreateTranslateProvider(
-		not_null<Main::Session*> session) {
+		not_null<Main::Session*> session,
+		Fn<QString()> ref) {
 	const auto urlTemplate = OptionTranslateUrlTemplate.value();
 	if (!urlTemplate.isEmpty()
 		&& urlTemplate.contains(u"%q"_q)) {
@@ -42,7 +43,7 @@ std::unique_ptr<TranslateProvider> CreateTranslateProvider(
 		&& Platform::IsTranslateProviderAvailable()) {
 		return Platform::CreateTranslateProvider();
 	}
-	return CreateMTProtoTranslateProvider(session);
+	return CreateMTProtoTranslateProvider(session, std::move(ref));
 }
 
 TranslateProviderRequest PrepareTranslateProviderRequest(

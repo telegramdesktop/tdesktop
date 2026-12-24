@@ -39,6 +39,9 @@ struct NewsAddedSources {
 
 [[nodiscard]] QString NewsLanguageCode(LanguageId id);
 [[nodiscard]] std::optional<LanguageId> NewsLanguageId(const QString &code);
+[[nodiscard]] std::vector<LanguageId> NewsExcludedLanguages(
+	const NewsForYouSettings &settings);
+[[nodiscard]] bool NewsTranslatesChannels(not_null<Main::Session*> session);
 
 class NewsSettings final {
 public:

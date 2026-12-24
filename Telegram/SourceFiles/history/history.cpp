@@ -4648,11 +4648,15 @@ void History::translateOfferFrom(LanguageId id) {
 }
 
 LanguageId History::translateOfferedFrom() const {
-	return _translation ? _translation->offeredFrom() : LanguageId();
+	return _newsTranslation
+		? _newsTranslation->from
+		: _translation
+		? _translation->offeredFrom()
+		: LanguageId();
 }
 
 void History::translateTo(LanguageId id) {
-	if (!_translation) {
+	if (_newsTranslation || !_translation) {
 		return;
 	} else if (!id && !translateOfferedFrom()) {
 		_translation = nullptr;
@@ -4663,7 +4667,13 @@ void History::translateTo(LanguageId id) {
 }
 
 LanguageId History::translatedTo() const {
-	return _translation ? _translation->translatedTo() : LanguageId();
+	return _newsTranslation
+		? ((_newsTranslation->found && !_translateTurnedOff)
+			? newsTranslateTo()
+			: LanguageId())
+		: _translation
+		? _translation->translatedTo()
+		: LanguageId();
 }
 
 HistoryTranslation *History::translation() const {

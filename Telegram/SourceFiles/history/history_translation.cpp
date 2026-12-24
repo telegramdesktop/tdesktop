@@ -49,3 +49,91 @@ void HistoryTranslation::translateTo(LanguageId id) {
 LanguageId HistoryTranslation::translatedTo() const {
 	return _translatedTo;
 }
+
+void HistoryTranslation::setChosen(bool chosen) {
+	_chosen = chosen;
+}
+
+bool HistoryTranslation::chosen() const {
+	return _chosen;
+}
+
+bool History::translationOffered() const {
+	return _newsTranslation
+		? _newsTranslation->found
+		: !!translateOfferedFrom();
+}
+
+void History::chooseTranslateTo(LanguageId id, bool translate) {
+	if (id) {
+		_translateToChosen = id;
+	}
+	if (translate) {
+		_translateTurnedOff = !id;
+	}
+	if (_newsTranslation) {
+		if (id && _newsTranslation->from == id) {
+			_newsTranslation->from = LanguageId();
+			_newsTranslation->found = false;
+		}
+		session().changes().historyUpdated(
+			this,
+			UpdateFlag::TranslateFrom | UpdateFlag::TranslatedTo);
+	} else if (_translation && translate) {
+		_translation->setChosen(!!id);
+	}
+}
+
+void History::startNewsTranslation(
+		LanguageId to,
+		std::vector<LanguageId> skip) {
+	const auto disabled = (peer->translationFlag()
+		== PeerData::TranslationFlag::Disabled);
+	if (!disabled
+		&& _newsTranslation
+		&& _newsTranslation->to == to
+		&& _newsTranslation->skip == skip) {
+		return;
+	}
+	finishNewsTranslation();
+	if (disabled || (translatedTo() && _translation->chosen())) {
+		return;
+	}
+	_newsTranslation = std::make_unique<HistoryNewsTranslation>(
+		HistoryNewsTranslation{ .to = to, .skip = std::move(skip) });
+	session().changes().historyUpdated(
+		this,
+		UpdateFlag::TranslateFrom | UpdateFlag::TranslatedTo);
+}
+
+bool History::offerNewsTranslation(LanguageId from) {
+	Expects(_newsTranslation != nullptr);
+
+	const auto news = _newsTranslation.get();
+	if (from == newsTranslateTo() || ranges::contains(news->skip, from)) {
+		return false;
+	} else if (!news->found || (from && !news->from)) {
+		news->found = true;
+		news->from = from;
+		session().changes().historyUpdated(
+			this,
+			UpdateFlag::TranslateFrom | UpdateFlag::TranslatedTo);
+	}
+	return true;
+}
+
+void History::finishNewsTranslation() {
+	if (base::take(_newsTranslation)) {
+		session().changes().historyUpdated(
+			this,
+			UpdateFlag::TranslateFrom | UpdateFlag::TranslatedTo);
+	}
+}
+
+LanguageId History::newsTranslateTo() const {
+	return !_newsTranslation
+		? LanguageId()
+		: _translateToChosen
+		? _translateToChosen
+		: _newsTranslation->to;
+}

@@ -11,6 +11,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 class History;
 
+struct HistoryNewsTranslation {
+	LanguageId to;
+	std::vector<LanguageId> skip;
+	LanguageId from;
+	bool found = false;
+};
+
 class HistoryTranslation final {
 public:
 	HistoryTranslation(
@@ -23,10 +30,14 @@ public:
 	void translateTo(LanguageId id);
 	[[nodiscard]] LanguageId translatedTo() const;
 
+	void setChosen(bool chosen);
+	[[nodiscard]] bool chosen() const;
+
 private:
 	const not_null<History*> _history;
 
 	LanguageId _offerFrom;
 	LanguageId _translatedTo;
+	bool _chosen = false;
 
 };

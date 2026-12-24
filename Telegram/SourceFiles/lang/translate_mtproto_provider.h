@@ -16,6 +16,7 @@ class Session;
 namespace Ui {
 
 [[nodiscard]] std::unique_ptr<TranslateProvider> CreateMTProtoTranslateProvider(
-	not_null<Main::Session*> session);
+	not_null<Main::Session*> session,
+	Fn<QString()> ref);
 
 } // namespace Ui

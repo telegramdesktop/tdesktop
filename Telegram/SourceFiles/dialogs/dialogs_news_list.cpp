@@ -44,6 +44,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwindow.h"
 #include "mtproto/mtproto_response.h"
 #include "settings/sections/settings_news.h"
+#include "spellcheck/platform/platform_language.h"
 #include "ui/boxes/choose_language_box.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/controls/swipe_handler.h"
@@ -928,7 +929,8 @@ QString NewsList::offerTarget() const {
 QString NewsList::offerCode(
 		not_null<HistoryItem*> item,
 		const QString &target) const {
-	const auto code = Api::NewsLanguageCode(_translator->language(item));
+	const auto code = Api::NewsLanguageCode(
+		_translator->language(item).value_or(LanguageId()));
 	return (code != target) ? code : QString();
 }
 
@@ -2906,9 +2908,55 @@ void NewsList::open(not_null<Ui::NewsRow*> row) {
 	} else {
 		visit.channelEntered(item->history()->peer);
 	}
+	continueTranslation(row);
 	auto params = Window::SectionShow(Window::SectionShow::Way::ClearStack);
 	params.fromNews = true;
 	_controller->showPeerHistory(peerId, params, msgId);
+}
+
+void NewsList::continueTranslation(not_null<Ui::NewsRow*> row) {
+	const auto session = &_controller->session();
+	const auto history = row->openItem()->history();
+	const auto &settings = session->api().newsSettings().forYou();
+	const auto to = (settings && Api::NewsTranslatesChannels(session))
+		? Api::NewsLanguageId(settings->translateTo)
+		: std::nullopt;
+	if (!to) {
+		history->finishNewsTranslation();
+		return;
+	}
+	history->startNewsTranslation(
+		*to,
+		Api::NewsExcludedLanguages(*settings));
+	for (const auto &item : row->items()) {
+		if (item->isOnlyEmojiAndSpaces()) {
+			continue;
+		}
+		auto known = _translator
+			? _translator->lookup(item)
+			: NewsTranslation();
+		if (history->newsTranslateTo()) {
+			const auto listed = (known.from || !_translator)
+				? known.from
+				: _translator->language(item);
+			const auto from = listed
+				? *listed
+				: Platform::Language::Recognize(item->originalText().text);
+			if (!history->offerNewsTranslation(from)) {
+				continue;
+			}
+		}
+		const auto shown = history->translatedTo();
+		if (shown == *to && !known.text.empty() && !item->richPage()) {
+			item->translationShowRequiresRequest(shown);
+			item->translationDone(shown, std::move(known.text));
+		}
+		const auto stored = item->translation();
+		if (shown && stored && stored->to == shown && !stored->text.empty()) {
+			item->translationShowRequiresRequest(shown);
+			session->data().requestItemTextRefresh(item);
+		}
+	}
 }
 
 void NewsList::confirmUnsubscribe(not_null<ChannelData*> channel) {

@@ -41,7 +41,8 @@ public:
 	[[nodiscard]] bool enabled() const;
 	[[nodiscard]] NewsTranslation lookup(not_null<HistoryItem*> item);
 	void recognize(not_null<HistoryItem*> item);
-	[[nodiscard]] LanguageId language(not_null<HistoryItem*> item) const;
+	[[nodiscard]] std::optional<LanguageId> language(
+		not_null<HistoryItem*> item) const;
 	[[nodiscard]] bool hasMisses() const;
 	[[nodiscard]] HistoryItem *takeMiss();
 	bool process(not_null<HistoryItem*> item);

@@ -37,9 +37,13 @@ constexpr auto kRequestCountLimit = 20;
 
 [[nodiscard]] HistoryItem *LookupTranslatable(
 		not_null<Data::Session*> owner,
-		FullMsgId id) {
+		FullMsgId id,
+		LanguageId to) {
 	const auto item = owner->message(id);
-	if (!item || item->computeUnavailableReason().isEmpty()) {
+	const auto translation = item ? item->translation() : nullptr;
+	if (!translation || !translation->requested || translation->to != to) {
+		return nullptr;
+	} else if (item->computeUnavailableReason().isEmpty()) {
 		return item;
 	}
 	item->translationShowRequiresRequest({});
@@ -50,8 +54,11 @@ constexpr auto kRequestCountLimit = 20;
 
 TranslateTracker::TranslateTracker(not_null<History*> history)
 : _history(history)
-, _provider(Ui::CreateTranslateProvider(&_history->session()))
+, _provider(Ui::CreateTranslateProvider(
+	&_history->session(),
+	[=] { return ref(); }))
 , _api(&_history->session().mtp())
+, _shownTo(_history->translatedTo())
 , _limit(kEnoughForRecognition) {
 	setup();
 }
@@ -73,17 +80,37 @@ void TranslateTracker::setup() {
 		return (data.value & ChannelDataFlag::AutoTranslation);
 	}) | rpl::distinct_until_changed();
 
-	using namespace rpl::mappers;
-	_trackingLanguage = rpl::combine(
+	_tracking = rpl::combine(
 		Core::App().settings().translateChatEnabledValue(),
 		Data::AmPremiumValue(&_history->session()),
 		std::move(autoTranslationValue),
-		_1 && (_2 || _3));
-	_trackingLanguage.value() | rpl::on_next([=](bool tracking) {
+		rpl::single(
+			rpl::empty
+		) | rpl::then(_history->session().changes().realtimeHistoryUpdates(
+			Data::HistoryUpdate::Flag::TranslatedTo
+		) | rpl::filter([=](const Data::HistoryUpdate &update) {
+			return (update.history == _history);
+		}) | rpl::to_empty)
+	) | rpl::map([=](
+			bool enabled,
+			bool premium,
+			const auto &automatic,
+			rpl::empty_value) {
+		return _history->newsTranslateTo()
+			? Tracking::News
+			: (enabled && (premium || automatic))
+			? Tracking::Chat
+			: Tracking::None;
+	});
+	_tracking.value() | rpl::on_next([=](Tracking tracking) {
 		_trackingLifetime.destroy();
-		if (tracking) {
-			recognizeCollected();
-			trackSkipLanguages();
+		if (tracking != Tracking::None) {
+			cancelToRequest();
+			cancelSentRequest();
+			if (tracking == Tracking::Chat) {
+				recognizeCollected();
+				trackSkipLanguages();
+			}
 			trackTranslationDisabled();
 		} else {
 			checkRecognized({});
@@ -98,12 +125,14 @@ bool TranslateTracker::enoughForRecognition() const {
 
 void TranslateTracker::startBunch() {
 	_addedInBunch = 0;
-	_bunchTranslatedTo = _history->translatedTo();
 	++_generation;
 }
 
 bool TranslateTracker::add(not_null<Element*> view) {
-	const auto item = view->data();
+	const auto text = _history->newsTranslateTo()
+		? view->textItem()
+		: nullptr;
+	const auto item = text ? not_null(text) : view->data();
 	const auto only = view->isOnlyEmojiAndSpaces();
 	if (only != OnlyEmojiAndSpaces::Unknown) {
 		item->cacheOnlyEmojiAndSpaces(only == OnlyEmojiAndSpaces::Yes);
@@ -120,7 +149,10 @@ bool TranslateTracker::add(
 		bool skipDependencies) {
 	Expects(_addedInBunch >= 0);
 
-	if ((item->out() && !item->history()->peer->autoTranslation())
+	const auto news = !!_history->newsTranslateTo();
+	if (news && item->history() != _history) {
+		return false;
+	} else if ((item->out() && !item->history()->peer->autoTranslation())
 		|| item->isService()
 		|| !item->isRegular()
 		|| item->isOnlyEmojiAndSpaces()) {
@@ -147,37 +179,56 @@ bool TranslateTracker::add(
 	if (!item->computeUnavailableReason().isEmpty()) {
 		return false;
 	}
-	if (item->translationShowRequiresCheck(_bunchTranslatedTo)) {
-		_switchTranslations[item] = _bunchTranslatedTo;
+	const auto [i, added] = _itemsForRecognize.emplace(item->fullId());
+	auto &entry = i->second;
+	entry.generation = _generation;
+	if (entry.text != item->originalText().text) {
+		entry.text = item->originalText().text;
+		entry.language = std::nullopt;
 	}
-	const auto id = item->fullId();
-	const auto i = _itemsForRecognize.find(id);
-	if (i != end(_itemsForRecognize)) {
-		i->second.generation = _generation;
-		return true;
+	if (_tracking.current() != Tracking::None) {
+		recognize(entry);
 	}
-	const auto &text = item->originalText().text;
-	_itemsForRecognize.emplace(id, ItemForRecognize{
-		.generation = _generation,
-		.id = (_trackingLanguage.current()
-			? Platform::Language::Recognize(text)
-			: MaybeLanguageId{ text }),
-	});
-	++_addedInBunch;
+	if (added) {
+		++_addedInBunch;
+	}
+	const auto excluded = news
+		&& !_history->offerNewsTranslation(recognize(entry));
+	if (_shownTo != _history->translatedTo()) {
+		_shownTo = _history->translatedTo();
+		_shownToChanged = true;
+	}
+	const auto to = excluded ? LanguageId() : _shownTo;
+	if (item->translationShowRequiresCheck(to)
+		|| (_shownToChanged && entry.shown != to)) {
+		_switchTranslations[item] = {
+			.to = to,
+			.summary = (news && !excluded)
+				|| !item->history()->newsTranslateTo(),
+		};
+	}
+	entry.shown = to;
 	return true;
 }
 
 void TranslateTracker::switchTranslation(
 		not_null<HistoryItem*> item,
-		LanguageId id) {
-	_history->session().api().transcribes().checkSummaryToTranslate(
-		item->fullId());
-	if (item->translationShowRequiresRequest(id)) {
+		TranslationSwitch data) {
+	if (data.summary) {
+		_history->session().api().transcribes().checkSummaryToTranslate(
+			item->fullId());
+	}
+	const auto translation = item->translation();
+	const auto shown = data.to && translation && translation->used;
+	if (item->translationShowRequiresRequest(data.to)) {
 		_itemsToRequest.emplace(item->fullId(), ItemToRequest{
 			.length = int(item->originalText().text.size()),
 			.rich = (_provider->supportsMessageId()
 				&& (item->richPage() != nullptr)),
 		});
+	} else if (shown) {
+		// This list could lay the text out while its language was not shown.
+		_history->owner().requestItemTextRefresh(item);
 	}
 }
 
@@ -186,14 +237,14 @@ void TranslateTracker::finishBunch() {
 		accumulate_max(_limit, _addedInBunch + kEnoughForRecognition);
 		_addedInBunch = -1;
 		applyLimit();
-		if (_trackingLanguage.current()) {
+		if (_tracking.current() == Tracking::Chat) {
 			checkRecognized();
 		}
 	}
 	if (!_switchTranslations.empty()) {
 		auto switching = base::take(_switchTranslations);
-		for (const auto &[item, id] : switching) {
-			switchTranslation(item, id);
+		for (const auto &[item, data] : switching) {
+			switchTranslation(item, data);
 		}
 		_switchTranslations = std::move(switching);
 		_switchTranslations.clear();
@@ -288,6 +339,10 @@ void TranslateTracker::requestSome() {
 	if (!to) {
 		cancelToRequest();
 		return;
+	} else if (_history->newsTranslateTo()
+		&& (_history->peer->translationFlag()
+			!= PeerData::TranslationFlag::Enabled)) {
+		return;
 	}
 	_requested.clear();
 	_requested.reserve(_itemsToRequest.size());
@@ -322,7 +377,7 @@ void TranslateTracker::requestSome() {
 	auto ids = std::vector<FullMsgId>();
 	ids.reserve(_requested.size());
 	for (const auto &id : _requested) {
-		if (const auto item = LookupTranslatable(owner, id)) {
+		if (const auto item = LookupTranslatable(owner, id, to)) {
 			requests.push_back(Ui::PrepareTranslateProviderRequest(
 				_provider.get(),
 				session->data().peer(id.peer),
@@ -383,7 +438,7 @@ void TranslateTracker::requestSomeRich(LanguageId to, PeerId peerId) {
 	auto ids = std::vector<FullMsgId>();
 	ids.reserve(_requested.size());
 	for (const auto &id : _requested) {
-		const auto item = LookupTranslatable(owner, id);
+		const auto item = LookupTranslatable(owner, id, to);
 		if (item && item->richPage()) {
 			mtpIds.push_back(MTP_int(id.msg));
 			ids.push_back(id);
@@ -402,14 +457,17 @@ void TranslateTracker::requestSomeRich(LanguageId to, PeerId peerId) {
 		requestSome();
 	};
 	using Flag = MTPmessages_TranslateRichMessage::Flag;
+	const auto ref = this->ref();
 	_api.request(MTPmessages_TranslateRichMessage(
-		MTP_flags(Flag::f_peer | Flag::f_id),
+		MTP_flags(Flag::f_peer
+			| Flag::f_id
+			| (ref.isEmpty() ? Flag() : Flag::f_ref)),
 		peer->input(),
 		MTP_vector<MTPint>(mtpIds),
 		MTPVector<MTPInputRichMessage>(),
 		MTP_string(to.twoLetterCode()),
 		MTPstring(), // tone
-		MTPstring() // ref
+		MTP_string(ref)
 	)).done([=](const MTPmessages_TranslatedRichMessage &result) {
 		if (!_requestInProcess || (_requestToken != requestToken)) {
 			return;
@@ -469,10 +527,19 @@ void TranslateTracker::applyLimit() {
 
 void TranslateTracker::recognizeCollected() {
 	for (auto &[id, entry] : _itemsForRecognize) {
-		if (const auto text = std::get_if<QString>(&entry.id)) {
-			entry.id = Platform::Language::Recognize(*text);
-		}
+		recognize(entry);
 	}
+}
+
+LanguageId TranslateTracker::recognize(ItemForRecognize &entry) {
+	if (!entry.language) {
+		entry.language = Platform::Language::Recognize(entry.text);
+	}
+	return *entry.language;
+}
+
+QString TranslateTracker::ref() const {
+	return _history->newsTranslateTo() ? u"news"_q : QString();
 }
 
 void TranslateTracker::trackSkipLanguages() {
@@ -496,9 +563,13 @@ void TranslateTracker::trackTranslationDisabled() {
 		PeerFlag::TranslationDisabled
 	) | rpl::skip(1) | rpl::on_next([=] {
 		using TranslationFlag = PeerData::TranslationFlag;
-		if (_history->peer->translationFlag() == TranslationFlag::Disabled
-			&& _history->translatedTo()) {
-			stopAndRevert();
+		if (_history->peer->translationFlag() == TranslationFlag::Disabled) {
+			_history->finishNewsTranslation();
+			if (_history->translatedTo()) {
+				stopAndRevert();
+			}
+		} else {
+			requestSome();
 		}
 	}, _trackingLifetime);
 }
@@ -508,15 +579,15 @@ void TranslateTracker::checkRecognized() {
 }
 
 void TranslateTracker::checkRecognized(const std::vector<LanguageId> &skip) {
-	if (!_trackingLanguage.current()) {
+	if (_tracking.current() == Tracking::None) {
 		_history->translateOfferFrom({});
 		return;
 	}
 	auto languages = base::flat_map<LanguageId, int>();
 	for (const auto &[id, entry] : _itemsForRecognize) {
-		if (const auto id = std::get_if<LanguageId>(&entry.id)) {
-			if (*id && !ranges::contains(skip, *id)) {
-				++languages[*id];
+		if (const auto language = entry.language.value_or(LanguageId())) {
+			if (!ranges::contains(skip, language)) {
+				++languages[language];
 			}
 		}
 	}

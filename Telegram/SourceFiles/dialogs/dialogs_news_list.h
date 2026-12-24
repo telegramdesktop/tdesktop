@@ -284,6 +284,7 @@ private:
 	void setSelected(Ui::NewsRow *row);
 	void setPressed(Ui::NewsRow *row);
 	void open(not_null<Ui::NewsRow*> row);
+	void continueTranslation(not_null<Ui::NewsRow*> row);
 	void confirmUnsubscribe(not_null<ChannelData*> channel);
 
 	const not_null<Main::Session*> _session;

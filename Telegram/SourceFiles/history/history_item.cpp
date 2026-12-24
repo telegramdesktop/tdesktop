@@ -4958,6 +4958,7 @@ void HistoryItem::setTextValue(TextWithEntities text, bool force) {
 	}
 	const auto had = !_text.empty();
 	_text = std::move(text);
+	_flags &= ~MessageFlag::OnlyEmojiAndSpacesSet;
 	RemoveComponents(HistoryMessageTranslation::Bit());
 	if (had || force) {
 		history()->owner().requestItemTextRefresh(this);

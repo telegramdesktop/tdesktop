@@ -1533,6 +1533,9 @@ void MainWidget::showHistory(
 	if (peerId && EntersOnItsOwn(peerId, params)) {
 		session().api().newsVisit().channelEntered(
 			session().data().peer(peerId));
+		if (const auto history = session().data().historyLoaded(peerId)) {
+			history->finishNewsTranslation();
+		}
 	}
 	if ((IsServerMsgId(showAtMsgId) || Data::IsScheduledMsgId(showAtMsgId))
 		&& !params.fromNews
@@ -1835,6 +1838,9 @@ void MainWidget::showMessage(
 	const auto itemId = item->id;
 	if (!v::is_null(params.origin)) {
 		if (_mainSection) {
+			if (EntersOnItsOwn(peerId, params)) {
+				item->history()->finishNewsTranslation();
+			}
 			if (_mainSection->showMessage(peerId, params, itemId)) {
 				if (EntersOnItsOwn(peerId, params)) {
 					session().api().newsVisit().channelEntered(

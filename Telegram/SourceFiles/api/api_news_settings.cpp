@@ -91,6 +91,24 @@ std::optional<LanguageId> NewsLanguageId(const QString &code) {
 	return LanguageId{ language };
 }
 
+std::vector<LanguageId> NewsExcludedLanguages(
+		const NewsForYouSettings &settings) {
+	auto result = std::vector<LanguageId>();
+	for (const auto &code : settings.doNotTranslate) {
+		if (const auto id = NewsLanguageId(code)) {
+			result.push_back(*id);
+		}
+	}
+	return result;
+}
+
+bool NewsTranslatesChannels(not_null<Main::Session*> session) {
+	return session->premium()
+		|| session->appConfig().get<bool>(
+			u"feed_translations_neighbors_nopremium"_q,
+			false);
+}
+
 NewsSettings::NewsSettings(not_null<ApiWrap*> api)
 : _session(&api->session())
 , _api(&api->instance())

@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_thread.h"
 #include "data/data_types.h"
 #include "history/view/history_view_send_action.h"
+#include "spellcheck/spellcheck_types.h"
 
 class QPainter;
 class History;
@@ -23,10 +24,10 @@ class HistoryTranslation;
 class HistoryItem;
 struct HistoryItemCommonFields;
 struct HistoryMessageMarkupData;
+struct HistoryNewsTranslation;
 class HistoryMainElementDelegateMixin;
 class HistoryStreamedDrafts;
 class HistoryTopMessageHint;
-struct LanguageId;
 
 namespace Data {
 struct Draft;
@@ -497,6 +498,13 @@ public:
 	[[nodiscard]] LanguageId translateOfferedFrom() const;
 	void translateTo(LanguageId id);
 	[[nodiscard]] LanguageId translatedTo() const;
+	[[nodiscard]] bool translationOffered() const;
+	void chooseTranslateTo(LanguageId id, bool translate);
+
+	void startNewsTranslation(LanguageId to, std::vector<LanguageId> skip);
+	bool offerNewsTranslation(LanguageId from);
+	void finishNewsTranslation();
+	[[nodiscard]] LanguageId newsTranslateTo() const;
 
 	[[nodiscard]] HistoryTranslation *translation() const;
 
@@ -733,6 +741,9 @@ private:
 	};
 	std::unique_ptr<BuildingBlock> _buildingFrontBlock;
 	std::unique_ptr<HistoryTranslation> _translation;
+	std::unique_ptr<HistoryNewsTranslation> _newsTranslation;
+	LanguageId _translateToChosen;
+	bool _translateTurnedOff = false;
 
 	Data::HistoryDrafts _drafts;
 	base::flat_map<Data::DraftKey, TimeId> _acceptCloudDraftsAfter;
