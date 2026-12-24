@@ -343,6 +343,14 @@ void AddBusinessRecipientsSelector(
 	});
 }
 
+Data::BusinessRecipients MessageRecipients(Data::BusinessRecipients value) {
+	auto &used = value.allButExcluded ? value.excluded : value.included;
+	auto &unused = value.allButExcluded ? value.included : value.excluded;
+	ranges::sort(used.list, ranges::less(), &UserData::id);
+	unused = {};
+	return value;
+}
+
 int ShortcutsCount(not_null<Main::Session*> session) {
 	const auto &shortcuts = session->data().shortcutMessages().shortcuts();
 	auto result = 0;
@@ -352,15 +360,6 @@ int ShortcutsCount(not_null<Main::Session*> session) {
 		}
 	}
 	return result;
-}
-
-rpl::producer<int> ShortcutsCountValue(not_null<Main::Session*> session) {
-	const auto messages = &session->data().shortcutMessages();
-	return rpl::single(rpl::empty) | rpl::then(
-		messages->shortcutsChanged()
-	) | rpl::map([=] {
-		return ShortcutsCount(session);
-	});
 }
 
 int ShortcutMessagesCount(
@@ -405,6 +404,13 @@ rpl::producer<int> ShortcutsLimitValue(not_null<Main::Session*> session) {
 	});
 }
 
+bool CanHaveShortcut(
+		not_null<Main::Session*> session,
+		const QString &name) {
+	return ShortcutMessagesCount(session, name) > 0
+		|| ShortcutsCount(session) < ShortcutsLimit(session);
+}
+
 int ShortcutMessagesLimit(not_null<Main::Session*> session) {
 	const auto appConfig = &session->appConfig();
 	return appConfig->get<int>("quick_reply_messages_limit", 20);
@@ -423,7 +429,7 @@ BusinessShortcutId LookupShortcutId(
 		const QString &name) {
 	const auto messages = &session->data().shortcutMessages();
 	for (const auto &[id, shortcut] : messages->shortcuts().list) {
-		if (shortcut.name == name) {
+		if (id > 0 && shortcut.name == name) {
 			return id;
 		}
 	}

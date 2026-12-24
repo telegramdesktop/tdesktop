@@ -47,9 +47,10 @@ void AddBusinessRecipientsSelector(
 	not_null<Ui::VerticalLayout*> container,
 	BusinessRecipientsSelectorDescriptor &&descriptor);
 
+[[nodiscard]] Data::BusinessRecipients MessageRecipients(
+	Data::BusinessRecipients value);
+
 [[nodiscard]] int ShortcutsCount(not_null<::Main::Session*> session);
-[[nodiscard]] rpl::producer<int> ShortcutsCountValue(
-	not_null<::Main::Session*> session);
 [[nodiscard]] int ShortcutMessagesCount(
 	not_null<::Main::Session*> session,
 	const QString &name);
@@ -62,6 +63,9 @@ void AddBusinessRecipientsSelector(
 [[nodiscard]] int ShortcutsLimit(not_null<::Main::Session*> session);
 [[nodiscard]] rpl::producer<int> ShortcutsLimitValue(
 	not_null<::Main::Session*> session);
+[[nodiscard]] bool CanHaveShortcut(
+	not_null<::Main::Session*> session,
+	const QString &name);
 [[nodiscard]] int ShortcutMessagesLimit(not_null<::Main::Session*> session);
 [[nodiscard]] rpl::producer<int> ShortcutMessagesLimitValue(
 	not_null<::Main::Session*> session);

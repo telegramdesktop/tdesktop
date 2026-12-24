@@ -11,9 +11,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
 #include "apiwrap.h"
+#include "data/business/data_business_info.h"
 #include "data/data_messages.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
+#include "data/data_user.h"
 #include "history/history.h"
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h"
@@ -38,6 +40,16 @@ constexpr auto kRequestTimeLimit = 60 * crl::time(1000);
 
 [[nodiscard]] bool TooEarlyForRequest(crl::time received) {
 	return (received > 0) && (received + kRequestTimeLimit > crl::now());
+}
+
+void ReloadMessageSettings(
+		not_null<Main::Session*> session,
+		BusinessShortcutId removedId) {
+	const auto &info = session->data().businessInfo();
+	if (info.awaySettings().shortcutId == removedId
+		|| info.greetingSettings().shortcutId == removedId) {
+		session->api().reloadFullPeer(session->user());
+	}
 }
 
 [[nodiscard]] MTPMessage PrepareMessage(
@@ -198,6 +210,8 @@ void ShortcutMessages::updateShortcuts(const QVector<MTPQuickReply> &list) {
 void ShortcutMessages::mergeMessagesFromTo(
 		BusinessShortcutId fromId,
 		BusinessShortcutId toId) {
+	ReloadMessageSettings(_session, fromId);
+
 	auto &to = _data[toId];
 	const auto i = _data.find(fromId);
 	if (i == end(_data)) {
@@ -386,6 +400,8 @@ void ShortcutMessages::apply(const MTPDupdateDeleteQuickReply &update) {
 	if (!shortcutId) {
 		return;
 	}
+	ReloadMessageSettings(_session, shortcutId);
+
 	const auto i = _data.find(shortcutId);
 	if (i != end(_data)) {
 		auto items = std::vector<not_null<HistoryItem*>>();
@@ -607,9 +623,14 @@ void ShortcutMessages::removeShortcut(BusinessShortcutId shortcutId) {
 	_shortcuts.list.remove(shortcutId);
 	_shortcutIdChanges.fire({ shortcutId, 0 });
 
-	_session->api().request(MTPmessages_DeleteQuickReplyShortcut(
+	const auto session = _session;
+	session->api().request(MTPmessages_DeleteQuickReplyShortcut(
 		MTP_int(shortcutId)
-	)).send();
+	)).done([=](const MTPBool &result) {
+		if (mtpIsTrue(result)) {
+			ReloadMessageSettings(session, shortcutId);
+		}
+	}).send();
 }
 
 void ShortcutMessages::cancelRequest(BusinessShortcutId shortcutId) {

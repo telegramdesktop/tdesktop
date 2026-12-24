@@ -49,15 +49,17 @@ public:
 
 private:
 	void setupContent(not_null<Window::SessionController*> controller);
+	[[nodiscard]] Data::GreetingSettings collect() const;
 	void save();
 
 	Ui::RoundRect _bottomSkipRounding;
 
 	rpl::variable<Data::BusinessRecipients> _recipients;
-	rpl::variable<bool> _canHave;
 	rpl::event_stream<> _deactivateOnAttempt;
 	rpl::variable<int> _noActivityDays;
 	rpl::variable<bool> _enabled;
+	Data::GreetingSettings _initial;
+	BusinessShortcutId _shortcutId = 0;
 
 };
 
@@ -127,6 +129,7 @@ void Greeting::setupContent(
 	_noActivityDays = disabled
 		? kDefaultNoActivityDays
 		: current.noActivityDays;
+	_shortcutId = current.shortcutId;
 
 	AddDividerTextWithLottie(content, {
 		.lottie = u"greeting"_q,
@@ -138,11 +141,6 @@ void Greeting::setupContent(
 	});
 
 	const auto session = &controller->session();
-	_canHave = rpl::combine(
-		ShortcutsCountValue(session),
-		ShortcutsLimitValue(session),
-		ShortcutExistsValue(session, u"hello"_q),
-		(_1 < _2) || _3);
 
 	Ui::AddSkip(content);
 	const auto enabled = content->add(object_ptr<Ui::SettingsButton>(
@@ -151,18 +149,20 @@ void Greeting::setupContent(
 		st::settingsButtonNoIcon
 	))->toggleOn(rpl::single(
 		!disabled
-	) | rpl::then(rpl::merge(
-		_canHave.value() | rpl::filter(!_1),
+	) | rpl::then(
 		_deactivateOnAttempt.events() | rpl::map_to(false)
-	)));
+	));
 
+	const auto showLimitReached = [=] {
+		controller->showToast({
+			.text = { tr::lng_greeting_limit_reached(tr::now) },
+			.adaptive = true,
+		});
+	};
 	_enabled = enabled->toggledValue();
-	_enabled.value() | rpl::filter(_1) | rpl::on_next([=] {
-		if (!_canHave.current()) {
-			controller->showToast({
-				.text = { tr::lng_greeting_limit_reached(tr::now) },
-				.adaptive = true,
-			});
+	_enabled.changes() | rpl::filter(_1) | rpl::on_next([=] {
+		if (!CanHaveShortcut(session, u"hello"_q)) {
+			showLimitReached();
 			_deactivateOnAttempt.fire({});
 		}
 	}, lifetime());
@@ -213,6 +213,10 @@ void Greeting::setupContent(
 		}),
 		st::settingsButtonLightNoIcon);
 	create->setClickedCallback([=] {
+		if (!CanHaveShortcut(session, u"hello"_q)) {
+			showLimitReached();
+			return;
+		}
 		const auto owner = &controller->session().data();
 		const auto id = owner->shortcutMessages().emplaceShortcut("hello");
 		showOther(ShortcutMessagesId(id));
@@ -260,12 +264,29 @@ void Greeting::setupContent(
 	wrap->toggleOn(enabled->toggledValue());
 	wrap->finishAnimating();
 
+	_initial = collect();
+
 	Ui::ResizeFitChild(this, content);
 }
 
+Data::GreetingSettings Greeting::collect() const {
+	return _enabled.current() ? Data::GreetingSettings{
+		.recipients = MessageRecipients(_recipients.current()),
+		.noActivityDays = _noActivityDays.current(),
+	} : Data::GreetingSettings();
+}
+
 void Greeting::save() {
-	const auto show = controller()->uiShow();
+	auto value = collect();
+	if (value == _initial) {
+		return;
+	}
 	const auto session = &controller()->session();
+	if (value) {
+		const auto id = LookupShortcutId(session, u"hello"_q);
+		value.shortcutId = id ? id : _shortcutId;
+	}
+	const auto show = controller()->uiShow();
 	const auto fail = [=](QString error) {
 		if (error == u"BUSINESS_RECIPIENTS_EMPTY"_q) {
 			show->showToast(tr::lng_greeting_recipients_empty(tr::now));
@@ -274,11 +295,7 @@ void Greeting::save() {
 		}
 	};
 	session->data().businessInfo().saveGreetingSettings(
-		_enabled.current() ? Data::GreetingSettings{
-			.recipients = _recipients.current(),
-			.noActivityDays = _noActivityDays.current(),
-			.shortcutId = LookupShortcutId(session, u"hello"_q),
-		} : Data::GreetingSettings(),
+		std::move(value),
 		fail);
 }
 
