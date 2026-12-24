@@ -7,31 +7,31 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "platform/mac/global_menu_mac.h"
 
+#include "base/platform/base_platform_info.h"
+#include "base/invoke_queued.h"
+#include "boxes/about_box.h"
+#include "boxes/contacts_box.h"
 #include "core/application.h"
 #include "core/sandbox.h"
-#include "window/window_controller.h"
-#include "window/window_session_controller.h"
-#include "window/main_window.h"
-#include "main/main_session.h"
 #include "history/admin_log/history_admin_log_inner.h"
 #include "history/view/history_view_list_widget.h"
 #include "history/history_inner_widget.h"
-#include "boxes/contacts_box.h"
-#include "boxes/about_box.h"
 #include "lang/lang_keys.h"
-#include "base/platform/base_platform_info.h"
+#include "main/main_session.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/fields/input_field.h"
-#include "base/invoke_queued.h"
+#include "window/main_window.h"
+#include "window/window_controller.h"
+#include "window/window_session_controller.h"
 
-#include <QtWidgets/QMenuBar>
-#include <QtWidgets/QMenu>
+#include <QtGui/QAction>
+#include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
+#include <QtWidgets/QMenu>
+#include <QtWidgets/QMenuBar>
 #include <QtWidgets/QTextEdit>
-#include <QtGui/QAction>
-#include <QtGui/QGuiApplication>
-#include <QtGui/QClipboard>
 
 #include <Cocoa/Cocoa.h>
 
