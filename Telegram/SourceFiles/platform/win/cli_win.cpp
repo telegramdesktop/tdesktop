@@ -25,7 +25,7 @@ bool AbsolutePackagePath(const QString &path) {
 	return QDir::isAbsolutePath(path);
 }
 
-bool WriteCliVersion(VersionFormatter format) {
+bool WriteFormattedCliOutput(CliFormatter format) {
 	auto output = GetStdHandle(STD_OUTPUT_HANDLE);
 	if (!output || output == INVALID_HANDLE_VALUE) {
 		AttachConsole(ATTACH_PARENT_PROCESS);

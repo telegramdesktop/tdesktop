@@ -76,6 +76,7 @@ enum class Error {
 	MixedTargets,
 	TooLong,
 	Conflict,
+	BackgroundConflict,
 	InvalidInstall,
 	InvalidHelper,
 };
@@ -94,7 +95,6 @@ using ParseResult = std::variant<
 	ParseError>;
 
 [[nodiscard]] ParseResult ParseArguments(const QStringList &arguments);
-[[nodiscard]] QString HelpText();
 [[nodiscard]] QString ErrorText(ParseError error);
 [[nodiscard]] QString LogSummary(const Launch &launch);
 

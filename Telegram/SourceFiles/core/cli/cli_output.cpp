@@ -9,10 +9,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/platform/base_platform_info.h"
 #include "base/basic_types.h"
-#include "core/cli/cli_parser.h"
+#include "core/cli/cli_options.h"
 #include "core/update_channel.h"
 #include "core/version.h"
 #include "platform/platform_cli.h"
+#include "ui/style/style_core_scale.h"
 
 #include <QtCore/QFile>
 
@@ -32,6 +33,79 @@ namespace {
 		return code ? code : 1;
 	}
 	return code;
+}
+
+[[nodiscard]] QByteArray HelpText(int columns, bool color) {
+	const auto bold = color ? "\033[1m" : "";
+	const auto blue = color ? "\033[38;2;72;204;255m" : "";
+	const auto dim = color ? "\033[2m" : "";
+	const auto reset = color ? "\033[0m" : "";
+	auto text = QByteArray();
+	const auto heading = [&](const QByteArray &title) {
+		text += bold;
+		text += title;
+		text += reset;
+		text += '\n';
+	};
+	const auto row = [&](
+			QByteArray name,
+			QByteArray value,
+			QByteArray description) {
+		const auto width = int(name.size())
+			+ (value.isEmpty() ? 0 : int(value.size()) + 1);
+		text += "  ";
+		text += blue + name + reset;
+		if (!value.isEmpty()) {
+			text += ' ' + (dim + value + reset);
+		}
+		if (columns && columns < 64) {
+			text += "\n      ";
+		} else {
+			text += QByteArray(std::max(2, 26 - width), ' ');
+		}
+		text += description + '\n';
+	};
+	const auto section = [&](
+			const char *title,
+			std::initializer_list<Key> keys) {
+		text += '\n';
+		heading(title);
+		for (const auto key : keys) {
+			const auto &option = kOptions[int(key)];
+			auto name = QByteArray(option.name);
+			if (option.rule == Rule::Alone) {
+				name = option.alias + QByteArray(", ") + name;
+			}
+			auto description = QByteArray(option.description);
+			if (key == Key::Scale) {
+				description = QString::fromUtf8(description)
+					.arg(style::kScaleMin)
+					.arg(style::kScaleMax)
+					.toUtf8();
+			}
+			row(name, option.value, description);
+		}
+	};
+	heading(AppName.utf16().toUtf8());
+	text += "\n  Telegram [options] [--] [FILE ... | URL ...]\n";
+	section("General", { Key::Help, Key::Version });
+	section(
+		"Startup",
+		{
+			Key::WorkDir,
+			Key::DataKey,
+			Key::Scale,
+			Key::StartInTray,
+			Key::AutoStart,
+			Key::NoUpdate,
+			Key::Debug,
+		});
+	section("Actions", { Key::Settings, Key::Quit });
+	text += '\n';
+	heading("Examples");
+	text += "  Telegram --start-in-tray\n"
+		"  Telegram --workdir ./TelegramWork\n";
+	return text;
 }
 
 [[nodiscard]] QByteArray VersionChannel() {
@@ -123,11 +197,11 @@ namespace {
 } // namespace
 
 int PrintHelp() {
-	return Print(HelpText().toUtf8(), 0);
+	return Platform::WriteFormattedCliOutput(HelpText) ? 0 : 1;
 }
 
 int PrintVersion() {
-	return Platform::WriteCliVersion(VersionText) ? 0 : 1;
+	return Platform::WriteFormattedCliOutput(VersionText) ? 0 : 1;
 }
 
 int PrintError(ParseError error) {

@@ -17,9 +17,9 @@ namespace Platform {
 
 [[nodiscard]] bool CliOptionAvailable(const Core::Cli::Option &option);
 [[nodiscard]] bool AbsolutePackagePath(const QString &path);
-using VersionFormatter = QByteArray (*)(int columns, bool color);
+using CliFormatter = QByteArray (*)(int columns, bool color);
 
-[[nodiscard]] bool WriteCliVersion(VersionFormatter format);
+[[nodiscard]] bool WriteFormattedCliOutput(CliFormatter format);
 [[nodiscard]] bool WriteCliOutput(const QByteArray &text, bool error);
 [[nodiscard]] std::optional<int> RunCliCommand(
 	const Core::Cli::ParseResult &request);

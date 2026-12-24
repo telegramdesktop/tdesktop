@@ -17,7 +17,7 @@ bool AbsolutePackagePath(const QString &path) {
 	return path.startsWith('/');
 }
 
-bool WriteCliVersion(VersionFormatter format) {
+bool WriteFormattedCliOutput(CliFormatter format) {
 	const auto allowColor = qEnvironmentVariableIsEmpty("NO_COLOR");
 	const auto term = qgetenv("TERM");
 	const auto colors = qgetenv("COLORTERM");
@@ -25,7 +25,8 @@ bool WriteCliVersion(VersionFormatter format) {
 	const auto terminal = isatty(STDOUT_FILENO)
 		&& term != "dumb"
 		&& ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0;
-	const auto color = allowColor
+	const auto color = terminal
+		&& allowColor
 		&& (colors == "truecolor"
 			|| colors == "24bit"
 			|| term.endsWith("-direct"));

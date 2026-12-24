@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/basic_types.h"
 #include "core/cli/cli_options.h"
-#include "core/version.h"
 #include "platform/platform_cli.h"
 #include "ui/style/style_core_scale.h"
 
@@ -93,7 +92,10 @@ namespace {
 	case Error::TooLong:
 		return u"Argument or encoded URL exceeds %1 characters."_q.arg(
 			kMaxArgumentLength);
-	case Error::Conflict: return u"Incompatible launch actions."_q;
+	case Error::Conflict:
+		return u"Run actions separately from files, URLs and each other."_q;
+	case Error::BackgroundConflict:
+		return u"Run this action without --autostart or --start-in-tray."_q;
 	case Error::InvalidInstall: return CommandUsage(Key::InstallUpdate);
 	case Error::InvalidHelper: return CommandUsage(Key::WebviewHelper);
 	}
@@ -228,7 +230,7 @@ ParseResult ParseArguments(const QStringList &arguments) {
 		result.action = ShowSettings();
 	} else if (action != Key::Unknown) {
 		if (options.autoStart || options.startInTray) {
-			return ParseError{ Error::Conflict };
+			return ParseError{ Error::BackgroundConflict };
 		} else if (action == Key::Quit) {
 			result.action = Quit();
 		} else if (action == Key::Cleanup) {
@@ -237,58 +239,6 @@ ParseResult ParseArguments(const QStringList &arguments) {
 			result.action = FixPrevious();
 		}
 	}
-	return result;
-}
-
-QString HelpText() {
-	const auto separator = OptionName(Key::Separator);
-	auto result = AppName.utf16()
-		+ u"\nUsage: Telegram [options] [%1] [FILE ... | URL ...]\n\n"_q
-			.arg(separator);
-	auto alone = QStringList();
-	auto actions = QStringList();
-	auto background = QStringList();
-	auto maintenance = QStringList();
-	for (const auto &option : kOptions) {
-		if (!option.description) {
-			continue;
-		}
-		auto names = QString::fromLatin1(option.name);
-		if (option.rule == Rule::Alone) {
-			alone.push_back(names);
-		} else if (option.rule == Rule::Background) {
-			background.push_back(names);
-		} else if (option.isAction()) {
-			actions.push_back(names);
-			if (option.rule == Rule::Maintenance) {
-				maintenance.push_back(names);
-			}
-		}
-		if (option.alias) {
-			names += u", "_q + QString::fromLatin1(option.alias);
-		}
-		if (option.value) {
-			names += ' ' + QString::fromLatin1(option.value);
-		}
-		result += u"  %1%2\n"_q.arg(
-			names.leftJustified(32, ' '),
-			QString::fromLatin1(option.description));
-	}
-	result += u"\nRun %1 without other arguments.\n"
-		"Use files, URLs, %2 separately.\n"
-		"Do not combine %3 with %4.\n"_q
-		.arg(alone.join(u" or "_q))
-		.arg(actions.join(u" or "_q))
-		.arg(maintenance.join(u" or "_q))
-		.arg(background.join(u" or "_q));
-	result += u"Startup options only affect a new instance.\n"
-		"Use %1 before file names starting with '-'.\n"
-		"Use --option=value if the value starts with '-'.\n"
-		"Scale must be between %2 and %3 percent.\n"
-		"Keys accept ASCII letters, digits, '-' and '_'.\n"_q
-		.arg(separator)
-		.arg(style::kScaleMin)
-		.arg(style::kScaleMax);
 	return result;
 }
 
