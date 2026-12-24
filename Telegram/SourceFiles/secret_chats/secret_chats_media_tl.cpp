@@ -395,7 +395,8 @@ struct MediaProbe {
 		MTP_int(h),
 		MTPint(),
 		MTPdouble(),
-		MTPstring());
+		MTPstring(),
+		MTPVideoMessageDisplayMetadata()); // display_metadata
 }
 
 [[nodiscard]] MTPDocumentAttribute ConvertAudio(
