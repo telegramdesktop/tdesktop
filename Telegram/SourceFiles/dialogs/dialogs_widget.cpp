@@ -352,6 +352,19 @@ Widget::Widget(
 		jumpToTop(true);
 	}, lifetime());
 
+	session().data().itemRemoved(
+	) | rpl::filter([=](not_null<const HistoryItem*> item) {
+		return item->isRegular();
+	}) | rpl::on_next([=](not_null<const HistoryItem*> item) {
+		const auto inPeer = searchInPeer();
+		if (!inPeer || (item->history()->peer == inPeer)) {
+			_searchProcess.cache.clear();
+			_searchProcess.queries.clear();
+		}
+		_postsProcess.cache.clear();
+		_postsProcess.queries.clear();
+	}, lifetime());
+
 	_inner->scrollByDeltaRequests(
 	) | rpl::on_next([=](int delta) {
 		if (_scroll) {
@@ -3227,8 +3240,9 @@ bool Widget::search(bool inCache, SearchRequestDelay delay) {
 			process->full = false;
 			_migratedProcess.full = false;
 			_migratedProcess.lastId = 0;
+			const auto cached = i->second;
 			cancelSearchRequest();
-			searchReceived(fromStartType, i->second, process, true);
+			searchReceived(fromStartType, cached, process, true);
 			result = true;
 		}
 	} else if (_searchQuery != query

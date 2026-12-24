@@ -79,6 +79,12 @@ constexpr auto kSearchPerPage = 50;
 
 MessagesSearch::MessagesSearch(not_null<History*> history)
 : _history(history) {
+	_history->owner().itemRemoved(
+	) | rpl::filter([=](not_null<const HistoryItem*> item) {
+		return item->isRegular() && (item->history() == _history);
+	}) | rpl::on_next([=] {
+		_cacheOutdated = true;
+	}, _lifetime);
 }
 
 MessagesSearch::~MessagesSearch() {
@@ -89,13 +95,16 @@ MessagesSearch::~MessagesSearch() {
 void MessagesSearch::searchMessages(Request request) {
 	_history->owner().histories().cancelRequest(
 		base::take(_searchInHistoryRequest));
+	if (base::take(_cacheOutdated)) {
+		_cacheOfStartByToken.clear();
+	}
 	_request = std::move(request);
 	_offsetId = {};
 	searchRequest();
 }
 
 void MessagesSearch::searchMore() {
-	if (_searchInHistoryRequest || _requestId) {
+	if (!_offsetId || _searchInHistoryRequest || _requestId) {
 		return;
 	}
 	searchRequest();
