@@ -335,14 +335,18 @@ ShortcutMessages::ShortcutMessages(
 , _scroll(scroll)
 , _history(_session->data().history(_session->user()->id))
 , _shortcutId(shortcutId)
-, _shortcut(
-	_session->data().shortcutMessages().lookupShortcut(shortcutId).name)
 , _container(std::move(containerValue))
 , _cornerButtons(
 		_scroll,
 		controller->chatStyle(),
 		static_cast<HistoryView::CornerButtonsDelegate*>(this)) {
 	const auto messages = &_session->data().shortcutMessages();
+	if (const auto shortcut = messages->lookupShortcut(shortcutId)) {
+		_shortcutId = shortcut->id;
+		_shortcut = shortcut->name;
+	} else {
+		crl::on_main(this, [=] { _showBackRequests.fire({}); });
+	}
 
 	messages->shortcutIdChanged(
 	) | rpl::on_next([=](Data::ShortcutIdChange change) {
@@ -356,7 +360,10 @@ ShortcutMessages::ShortcutMessages(
 	}, lifetime());
 	messages->shortcutsChanged(
 	) | rpl::on_next([=] {
-		_shortcut = messages->lookupShortcut(_shortcutId.current()).name;
+		const auto id = _shortcutId.current();
+		if (const auto shortcut = messages->lookupShortcut(id)) {
+			_shortcut = shortcut->name;
+		}
 	}, lifetime());
 
 	controller->chatStyle()->paletteChanged(
@@ -805,9 +812,7 @@ void ShortcutMessages::setupComposeControls() {
 base::weak_qptr<Ui::RpWidget> ShortcutMessages::createPinnedToBottom(
 		not_null<Ui::RpWidget*> parent) {
 	auto placeholder = rpl::deferred([=] {
-		return _shortcutId.value();
-	}) | rpl::map([=](BusinessShortcutId id) {
-		return _session->data().shortcutMessages().lookupShortcut(id).name;
+		return _shortcut.value();
 	}) | rpl::map([=](const QString &shortcut) {
 		return (shortcut == u"away"_q)
 			? tr::lng_away_message_placeholder()

@@ -77,7 +77,8 @@ public:
 	[[nodiscard]] rpl::producer<> shortcutsChanged() const;
 	[[nodiscard]] rpl::producer<ShortcutIdChange> shortcutIdChanged() const;
 	[[nodiscard]] BusinessShortcutId emplaceShortcut(QString name);
-	[[nodiscard]] Shortcut lookupShortcut(BusinessShortcutId id) const;
+	[[nodiscard]] std::optional<Shortcut> lookupShortcut(
+		BusinessShortcutId id) const;
 	[[nodiscard]] BusinessShortcutId lookupShortcutId(
 		const QString &name) const;
 	void editShortcut(
@@ -138,6 +139,7 @@ private:
 	Shortcuts _shortcuts;
 	rpl::event_stream<> _shortcutsChanged;
 	rpl::event_stream<ShortcutIdChange> _shortcutIdChanges;
+	base::flat_map<BusinessShortcutId, BusinessShortcutId> _replacedIds;
 	BusinessShortcutId _localShortcutId = 0;
 	uint64 _shortcutsHash = 0;
 	mtpRequestId _shortcutsRequestId = 0;

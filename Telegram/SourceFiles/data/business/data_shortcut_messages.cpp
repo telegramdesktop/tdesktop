@@ -123,6 +123,20 @@ ShortcutMessages::ShortcutMessages(not_null<Session*> owner)
 	}) | rpl::on_next([=](not_null<const HistoryItem*> item) {
 		remove(item);
 	}, _lifetime);
+
+	_shortcutIdChanges.events(
+	) | rpl::on_next([=](ShortcutIdChange change) {
+		if (change.newId) {
+			for (auto &[oldId, newId] : _replacedIds) {
+				if (newId == change.oldId) {
+					newId = change.newId;
+				}
+			}
+			_replacedIds[change.oldId] = change.newId;
+		} else {
+			_replacedIds.remove(change.oldId);
+		}
+	}, _lifetime);
 }
 
 ShortcutMessages::~ShortcutMessages() {
@@ -411,6 +425,9 @@ void ShortcutMessages::appendSending(not_null<HistoryItem*> item) {
 	Expects(item->isSending());
 	Expects(item->isBusinessShortcut());
 
+	if (const auto shortcut = lookupShortcut(item->shortcutId())) {
+		item->setRealShortcutId(shortcut->id);
+	}
 	const auto shortcutId = item->shortcutId();
 	auto &list = _data[shortcutId];
 	list.items.emplace_back(item);
@@ -495,8 +512,6 @@ auto ShortcutMessages::shortcutIdChanged() const
 }
 
 BusinessShortcutId ShortcutMessages::emplaceShortcut(QString name) {
-	Expects(_shortcutsLoaded);
-
 	for (auto &[id, shortcut] : _shortcuts.list) {
 		if (shortcut.name == name) {
 			return id;
@@ -507,11 +522,18 @@ BusinessShortcutId ShortcutMessages::emplaceShortcut(QString name) {
 	return result;
 }
 
-Shortcut ShortcutMessages::lookupShortcut(BusinessShortcutId id) const {
-	const auto i = _shortcuts.list.find(id);
-
-	Ensures(i != end(_shortcuts.list));
-	return i->second;
+std::optional<Shortcut> ShortcutMessages::lookupShortcut(
+		BusinessShortcutId id) const {
+	auto i = _shortcuts.list.find(id);
+	if (i == end(_shortcuts.list)) {
+		const auto j = _replacedIds.find(id);
+		if (j != end(_replacedIds)) {
+			i = _shortcuts.list.find(j->second);
+		}
+	}
+	return (i != end(_shortcuts.list))
+		? std::make_optional(i->second)
+		: std::nullopt;
 }
 
 BusinessShortcutId ShortcutMessages::lookupShortcutId(
@@ -754,6 +776,8 @@ void ShortcutMessages::remove(not_null<const HistoryItem*> item) {
 
 	if (list.items.empty()) {
 		_data.erase(i);
+	} else if (ranges::contains(list.items, nullptr, &OwnedItem::get)) {
+		return; // mergeMessagesFromTo() is moving the messages out.
 	}
 	_updates.fire_copy(shortcutId);
 	updateCount(shortcutId);
@@ -782,10 +806,14 @@ uint64 ShortcutMessages::countListHash(const List &list) const {
 MTPInputQuickReplyShortcut ShortcutIdToMTP(
 		not_null<Main::Session*> session,
 		BusinessShortcutId id) {
-	return id
-		? MTP_inputQuickReplyShortcut(MTP_string(
-			session->data().shortcutMessages().lookupShortcut(id).name))
-		: MTPInputQuickReplyShortcut();
+	if (!id) {
+		return MTPInputQuickReplyShortcut();
+	}
+	const auto &messages = session->data().shortcutMessages();
+	const auto shortcut = messages.lookupShortcut(id);
+	return shortcut
+		? MTP_inputQuickReplyShortcut(MTP_string(shortcut->name))
+		: MTP_inputQuickReplyShortcutId(MTP_int(id));
 }
 
 } // namespace Data
