@@ -322,7 +322,7 @@ void Chat::syncMaterializedHeads(const std::vector<HistoryRecord> &heads) {
 			missing.push_back(item);
 		}
 	}
-	for (const auto item : missing) {
+	for (const auto &item : missing) {
 		history->addCreatedLocalMessage(item);
 	}
 	refreshWindowReplies();

@@ -3065,7 +3065,7 @@ QByteArray CutMusic(const MusicTrack &track) {
 		LogError(u"av_write_trailer"_q, error, u"music"_q);
 		return {};
 	}
-	auto faststart = MoveMoovToFrontBytes(result.content);
+	auto faststart = MoveMoovToFront(result.content, nullptr);
 	return faststart.isEmpty() ? result.content : faststart;
 }
 

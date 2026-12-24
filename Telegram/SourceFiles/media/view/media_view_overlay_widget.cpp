@@ -3521,7 +3521,6 @@ void OverlayWidget::saveAs() {
 	}
 	QString file;
 	if (_document) {
-		const auto document = _document;
 		const auto &location = _document->location(true);
 		const auto bytes = _documentMedia->bytes();
 		if (!bytes.isEmpty() || location.accessEnable()) {

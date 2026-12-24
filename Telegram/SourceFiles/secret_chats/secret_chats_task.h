@@ -39,7 +39,7 @@ public:
 	using Handle = std::coroutine_handle<promise_type>;
 
 	struct promise_type : details::TaskResult<T> {
-		std::coroutine_handle<> next = std::noop_coroutine();
+		std::coroutine_handle<> next;
 
 		Task get_return_object() {
 			return Task(Handle::from_promise(*this));
@@ -51,8 +51,10 @@ public:
 
 		auto final_suspend() noexcept {
 			struct Finish : std::suspend_always {
-				std::coroutine_handle<> await_suspend(Handle h) noexcept {
-					return h.promise().next;
+				void await_suspend(Handle h) noexcept {
+					if (const auto next = h.promise().next) {
+						next.resume();
+					}
 				}
 			};
 			return Finish();
@@ -75,9 +77,14 @@ public:
 	[[nodiscard]] bool await_ready() const noexcept {
 		return _handle.done();
 	}
-	Handle await_suspend(std::coroutine_handle<> next) noexcept {
+	// MSVC with LTCG can't always do the tail call of a symmetric transfer.
+	bool await_suspend(std::coroutine_handle<> next) noexcept {
+		_handle.resume();
+		if (_handle.done()) {
+			return false;
+		}
 		_handle.promise().next = next;
-		return _handle;
+		return true;
 	}
 	T await_resume() {
 		return _handle.promise().take();

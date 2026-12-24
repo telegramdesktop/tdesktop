@@ -428,7 +428,7 @@ bool ChangeSelectedChats(
 [[nodiscard]] auto FilterTargets(
 		const base::flat_set<not_null<History*>> &histories) {
 	auto result = base::flat_set<not_null<History*>>();
-	for (const auto history : histories) {
+	for (const auto &history : histories) {
 		result.insert(FilterTarget(history));
 	}
 	return result;

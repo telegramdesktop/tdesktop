@@ -73,7 +73,6 @@ class Row final : public PeerListRow {
 public:
 	explicit Row(std::unique_ptr<Dialogs::FakeRow> fakeRow);
 
-	[[nodiscard]] FullMsgId fullId() const;
 	[[nodiscard]] not_null<Dialogs::FakeRow*> fakeRow() const;
 
 	void elementsStopLastRipple() override;
@@ -88,10 +87,6 @@ Row::Row(std::unique_ptr<Dialogs::FakeRow> fakeRow)
 	fakeRow->searchInChat().history()->peer,
 	SearchRowId(fakeRow->item()->fullId()))
 , _fakeRow(std::move(fakeRow)) {
-}
-
-FullMsgId Row::fullId() const {
-	return _fakeRow->item()->fullId();
 }
 
 not_null<Dialogs::FakeRow*> Row::fakeRow() const {

@@ -597,7 +597,7 @@ void ApiWrap::toggleHistoriesArchived(
 		Fn<void()> callback) {
 	auto histories = std::vector<not_null<History*>>();
 	histories.reserve(all.size());
-	for (const auto history : all) {
+	for (const auto &history : all) {
 		if (!history->peer->isSecretChat()) {
 			histories.push_back(history);
 		} else if (archived) {
