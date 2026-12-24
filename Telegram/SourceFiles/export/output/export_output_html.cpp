@@ -101,7 +101,6 @@ Data::File RichFilePresentation(const Data::File *file) {
 			break;
 		case SkipReason::None:
 		case SkipReason::Unavailable:
-		case SkipReason::DateLimits:
 			result.skipReason = SkipReason::Unavailable;
 			break;
 		}

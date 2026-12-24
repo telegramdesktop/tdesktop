@@ -546,7 +546,6 @@ struct ApiWrap::FileProgress {
 };
 
 struct ApiWrap::FilePolicy {
-	const Data::Message *message = nullptr;
 	MediaSettings::Type type = MediaSettings::Type();
 	int64 controllingSize = 0;
 };
@@ -2507,8 +2506,12 @@ void ApiWrap::startMessagesSlice(Data::MessagesSlice &&slice) {
 
 	if (slice.list.empty()) {
 		process->lastSlice = true;
-	} else if (_chatProcess) {
-		_chatProcess->largestIdPlusOne = slice.list.back().id + 1;
+	} else {
+		if (_chatProcess) {
+			_chatProcess->largestIdPlusOne = slice.list.back().id + 1;
+		} else {
+			_topicProcess->offsetId = slice.list.back().id;
+		}
 		if (_settings->hasDateLimits()) {
 			std::erase_if(slice.list, [&](const Data::Message &message) {
 				return !message.date
@@ -2539,10 +2542,6 @@ void ApiWrap::resumeMessagesSlice() {
 	while (process->hydrationIndex < list.size()) {
 		const auto index = process->hydrationIndex;
 		const auto &message = list[index];
-		if (Data::SkipMessageByDate(message, *_settings)) {
-			++process->hydrationIndex;
-			continue;
-		}
 		if (!message.richMessage || !message.richMessage->part) {
 			++process->hydrationIndex;
 			continue;
@@ -2642,9 +2641,6 @@ void ApiWrap::collectMessagesCustomEmoji(const Data::MessagesSlice &slice) {
 		}
 	};
 	for (const auto &message : slice.list) {
-		if (Data::SkipMessageByDate(message, *_settings)) {
-			continue;
-		}
 		for (const auto &part : message.text) {
 			if (part.type == Data::TextPart::Type::CustomEmoji) {
 				collect(part.additional.toULongLong());
@@ -2743,9 +2739,7 @@ Data::FileOrigin ApiWrap::currentFileMessageOrigin() const {
 	return result;
 }
 
-std::optional<QByteArray> ApiWrap::getCustomEmoji(
-		Data::Message &message,
-		QByteArray &data) {
+std::optional<QByteArray> ApiWrap::getCustomEmoji(const QByteArray &data) {
 	if (const auto id = data.toULongLong()) {
 		const auto i = _resolvedCustomEmoji.find(id);
 		if (i == end(_resolvedCustomEmoji)) {
@@ -2762,7 +2756,6 @@ std::optional<QByteArray> ApiWrap::getCustomEmoji(
 			return true;
 		};
 		const auto policy = FilePolicy{
-			.message = &message,
 			.type = DocumentMediaType(document),
 			.controllingSize = document.file.size,
 		};
@@ -2790,7 +2783,7 @@ std::optional<QByteArray> ApiWrap::getCustomEmoji(
 
 bool ApiWrap::messageCustomEmojiReady(Data::Message &message) {
 	const auto resolve = [&](QByteArray &data) {
-		auto result = getCustomEmoji(message, data);
+		auto result = getCustomEmoji(data);
 		if (!result.has_value()) {
 			return false;
 		}
@@ -2936,12 +2929,6 @@ void ApiWrap::loadNextMessageFile() {
 	while (process.fileIndex < list.size()) {
 		const auto index = process.fileIndex;
 		auto &message = list[index];
-		if (Data::SkipMessageByDate(message, *_settings)) {
-			Expects(process.messageFileWork.empty());
-			Expects(process.messageFileWorkMessageIndex < 0);
-			++process.fileIndex;
-			continue;
-		}
 		if (!messageCustomEmojiReady(message)) {
 			return;
 		}
@@ -2958,7 +2945,6 @@ void ApiWrap::loadNextMessageFile() {
 			auto origin = currentFileMessageOrigin();
 			origin.richMessage = work.rich;
 			const auto policy = FilePolicy{
-				.message = &message,
 				.type = work.type,
 				.controllingSize = work.controllingSize,
 			};
@@ -3145,6 +3131,16 @@ void ApiWrap::requestTopicMessages(
 				_topicProcess->relativePath);
 		});
 
+		if (_settings->hasDateLimits()) {
+			if (_topicProcess->start(0)) {
+				if (rootSlice.list.empty()) {
+					requestTopicMessagesSlice();
+				} else {
+					startMessagesSlice(std::move(rootSlice));
+				}
+			}
+			return;
+		}
 		auto rootSlicePtr = std::make_shared<Data::MessagesSlice>(
 			std::move(rootSlice));
 
@@ -3316,13 +3312,6 @@ void ApiWrap::loadNextTopicMessageFile() {
 	while (process.fileIndex < list.size()) {
 		const auto index = process.fileIndex;
 		auto &message = list[index];
-		if (Data::SkipMessageByDate(message, *_settings)) {
-			Expects(process.messageFileWork.empty());
-			Expects(process.messageFileWorkIndex == 0);
-			Expects(process.messageFileWorkMessageIndex < 0);
-			++process.fileIndex;
-			continue;
-		}
 		if (!messageCustomEmojiReady(message)) {
 			return;
 		}
@@ -3342,7 +3331,6 @@ void ApiWrap::loadNextTopicMessageFile() {
 			};
 			origin.richMessage = work.rich;
 			const auto policy = FilePolicy{
-				.message = &message,
 				.type = work.type,
 				.controllingSize = work.controllingSize,
 			};
@@ -3382,7 +3370,6 @@ void ApiWrap::finishTopicMessagesSlice() {
 
 	auto slice = *base::take(_topicProcess->slice);
 	if (!slice.list.empty()) {
-		_topicProcess->offsetId = slice.list.back().id;
 		_topicProcess->processedCount += slice.list.size();
 		if (!_topicProcess->handleSlice(std::move(slice))) {
 			return;
@@ -3456,14 +3443,10 @@ bool ApiWrap::processFileLoad(
 	using SkipReason = Data::File::SkipReason;
 
 	Expects(_settings != nullptr);
-	Expects(policy.message != nullptr);
 	Expects(policy.type != MediaSettings::Type());
 
 	if (!file.relativePath.isEmpty()
 		|| file.skipReason != SkipReason::None) {
-		return true;
-	} else if (Data::SkipMessageByDate(*policy.message, *_settings)) {
-		file.skipReason = SkipReason::DateLimits;
 		return true;
 	} else if (!file.location && file.content.isEmpty()) {
 		file.skipReason = SkipReason::Unavailable;
@@ -3514,12 +3497,7 @@ bool ApiWrap::processFileLoad(
 		: story
 		? story->file().size
 		: file.size;
-	if (message
-		&& message->date > 0
-		&& Data::SkipMessageByDate(*message, *_settings)) {
-		file.skipReason = SkipReason::DateLimits;
-		return true;
-	} else if (!story && (_settings->media.types & type) != type) {
+	if (!story && (_settings->media.types & type) != type) {
 		file.skipReason = SkipReason::FileType;
 		return true;
 	} else if (!story && fullSize > _settings->media.sizeLimit) {

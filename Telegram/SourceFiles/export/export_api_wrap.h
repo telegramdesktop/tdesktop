@@ -253,8 +253,7 @@ private:
 		Data::Message &message);
 	void loadNextMessageFile();
 	[[nodiscard]] std::optional<QByteArray> getCustomEmoji(
-		Data::Message &message,
-		QByteArray &data);
+		const QByteArray &data);
 	bool messageCustomEmojiReady(Data::Message &message);
 	bool loadMessageFileProgress(int index, FileProgress value);
 	void loadMessageFileDone(

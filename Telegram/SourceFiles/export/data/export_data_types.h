@@ -434,7 +434,6 @@ struct File {
 		Unavailable,
 		FileType,
 		FileSize,
-		DateLimits,
 	};
 	FileLocation location;
 	int64 size = 0;

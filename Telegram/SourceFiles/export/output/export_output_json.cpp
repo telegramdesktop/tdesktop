@@ -290,9 +290,6 @@ void AppendRichFileAvailability(
 		case SkipReason::FileSize:
 			values.emplace_back(reasonKey, SerializeString("file_size"));
 			return;
-		case SkipReason::DateLimits:
-			values.emplace_back(reasonKey, SerializeString("date_limits"));
-			return;
 		case SkipReason::None:
 			if (!file->relativePath.isEmpty()) {
 				values.emplace_back(
