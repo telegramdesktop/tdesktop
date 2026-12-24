@@ -332,6 +332,20 @@ settingsThemeMinSkip: 4px;
 settingsThemeNotSupportedBg: windowBgOver;
 settingsThemeNotSupportedIcon: icon {{ "theme_preview", menuIconFg }};
 
+settingsChatStylePreviewSize: size(88px, 58px);
+settingsChatStylePreviewRadius: 10px;
+settingsChatStyleOutlineSkip: 2px;
+settingsChatStyleSkip: 4px;
+settingsChatStyleLabelSkip: 8px;
+settingsChatStyleLabelPadding: margins(10px, 4px, 10px, 4px);
+settingsChatStylePadding: margins(9px, 7px, 9px, 7px);
+settingsChatStyleDot: 8px;
+settingsChatStyleDotSkip: 4px;
+settingsChatStyleBubblePadding: margins(4px, 3px, 4px, 3px);
+settingsChatStyleBubbleRadius: 3px;
+settingsChatStyleLine: 2px;
+settingsChatStyleLineSkip: 3px;
+
 chatThemeTitlePadding: margins(22px, 13px, 22px, 9px);
 chatThemePreviewSize: size(80px, 108px);
 chatThemeBubbleSize: size(48px, 22px);
