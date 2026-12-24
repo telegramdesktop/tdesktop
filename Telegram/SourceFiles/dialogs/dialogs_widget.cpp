@@ -4639,7 +4639,11 @@ bool Widget::searchOpened() const {
 	return _searchHasFocus
 		|| _searchSuggestionsLocked
 		|| !_searchState.query.isEmpty()
-		|| _searchState.inChat;
+		|| _searchState.inChat
+		|| (_childList && _childList->searchOpened())
+		|| (_openedForum
+			&& _subsectionTopBar
+			&& _subsectionTopBar->searchHasFocus());
 }
 
 void Widget::updateTopBarActionsVisibility(anim::type animated) {

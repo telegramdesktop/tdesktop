@@ -2315,27 +2315,15 @@ void SessionController::activateFirstChatsFilter() {
 		return;
 	}
 	_filtersActivated = true;
-	const auto main = widget()->sessionContent();
 	if (_openedFolder.current()
 		|| _openedCommunity.current()
-		|| (main && main->chatsSearchOpened())) {
-		// Not the user's choice: an open Archive, community or search stays.
+		|| _shownForum.current()
+		|| content()->chatsSearchOpened()) {
+		// Not the user's choice: what is open in the chats list stays.
 		return;
 	}
-	const auto id = session().data().chatsFilters().defaultId();
-	if (main && main->firstSection()) {
-		// Not the user's choice, so an open News stays over the chats list.
-		applyActiveChatsFilter(id);
-	} else if (main && !main->isMainSectionShown()) {
-		setActiveChatsFilter(
-			id,
-			SectionShow(
-				SectionShow::Way::ClearStack,
-				anim::type::normal,
-				anim::activation::background));
-	} else {
-		setActiveChatsFilter(id);
-	}
+	// Not the user's choice, so an open chat or News stays over the list.
+	applyActiveChatsFilter(session().data().chatsFilters().defaultId());
 }
 
 bool SessionController::uniqueChatsInSearchResults(
