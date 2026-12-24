@@ -1009,10 +1009,11 @@ ComposeSearch::Inner::Inner(
 
 	_apiSearch.nextFounds(
 	) | rpl::on_next([=] {
+		_list.controller->addItems(_apiSearch.messages().messages, false);
 		if (_pendingJump.data.token == _apiSearch.messages().nextToken) {
+			// Activating a search result may switch the chat.
 			_pendingJump.jumps.fire_copy(_pendingJump.data.index);
 		}
-		_list.controller->addItems(_apiSearch.messages().messages, false);
 	}, _topBar->lifetime());
 
 	rpl::merge(

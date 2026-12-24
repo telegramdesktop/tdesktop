@@ -852,11 +852,11 @@ void BotCommandClickHandler::onClick(ClickContext context) const {
 		: nullptr) {
 		delegate->elementSendBotCommand(_cmd, my.itemId);
 	} else if (const auto controller = my.sessionWindow.get()) {
-		auto &data = controller->session().data();
+		const auto item = controller->session().data().message(my.itemId);
 		const auto peer = my.peer
 			? my.peer
-			: my.itemId
-			? data.message(my.itemId)->history()->peer.get()
+			: item
+			? item->history()->peer.get()
 			: nullptr;
 		// Can't find context.
 		if (!peer) {
