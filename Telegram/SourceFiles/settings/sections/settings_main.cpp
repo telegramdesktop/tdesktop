@@ -564,19 +564,24 @@ void BuildPremiumSection(SectionBuilder &builder) {
 		.keywords = { u"work"_q, u"company"_q },
 	});
 
-	const auto market = builder.addButton({
-		.id = u"main/gift-market"_q,
-		.title = tr::lng_settings_gift_market(),
-		.icon = { .icon = &st::menuIconShop },
-		.onClick = [=] { showOther(GiftMarketId()); },
-		.keywords = { u"collectibles"_q, u"resale"_q, u"buy"_q },
-	});
-	if (market) {
-		Ui::NewBadge::AddAfterButtonText(
-			market,
-			tr::lng_settings_gift_market(),
-			st::settingsButton,
-			QDate(2026, 12, 11));
+	const auto marketEnabled = session->appConfig().get<bool>(
+		u"stargifts_merged_resale_enabled"_q,
+		true);
+	if (marketEnabled) {
+		const auto market = builder.addButton({
+			.id = u"main/gift-market"_q,
+			.title = tr::lng_settings_gift_market(),
+			.icon = { .icon = &st::menuIconShop },
+			.onClick = [=] { showOther(GiftMarketId()); },
+			.keywords = { u"collectibles"_q, u"resale"_q, u"buy"_q },
+		});
+		if (market) {
+			Ui::NewBadge::AddAfterButtonText(
+				market,
+				tr::lng_settings_gift_market(),
+				st::settingsButton,
+				QDate(2026, 12, 11));
+		}
 	}
 
 	if (session->premiumCanBuy()) {
