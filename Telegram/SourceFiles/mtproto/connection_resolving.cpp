@@ -92,6 +92,12 @@ void ResolvingConnection::domainResolved(
 		qint64 expireAt) {
 	if (host != _proxy.host || !_child || _connected) {
 		return;
+	} else if (ips.isEmpty()) {
+		_lookupFailed = true;
+		if (_childError && _proxy.resolvedIPs.empty()) {
+			emitError(_childError);
+		}
+		return;
 	}
 	_proxy.resolvedExpireAt = expireAt;
 
@@ -148,8 +154,11 @@ void ResolvingConnection::handleError(int errorCode) {
 		if (!refreshChild()) {
 			emitError(errorCode);
 		}
-	} else {
+	} else if (_lookupFailed) {
+		emitError(errorCode);
+	} else if (!_childError) {
 		// Wait for the domain to be resolved.
+		_childError = errorCode;
 	}
 }
 
@@ -238,6 +247,14 @@ void ResolvingConnection::connectToServer(
 
 bool ResolvingConnection::isConnected() const {
 	return _child ? _child->isConnected() : false;
+}
+
+bool ResolvingConnection::usingHttpWait() {
+	return _child ? _child->usingHttpWait() : false;
+}
+
+bool ResolvingConnection::needHttpWait() {
+	return _child ? _child->needHttpWait() : false;
 }
 
 int32 ResolvingConnection::debugState() const {

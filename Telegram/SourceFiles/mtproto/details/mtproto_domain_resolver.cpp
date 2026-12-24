@@ -320,6 +320,15 @@ void DomainResolver::requestFinished(
 	const auto result = finalizeRequest(key, reply);
 	const auto response = ParseDnsResponse(result);
 	if (response.empty()) {
+		const auto i = _attempts.find(key);
+		if (i != end(_attempts)
+			&& i->second.list.empty()
+			&& _requests.find(key) == end(_requests)) {
+			_attempts.erase(i);
+			if (!key.ipv6) {
+				_callback(key.domain, {}, 0);
+			}
+		}
 		return;
 	}
 	_requests.erase(key);
