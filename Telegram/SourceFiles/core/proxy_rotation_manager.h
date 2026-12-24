@@ -32,6 +32,7 @@ private:
 	struct Entry {
 		MTP::ProxyData proxy;
 		rpl::lifetime check;
+		crl::time startedAt = 0;
 		crl::time availableAt = 0;
 	};
 
@@ -48,6 +49,7 @@ private:
 	void updateProbeOrder();
 	void continueChecking(crl::time delay);
 	void runChecks();
+	void pruneExpiredChecks();
 	void startNextCheck();
 	void switchTimerDone();
 	void clearPendingChecks();

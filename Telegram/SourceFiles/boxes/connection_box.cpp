@@ -2527,6 +2527,13 @@ auto ProxiesBoxController::proxySettingsValue() const
 }
 
 void ProxiesBoxController::refreshChecker(Item &item) {
+	if (item.data.type == Type::Web) {
+		item.check.destroy();
+		item.state = ItemState::NotTested;
+		item.ping = 0;
+		updateView(item);
+		return;
+	}
 	item.state = ItemState::Checking;
 	const auto id = item.id;
 	item.check = MTP::StartProxyCheck(
@@ -2538,9 +2545,7 @@ void ProxiesBoxController::refreshChecker(Item &item) {
 			const auto item = findById(id);
 			item->state = (result.state == State::Available)
 				? ItemState::Available
-				: (result.state == State::Unavailable)
-				? ItemState::Unavailable
-				: ItemState::NotTested;
+				: ItemState::Unavailable;
 			item->ping = result.ping;
 			updateView(*item);
 		});

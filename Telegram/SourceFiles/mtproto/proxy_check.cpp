@@ -77,10 +77,9 @@ void ProxyChecker::start(
 			secret,
 			proxy);
 		const auto raw = checker.get();
-		const auto connected = [=, &checker] {
-			if (checker) {
-				finish({ State::Available, int(checker->pingTime()) });
-			}
+		const auto connected = [=] {
+			const auto ping = int(raw->pingTime());
+			InvokeQueued(this, [=] { finish({ State::Available, ping }); });
 		};
 		const auto failed = [=, &checker] {
 			checker = nullptr;
@@ -89,7 +88,7 @@ void ProxyChecker::start(
 			}
 		};
 		const auto queued = Qt::QueuedConnection;
-		connect(raw, &Connection::connected, this, connected, queued);
+		connect(raw, &Connection::connected, this, connected);
 		connect(raw, &Connection::disconnected, this, failed, queued);
 		connect(raw, &Connection::error, this, failed, queued);
 	};

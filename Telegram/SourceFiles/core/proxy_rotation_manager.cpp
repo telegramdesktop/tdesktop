@@ -199,8 +199,19 @@ void ProxyRotationManager::runChecks() {
 		stopChecking();
 		return;
 	}
+	pruneExpiredChecks();
 	startNextCheck();
 	continueChecking(kProxyRotationCheckInterval);
+}
+
+void ProxyRotationManager::pruneExpiredChecks() {
+	const auto now = crl::now();
+	for (auto &entry : _entries) {
+		if (entry.check
+			&& now - entry.startedAt >= kProxyRotationCheckLifetime) {
+			entry.check.destroy();
+		}
+	}
 }
 
 void ProxyRotationManager::startNextCheck() {
@@ -228,12 +239,12 @@ void ProxyRotationManager::startNextCheck() {
 		if (entry.check) {
 			continue;
 		}
+		entry.startedAt = crl::now();
 		entry.check = MTP::StartProxyCheck(
 			&accountForChecks()->mtp(),
 			proxy,
 			settings.tryIPv6(),
-			[=](MTP::ProxyCheckResult result) { checkDone(proxy, result); },
-			kProxyRotationCheckLifetime);
+			[=](MTP::ProxyCheckResult result) { checkDone(proxy, result); });
 		break;
 	}
 }
