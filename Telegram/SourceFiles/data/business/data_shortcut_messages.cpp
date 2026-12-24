@@ -702,6 +702,7 @@ void ShortcutMessages::parse(
 		}
 		updated(shortcutId, received, clear);
 	});
+	updateCount(shortcutId);
 }
 
 HistoryItem *ShortcutMessages::append(
@@ -790,7 +791,8 @@ void ShortcutMessages::remove(not_null<const HistoryItem*> item) {
 	Assert(i != end(_data));
 	auto &list = i->second;
 
-	if (!item->isSending() && !item->hasFailed()) {
+	const auto wasOnServer = !item->isSending() && !item->hasFailed();
+	if (wasOnServer) {
 		list.itemById.remove(lookupId(item));
 	}
 	const auto k = ranges::find(list.items, item, &OwnedItem::get);
@@ -804,7 +806,9 @@ void ShortcutMessages::remove(not_null<const HistoryItem*> item) {
 		return; // mergeMessagesFromTo() is moving the messages out.
 	}
 	_updates.fire_copy(shortcutId);
-	updateCount(shortcutId);
+	if (wasOnServer) {
+		updateCount(shortcutId);
+	}
 }
 
 uint64 ShortcutMessages::countListHash(const List &list) const {
