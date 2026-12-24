@@ -7,29 +7,30 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "mtproto/connection_abstract.h"
+#include "mtproto/mtproto_proxy_data.h"
+
+#include <rpl/lifetime.h>
 
 namespace MTP {
 
-using ProxyCheckConnection = details::ConnectionPointer;
+class Instance;
 
-void ResetProxyCheckers(
-	ProxyCheckConnection &v4,
-	ProxyCheckConnection &v6);
-void DropProxyChecker(
-	ProxyCheckConnection &v4,
-	ProxyCheckConnection &v6,
-	not_null<details::AbstractConnection*> raw);
-[[nodiscard]] bool HasProxyCheckers(
-	const ProxyCheckConnection &v4,
-	const ProxyCheckConnection &v6);
-void StartProxyCheck(
+struct ProxyCheckResult {
+	enum class State {
+		NotTested,
+		Unavailable,
+		Available,
+	};
+
+	State state = State::NotTested;
+	int ping = 0;
+};
+
+[[nodiscard]] rpl::lifetime StartProxyCheck(
 	not_null<Instance*> mtproto,
 	const ProxyData &proxy,
 	bool tryIPv6,
-	ProxyCheckConnection &v4,
-	ProxyCheckConnection &v6,
-	Fn<void(details::AbstractConnection *raw, int ping)> done,
-	Fn<void(details::AbstractConnection *raw)> fail);
+	Fn<void(ProxyCheckResult)> done,
+	crl::time timeout = 0);
 
 } // namespace MTP

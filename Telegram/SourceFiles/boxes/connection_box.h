@@ -10,7 +10,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/object_ptr.h"
 #include "base/timer.h"
 #include "core/core_settings_proxy.h"
-#include "mtproto/connection_abstract.h"
 #include "mtproto/mtproto_proxy_data.h"
 
 namespace Ui {
@@ -107,13 +106,11 @@ public:
 	~ProxiesBoxController();
 
 private:
-	using Checker = MTP::details::ConnectionPointer;
 	struct Item {
 		int id = 0;
 		ProxyData data;
 		bool deleted = false;
-		Checker checker;
-		Checker checkerv6;
+		rpl::lifetime check;
 		ItemState state = ItemState::Checking;
 		int ping = 0;
 

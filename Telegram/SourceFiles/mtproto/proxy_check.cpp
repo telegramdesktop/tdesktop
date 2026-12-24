@@ -7,56 +7,69 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "mtproto/proxy_check.h"
 
+#include "base/invoke_queued.h"
+#include "base/timer.h"
+#include "mtproto/connection_abstract.h"
 #include "mtproto/facade.h"
 #include "mtproto/mtproto_dc_options.h"
 
 namespace MTP {
+namespace {
 
 using Connection = details::AbstractConnection;
+using State = ProxyCheckResult::State;
+using Variants = DcOptions::Variants;
 
-void ResetProxyCheckers(
-		ProxyCheckConnection &v4,
-		ProxyCheckConnection &v6) {
-	v4 = nullptr;
-	v6 = nullptr;
-}
-
-void DropProxyChecker(
-		ProxyCheckConnection &v4,
-		ProxyCheckConnection &v6,
-		not_null<Connection*> raw) {
-	if (v4.get() == raw) {
-		v4 = nullptr;
-	} else if (v6.get() == raw) {
-		v6 = nullptr;
-	}
-}
-
-bool HasProxyCheckers(
-		const ProxyCheckConnection &v4,
-		const ProxyCheckConnection &v6) {
-	return v4 || v6;
-}
-
-void StartProxyCheck(
+class ProxyChecker final : public QObject {
+public:
+	void start(
 		not_null<Instance*> mtproto,
 		const ProxyData &proxy,
 		bool tryIPv6,
-		ProxyCheckConnection &v4,
-		ProxyCheckConnection &v6,
-		Fn<void(Connection *raw, int ping)> done,
-		Fn<void(Connection *raw)> fail) {
-	using Variants = DcOptions::Variants;
+		Fn<void(ProxyCheckResult)> done,
+		crl::time timeout);
 
-	ResetProxyCheckers(v4, v6);
-	if (proxy.type == ProxyData::Type::Web) {
+private:
+	void finish(ProxyCheckResult result);
+
+	details::ConnectionPointer _v4;
+	details::ConnectionPointer _v6;
+	Fn<void(ProxyCheckResult)> _done;
+	base::Timer _timer;
+
+};
+
+void ProxyChecker::finish(ProxyCheckResult result) {
+	_timer.cancel();
+	_v4 = nullptr;
+	_v6 = nullptr;
+	if (auto done = base::take(_done)) {
+		done(result);
+	}
+}
+
+void ProxyChecker::start(
+		not_null<Instance*> mtproto,
+		const ProxyData &proxy,
+		bool tryIPv6,
+		Fn<void(ProxyCheckResult)> done,
+		crl::time timeout) {
+	_done = std::move(done);
+	if (!proxy || proxy.type == ProxyData::Type::Web) {
+		InvokeQueued(this, [=] { finish({}); });
 		return;
+	}
+	if (timeout > 0) {
+		_timer.setCallback([=] { finish({ State::Unavailable }); });
+		_timer.callOnce(timeout);
 	}
 	const auto connType = (proxy.type == ProxyData::Type::Http)
 		? Variants::Http
 		: Variants::Tcp;
 	const auto dcId = mtproto->mainDcId();
-	const auto setup = [&](ProxyCheckConnection &checker, const bytes::vector &secret) {
+	const auto setup = [&](
+			details::ConnectionPointer &checker,
+			const bytes::vector &secret) {
 		checker = Connection::Create(
 			mtproto,
 			connType,
@@ -64,37 +77,37 @@ void StartProxyCheck(
 			secret,
 			proxy);
 		const auto raw = checker.get();
-		raw->connect(raw, &Connection::connected, [=] {
-			if (done) {
-				done(raw, raw->pingTime());
-			}
-		});
-		const auto failed = [=] {
-			if (fail) {
-				fail(raw);
+		const auto connected = [=, &checker] {
+			if (checker) {
+				finish({ State::Available, int(checker->pingTime()) });
 			}
 		};
-		raw->connect(raw, &Connection::disconnected, failed);
-		raw->connect(raw, &Connection::error, failed);
+		const auto failed = [=, &checker] {
+			checker = nullptr;
+			if (!_v4 && !_v6) {
+				finish({ State::Unavailable });
+			}
+		};
+		const auto queued = Qt::QueuedConnection;
+		connect(raw, &Connection::connected, this, connected, queued);
+		connect(raw, &Connection::disconnected, this, failed, queued);
+		connect(raw, &Connection::error, this, failed, queued);
 	};
 	if (proxy.type == ProxyData::Type::Mtproto) {
 		const auto secret = proxy.secretFromMtprotoPassword();
-		setup(v4, secret);
-		v4->connectToServer(
-			proxy.host,
-			proxy.port,
-			secret,
-			dcId);
+		setup(_v4, secret);
+		_v4->connectToServer(proxy.host, proxy.port, secret, dcId);
 		return;
 	}
 	const auto options = mtproto->dcOptions().lookup(
 		dcId,
 		DcType::Regular,
 		true);
-	const auto tryConnect = [&](ProxyCheckConnection &checker, Variants::Address address) {
+	const auto tryConnect = [&](
+			details::ConnectionPointer &checker,
+			Variants::Address address) {
 		const auto &list = options.data[address][connType];
-		if (list.empty() || ((address == Variants::IPv6) && !tryIPv6)) {
-			checker = nullptr;
+		if (list.empty()) {
 			return;
 		}
 		const auto &endpoint = list.front();
@@ -105,8 +118,31 @@ void StartProxyCheck(
 			endpoint.secret,
 			dcId);
 	};
-	tryConnect(v4, Variants::IPv4);
-	tryConnect(v6, Variants::IPv6);
+	tryConnect(_v4, Variants::IPv4);
+	if (tryIPv6) {
+		tryConnect(_v6, Variants::IPv6);
+	}
+	if (!_v4 && !_v6) {
+		InvokeQueued(this, [=] { finish({}); });
+	}
+}
+
+} // namespace
+
+rpl::lifetime StartProxyCheck(
+		not_null<Instance*> mtproto,
+		const ProxyData &proxy,
+		bool tryIPv6,
+		Fn<void(ProxyCheckResult)> done,
+		crl::time timeout) {
+	auto lifetime = rpl::lifetime();
+	lifetime.make_state<ProxyChecker>()->start(
+		mtproto,
+		proxy,
+		tryIPv6,
+		std::move(done),
+		timeout);
+	return lifetime;
 }
 
 } // namespace MTP

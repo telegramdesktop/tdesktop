@@ -2217,9 +2217,6 @@ void ProxyBox::addLabel(
 		st::proxyEditTitlePadding);
 }
 
-using Connection = MTP::details::AbstractConnection;
-using Checker = MTP::ProxyCheckConnection;
-
 } // namespace
 
 ProxiesBoxController::ProxiesBoxController(not_null<Main::Account*> account)
@@ -2398,10 +2395,8 @@ void ProxiesBoxController::ShowApplyConfirmation(
 
 		if (type != Type::Web) {
 			struct ProxyCheckStatusState {
-				Checker v4;
-				Checker v6;
+				rpl::lifetime check;
 				rpl::variable<TextWithEntities> statusValue;
-				bool finished = false;
 			};
 			const auto state
 				= box->lifetime().make_state<ProxyCheckStatusState>();
@@ -2429,47 +2424,30 @@ void ProxiesBoxController::ShowApplyConfirmation(
 				const auto account = controller
 					? &controller->session().account()
 					: &Core::App().activeAccount();
-				state->finished = false;
 				state->statusValue = TextWithEntities{
 					tr::lng_proxy_box_table_checking(tr::now),
 				};
 				statusLabel->setTextColorOverride(st::proxyRowStatusFg->c);
-				MTP::StartProxyCheck(
+				state->check = MTP::StartProxyCheck(
 					&account->mtp(),
 					proxy,
 					Core::App().settings().proxy().tryIPv6(),
-					state->v4,
-					state->v6,
-					[=](Connection *raw, int ping) {
-						if (!weak || state->finished) {
+					[=](MTP::ProxyCheckResult result) {
+						using State = MTP::ProxyCheckResult::State;
+						if (!weak) {
 							return;
+						} else if (result.state != State::Available) {
+							return setUnavailable();
 						}
-						MTP::DropProxyChecker(state->v4, state->v6, raw);
-						state->finished = true;
-						MTP::ResetProxyCheckers(state->v4, state->v6);
 						state->statusValue = TextWithEntities{
 							tr::lng_proxy_box_table_available(
 								tr::now,
 								lt_ping,
-								QString::number(ping)),
+								QString::number(result.ping)),
 						};
 						statusLabel->setTextColorOverride(
 							st::proxyRowStatusFgAvailable->c);
-					},
-					[=](Connection *raw) {
-						if (!weak || state->finished) {
-							return;
-						}
-						MTP::DropProxyChecker(state->v4, state->v6, raw);
-						if (!MTP::HasProxyCheckers(state->v4, state->v6)) {
-							state->finished = true;
-							setUnavailable();
-						}
 					});
-				if (!MTP::HasProxyCheckers(state->v4, state->v6)) {
-					state->finished = true;
-					setUnavailable();
-				}
 			};
 			statusLabel->setClickHandlerFilter([=](const auto &...) {
 				auto &proxy = Core::App().settings().proxy();
@@ -2549,55 +2527,23 @@ auto ProxiesBoxController::proxySettingsValue() const
 }
 
 void ProxiesBoxController::refreshChecker(Item &item) {
-	if (item.data.type == Type::Web) {
-		MTP::ResetProxyCheckers(item.checker, item.checkerv6);
-		item.state = ItemState::NotTested;
-		item.ping = 0;
-		updateView(item);
-		return;
-	}
 	item.state = ItemState::Checking;
 	const auto id = item.id;
-	MTP::StartProxyCheck(
+	item.check = MTP::StartProxyCheck(
 		&_account->mtp(),
 		item.data,
-		Core::App().settings().proxy().tryIPv6(),
-		item.checker,
-		item.checkerv6,
-		[=](Connection *raw, int pingTime) {
-			const auto item = ranges::find(
-				_list,
-				id,
-				[](const Item &item) { return item.id; });
-			if (item == end(_list)) {
-				return;
-			}
-			MTP::DropProxyChecker(item->checker, item->checkerv6, raw);
-			MTP::ResetProxyCheckers(item->checker, item->checkerv6);
-			if (item->state == ItemState::Checking) {
-				item->state = ItemState::Available;
-				item->ping = pingTime;
-				updateView(*item);
-			}
-		},
-		[=](Connection *raw) {
-			const auto item = ranges::find(
-				_list,
-				id,
-				[](const Item &item) { return item.id; });
-			if (item == end(_list)) {
-				return;
-			}
-			MTP::DropProxyChecker(item->checker, item->checkerv6, raw);
-			if (!MTP::HasProxyCheckers(item->checker, item->checkerv6)
-				&& item->state == ItemState::Checking) {
-				item->state = ItemState::Unavailable;
-				updateView(*item);
-			}
+		_settings.tryIPv6(),
+		[=](MTP::ProxyCheckResult result) {
+			using State = MTP::ProxyCheckResult::State;
+			const auto item = findById(id);
+			item->state = (result.state == State::Available)
+				? ItemState::Available
+				: (result.state == State::Unavailable)
+				? ItemState::Unavailable
+				: ItemState::NotTested;
+			item->ping = result.ping;
+			updateView(*item);
 		});
-	if (!MTP::HasProxyCheckers(item.checker, item.checkerv6)) {
-		item.state = ItemState::Unavailable;
-	}
 }
 
 object_ptr<Ui::BoxContent> ProxiesBoxController::CreateOwningBox(
