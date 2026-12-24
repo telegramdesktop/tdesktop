@@ -3951,26 +3951,15 @@ void AddFeeTableRow(
 		not_null<Ui::TableLayout*> table,
 		std::shared_ptr<Main::SessionShow> show,
 		not_null<PeerData*> peer) {
-	const auto chatShow = MakeChatShow(show, true);
 	const auto user = peer->asUser();
 	const auto offer = (user != nullptr);
-	const auto weak = base::make_weak(box);
 	return Ui::MakePeerTableValue(
 		table,
-		chatShow,
+		MakeChatShow(show, true),
 		peer->id,
 		offer ? tr::lng_send_button() : nullptr,
 		offer ? Fn<void()>([=] { ShowSendToUser(show, user); }) : nullptr,
-		[=] {
-			const auto window = chatShow->resolveWindow();
-			if (!window) {
-				return;
-			} else if (weak && weak->hasDelegate()) {
-				weak->closeBox();
-			}
-			window->showPeerHistory(peer);
-			window->window().activate();
-		});
+		[=] { OpenPeerChat(show, box, peer); });
 }
 
 void AddPeerCounterpartyRows(

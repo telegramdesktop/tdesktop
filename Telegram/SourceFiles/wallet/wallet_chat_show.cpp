@@ -12,6 +12,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/session/session_show.h"
 #include "menu/menu_send_details.h"
 #include "ui/delayed_activation.h"
+#include "ui/layers/box_content.h"
+#include "window/window_session_controller.h"
 
 #include <rpl/never.h>
 
@@ -137,6 +139,19 @@ std::shared_ptr<ChatHelpers::Show> MakeChatShow(
 		std::shared_ptr<Main::SessionShow> show,
 		bool resolveWindows) {
 	return std::make_shared<ChatShow>(std::move(show), resolveWindows);
+}
+
+void OpenPeerChat(
+		std::shared_ptr<Main::SessionShow> show,
+		base::weak_qptr<Ui::BoxContent> box,
+		not_null<PeerData*> peer) {
+	const auto window = MakeChatShow(std::move(show), true)->resolveWindow();
+	if (!window) {
+		return;
+	} else if (box && box->hasDelegate()) {
+		box->closeBox();
+	}
+	window->showPeerHistory(peer);
 }
 
 } // namespace Wallet

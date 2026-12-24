@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unixtime.h"
 #include "boxes/share_box.h"
 #include "boxes/star_gift_cover_box.h"
+#include "data/data_peer.h"
 #include "data/data_star_gift.h"
 #include "gram/api/gram_api_nft.h"
 #include "info/profile/info_profile_values.h"
@@ -31,10 +32,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/padding_wrap.h"
 #include "ui/wrap/table_layout.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/abstract_button.h"
 #include "ui/basic_click_handlers.h"
 #include "ui/top_background_gradient.h"
 #include "ui/vertical_list.h"
 #include "wallet/wallet_address.h"
+#include "wallet/wallet_chat_show.h"
 #include "wallet/wallet_collectible_username_assign.h"
 #include "wallet/wallet_content.h"
 #include "wallet/wallet_session.h"
@@ -220,10 +223,15 @@ void PaintSparkles(
 [[nodiscard]] base::unique_qptr<Ui::RpWidget> MakeAssignedPill(
 		not_null<Ui::RpWidget*> cover,
 		not_null<PeerData*> peer,
-		QColor bg) {
-	auto result = base::make_unique_q<Ui::RpWidget>(cover.get());
+		QColor bg,
+		Fn<void()> clicked) {
+	auto result = base::make_unique_q<Ui::AbstractButton>(cover.get());
 	const auto raw = result.get();
-	raw->setAttribute(Qt::WA_TransparentForMouseEvents);
+	raw->setClickedCallback(std::move(clicked));
+	raw->setAccessibleName(tr::lng_wallet_collectible_linked_to(
+		tr::now,
+		lt_name,
+		peer->name()));
 	const auto userpic = Ui::CreateChild<Ui::UserpicButton>(
 		raw,
 		peer,
@@ -386,7 +394,8 @@ void CollectibleUsernameBox(
 			coverState->pill = MakeAssignedPill(
 				cover,
 				peer,
-				backdrop.patternColor);
+				backdrop.patternColor,
+				[=] { OpenPeerChat(show, box, peer); });
 		} else {
 			coverState->pill = nullptr;
 		}
