@@ -386,6 +386,9 @@ void Reply::update(
 		: nullptr;
 	const auto story = data->resolvedStory.get();
 	const auto externalMedia = fields.externalMedia.get();
+	const auto previewMedia = message ? media : externalMedia;
+	const auto hasMediaPreview = previewMedia
+		&& previewMedia->hasReplyPreview();
 	if (!_externalSender) {
 		if (const auto id = fields.externalSenderId) {
 			_externalSender = view->history()->owner().peer(id);
@@ -409,8 +412,7 @@ void Reply::update(
 		: nullptr;
 	const auto hasPreview = !restricted
 		&& ((story && story->hasReplyPreview())
-			|| (media && media->hasReplyPreview())
-			|| (externalMedia && externalMedia->hasReplyPreview())
+			|| hasMediaPreview
 			|| (pollMediaPtr
 				&& (pollMediaPtr->photo || pollMediaPtr->document)));
 	_hasPreview = hasPreview ? 1 : 0;
@@ -478,9 +480,7 @@ void Reply::update(
 
 	if (_displaying) {
 		setLinkFrom(view, data);
-		if (!media
-			|| !media->hasReplyPreview()
-			|| !media->hasSpoilerForPreview()) {
+		if (!hasMediaPreview || !previewMedia->hasSpoilerForPreview()) {
 			_spoiler = nullptr;
 		} else if (!_spoiler) {
 			_spoiler = std::make_unique<Ui::SpoilerAnimation>(repaint);
@@ -960,7 +960,7 @@ void Reply::paint(
 					if (media) {
 						return media->replyPreview();
 					}
-					if (!data) {
+					if (!data || message) {
 						return nullptr;
 					}
 					if (data->resolvedStory) {
