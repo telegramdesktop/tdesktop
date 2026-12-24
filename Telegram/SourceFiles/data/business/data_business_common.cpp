@@ -362,10 +362,10 @@ WorkingIntervals RemoveDayIntervals(
 					&& list.back().end >= kWeek))) {
 			continue;
 		} else if (const auto first = list[i].intersected(before)) {
-			list[i] = first;
 			if (const auto second = list[i].intersected(after)) {
 				list.push_back(second);
 			}
+			list[i] = first;
 		} else if (const auto second = list[i].intersected(after)) {
 			list[i] = second;
 		} else {
