@@ -1119,7 +1119,9 @@ void Call::confirmAcceptedCall(const MTPDphoneCallAccepted &call) {
 			return;
 		}
 
-		createAndStartController(call.vphone_call().c_phoneCall());
+		if (_state.current() == State::ExchangingKeys) {
+			createAndStartController(call.vphone_call().c_phoneCall());
+		}
 	}).fail([=](const MTP::Error &error) {
 		handleRequestError(error.type());
 	}).send();
@@ -1455,7 +1457,8 @@ void Call::setState(State state) {
 		&& state != State::Failed) {
 		return;
 	}
-	if (was == State::MigrationHangingUp
+	if ((was == State::MigrationHangingUp
+		|| (was == State::HangingUp && state != State::Busy))
 		&& state != State::Ended
 		&& state != State::Failed) {
 		return;

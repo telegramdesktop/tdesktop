@@ -1813,8 +1813,8 @@ void GroupCall::joinDone(
 			sendOutboundBlock(base::take(_pendingOutboundBlock));
 		}
 	}
-	if (const auto once = base::take(_startConferenceInfo)) {
-		processConferenceStart(*once);
+	if (_startConferenceInfo && Core::App().calls().inGroupCall()) {
+		processConferenceStart(*base::take(_startConferenceInfo));
 	}
 	for (const auto &callback : base::take(_rejoinedCallbacks)) {
 		callback();
