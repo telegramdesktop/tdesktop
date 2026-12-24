@@ -86,7 +86,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 
-#include <QtGui/QPainter>
+#include <QAction>
+#include <QShortcut>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDate>
 #include <QtCore/QEvent>
@@ -99,20 +100,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QInputMethodEvent>
 #include <QtGui/QKeyEvent>
 #include <QtGui/QMouseEvent>
+#include <QtGui/QPainter>
 #include <QtGui/QResizeEvent>
 #include <QtGui/QTextBlock>
+#include <QtGui/QTextCursor>
+#include <QtGui/QTextDocument>
 #include <QtGui/QTextLayout>
 #include <QtGui/QTouchEvent>
 #include <QtGui/QWheelEvent>
 #include <QtGui/QWindow>
-#include <QtGui/QTextCursor>
-#include <QtGui/QTextDocument>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QTextEdit>
-#include <QShortcut>
-#include <QAction>
 
 #include <algorithm>
 #include <array>
