@@ -379,6 +379,29 @@ class StagedHook(unittest.TestCase):
         self.repo.put({**headers, **files})
         return self.repo.staged()
 
+    def test_new_qobject_class_in_index(self):
+        self.repo.put({"widget.h": "class Widget final : public QObject {\n"
+            "\tQ_OBJECT\n\npublic:\n\tWidget();\n\n};\n"})
+        Path(self.repo.path, "widget.h").write_text("class Widget {};\n")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1, why)
+        self.assertIn("widget.h:2: Do not use Q_OBJECT", why)
+
+    def test_new_nested_qobject_in_existing_file(self):
+        self.repo.commit({"widget.h": "class Outer {\n};\n"})
+        code, why = self.stage({"widget.h": "class Outer {\n"
+            "\tstruct Inner : QObject {\n#ifdef FEATURE\n"
+            "\t\tQ_OBJECT\n#endif\n\t};\n};\n"})
+        self.assertEqual(code, 1, why)
+        self.assertIn("widget.h:4: Do not use Q_OBJECT", why)
+
+    def test_existing_class_and_qobject_mentions_pass(self):
+        self.repo.commit({"widget.h": "class Old {\n};\n"})
+        self.assertEqual(self.stage({"widget.h": "class Old {\n\tQ_OBJECT\n};\n"
+            "struct New {\n\t// Q_OBJECT\n\tconst char *text = \"Q_OBJECT\";\n"
+            "#if defined(Q_OBJECT) && FEATURE\n\tint Q_OBJECT_ID;\n#endif\n};\n"}),
+            (0, ""))
+
     def test_new_cpp_requires_header_in_index(self):
         name = "new file.cpp"
         Path(self.repo.path, "new file.h").touch()

@@ -1049,6 +1049,25 @@ def qstring_chain_edit(node, source, starts, line_at):
     return (start, stop, replacement) if replacement != source[start:stop] else None
 
 
+def new_class_qobject(node, added, line_at):
+    if node.type not in ("identifier", "type_identifier", "field_identifier"):
+        return False
+    if node.text != b"Q_OBJECT":
+        return False
+    while node.parent:
+        parent = node.parent
+        if parent.type == "field_declaration_list":
+            return (parent.parent.type in ("class_specifier", "struct_specifier")
+                and line_at(parent.start_byte) in added)
+        if parent.type == "compound_statement":
+            return False
+        if parent.type.startswith("preproc_") and node in (
+                parent.child_by_field_name("name"), parent.child_by_field_name("condition")):
+            return False
+        node = parent
+    return False
+
+
 def layout_errors(source, added_lines, path="", deletion_lines=()):
     file = Path(path)
     application = file.parts[:2] == ("Telegram", "SourceFiles")
@@ -1110,7 +1129,10 @@ def layout_errors(source, added_lines, path="", deletion_lines=()):
     for finding in closing_parenthesis.select(findings, ((line, line) for line in added_lines)):
         yield finding.last_line, CLOSE_ARGUMENT_MESSAGE
     added_set = set(added_lines)
+    check_qobject = b"Q_OBJECT" in source
     for node in changed_nodes(tree.root_node, added_lines, line_at):
+        if check_qobject and new_class_qobject(node, added_set, line_at):
+            yield line_at(node.start_byte), "Do not use Q_OBJECT in new classes or structs."
         if application and node.type == "qualified_identifier" and node.parent.type != "qualified_identifier":
             alias = QT_STYLE_ALIASES.get(qt_style_name(node))
             if alias:
