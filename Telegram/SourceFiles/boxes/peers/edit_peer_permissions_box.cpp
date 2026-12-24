@@ -826,11 +826,7 @@ template <typename Flags>
 			if (highlightFlags && (sectionFlags & highlightFlags)) {
 				highlightWidget = toggle;
 			}
-			container->add(std::move(wrap));
-			container->widthValue(
-			) | rpl::on_next([=](int w) {
-				raw->resizeToWidth(w);
-			}, raw->lifetime());
+			container->add(std::move(wrap), style::al_justify);
 		}
 	}
 

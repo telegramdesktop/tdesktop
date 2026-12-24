@@ -141,7 +141,9 @@ void Location::setupPicker(not_null<Ui::VerticalLayout*> content) {
 
 	_data.value(
 	) | rpl::on_next([=](const Data::BusinessLocation &location) {
-		address->setText(location.address);
+		if (address->getLastText() != location.address) {
+			address->setText(location.address);
+		}
 	}, address->lifetime());
 
 	address->changes() | rpl::on_next([=] {

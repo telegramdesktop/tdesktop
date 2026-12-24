@@ -830,6 +830,7 @@ void Chatbots::setupContent() {
 		refreshDetails();
 	}, lifetime());
 
+	content->show();
 	Ui::ResizeFitChild(this, content);
 }
 
