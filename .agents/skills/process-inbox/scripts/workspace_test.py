@@ -2033,8 +2033,9 @@ def write_fake_exe(path, script, windows_script):
 	return path
 
 
-def write_complete_markers_exe(path):
-	return write_fake_exe(path, (
+def write_complete_markers_exe(path, started=None):
+	start = f'echo started>"{started}"\n' if started else ""
+	return write_fake_exe(path, start + (
 		'LOG="$TDESKTOP_TEST_EVIDENCE_DIR/test_log.txt"\n'
 		'echo "TEST_STEP: open settings" >> "$LOG"\n'
 		'echo "TEST_RESULT: PASS: row painted" >> "$LOG"\n'
@@ -2042,7 +2043,7 @@ def write_complete_markers_exe(path):
 		"echo 'SCREENSHOT: \"screenshots/fake shot.png\"' >> \"$LOG\"\n"
 		'echo "TEST_COMPLETE" >> "$LOG"\n'
 		"exit 0\n"
-	), (
+	), start + (
 		'set "LOG=%TDESKTOP_TEST_EVIDENCE_DIR%\\test_log.txt"\n'
 		'echo TEST_STEP: open settings>>"%LOG%"\n'
 		'echo TEST_RESULT: PASS: row painted>>"%LOG%"\n'
@@ -2139,6 +2140,43 @@ def make_portable_root(root):
 	(golden / "tdata").mkdir(parents=True)
 	(golden / "tdata" / "key_data").write_text("golden\n", encoding="utf-8")
 	return debug
+
+
+def write_app_version(checkout, version):
+	header = checkout / "Telegram" / "SourceFiles" / "core" / "version.h"
+	header.parent.mkdir(parents=True)
+	header.write_text(
+		'constexpr auto AppFile = "Telegram"_cs;\n'
+		f"constexpr auto AppVersion = {version};\n"
+		'constexpr auto AppVersionStr = "7.5.3";\n',
+		encoding="utf-8",
+	)
+
+
+def write_key_datas(folder, version):
+	if isinstance(version, int):
+		version = b"TDF$" + version.to_bytes(4, "little") + b"local key"
+	(folder / "tdata").mkdir(parents=True, exist_ok=True)
+	(folder / "tdata" / "key_datas").write_bytes(version)
+
+
+def make_versioned_root(root, golden, live, marked=True):
+	debug = make_portable_root(root)
+	write_key_datas(debug / workspace.PORTABLE_GOLDEN, golden)
+	folder = debug / workspace.PORTABLE_LIVE
+	folder.mkdir()
+	if live is not None:
+		write_key_datas(folder, live)
+	if marked:
+		(folder / workspace.PORTABLE_MARKER).write_text("1\n", encoding="utf-8")
+	return debug
+
+
+def folder_contents(root):
+	return {
+		path.relative_to(root).as_posix(): path.read_bytes() if path.is_file() else None
+		for path in root.rglob("*")
+	}
 
 
 def plant_leftover_crash_state(live):
@@ -5946,6 +5984,143 @@ class MechanicsTest(unittest.TestCase):
 			self.assertEqual(report.read_bytes(), report_payload)
 			self.assertTrue(dump.is_file())
 			self.assertFalse((run_dir / "app_stdout.txt").exists())
+
+	def test_test_run_refuses_a_test_copy_a_newer_client_wrote(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary).resolve()
+			debug = make_versioned_root(root, golden=7003001, live=7005004)
+			write_app_version(root, 7005003)
+			live = debug / workspace.PORTABLE_LIVE
+			plant_leftover_crash_state(live)
+			started = root / "started"
+			bundle = root / "out" / "Release" / "Telegram.app"
+			exe = write_complete_markers_exe(
+				bundle / "Contents" / "MacOS" / "Telegram", started,
+			)
+			before = folder_contents(root)
+			result = subprocess.run(
+				[
+					sys.executable, "-B", workspace.__file__, "test-run",
+					"--exe", str(exe), "--run-dir", str(live / "run"),
+					"--portable-root", str(debug),
+				],
+				stdout=subprocess.PIPE,
+				stderr=subprocess.PIPE,
+				text=True,
+			)
+			self.assertEqual(result.returncode, 1, result.stdout)
+			self.assertEqual(result.stdout, "")
+			self.assertFalse(started.exists())
+			self.assertEqual(folder_contents(root), before)
+			self.assertIn(
+				f"error: {exe} is version 7.5.3, but version 7.5.4 wrote {live}.",
+				result.stderr,
+			)
+			self.assertIn("Use a client of version 7.5.4 or newer.", result.stderr)
+			self.assertTrue(result.stderr.endswith(
+				" test-account-reset deletes the live folder and copies the golden one "
+				"again. Reset only after restoring pending fixtures "
+				"(test_fixture_obligations in the live folder) and ruling out a wallet "
+				"rotation in flight or a new key missing from the golden "
+				"test_gram_account.txt; equal live and golden files prove nothing. If in "
+				"doubt, use the newer client. Otherwise run test-account-reset with "
+				f"--exe {exe} and --portable-root {debug}\n"
+			), result.stderr)
+
+	def test_test_run_offers_no_reset_that_cannot_help(self):
+		useless = " test-account-reset does not help: it copies {golden}, which version "
+		missing = " The golden folder {golden} is missing: restore it before any run."
+		for case, golden, live, marked, writer, advice in (
+			("newer golden", 7005005, 7005004, True, "live", useless + "7.5.5 wrote."),
+			("golden to copy", 7005004, 7003001, False, "golden", useless + "7.5.4 wrote."),
+			("missing golden", None, 7005004, True, "live", missing),
+			("unread golden", b"TDF!\xff\xff\xff\x7f", 7005004, True, "live", ""),
+		):
+			with self.subTest(case), tempfile.TemporaryDirectory() as temporary:
+				root = Path(temporary).resolve()
+				write_app_version(root, 7005003)
+				exe = write_complete_markers_exe(
+					root / "out" / "release-nolto" / "Release" / "Telegram"
+				)
+				portable = make_versioned_root(
+					root / "other", golden or 7003001, live, marked,
+				)
+				folders = {
+					"golden": portable / workspace.PORTABLE_GOLDEN,
+					"live": portable / workspace.PORTABLE_LIVE,
+				}
+				if golden is None:
+					shutil.rmtree(folders["golden"])
+				before = folder_contents(root)
+				with self.assertRaises(workspace.WorkspaceError) as refused:
+					run_test_run(exe, root / "run1", portable_root=str(portable))
+				self.assertEqual(folder_contents(root), before)
+				error = str(refused.exception)
+				self.assertIn(
+					f"{exe} is version 7.5.3, but version 7.5.4 wrote {folders[writer]}.",
+					error,
+				)
+				self.assertTrue(error.endswith(
+					"Use a client of version 7.5.4 or newer." + advice.format(**folders)
+				), error)
+
+	def test_test_run_judges_the_test_copy_after_the_clients_that_can_write_it(self):
+		for writer, kills in (("account keys holder", 0), ("straggler", 1)):
+			with self.subTest(writer), tempfile.TemporaryDirectory() as temporary:
+				root = Path(temporary).resolve()
+				debug = make_versioned_root(root, golden=7003001, live=7005003)
+				write_app_version(root, 7005003)
+				live = debug / workspace.PORTABLE_LIVE
+				started = root / "started"
+				exe = write_complete_markers_exe(debug / "Telegram", started)
+				log = root / "run1" / workspace.TEST_LOG_FILE
+				log.parent.mkdir()
+				log.write_text("previous run\n", encoding="utf-8")
+
+				def turn(portable, exe):
+					if writer == "account keys holder":
+						write_key_datas(live, 7005004)
+					return contextlib.nullcontext(), None
+
+				def kill(exe):
+					write_key_datas(live, 7005004)
+					return [22]
+
+				with (
+					mock.patch.object(workspace, "account_keys_turn", side_effect=turn),
+					mock.patch.object(
+						workspace, "kill_processes_with_executable", side_effect=kill,
+					) as killed,
+					self.assertRaisesRegex(workspace.WorkspaceError, (
+						"version 7.5.4 wrote .+ --portable-root "
+						+ re.escape(str(debug)) + "$"
+					)),
+				):
+					run_test_run(exe, log.parent)
+				self.assertEqual(killed.call_count, kills)
+				self.assertFalse(started.exists())
+				self.assertEqual(log.read_text(encoding="utf-8"), "previous run\n")
+
+	def test_test_run_launches_for_a_compatible_or_unknown_client(self):
+		for case, folder, live in (
+			("equal version beside a newer golden", "out/Debug", 7005003),
+			("older version", "out/Debug", 7003001),
+			("no key_datas", "out/Debug", None),
+			("short header", "out/Debug", b"TDF$\xff\xff\x7f"),
+			("no TDF$", "out/Debug", b"TDF!\xff\xff\xff\x7f"),
+			("capture client", "out/capture_bin", 7005004),
+			("client outside a checkout", "elsewhere/Debug", 7005004),
+		):
+			with self.subTest(case), tempfile.TemporaryDirectory() as temporary:
+				root = Path(temporary).resolve()
+				portable = make_versioned_root(root, golden=7005004, live=live)
+				write_app_version(root, 7005003)
+				exe = write_complete_markers_exe(root / folder / "Telegram")
+				result = run_test_run(
+					exe, root / "run1", portable_root=str(portable),
+				)
+				self.assertEqual(result["account"], "reused-marked-live")
+				self.assertIs(result["test_complete"], True)
 
 	def test_test_run_reports_a_dump_that_could_not_be_moved(self):
 		with tempfile.TemporaryDirectory() as temporary:

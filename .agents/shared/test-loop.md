@@ -929,6 +929,21 @@ command, environment, exit-code, log, artifact and control evidence.
     check deletes the file it leaves. It never stops or signals a process and never prints or
     keeps a tag. It cannot see a client on another host, a command line another OS user's process
     hides, a folder no running process names, or a manual launch between its check and its own.
+  - **Newer test copy.** After the account-key turn and before SETUP, `test-run` refuses, with the
+    error on stderr, a non-zero exit and no JSON, when the `tdata/key_datas` header of the marked
+    live copy, or of the golden folder SETUP would copy, records a newer version than the client. An
+    older client skips that file and overwrites the local key in it. `test-run` looks once more
+    right after the straggler kill, because the ended client may have written the copy in between.
+    For checkout builds under `out/` in `Debug` or `Release` directories, the guard reads
+    `AppVersion` from `Telegram/SourceFiles/core/version.h` in the executable's checkout, so rebuild
+    after switching branches. Other executables and copies without a readable header follow the
+    usual launch flow. The refusal names both versions and directs you to a client at least as new
+    as the folder. `test-account-reset` deletes the marked live copy: use it only with a golden
+    version this client can use, and only after restoring pending fixtures
+    (`test_fixture_obligations` in the live folder) and ruling out a wallet rotation in flight or a
+    new key missing from the golden `test_gram_account.txt` (the wallet rule in "Test account
+    (portable data)"); equal live and golden files prove nothing. If in doubt, use the newer client.
+    If the golden folder is newer than the client, resetting copies the same incompatible files.
   - **Host load gate.** `--host-load` waits before the launch, within a bound and without
     stopping or otherwise touching any process, until no build-tool process runs (from any checkout
     or user) and the other processes' CPU has stayed below a threshold, then samples their CPU from

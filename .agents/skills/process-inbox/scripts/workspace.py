@@ -4374,6 +4374,73 @@ def reset_broken_test_account(root):
 	return setup_test_account(root)
 
 
+def written_version(folder):
+	try:
+		with (folder / "tdata" / "key_datas").open("rb", buffering=0) as file:
+			header = file.read(8)
+	except OSError:
+		return None
+	if len(header) < 8 or not header.startswith(b"TDF$"):
+		return None
+	return int.from_bytes(header[4:], "little", signed=True)
+
+
+def client_version(exe):
+	build = portable_root_for(exe, None)
+	out = next((path for path in build.parents if path.name == "out"), None)
+	if out is None or build.name not in ("Debug", "Release"):
+		return None
+	source = out.parent / "Telegram" / "SourceFiles" / "core" / "version.h"
+	try:
+		text = source.read_text(encoding="utf-8", errors="replace")
+	except OSError:
+		return None
+	version = re.search(r"\bAppVersion\s*=\s*(\d+);", text)
+	return int(version[1]) if version else None
+
+
+def version_text(version):
+	return f"{version // 1000000}.{version // 1000 % 1000}.{version % 1000}"
+
+
+def refuse_newer_copy(portable, exe):
+	client = client_version(exe)
+	if client is None:
+		return
+	live = portable / PORTABLE_LIVE
+	golden = portable / PORTABLE_GOLDEN
+	marked = (live / PORTABLE_MARKER).exists()
+	folder = live if marked else golden
+	version = written_version(folder)
+	if version is None or version <= client:
+		return
+	golden_version = written_version(golden) if marked else version
+	if not golden.is_dir():
+		advice = f" The golden folder {golden} is missing: restore it before any run."
+	elif golden_version is None:
+		advice = ""
+	elif golden_version > client:
+		advice = (
+			f" test-account-reset does not help: it copies {golden}, which version "
+			f"{version_text(golden_version)} wrote."
+		)
+	else:
+		advice = (
+			" test-account-reset deletes the live folder and copies the golden one again. "
+			"Reset only after restoring pending fixtures (test_fixture_obligations in the "
+			"live folder) and ruling out a wallet rotation in flight or a new key missing "
+			"from the golden test_gram_account.txt; equal live and golden files prove "
+			"nothing. If in doubt, use the newer client. Otherwise run test-account-reset "
+			f"with --exe {exe} and --portable-root {portable}"
+		)
+	raise WorkspaceError(
+		f"{exe} is version {version_text(client)}, but version "
+		f"{version_text(version)} wrote {folder}. The older client cannot read it and "
+		"would overwrite the local key in the test copy. No client was launched. "
+		f"Use a client of version {version_text(version)} or newer.{advice}"
+	)
+
+
 def processes_with_executable(exe):
 	value = str(exe)
 	pids = []
@@ -6919,8 +6986,6 @@ def command_test_run(args):
 	host_load = host_load_parameters(args)
 	exe = resolved_exe(args.exe)
 	run_dir = Path(args.run_dir).expanduser().resolve()
-	run_dir.mkdir(parents=True, exist_ok=True)
-	(run_dir / "screenshots").mkdir(exist_ok=True)
 	portable = portable_root_for(exe, args.portable_root)
 	if args.wait_idle is not None:
 		golden_test_account(portable)
@@ -6930,18 +6995,21 @@ def command_test_run(args):
 		else None
 	)
 	claim, account_keys_wait = account_keys_turn(portable, exe)
-	if claim is None:
-		print(json.dumps({
-			"account_keys_wait": account_keys_wait,
-			"exe": str(exe),
-			"outcome": "not-launched",
-			"portable_root": str(portable),
-			"run_dir": str(run_dir),
-			"test_complete": False,
-			"verdict_hint": "not-launched",
-		}, indent=2, sort_keys=True))
-		return
-	with claim:
+	with claim or contextlib.nullcontext():
+		if claim is not None:
+			refuse_newer_copy(portable, exe)
+		(run_dir / "screenshots").mkdir(parents=True, exist_ok=True)
+		if claim is None:
+			print(json.dumps({
+				"account_keys_wait": account_keys_wait,
+				"exe": str(exe),
+				"outcome": "not-launched",
+				"portable_root": str(portable),
+				"run_dir": str(run_dir),
+				"test_complete": False,
+				"verdict_hint": "not-launched",
+			}, indent=2, sort_keys=True))
+			return
 		launch_test_run(
 			args, exe, run_dir, portable, host_load, extra_environment,
 			wait_idle, account_keys_wait,
@@ -6953,6 +7021,8 @@ def launch_test_run(
 		account_keys_wait):
 	account = setup_test_account(portable)
 	stragglers = kill_processes_with_executable(exe)
+	# an ended straggler may have written the copy after the first look
+	refuse_newer_copy(portable, exe)
 
 	log_path = run_dir / TEST_LOG_FILE
 	if log_path.exists():
