@@ -36,12 +36,14 @@ namespace {
 	const auto connection = (proxy.command == u"proxy-status"_q);
 	const auto result = QJsonDocument::fromJson(data).object();
 	const auto ok = result.value("ok");
+	const auto state = result.value("state").toString();
 	const auto available = result.value(
 		connection ? "connected" : "available");
 	const auto code = (!ok.toBool() || available.isNull())
 		? 1
 		: ((checking || connection) && !available.toBool()) ? 3 : 0;
 	if (!ok.isBool()
+		|| (connection && ok.toBool() && state.isEmpty())
 		|| (ok.toBool()
 			&& (connection || (checking && !available.isNull()))
 			&& !available.isBool())) {
@@ -54,7 +56,7 @@ namespace {
 	} else if (!ok.toBool()) {
 		return PrintFailure(result.value("error").toString());
 	} else if (connection) {
-		const auto text = result.value("state").toString().toUtf8() + '\n';
+		const auto text = state.toUtf8() + '\n';
 		return Platform::WriteCliOutput(text, false) ? code : 1;
 	} else if (!checking && !result.contains("proxies")) {
 		return 0;
