@@ -3097,6 +3097,10 @@ void Account::writeExportSettings(const Export::Settings &settings) {
 	});
 	data.stream << qint32(settings.singlePeerFrom);
 	data.stream << qint32(settings.singlePeerTill);
+	if (settings.onlySingleTopic()) {
+		data.stream << qint32(settings.singleTopicRootId);
+		data.stream << settings.singleTopicTitle;
+	}
 
 	FileWriteDescriptor file(_exportSettingsKey, _basePath);
 	file.writeEncrypted(data, _localKey);
@@ -3193,6 +3197,12 @@ Export::Settings Account::readExportSettings() {
 	}();
 	result.singlePeerFrom = singlePeerFrom;
 	result.singlePeerTill = singlePeerTill;
+	if (!file.stream.atEnd()) {
+		file.stream >> result.singleTopicRootId;
+	}
+	if (!file.stream.atEnd()) {
+		file.stream >> result.singleTopicTitle;
+	}
 	return (file.stream.status() == QDataStream::Ok && result.validate())
 		? result
 		: Export::Settings();

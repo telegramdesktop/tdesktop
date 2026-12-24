@@ -10,7 +10,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "export/export_controller.h"
 #include "export/view/export_view_content.h"
 #include "base/unique_qptr.h"
-#include "base/timer.h"
 
 namespace Ui {
 class SeparatePanel;
@@ -58,7 +57,6 @@ public:
 	}
 
 private:
-	void fillParams(const PasswordCheckState &state);
 	void stopExport();
 	void createPanel();
 	void updateState(State &&state);
@@ -74,7 +72,6 @@ private:
 	const not_null<Main::Session*> _session;
 	const not_null<Controller*> _process;
 	std::unique_ptr<Settings> _settings;
-	base::Timer _saveSettingsTimer;
 
 	base::unique_qptr<Ui::SeparatePanel> _panel;
 

@@ -27,29 +27,30 @@ void Manager::startTopic(
 		not_null<PeerData*> peer,
 		MsgId topicRootId,
 		const QString &topicTitle) {
-	if (_panel) {
-		_panel->activatePanel();
-		return;
-	}
-	_controller = std::make_unique<Controller>(
-		&peer->session().mtp(),
-		peer->input(),
-		int32(topicRootId.bare),
-		uint64(peer->id.value),
-		topicTitle);
-	setupPanel(&peer->session());
+	start(&peer->session(), peer->input(), topicRootId.bare, topicTitle);
 }
 
 void Manager::start(
 		not_null<Main::Session*> session,
-		const MTPInputPeer &singlePeer) {
+		const MTPInputPeer &singlePeer,
+		int32 topicRootId,
+		const QString &topicTitle) {
 	if (_panel) {
 		_panel->activatePanel();
 		return;
 	}
-	_controller = std::make_unique<Controller>(
-		&session->mtp(),
-		singlePeer);
+	if (topicRootId && singlePeer.type() != mtpc_inputPeerChannel) {
+		return;
+	}
+	_controller = topicRootId
+		? std::make_unique<Controller>(
+			&session->mtp(),
+			singlePeer,
+			topicRootId,
+			peerFromChannel(
+				singlePeer.c_inputPeerChannel().vchannel_id()).value,
+			topicTitle)
+		: std::make_unique<Controller>(&session->mtp(), singlePeer);
 	setupPanel(session);
 }
 

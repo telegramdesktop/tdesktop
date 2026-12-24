@@ -36,9 +36,7 @@ namespace {
 
 constexpr auto kMegabyte = int64(1024) * 1024;
 
-[[nodiscard]] PeerId ReadPeerId(
-		not_null<Main::Session*> session,
-		const MTPInputPeer &data) {
+[[nodiscard]] PeerId ReadPeerId(PeerId self, const MTPInputPeer &data) {
 	return data.match([](const MTPDinputPeerUser &data) {
 		return peerFromUser(data.vuser_id().v);
 	}, [](const MTPDinputPeerUserFromMessage &data) {
@@ -50,7 +48,7 @@ constexpr auto kMegabyte = int64(1024) * 1024;
 	}, [](const MTPDinputPeerChannelFromMessage &data) {
 		return peerFromChannel(data.vchannel_id().v);
 	}, [&](const MTPDinputPeerSelf &data) {
-		return session->userPeerId();
+		return self;
 	}, [](const MTPDinputPeerEmpty &data) {
 		return PeerId(0);
 	});
@@ -67,6 +65,20 @@ constexpr auto kMegabyte = int64(1024) * 1024;
 }
 
 } // namespace
+
+void SetExportTarget(
+		Settings &settings,
+		const PasswordCheckState &state,
+		PeerId self) {
+	const auto previous = ReadPeerId(self, settings.singlePeer);
+	if (previous != ReadPeerId(self, state.singlePeer)
+		|| settings.singleTopicRootId != state.singleTopicRootId) {
+		settings.singlePeerFrom = settings.singlePeerTill = 0;
+	}
+	settings.singlePeer = state.singlePeer;
+	settings.singleTopicRootId = state.singleTopicRootId;
+	settings.singleTopicTitle = state.singleTopicTitle;
+}
 
 int64 SizeLimitByIndex(int index) {
 	Expects(index >= 0 && index < kSizeValueCount);
@@ -100,7 +112,7 @@ SettingsWidget::SettingsWidget(
 	Settings data)
 : RpWidget(parent)
 , _session(session)
-, _singlePeerId(ReadPeerId(session, data.singlePeer))
+, _singlePeerId(ReadPeerId(session->userPeerId(), data.singlePeer))
 , _internal_data(std::move(data)) {
 	ResolveSettings(session, _internal_data);
 	setupContent();
@@ -475,7 +487,10 @@ void SettingsWidget::addLimitsLabel(
 		if (url == u"internal:edit_from"_q) {
 			const auto done = [=](TimeId limit) {
 				changeData([&](Settings &settings) {
-					settings.singlePeerFrom = limit;
+					settings.singlePeerFrom = (settings.singlePeerTill
+						&& limit >= settings.singlePeerTill)
+						? (settings.singlePeerTill - kOffset)
+						: limit;
 				});
 			};
 			editDateLimit(
@@ -509,8 +524,7 @@ void SettingsWidget::addLimitsLabel(
 		} else if (url == u"internal:edit_till"_q) {
 			const auto done = [=](TimeId limit) {
 				changeData([&](Settings &settings) {
-					if (limit <= settings.singlePeerFrom
-							&& settings.singlePeerFrom) {
+					if (limit && limit <= settings.singlePeerFrom) {
 						settings.singlePeerTill = settings.singlePeerFrom
 							+ kOffset;
 					} else {

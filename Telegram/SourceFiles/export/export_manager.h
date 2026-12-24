@@ -33,7 +33,9 @@ public:
 	void start(not_null<PeerData*> peer);
 	void start(
 		not_null<Main::Session*> session,
-		const MTPInputPeer &singlePeer = MTP_inputPeerEmpty());
+		const MTPInputPeer &singlePeer = MTP_inputPeerEmpty(),
+		int32 topicRootId = 0,
+		const QString &topicTitle = {});
 	void startTopic(
 		not_null<PeerData*> peer,
 		MsgId topicRootId,

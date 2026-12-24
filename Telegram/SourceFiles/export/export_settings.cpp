@@ -37,11 +37,19 @@ bool Settings::validate() const {
 		return false;
 	} else if ((fullChats & MustNotBeFull) != 0) {
 		return false;
-	} else if (format != Format::Html && format != Format::Json) {
+	} else if (format != Format::Html
+		&& format != Format::Json
+		&& format != Format::HtmlAndJson) {
 		return false;
 	} else if (!media.validate()) {
 		return false;
-	} else if (singlePeerTill > 0 && singlePeerTill <= singlePeerFrom) {
+	} else if (singleTopicRootId < 0
+		|| (singleTopicRootId
+			&& singlePeer.type() != mtpc_inputPeerChannel)) {
+		return false;
+	} else if (singlePeerFrom < 0
+		|| singlePeerTill < 0
+		|| (singlePeerTill && singlePeerTill <= singlePeerFrom)) {
 		return false;
 	}
 	return true;
