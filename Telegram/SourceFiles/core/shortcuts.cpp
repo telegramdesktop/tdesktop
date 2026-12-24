@@ -618,7 +618,7 @@ void Manager::fillDefaults() {
 	set(u"ctrl+j"_q                  , Command::ShowContacts);
 
 	set(u"%1+space"_q.arg(ctrl)      , Command::ShowHighlightedMessageMenu);
-	set(u"ctrl+r"_q                  , Command::ReadChat);
+	set(u"ctrl+shift+r"_q            , Command::ReadChat);
 
 	set(u"ctrl+\\"_q                 , Command::ShowChatMenu);
 	set(u"ctrl+]"_q                  , Command::ShowChatPreview);
