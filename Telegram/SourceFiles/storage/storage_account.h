@@ -211,8 +211,6 @@ public:
 	[[nodiscard]] bool isPeerTrustedPayForMessage(
 		PeerId peerId,
 		int starsPerMessage);
-	[[nodiscard]] bool peerTrustedPayForMessageRead() const;
-	[[nodiscard]] bool hasPeerTrustedPayForMessageEntry(PeerId peerId) const;
 	void clearPeerTrustedPayForMessage(PeerId peerId);
 
 	template <typename Type, typename Other>

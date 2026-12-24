@@ -1274,6 +1274,11 @@ not_null<PeerData*> Session::processChat(const MTPChat &data) {
 						: Flag()))
 				: Flag::StarsPerMessageKnown);
 		channel->setFlags((channel->flags() & ~flagsMask) | flagsSet);
+		if (!minimal
+			&& hasStarsPerMessage
+			&& (channel->hasAdminRights() || channel->amCreator())) {
+			session().local().clearPeerTrustedPayForMessage(channel->id);
+		}
 		channel->setBotVerifyDetailsIcon(
 			data.vbot_verification_icon().value_or_empty());
 		if (!minimal && storiesState) {

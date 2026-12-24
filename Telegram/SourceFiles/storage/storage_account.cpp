@@ -3489,22 +3489,11 @@ void Account::readTrustedPeers() {
 	}
 	qint32 payPerMessageCount = 0;
 	trusted.stream >> payPerMessageCount;
-	const auto owner = _owner->sessionExists()
-		? &_owner->session().data()
-		: nullptr;
 	for (int i = 0; i < payPerMessageCount; ++i) {
 		auto value = quint64();
 		auto stars = qint32();
 		trusted.stream >> value >> stars;
-		const auto peerId = DeserializePeerId(value);
-		const auto peer = owner ? owner->peerLoaded(peerId) : nullptr;
-		const auto now = peer ? peer->starsPerMessage() : stars;
-		if (now > 0 && now <= stars) {
-			_trustedPayPerMessage.emplace(peerId, stars);
-		}
-	}
-	if (_trustedPayPerMessage.size() != payPerMessageCount) {
-		writeTrustedPeers();
+		_trustedPayPerMessage.emplace(DeserializePeerId(value), stars);
 	}
 }
 
@@ -3599,18 +3588,9 @@ bool Account::isPeerTrustedPayForMessage(
 		&& (i->second >= starsPerMessage);
 }
 
-bool Account::peerTrustedPayForMessageRead() const {
-	return _trustedPeersRead;
-}
-
-bool Account::hasPeerTrustedPayForMessageEntry(PeerId peerId) const {
-	return _trustedPayPerMessage.contains(peerId);
-}
-
 void Account::clearPeerTrustedPayForMessage(PeerId peerId) {
-	const auto i = _trustedPayPerMessage.find(peerId);
-	if (i != end(_trustedPayPerMessage)) {
-		_trustedPayPerMessage.erase(i);
+	readTrustedPeers();
+	if (_trustedPayPerMessage.remove(peerId)) {
 		writeTrustedPeers();
 	}
 }

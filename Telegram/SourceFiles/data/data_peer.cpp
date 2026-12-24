@@ -400,13 +400,8 @@ void PeerData::invalidateEmptyUserpic() {
 }
 
 void PeerData::checkTrustedPayForMessage() {
-	if (!_checkedTrustedPayForMessage
-		&& !starsPerMessage()
-		&& session().local().peerTrustedPayForMessageRead()) {
-		_checkedTrustedPayForMessage = 1;
-		if (session().local().hasPeerTrustedPayForMessageEntry(id)) {
-			session().local().clearPeerTrustedPayForMessage(id);
-		}
+	if (!starsPerMessage()) {
+		session().local().clearPeerTrustedPayForMessage(id);
 	}
 }
 
