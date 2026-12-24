@@ -6017,7 +6017,7 @@ void ApiWrap::sendAlbumWithCancelled(
 }
 
 void ApiWrap::sendAlbumIfReady(not_null<SendingAlbum*> album) {
-	if (album->sent) {
+	if (album->sent || _session->account().destroyingSession()) {
 		return;
 	}
 	const auto groupId = album->groupId;
