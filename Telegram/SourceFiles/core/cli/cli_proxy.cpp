@@ -158,6 +158,12 @@ int RunProxy(const Proxy &proxy, const QString &directory) {
 	if (socket.write(request) != request.size()) {
 		return PrintFailure(u"Could not send proxy command."_q);
 	}
+	while (socket.bytesToWrite() > 0) {
+		if (deadline.hasExpired()
+			|| !socket.waitForBytesWritten(int(deadline.remainingTime()))) {
+			return PrintFailure(u"Could not send proxy command."_q);
+		}
+	}
 	auto reply = QByteArray();
 	while (!reply.endsWith(';')) {
 		if (deadline.hasExpired()
