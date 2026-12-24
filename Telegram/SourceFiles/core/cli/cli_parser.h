@@ -36,6 +36,11 @@ struct StartupOptions {
 struct Show {};
 struct ShowSettings {};
 struct Quit {};
+struct Proxy {
+	QString command;
+	QString argument;
+	bool json = false;
+};
 struct Cleanup {};
 struct FixPrevious {};
 struct Open {
@@ -46,6 +51,7 @@ using Action = std::variant<
 	Show,
 	ShowSettings,
 	Quit,
+	Proxy,
 	Cleanup,
 	FixPrevious,
 	Open>;
@@ -55,7 +61,9 @@ struct Launch {
 	Action action;
 };
 
-struct Help {};
+struct Help {
+	bool proxy = false;
+};
 struct Version {};
 struct InstallUpdate {
 	QString package;
@@ -79,6 +87,7 @@ enum class Error {
 	BackgroundConflict,
 	InvalidInstall,
 	InvalidHelper,
+	InvalidProxy,
 };
 
 struct ParseError {

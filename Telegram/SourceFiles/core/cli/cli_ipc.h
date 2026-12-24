@@ -9,7 +9,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "core/cli/cli_activation.h"
 
+class QLocalSocket;
+
 namespace Core::Cli {
+
+[[nodiscard]] QString ServerName(
+	const QString &directory,
+	QLocalSocket &socket);
 
 inline constexpr auto kMaxRequestSize = 1024 * 1024;
 inline constexpr auto kMaxReplySize = 64;

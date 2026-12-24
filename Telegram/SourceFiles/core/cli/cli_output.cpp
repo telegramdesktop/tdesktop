@@ -35,6 +35,7 @@ namespace {
 	return code;
 }
 
+template <bool ProxyHelp>
 [[nodiscard]] QByteArray HelpText(int columns, bool color) {
 	const auto bold = color ? "\033[1m" : "";
 	const auto blue = color ? "\033[38;2;72;204;255m" : "";
@@ -86,6 +87,33 @@ namespace {
 			row(name, option.value, description);
 		}
 	};
+	if constexpr (ProxyHelp) {
+		heading("Manage Telegram proxies");
+		text += "\n  Telegram --proxy ACTION [ARG] [--json]"
+			" [--workdir DIR]\n\n";
+		heading("Proxies");
+		row("list", "", "List saved proxies");
+		row("add", "LINK", "Save a proxy without enabling it");
+		row("remove", "ID|LINK", "Remove a saved proxy");
+		row("use", "ID|LINK", "Select and enable a saved proxy");
+		row("next", "", "Switch to the next proxy");
+		text += '\n';
+		heading("Connection");
+		row("enable", "", "Enable the selected or last saved proxy");
+		row("disable", "", "Connect without a proxy");
+		row("toggle", "", "Turn the proxy on or off");
+		row("system", "", "Use system proxy settings");
+		section("Options", { Key::Json, Key::WorkDir });
+		text += '\n';
+		heading("Examples");
+		text += "  Telegram --proxy list --json\n"
+			"  Telegram --proxy use 0\n"
+			"  Telegram --proxy add - < proxy.txt\n"
+			"\nRequires a running instance with local automation enabled.\n"
+			"IDs are positions in the current list, starting at 0.\n"
+			"Use '-' for LINK to keep secrets out of the command line.\n";
+		return text;
+	}
 	heading(AppName.utf16().toUtf8());
 	text += "\n  Telegram [options] [--] [FILE ... | URL ...]\n";
 	section("General", { Key::Help, Key::Version });
@@ -100,11 +128,13 @@ namespace {
 			Key::NoUpdate,
 			Key::Debug,
 		});
-	section("Actions", { Key::Settings, Key::Quit });
+	section("Actions", { Key::Settings, Key::Proxy, Key::Quit });
 	text += '\n';
 	heading("Examples");
 	text += "  Telegram --start-in-tray\n"
-		"  Telegram --workdir ./TelegramWork\n";
+		"  Telegram --workdir ./TelegramWork\n"
+		"  Telegram --proxy next\n"
+		"\nRun 'Telegram --proxy --help' for proxy commands.\n";
 	return text;
 }
 
@@ -196,8 +226,9 @@ namespace {
 
 } // namespace
 
-int PrintHelp() {
-	return Platform::WriteFormattedCliOutput(HelpText) ? 0 : 1;
+int PrintHelp(bool proxy) {
+	const auto format = proxy ? HelpText<true> : HelpText<false>;
+	return Platform::WriteFormattedCliOutput(format) ? 0 : 1;
 }
 
 int PrintVersion() {

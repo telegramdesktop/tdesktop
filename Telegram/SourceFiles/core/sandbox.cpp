@@ -62,6 +62,16 @@ constexpr auto kCleanupQuitTimeout = 30 * crl::time(1000);
 
 const char kOptionDeadlockDetector[] = "deadlock-detector";
 
+QString Cli::ServerName(const QString &directory, QLocalSocket &socket) {
+#if defined Q_OS_LINUX && QT_VERSION >= QT_VERSION_CHECK(6, 2, 0)
+	socket.setSocketOptions(QLocalSocket::AbstractNamespaceOption);
+#endif // Q_OS_LINUX && Qt >= 6.2.0
+	const auto path = QFile::encodeName(QDir(directory).absolutePath());
+	char hash[33] = {};
+	hashMd5Hex(path.constData(), path.size(), hash);
+	return Platform::SingleInstanceLocalServerName(hash);
+}
+
 bool Sandbox::QuitOnStartRequested = false;
 
 Sandbox::Sandbox(int &argc, char **argv)
@@ -75,12 +85,7 @@ Sandbox::Sandbox(int &argc, char **argv)
 int Sandbox::start(Cli::Activation activation) {
 	_activation = std::move(activation);
 	_localSocket.setReadBufferSize(Cli::kMaxReplySize);
-	{
-		const auto d = QFile::encodeName(QDir(cWorkingDir()).absolutePath());
-		char h[33] = { 0 };
-		hashMd5Hex(d.constData(), d.size(), h);
-		_localServerName = Platform::SingleInstanceLocalServerName(h);
-	}
+	_localServerName = Cli::ServerName(cWorkingDir(), _localSocket);
 
 	const auto &launch = Launcher::Instance().launchRequest();
 	if (std::holds_alternative<Cli::Cleanup>(launch.action)) {
@@ -120,7 +125,6 @@ int Sandbox::start(Cli::Activation activation) {
 
 #if defined Q_OS_LINUX && QT_VERSION >= QT_VERSION_CHECK(6, 2, 0)
 	_localServer.setSocketOptions(QLocalServer::AbstractNamespaceOption);
-	_localSocket.setSocketOptions(QLocalSocket::AbstractNamespaceOption);
 #endif // Q_OS_LINUX && Qt >= 6.2.0
 
 	connect(

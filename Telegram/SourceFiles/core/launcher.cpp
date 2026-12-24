@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/options.h"
 #include "core/cli/cli_activation.h"
 #include "core/cli/cli_output.h"
+#include "core/cli/cli_proxy.h"
 #include "core/crash_reports.h"
 #include "core/sandbox.h"
 #include "core/update_checker.h"
@@ -386,8 +387,8 @@ int Launcher::exec() {
 	auto request = Cli::ParseArguments(_arguments.mid(1));
 	if (const auto error = std::get_if<Cli::ParseError>(&request)) {
 		return Cli::PrintError(*error);
-	} else if (std::holds_alternative<Cli::Help>(request)) {
-		return Cli::PrintHelp();
+	} else if (const auto help = std::get_if<Cli::Help>(&request)) {
+		return Cli::PrintHelp(help->proxy);
 	} else if (std::holds_alternative<Cli::Version>(request)) {
 		return Cli::PrintVersion();
 	}
@@ -410,6 +411,13 @@ int Launcher::exec() {
 
 	if (std::holds_alternative<Cli::FixPrevious>(_launch.action)) {
 		return psFixPrevious();
+	}
+
+	if (const auto proxy = std::get_if<Cli::Proxy>(&_launch.action)) {
+		auto argc = 1;
+		char *argv[] = { _argv[0], nullptr };
+		auto app = QCoreApplication(argc, argv);
+		return Cli::RunProxy(*proxy, _launch.options.workingDirectory);
 	}
 
 	// Before Logs::start(), which is where the working directory gets

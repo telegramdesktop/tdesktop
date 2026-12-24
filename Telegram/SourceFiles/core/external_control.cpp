@@ -438,11 +438,17 @@ void ShowUndoToast(const QString &text, Fn<void()> undo) {
 	return HandleProxySelect(proxies.list()[(current + 1) % count]);
 }
 
-[[nodiscard]] QByteArray HandleProxyToggle() {
+[[nodiscard]] QByteArray HandleProxyMode(MTP::ProxyData::Settings mode) {
+	using Settings = MTP::ProxyData::Settings;
 	auto &proxies = App().settings().proxy();
 	const auto wasSelected = proxies.selected();
 	const auto wasSettings = proxies.settings();
-	if (!proxies.isEnabled()) {
+	if (wasSettings == mode) {
+		auto result = QJsonObject();
+		result.insert(u"ok"_q, true);
+		result.insert(u"enabled"_q, proxies.isEnabled());
+		return Pack(result);
+	} else if (mode == Settings::Enabled) {
 		if (!wasSelected && proxies.list().empty()) {
 			return Error(u"no proxies configured"_q);
 		}
@@ -450,9 +456,12 @@ void ShowUndoToast(const QString &text, Fn<void()> undo) {
 			? wasSelected
 			: proxies.list().back());
 	}
-	App().setCurrentProxy(wasSelected, MTP::ProxyData::Settings::Disabled);
+	App().setCurrentProxy(wasSelected, mode);
 	Local::writeSettings();
-	ShowUndoToast(u"Proxy disabled."_q, [=] {
+	const auto text = (mode == Settings::System)
+		? u"Using system proxy settings."_q
+		: u"Proxy disabled."_q;
+	ShowUndoToast(text, [=] {
 		App().setCurrentProxy(wasSelected, wasSettings);
 		Local::writeSettings();
 	});
@@ -626,7 +635,15 @@ QByteArray HandleExternalControl(const QString &command) {
 	} else if (command == u"proxy-next"_q) {
 		return HandleProxyNext();
 	} else if (command == u"proxy-toggle"_q) {
-		return HandleProxyToggle();
+		return HandleProxyMode(App().settings().proxy().isEnabled()
+			? MTP::ProxyData::Settings::Disabled
+			: MTP::ProxyData::Settings::Enabled);
+	} else if (command == u"proxy-enable"_q) {
+		return HandleProxyMode(MTP::ProxyData::Settings::Enabled);
+	} else if (command == u"proxy-disable"_q) {
+		return HandleProxyMode(MTP::ProxyData::Settings::Disabled);
+	} else if (command == u"proxy-system"_q) {
+		return HandleProxyMode(MTP::ProxyData::Settings::System);
 	} else if (command == u"theme"_q) {
 		return HandleTheme();
 	} else if (command.startsWith(u"theme-apply:"_q)) {

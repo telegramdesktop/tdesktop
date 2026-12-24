@@ -13,7 +13,7 @@ namespace Core::Cli {
 
 struct ParseError;
 
-[[nodiscard]] int PrintHelp();
+[[nodiscard]] int PrintHelp(bool proxy);
 [[nodiscard]] int PrintVersion();
 [[nodiscard]] int PrintError(ParseError error);
 [[nodiscard]] int PrintFailure(const QString &message);

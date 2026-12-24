@@ -722,6 +722,8 @@ PRIVATE
     core/cli/cli_output.h
     core/cli/cli_parser.cpp
     core/cli/cli_parser.h
+    core/cli/cli_proxy.cpp
+    core/cli/cli_proxy.h
     core/cli/cli_restart.cpp
     core/cli/cli_restart.h
     platform/linux/cli_linux.cpp

@@ -97,9 +97,42 @@ namespace {
 	case Error::BackgroundConflict:
 		return u"Run this action without --autostart or --start-in-tray."_q;
 	case Error::InvalidInstall: return CommandUsage(Key::InstallUpdate);
+	case Error::InvalidProxy:
+		return u"Invalid proxy action or argument."_q;
 	case Error::InvalidHelper: return CommandUsage(Key::WebviewHelper);
 	}
 	Unexpected("Invalid CLI error.");
+}
+
+[[nodiscard]] std::optional<Proxy> ParseProxy(
+		const QStringList &arguments,
+		qsizetype &i) {
+	const auto verb = arguments.value(++i);
+	if (verb == u"list"_q) {
+		return Proxy{ u"proxies"_q };
+	}
+	const auto takesValue = (verb == u"add"_q)
+		|| (verb == u"remove"_q)
+		|| (verb == u"use"_q);
+	if (!takesValue
+		&& verb != u"next"_q
+		&& verb != u"toggle"_q
+		&& verb != u"enable"_q
+		&& verb != u"disable"_q
+		&& verb != u"system"_q) {
+		return std::nullopt;
+	}
+	auto result = Proxy{ u"proxy-"_q + verb };
+	if (takesValue) {
+		result.argument = arguments.value(++i);
+		if (result.argument.isEmpty()
+			|| result.argument.size() > kMaxArgumentLength
+			|| (result.argument.startsWith('-')
+				&& result.argument != u"-"_q)) {
+			return std::nullopt;
+		}
+	}
+	return result;
 }
 
 [[nodiscard]] ParseResult ParseCommand(
@@ -127,6 +160,18 @@ namespace {
 } // namespace
 
 ParseResult ParseArguments(const QStringList &arguments) {
+	auto help = false;
+	auto proxyHelp = false;
+	for (const auto &argument : arguments) {
+		if (argument == u"--"_q || argument == u"-sendpath"_q) {
+			break;
+		}
+		help |= (argument == u"--help"_q || argument == u"-h"_q);
+		proxyHelp |= (argument == u"--proxy"_q);
+	}
+	if (help && proxyHelp) {
+		return Help{ .proxy = true };
+	}
 	auto result = Launch();
 	auto &options = result.options;
 	auto targets = QStringList();
@@ -213,10 +258,23 @@ ParseResult ParseArguments(const QStringList &arguments) {
 					return ParseError{ Error::Conflict, index };
 				}
 				action = key;
+				if (key == Key::Proxy) {
+					if (index == arguments.size()) {
+						return Help{ .proxy = true };
+					}
+					auto proxy = ParseProxy(arguments, i);
+					if (!proxy) {
+						return ParseError{ Error::InvalidProxy, index };
+					}
+					result.action = std::move(*proxy);
+				}
 			}
 			break;
 		}
 		seen.set(int(key));
+	}
+	if (has(Key::Json) && action != Key::Proxy) {
+		return ParseError{ Error::Conflict };
 	}
 	options.testAgent = has(Key::TestAgent);
 	options.debug = has(Key::Debug) || options.testAgent;
@@ -231,6 +289,11 @@ ParseResult ParseArguments(const QStringList &arguments) {
 	} else if (action != Key::Unknown) {
 		if (options.autoStart || options.startInTray) {
 			return ParseError{ Error::BackgroundConflict };
+		} else if (action == Key::Proxy) {
+			if (has(Key::DataKey) || has(Key::Separator)) {
+				return ParseError{ Error::Conflict };
+			}
+			std::get<Proxy>(result.action).json = has(Key::Json);
 		} else if (action == Key::Quit) {
 			result.action = Quit();
 		} else if (action == Key::Cleanup) {
@@ -248,7 +311,10 @@ QString ErrorText(ParseError error) {
 		: QString();
 	return prefix
 		+ Explanation(error.error)
-		+ u" Try %1.\n"_q.arg(OptionName(Key::Help));
+		+ u" Try %1.\n"_q.arg(
+			(error.error == Error::InvalidProxy)
+				? u"--proxy --help"_q
+				: OptionName(Key::Help));
 }
 
 QString LogSummary(const Launch &launch) {
@@ -283,6 +349,8 @@ QString LogSummary(const Launch &launch) {
 		parts << u"open(%1)"_q.arg(open->targets.size());
 	} else if (std::holds_alternative<Quit>(action)) {
 		parts << u"quit"_q;
+	} else if (std::holds_alternative<Proxy>(action)) {
+		parts << u"proxy"_q;
 	} else if (std::holds_alternative<ShowSettings>(action)) {
 		parts << u"settings"_q;
 	} else if (std::holds_alternative<Cleanup>(action)) {
