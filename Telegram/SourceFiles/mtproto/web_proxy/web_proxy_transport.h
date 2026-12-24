@@ -23,6 +23,10 @@ class WebviewCarrier;
 class Transport final : public QObject {
 	Q_OBJECT
 
+	struct CheckTag {
+		explicit CheckTag() = default;
+	};
+
 public:
 	enum class State {
 		Idle,
@@ -62,7 +66,7 @@ public:
 	void sendData(uint32 streamId, QByteArray data);
 	void grantWindow(uint32 streamId, uint32 amount);
 
-	explicit Transport(const ProxyData &proxy);
+	Transport(CheckTag, const ProxyData &proxy);
 	~Transport();
 
 private:

@@ -47,6 +47,7 @@ void ProxyChecker::finish(ProxyCheckResult result) {
 	_timer.cancel();
 	_v4 = nullptr;
 	_v6 = nullptr;
+	_web.destroy();
 	if (auto done = base::take(_done)) {
 		done(result);
 	}

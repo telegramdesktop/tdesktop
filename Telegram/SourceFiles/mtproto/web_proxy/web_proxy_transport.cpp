@@ -1705,7 +1705,7 @@ Transport::Transport()
 : _private(std::make_unique<Private>(this)) {
 }
 
-Transport::Transport(const ProxyData &proxy)
+Transport::Transport(CheckTag, const ProxyData &proxy)
 : _private(std::make_unique<Private>(this))
 , _checking(true) {
 	constexpr auto kGeneration = uint64(1);
@@ -1731,8 +1731,13 @@ Transport *Transport::ForCheck(
 	} else if (Global().webviewDisabled || !WebviewCarrier::Supported()) {
 		return nullptr;
 	}
-	const auto transport = lifetime.make_state<Transport>(proxy);
-	return transport->_checkWebview->valid() ? transport : nullptr;
+	auto check = rpl::lifetime();
+	const auto transport = check.make_state<Transport>(CheckTag(), proxy);
+	if (!transport->_checkWebview->valid()) {
+		return nullptr;
+	}
+	lifetime.add(std::move(check));
+	return transport;
 }
 
 void Transport::StartWebview(const ProxyData &proxy) {
@@ -1907,21 +1912,20 @@ void Transport::Shutdown() {
 	Expects(QThread::currentThread() == QCoreApplication::instance()->thread());
 
 	auto &global = Global();
-	if (!global.transport) {
-		return;
+	if (const auto transport = global.transport.data()) {
+		Deactivate();
+		QMetaObject::invokeMethod(
+			transport,
+			[=] { transport->_private->stop(); },
+			Qt::BlockingQueuedConnection);
+		global.thread->quit();
+		global.thread->wait();
+		global.available = nullptr;
+		global.webview = nullptr;
+		global.transport = nullptr;
+		global.thread = nullptr;
 	}
-	Deactivate();
-	const auto transport = global.transport.data();
-	QMetaObject::invokeMethod(transport, [=] {
-		transport->_private->stop();
-	}, Qt::BlockingQueuedConnection);
-	global.thread->quit();
-	global.thread->wait();
-	global.available = nullptr;
-	global.webview = nullptr;
 	global.closingWebviews.clear();
-	global.transport = nullptr;
-	global.thread = nullptr;
 }
 
 Transport *Transport::Instance() {
