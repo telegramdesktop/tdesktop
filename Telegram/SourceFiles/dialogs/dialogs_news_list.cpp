@@ -40,6 +40,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
+#include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "mainwindow.h"
 #include "mtproto/mtproto_response.h"
@@ -592,7 +593,22 @@ void NewsList::setupTranslator() {
 		[=] { queueTranslate(); });
 	auto &settings = session->api().newsSettings();
 	settings.reload();
-	settings.forYouValue(
+	auto effective = rpl::combine(
+		settings.forYouValue(),
+		Data::AmPremiumValue(session),
+		session->appConfig().value()
+	) | rpl::map([=](
+			const std::optional<Api::NewsForYouSettings> &value,
+			bool premium,
+			rpl::empty_value) {
+		const auto allowed = premium
+			|| session->appConfig().get<bool>(
+				u"feed_translations_mode_nopremium"_q,
+				false);
+		return allowed ? value : std::nullopt;
+	});
+	rpl::duplicate(
+		effective
 	) | rpl::map([](const std::optional<Api::NewsForYouSettings> &value) {
 		return value.value_or(Api::NewsForYouSettings());
 	}) | rpl::distinct_until_changed(
@@ -603,7 +619,7 @@ void NewsList::setupTranslator() {
 		}
 	}, _dataLifetime);
 	rpl::combine(
-		settings.forYouValue(),
+		std::move(effective),
 		settings.translationOfferAnsweredValue()
 	) | rpl::on_next([=](
 			const std::optional<Api::NewsForYouSettings> &value,
@@ -885,11 +901,10 @@ void NewsList::updateOffer(
 		const std::optional<Api::NewsForYouSettings> &settings,
 		bool answered) {
 	const auto off = settings && settings->translateTo.isEmpty();
-	const auto enabled = settings && !off;
 	const auto started = off && !_offerOff;
 	_offerOff = off;
 	_offerAnswered = answered;
-	if (answered || enabled) {
+	if (answered || !off) {
 		if (!_blockSaving) {
 			dismissOffer();
 		}
