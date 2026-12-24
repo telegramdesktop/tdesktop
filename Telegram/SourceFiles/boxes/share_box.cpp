@@ -2200,9 +2200,12 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 				const auto type = error.type();
 				if (type.startsWith(
 						u"ALLOW_PAYMENT_REQUIRED_"_q)) {
-					show->showToast(
-						u"Payment requirements changed. "
-						"Please, try again."_q);
+					history->session().api().sendMessageFail(
+						type,
+						peer,
+						0,
+						FullMsgId(),
+						show);
 				} else if (type
 					== u"VOICE_MESSAGES_FORBIDDEN"_q) {
 					show->showToast(

@@ -240,7 +240,12 @@ PeerData *readPeer(
 			user->setPhone(phone);
 			user->setName(first, last, pname, username);
 			if (streamAppVersion >= 2008007) {
-				user->setFlags(UserDataFlags::from_raw(flags));
+				auto restored = UserDataFlags::from_raw(flags);
+				if (restored & UserDataFlag::HasStarsPerMessage) {
+					// The price itself is not saved.
+					restored &= ~UserDataFlag::MessageMoneyRestrictionsKnown;
+				}
+				user->setFlags(restored);
 			} else {
 				using Saved = MTPDuser::Flag;
 				using Flag = UserDataFlag;
