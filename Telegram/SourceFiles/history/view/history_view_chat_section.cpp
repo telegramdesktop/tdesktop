@@ -6517,7 +6517,7 @@ base::unique_qptr<Ui::PopupMenu> ChatWidget::listFillSenderUserpicMenu(
 		senderPeer,
 		groupPeer,
 		_composeControls->fieldForMention(),
-		searchInEntry,
+		groupPeer ? searchInEntry : Dialogs::Key(),
 		Ui::Menu::CreateAddActionCallback(menu.get()));
 	return menu->empty() ? nullptr : std::move(menu);
 }
