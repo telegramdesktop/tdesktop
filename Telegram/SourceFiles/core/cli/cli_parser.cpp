@@ -130,6 +130,7 @@ namespace {
 		|| (verb == u"remove"_q)
 		|| (verb == u"use"_q);
 	if (!takesValue
+		&& verb != u"status"_q
 		&& verb != u"next"_q
 		&& verb != u"toggle"_q
 		&& verb != u"enable"_q

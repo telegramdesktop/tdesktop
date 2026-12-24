@@ -31,27 +31,31 @@ namespace {
 
 [[nodiscard]] int PrintResponse(
 		const QByteArray &data,
-		bool json,
-		bool checking) {
+		const Proxy &proxy) {
+	const auto checking = (proxy.command == u"proxy-check"_q);
+	const auto connection = (proxy.command == u"proxy-status"_q);
 	const auto result = QJsonDocument::fromJson(data).object();
 	const auto ok = result.value("ok");
-	const auto available = result.value("available");
+	const auto available = result.value(
+		connection ? "connected" : "available");
 	const auto code = (!ok.toBool() || available.isNull())
 		? 1
-		: (checking && !available.toBool()) ? 3 : 0;
+		: ((checking || connection) && !available.toBool()) ? 3 : 0;
 	if (!ok.isBool()
-		|| (checking
-			&& ok.toBool()
-			&& !available.isNull()
+		|| (ok.toBool()
+			&& (connection || (checking && !available.isNull()))
 			&& !available.isBool())) {
 		return PrintFailure(u"Invalid proxy response."_q);
-	} else if (json) {
+	} else if (proxy.json) {
 		const auto written = Platform::WriteCliOutput(
 			QJsonDocument(result).toJson(QJsonDocument::Compact) + '\n',
 			!ok.toBool());
 		return written ? code : 1;
 	} else if (!ok.toBool()) {
 		return PrintFailure(result.value("error").toString());
+	} else if (connection) {
+		const auto text = result.value("state").toString().toUtf8() + '\n';
+		return Platform::WriteCliOutput(text, false) ? code : 1;
 	} else if (!checking && !result.contains("proxies")) {
 		return 0;
 	}
@@ -150,8 +154,7 @@ int RunProxy(const Proxy &proxy, const QString &directory) {
 	} else if (!Platform::LocalSocketPeerAllowed(socket.socketDescriptor())) {
 		return PrintFailure(u"Untrusted socket peer."_q);
 	}
-	const auto checking = (proxy.command == u"proxy-check"_q);
-	const auto timeout = checking
+	const auto timeout = (proxy.command == u"proxy-check"_q)
 		? (kProxyCheckDeadline + kReplyGrace)
 		: kTimeout;
 	auto deadline = QDeadlineTimer(timeout);
@@ -182,7 +185,7 @@ int RunProxy(const Proxy &proxy, const QString &directory) {
 	const auto data = QByteArray::fromBase64(
 		reply.mid(5, reply.size() - 6),
 		QByteArray::AbortOnBase64DecodingErrors);
-	return PrintResponse(data, proxy.json, checking);
+	return PrintResponse(data, proxy);
 }
 
 } // namespace Core::Cli

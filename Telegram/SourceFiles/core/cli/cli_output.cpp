@@ -100,6 +100,7 @@ template <bool ProxyHelp>
 		row("next", "", "Switch to the next proxy");
 		text += '\n';
 		heading("Connection");
+		row("status", "", "Show the active account's connection to Telegram");
 		row("enable", "", "Enable the selected or last saved proxy");
 		row("disable", "", "Connect without a proxy");
 		row("toggle", "", "Turn the proxy on or off");
@@ -115,11 +116,11 @@ template <bool ProxyHelp>
 			"IDs are positions in the current list, starting at 0.\n"
 			"Use '-' for LINK to keep secrets out of the command line.\n";
 		text += "\n";
-		heading("Check exit codes");
-		text += "  0  Available\n"
+		heading("Check and status exit codes");
+		text += "  0  Available or connected\n"
 			"  1  Command failed or check incomplete\n"
 			"  2  Invalid arguments\n"
-			"  3  At least one proxy unavailable or timed out\n";
+			"  3  Not connected, or a proxy is unavailable or timed out\n";
 		return text;
 	}
 	heading(AppName.utf8());

@@ -490,6 +490,28 @@ void ProxyChecks::finish() {
 	return {};
 }
 
+[[nodiscard]] QByteArray HandleProxyStatus() {
+	if (!App().domain().started()) {
+		return Error(u"account is not ready"_q);
+	}
+	const auto state = App().domain().active().mtp().dcstate();
+	const auto connected = (state == MTP::ConnectedState);
+	const auto &proxies = App().settings().proxy();
+	const auto name = connected
+		? u"connected"_q
+		: (state == MTP::ConnectingState)
+		? u"connecting"_q
+		: (state < 0)
+		? u"waiting"_q
+		: u"disconnected"_q;
+	auto result = QJsonObject();
+	result.insert(u"ok"_q, true);
+	result.insert(u"connected"_q, connected);
+	result.insert(u"state"_q, name);
+	result.insert(u"mode"_q, ProxyModeName(proxies.settings()));
+	return Pack(result);
+}
+
 [[nodiscard]] QByteArray HandleProxyList() {
 	const auto &proxies = App().settings().proxy();
 	auto list = QJsonArray();
@@ -805,6 +827,8 @@ QByteArray HandleExternalControl(
 		return HandleLock();
 	} else if (command == u"proxies"_q) {
 		return HandleProxyList();
+	} else if (command == u"proxy-status"_q) {
+		return HandleProxyStatus();
 	} else if (command == u"proxy-check"_q
 			|| command.startsWith(u"proxy-check:"_q)) {
 		return HandleProxyCheck(command.mid(12), context, std::move(reply));
