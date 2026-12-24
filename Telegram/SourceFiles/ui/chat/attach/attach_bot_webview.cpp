@@ -51,6 +51,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QJsonArray>
+#include <QtCore/QStringBuilder>
 #include <QtCore/QUrl>
 #include <QtCore/QtMath>
 #include <QtGui/QGuiApplication>
@@ -3953,16 +3954,17 @@ void Panel::postEvent(const QString &event, EventData data) {
 	const auto originCheck = _sameOrigin
 		? OriginCheckScript(_initialOrigin) + " && "
 		: QByteArray();
-	auto written = v::is<QString>(data)
+	const auto written = v::is<QString>(data)
 		? v::get<QString>(data).toUtf8()
 		: QJsonDocument(
-			v::get<QJsonObject>(data)).toJson(QJsonDocument::Compact);
-	_webview->window.eval("if (" + originCheck + R"(this.TelegramGameProxy) {
+			std::move(v::get<QJsonObject>(data))
+		).toJson(QJsonDocument::Compact);
+	_webview->window.eval("if (" % originCheck % R"(this.TelegramGameProxy) {
 this.TelegramGameProxy.receiveEvent(
 		")"
-		+ event.toUtf8()
-		+ '"' + (written.isEmpty() ? QByteArray() : ", " + written)
-		+ R"();
+		% event.toUtf8()
+		% '"' % (written.isEmpty() ? "" : ", ") % written
+		% R"();
 }
 )");
 }
