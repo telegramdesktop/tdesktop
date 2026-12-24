@@ -1979,11 +1979,11 @@ const std::vector<LocalUrlHandler> &LocalUrlHandlers() {
 			ResolveConferenceCall
 		},
 		{
-			u"^stars/?(^\\?.*)?(#|$)"_q,
+			u"^stars/?(\\?.*)?(#|$)"_q,
 			ResolveStarsSettings
 		},
 		{
-			u"^(ton|grams)/?(^\\?.*)?(#|$)"_q,
+			u"^(ton|grams)/?(\\?.*)?(#|$)"_q,
 			ResolveTonSettings
 		},
 		{
@@ -2089,7 +2089,7 @@ QString TryConvertUrlToLocal(QString url) {
 
 	using namespace qthelp;
 	auto matchOptions = RegExOption::CaseInsensitive;
-	auto tonsiteMatch = (url.indexOf(u".ton") >= 0)
+	auto tonsiteMatch = (url.indexOf(u".ton", 0, Qt::CaseInsensitive) >= 0)
 		? regex_match(u"^(https?://)?[^/@:]+\\.ton($|/)"_q, url, matchOptions)
 		: RegularExpressionMatch(QRegularExpressionMatch());
 	if (tonsiteMatch) {
@@ -2178,7 +2178,7 @@ QString TryConvertUrlToLocal(QString url) {
 		} else if (const auto bgMatch = regex_match(u"^bg/([a-zA-Z0-9\\.\\_\\-\\~]+)(\\?(.+)?)?$"_q, query, matchOptions)) {
 			const auto params = bgMatch->captured(3);
 			const auto bg = bgMatch->captured(1);
-			const auto type = regex_match(u"^[a-fA-F0-9]{6}^"_q, bg)
+			const auto type = regex_match(u"^[a-fA-F0-9]{6}$"_q, bg)
 				? "color"
 				: (regex_match(u"^[a-fA-F0-9]{6}\\-[a-fA-F0-9]{6}$"_q, bg)
 					|| regex_match(u"^[a-fA-F0-9]{6}(\\~[a-fA-F0-9]{6}){1,3}$"_q, bg))
