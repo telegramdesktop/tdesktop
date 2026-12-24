@@ -123,6 +123,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rect.h"
 #include "ui/screen_reader_mode.h"
 #include "ui/ui_utility.h"
+#include "window/notifications_manager.h"
 #include "window/window_controller.h"
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
@@ -838,6 +839,7 @@ ChatWidget::ChatWidget(
 	}
 
 	setupTopicViewer();
+	setupInChatSounds();
 	setupComposeControls();
 	setupComposeStash();
 	setupShortcuts();
@@ -5738,6 +5740,44 @@ void ChatWidget::listMarkReadTill(not_null<HistoryItem*> item) {
 	}
 }
 
+void ChatWidget::setupInChatSounds() {
+	_history->owner().itemIdChanged(
+	) | rpl::on_next([=](const Data::Session::IdChange &change) {
+		playOutgoingInChatSound(change.newId, change.oldId);
+	}, lifetime());
+}
+
+void ChatWidget::playIncomingInChatSound(not_null<HistoryItem*> item) {
+	if (item->isSilent()
+		|| _composeControls->isRecording()
+		|| session().data().notifySettings().isMuted(
+			item->notificationThread())) {
+		return;
+	}
+	Core::App().notifications().playInChatSound(
+		Window::Notifications::InChatSound::Incoming);
+}
+
+void ChatWidget::playOutgoingInChatSound(FullMsgId newId, MsgId oldId) {
+	if (isHidden()
+		|| _composeControls->isRecording()
+		|| !IsClientMsgId(oldId)) {
+		return;
+	}
+	const auto item = _history->owner().message(newId);
+	if (!item
+		|| (item->history() != _history)
+		|| !item->out()
+		|| item->isSilent()
+		|| item->isScheduled()
+		|| (_repliesRootId && !item->inThread(_repliesRootId))
+		|| (_sublist && item->savedSublist() != _sublist)) {
+		return;
+	}
+	Core::App().notifications().playInChatSound(
+		Window::Notifications::InChatSound::Outgoing);
+}
+
 void ChatWidget::listItemsAddedToEnd(
 		const std::vector<not_null<Element*>> &items,
 		int addedCount) {
@@ -5770,12 +5810,14 @@ void ChatWidget::listItemsAddedToEnd(
 	} else if (!readTill) {
 		return;
 	}
+	playIncomingInChatSound(readTill);
 	if (readTill->isUnreadMention() && !readTill->isUnreadMedia()) {
 		session().api().markContentsRead(readTill);
 	}
 	if (_replies || _sublist) {
 		readTill->markClientSideAsRead();
 		listMarkReadTill(readTill);
+		Core::App().notifications().clearIncomingFromItem(readTill);
 	} else {
 		session().data().histories().readInboxOnNewMessage(readTill);
 	}
