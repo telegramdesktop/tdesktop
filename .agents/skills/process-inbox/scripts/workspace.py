@@ -4370,6 +4370,7 @@ def reset_broken_test_account(root):
 		raise WorkspaceError(
 			f"Refusing to reset an unmarked live folder: {live}"
 		)
+	golden_test_account(root)
 	shutil.rmtree(live)
 	return setup_test_account(root)
 

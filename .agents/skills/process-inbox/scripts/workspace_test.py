@@ -4556,6 +4556,27 @@ class MechanicsTest(unittest.TestCase):
 			with self.assertRaisesRegex(workspace.WorkspaceError, "unmarked"):
 				workspace.reset_broken_test_account(root)
 
+	def test_reset_without_golden_folder_keeps_live_copy(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			live = root / workspace.PORTABLE_LIVE
+			golden = root / workspace.PORTABLE_GOLDEN
+			(live / "tdata").mkdir(parents=True)
+			(live / "tdata" / "key_data").write_text("live\n", encoding="utf-8")
+			(live / "test_fixture_obligations").mkdir()
+			(live / "test_fixture_obligations" / "pending.json").write_text(
+				"{}\n", encoding="utf-8",
+			)
+			(live / workspace.PORTABLE_MARKER).write_text("1\n", encoding="utf-8")
+			before = folder_contents(live)
+			with self.assertRaises(workspace.WorkspaceError) as refused:
+				workspace.reset_broken_test_account(root)
+			self.assertEqual(
+				str(refused.exception),
+				f"Missing golden test account: {golden}",
+			)
+			self.assertEqual(folder_contents(live), before)
+
 	def test_test_run_reports_complete_markers(self):
 		with tempfile.TemporaryDirectory() as temporary:
 			root = Path(temporary)
