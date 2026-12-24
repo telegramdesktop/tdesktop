@@ -322,7 +322,7 @@ public:
 		const QString &query);
 
 	void setInnerFocus();
-	void setQuery(const QString &query);
+	void setQuery(const QString &query, PeerData *from);
 
 	[[nodiscard]] rpl::producer<SearchRequest> searchRequests() const;
 	[[nodiscard]] rpl::producer<PeerData*> fromValue() const;
@@ -338,6 +338,7 @@ protected:
 	void keyPressEvent(QKeyEvent *e) override;
 
 private:
+	void setupQueryChangedCallback();
 	void clearItems();
 	void refreshTags();
 	void updateSize();
@@ -411,10 +412,7 @@ TopBar::TopBar(
 		p.fillRect(r, st::dialogsBg);
 	}, lifetime());
 
-	_select->setQueryChangedCallback([=](const QString &) {
-		requestSearchDelayed();
-		_queryChanges.fire({});
-	});
+	setupQueryChangedCallback();
 
 	_select->setSubmittedCallback([=](Qt::KeyboardModifiers) {
 		requestSearch();
@@ -449,7 +447,18 @@ void TopBar::updateSize() {
 	resize(parentWidget()->width(), height);
 }
 
-void TopBar::setQuery(const QString &query) {
+void TopBar::setupQueryChangedCallback() {
+	_select->setQueryChangedCallback([=](const QString &) {
+		requestSearchDelayed();
+		_queryChanges.fire({});
+	});
+}
+
+void TopBar::setQuery(const QString &query, PeerData *from) {
+	if (from) {
+		_searchTimer.cancel();
+		_select->setQueryChangedCallback(nullptr);
+	}
 	if (auto tags = Data::SearchTagsFromQuery(query); !tags.empty()) {
 		if (_searchTagsSelected != tags) {
 			_searchTagsSelected = std::move(tags);
@@ -458,6 +467,11 @@ void TopBar::setQuery(const QString &query) {
 		_select->setQuery(QString());
 	} else {
 		_select->setQuery(query);
+	}
+	if (from) {
+		setupQueryChangedCallback();
+		_queryChanges.fire({});
+		setFrom(from);
 	}
 }
 
@@ -883,7 +897,7 @@ public:
 
 	void hideAnimated();
 	void setInnerFocus();
-	void setQuery(const QString &query);
+	void setQuery(const QString &query, PeerData *from);
 	void setTopMsgId(MsgId topMsgId);
 	void setSearchFilter(Api::SearchFilter filter);
 	void setCalendarChat(const Dialogs::Key &chat);
@@ -1113,8 +1127,8 @@ void ComposeSearch::Inner::setInnerFocus() {
 	}
 }
 
-void ComposeSearch::Inner::setQuery(const QString &query) {
-	_topBar->setQuery(query);
+void ComposeSearch::Inner::setQuery(const QString &query, PeerData *from) {
+	_topBar->setQuery(query, from);
 }
 
 void ComposeSearch::Inner::setTopMsgId(MsgId topMsgId) {
@@ -1192,8 +1206,8 @@ void ComposeSearch::setInnerFocus() {
 	_inner->setInnerFocus();
 }
 
-void ComposeSearch::setQuery(const QString &query) {
-	_inner->setQuery(query);
+void ComposeSearch::setQuery(const QString &query, PeerData *from) {
+	_inner->setQuery(query, from);
 }
 
 void ComposeSearch::setTopMsgId(MsgId topMsgId) {

@@ -7607,15 +7607,15 @@ bool HistoryWidget::searchInChatEmbedded(
 	if (_peer != peer) {
 		return false;
 	} else if (_composeSearch) {
-		_composeSearch->setQuery(query);
 		_composeSearch->setInnerFocus();
+		_composeSearch->setQuery(query, searchFrom); // May destroy it.
 		return true;
 	}
-	switchToSearch(query);
+	switchToSearch(query, searchFrom);
 	return true;
 }
 
-void HistoryWidget::switchToSearch(QString query) {
+void HistoryWidget::switchToSearch(QString query, PeerData *from) {
 	const auto search = crl::guard(_list, [=] {
 		if (!_peer) {
 			return;
@@ -7627,7 +7627,6 @@ void HistoryWidget::switchToSearch(QString query) {
 
 			updateControlsGeometry();
 		};
-		const auto from = (PeerData*)nullptr;
 		_composeSearch = std::make_unique<HistoryView::ComposeSearch>(
 			this,
 			controller(),

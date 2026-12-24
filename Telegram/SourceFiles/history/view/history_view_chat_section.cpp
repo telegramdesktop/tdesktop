@@ -6901,7 +6901,7 @@ bool ChatWidget::searchInChatEmbedded(
 		if ((mode() != Mode::History) || (chat.history() != _history)) {
 			return false;
 		} else if (_composeSearch) {
-			_composeSearch->setQuery(query);
+			_composeSearch->setQuery(query, searchFrom);
 			_composeSearch->setInnerFocus();
 			return true;
 		}
