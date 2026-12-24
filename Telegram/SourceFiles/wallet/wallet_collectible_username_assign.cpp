@@ -75,8 +75,11 @@ struct State {
 	int loading = 0;
 	bool ready = false;
 	bool failed = false;
+	bool prefetch = false;
 	bool openPending = false;
 	bool submitting = false;
+
+	rpl::lifetime lifetime;
 };
 
 struct LinkTerms {
@@ -863,6 +866,7 @@ void Submit(
 	}
 	const auto show = state->show;
 	const auto username = state->username;
+	const auto botAllowed = state->botAllowed;
 	const auto payments = &show->session().wallet().usernamePayments();
 	if (to && !payments->startAssign(username)) {
 		return;
@@ -905,7 +909,7 @@ void Submit(
 			finish();
 			const auto bot = AsBot(to);
 			const auto strong = weak.lock();
-			if (!bot || payments->permitted(username)) {
+			if (!bot || botAllowed || payments->permitted(username)) {
 				show->showToast(Lang::Hard::ServerError());
 			} else if (strong && live()) {
 				ReviewPayment(strong, bot, result);
@@ -1059,10 +1063,12 @@ void FinishLoad(const std::shared_ptr<State> &state) {
 	const auto open = base::take(state->openPending);
 	if (!state->failed) {
 		state->ready = true;
-		state->show->session().wallet().usernamePayments().refresh(
-			state->username,
-			state->botAllowed,
-			state->holder.current());
+		if (state->prefetch) {
+			state->show->session().wallet().usernamePayments().refresh(
+				state->username,
+				state->botAllowed,
+				state->holder.current());
+		}
 		if (open) {
 			ShowTargetsBox(state);
 		}
@@ -1074,12 +1080,13 @@ void FinishLoad(const std::shared_ptr<State> &state) {
 }
 
 void Load(
-		not_null<Ui::GenericBox*> box,
+		not_null<QObject*> guard,
 		const std::shared_ptr<State> &state) {
 	if (state->loading) {
 		return;
 	}
 	state->loading = 2;
+	state->prefetch = !state->openPending;
 	state->failed = false;
 	state->error = std::nullopt;
 	state->channels.clear();
@@ -1087,7 +1094,7 @@ void Load(
 	state->located.clear();
 	state->bots.clear();
 
-	const auto fail = crl::guard(box, [=](const MTP::Error &error) {
+	const auto fail = crl::guard(guard, [=](const MTP::Error &error) {
 		state->failed = true;
 		if (!state->error) {
 			state->error = error;
@@ -1097,21 +1104,18 @@ void Load(
 	auto &api = state->show->session().api();
 	api.request(MTPchannels_GetAdminedPublicChannels(
 		MTP_flags(0)
-	)).done(crl::guard(box, [=](const MTPmessages_Chats &result) {
+	)).done(crl::guard(guard, [=](const MTPmessages_Chats &result) {
 		ApplyChannels(state, result);
 		FinishLoad(state);
 	})).fail(fail).send();
 	api.request(MTPbots_GetAdminedBots(
-	)).done(crl::guard(box, [=](const MTPVector<MTPUser> &result) {
+	)).done(crl::guard(guard, [=](const MTPVector<MTPUser> &result) {
 		ApplyBots(state, result);
 		FinishLoad(state);
 	})).fail(fail).send();
 }
 
-} // namespace
-
-UsernameAssignment AddUsernameAssignedLine(
-		not_null<Ui::GenericBox*> box,
+[[nodiscard]] std::shared_ptr<State> MakeState(
 		std::shared_ptr<Main::SessionShow> show,
 		const QString &username,
 		const QString &nft,
@@ -1134,16 +1138,37 @@ UsernameAssignment AddUsernameAssignedLine(
 			state->holder = peer.get();
 		}
 	}
+	const auto weak = std::weak_ptr<State>(state);
 	state->show->session().wallet().usernamePayments().results(
 	) | rpl::filter([=](const UsernameAssignResult &data) {
-		return SameUsername(data.username, state->username);
+		return SameUsername(data.username, username);
 	}) | rpl::on_next([=](const UsernameAssignResult &data) {
-		if (data.error) {
-			ShowAssignError(state->show, data.to, *data.error);
-		} else {
-			MoveHolder(state, state->holder.current(), data.to);
+		if (const auto strong = weak.lock()) {
+			if (data.error) {
+				ShowAssignError(strong->show, data.to, *data.error);
+			} else {
+				MoveHolder(strong, strong->holder.current(), data.to);
+			}
 		}
-	}, box->lifetime());
+	}, state->lifetime);
+	return state;
+}
+
+} // namespace
+
+UsernameAssignment AddUsernameAssignedLine(
+		not_null<Ui::GenericBox*> box,
+		std::shared_ptr<Main::SessionShow> show,
+		const QString &username,
+		const QString &nft,
+		const MTPDfragment_collectibleInfo &data,
+		const Data::UniqueGiftBackdrop &backdrop) {
+	const auto state = MakeState(
+		std::move(show),
+		username,
+		nft,
+		data,
+		backdrop);
 	Load(box, state);
 	const auto open = [=] {
 		if (state->ready) {
@@ -1183,6 +1208,23 @@ UsernameAssignment AddUsernameAssignedLine(
 		});
 	}
 	return { .open = open, .peer = state->holder.value() };
+}
+
+void ShowUsernameTargets(
+		not_null<QObject*> guard,
+		std::shared_ptr<Main::SessionShow> show,
+		const QString &username,
+		const QString &nft,
+		const MTPDfragment_collectibleInfo &data,
+		const Data::UniqueGiftBackdrop &backdrop) {
+	const auto state = MakeState(
+		std::move(show),
+		username,
+		nft,
+		data,
+		backdrop);
+	state->openPending = true;
+	Load(guard, state);
 }
 
 } // namespace Wallet

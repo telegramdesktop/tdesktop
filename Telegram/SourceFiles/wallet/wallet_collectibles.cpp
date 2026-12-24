@@ -191,7 +191,10 @@ private:
 	void applyOnCard(const std::vector<Data::WalletCardSticker> &stickers);
 	void applySquare(Square &square, const CollectibleRecord &record);
 	void activate(const QString &address);
-	void showUsername(const QString &address, const QString &key);
+	void showUsername(
+		const QString &address,
+		const QString &key,
+		bool link = false);
 	[[nodiscard]] std::optional<CoverCardState> coverState(
 		const QString &address) const;
 	[[nodiscard]] std::vector<Ui::UniqueGiftCoverAction> coverActions(
@@ -295,6 +298,7 @@ private:
 	base::unique_qptr<Ui::PopupMenu> _menu;
 	QString _usernameKey;
 	mtpRequestId _usernameRequestId = 0;
+	base::unique_qptr<QObject> _usernameTargets;
 	base::flat_map<QString, Flight> _flights;
 	base::flat_set<QString> _held;
 	base::flat_set<QString> _returning;
@@ -1624,6 +1628,7 @@ void CollectiblesGrid::activate(const QString &address) {
 	}
 	_usernameKey = QString();
 	_show->session().api().request(base::take(_usernameRequestId)).cancel();
+	_usernameTargets = nullptr;
 	if (username) {
 		showUsername(address, record.key);
 		return;
@@ -1640,7 +1645,8 @@ void CollectiblesGrid::activate(const QString &address) {
 
 void CollectiblesGrid::showUsername(
 		const QString &address,
-		const QString &key) {
+		const QString &key,
+		bool link) {
 	_usernameKey = key;
 	_usernameRequestId = _show->session().api().request(
 		MTPfragment_GetCollectibleInfo(
@@ -1655,6 +1661,14 @@ void CollectiblesGrid::showUsername(
 		const auto &record = _records[index];
 		if (record.kind != Gram::NftKind::TelegramUsername
 			|| record.key != key) {
+			return;
+		} else if (link) {
+			_usernameTargets = base::make_unique_q<QObject>();
+			ShowCollectibleUsernameTargets(
+				_usernameTargets.get(),
+				_show,
+				record,
+				result);
 			return;
 		}
 		_show->showBox(Box(
@@ -1853,7 +1867,17 @@ void CollectiblesGrid::showSquareMenu(int index, QPoint point) {
 	if (record.gift) {
 		fillCardMenu(index);
 	} else {
-		FillCollectibleUsernameMenu(_menu.get(), _show, _media, record);
+		const auto address = record.address;
+		const auto key = record.key;
+		_usernameKey = QString();
+		_show->session().api().request(
+			base::take(_usernameRequestId)).cancel();
+		_usernameTargets = nullptr;
+		FillCollectibleUsernameMenu(_menu.get(), _show, _media, record, [=] {
+			if (!_usernameRequestId && !_usernameTargets) {
+				showUsername(address, key, true);
+			}
+		});
 	}
 	const auto scope = WindowPaletteScope(_menu.get());
 	_menu->popup(point);

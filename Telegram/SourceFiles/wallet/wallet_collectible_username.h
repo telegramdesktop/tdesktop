@@ -42,6 +42,13 @@ void FillCollectibleUsernameMenu(
 	not_null<Ui::PopupMenu*> menu,
 	std::shared_ptr<Main::SessionShow> show,
 	std::shared_ptr<CollectibleMedia> media,
-	const Gram::NftItem &item);
+	const Gram::NftItem &item,
+	Fn<void()> open);
+
+void ShowCollectibleUsernameTargets(
+	not_null<QObject*> guard,
+	std::shared_ptr<Main::SessionShow> show,
+	const Gram::NftItem &item,
+	const MTPfragment_CollectibleInfo &info);
 
 } // namespace Wallet

@@ -36,4 +36,12 @@ struct UsernameAssignment {
 	const MTPDfragment_collectibleInfo &data,
 	const Data::UniqueGiftBackdrop &backdrop);
 
+void ShowUsernameTargets(
+	not_null<QObject*> guard,
+	std::shared_ptr<Main::SessionShow> show,
+	const QString &username,
+	const QString &nft,
+	const MTPDfragment_collectibleInfo &data,
+	const Data::UniqueGiftBackdrop &backdrop);
+
 } // namespace Wallet

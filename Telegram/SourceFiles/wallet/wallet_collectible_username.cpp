@@ -73,7 +73,11 @@ struct PreparedCover {
 	QRect sparklesRect;
 };
 
-[[nodiscard]] Data::UniqueGiftBackdrop DefaultBackdrop() {
+[[nodiscard]] Data::UniqueGiftBackdrop CollectibleBackdrop(
+		const MTPDfragment_collectibleInfo &data) {
+	if (const auto backdrop = data.vbackdrop()) {
+		return ::Api::FromTL(backdrop->data());
+	}
 	auto result = Data::UniqueGiftBackdrop();
 	result.centerColor = QColor(0x58, 0xB4, 0xC8);
 	result.edgeColor = QColor(0x53, 0x8B, 0xC2);
@@ -288,7 +292,15 @@ void FillCollectibleUsernameMenu(
 		not_null<Ui::PopupMenu*> menu,
 		std::shared_ptr<Main::SessionShow> show,
 		std::shared_ptr<CollectibleMedia> media,
-		const Gram::NftItem &item) {
+		const Gram::NftItem &item,
+		Fn<void()> open) {
+	const auto owned = OwnedByWallet(&show->session(), item);
+	if (owned && open) {
+		menu->addAction(
+			tr::lng_wallet_collectible_link_to(tr::now),
+			std::move(open),
+			&st::menuIconUsername);
+	}
 	const auto link = UsernameLink(item);
 	menu->addAction(tr::lng_context_copy_link(tr::now), [=] {
 		CopyUsernameLink(show, link);
@@ -296,7 +308,7 @@ void FillCollectibleUsernameMenu(
 	menu->addAction(tr::lng_chat_link_share(tr::now), [=] {
 		FastShareLink(show, link);
 	}, &st::menuIconShare);
-	if (OwnedByWallet(&show->session(), item)) {
+	if (owned) {
 		const auto address = item.address;
 		menu->addAction(tr::lng_gift_transfer_button(tr::now), [=] {
 			ShowCollectibleTransfer(show, media, address);
@@ -316,9 +328,7 @@ void CollectibleUsernameBox(
 	box->setNoContentMargin(true);
 
 	const auto &data = info.data();
-	const auto backdrop = data.vbackdrop()
-		? ::Api::FromTL(data.vbackdrop()->data())
-		: DefaultBackdrop();
+	const auto backdrop = CollectibleBackdrop(data);
 	const auto owned = OwnedByWallet(&show->session(), item);
 	const auto link = UsernameLink(item);
 	const auto address = item.address;
@@ -402,11 +412,6 @@ void CollectibleUsernameBox(
 		cover->update();
 	};
 
-	const auto fillMenu = [=, item = item](not_null<Ui::PopupMenu*> menu) {
-		FillCollectibleUsernameMenu(menu, show, media, item);
-	};
-	::Settings::AddUniqueCloseMoreButton(box, {}, fillMenu);
-
 	Ui::AddSkip(content, st::defaultVerticalListSkip * 2);
 	const auto table = AddDetailsTableFrame(content);
 	const auto owner = qs(data.vowner_address().value_or_empty());
@@ -445,6 +450,7 @@ void CollectibleUsernameBox(
 	Ui::AddSkip(content);
 
 	auto actions = std::vector<Ui::UniqueGiftCoverAction>();
+	auto open = Fn<void()>();
 	if (owned) {
 		auto assignment = AddUsernameAssignedLine(
 			box,
@@ -454,6 +460,7 @@ void CollectibleUsernameBox(
 			data,
 			backdrop);
 		std::move(assignment.peer) | rpl::on_next(update, cover->lifetime());
+		open = assignment.open;
 		actions.push_back({
 			.text = tr::lng_gift_transfer_button(),
 			.icon = rpl::single(&st::menuIconReplace),
@@ -472,6 +479,10 @@ void CollectibleUsernameBox(
 	} else {
 		update(nullptr);
 	}
+	const auto fillMenu = [=, item = item](not_null<Ui::PopupMenu*> menu) {
+		FillCollectibleUsernameMenu(menu, show, media, item, open);
+	};
+	::Settings::AddUniqueCloseMoreButton(box, {}, fillMenu);
 	const auto row = Ui::CreateUniqueGiftCoverActions(
 		cover,
 		std::move(actions),
@@ -500,6 +511,24 @@ void CollectibleUsernameInfoBox(
 		},
 		QString(),
 		info);
+}
+
+void ShowCollectibleUsernameTargets(
+		not_null<QObject*> guard,
+		std::shared_ptr<Main::SessionShow> show,
+		const Gram::NftItem &item,
+		const MTPfragment_CollectibleInfo &info) {
+	if (!OwnedByWallet(&show->session(), item)) {
+		return;
+	}
+	const auto &data = info.data();
+	ShowUsernameTargets(
+		guard,
+		std::move(show),
+		item.key,
+		item.address,
+		data,
+		CollectibleBackdrop(data));
 }
 
 } // namespace Wallet
