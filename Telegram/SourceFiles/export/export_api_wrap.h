@@ -28,6 +28,7 @@ struct SessionsList;
 struct DialogsInfo;
 struct DialogInfo;
 struct MessagesSlice;
+struct MessagePage;
 struct Message;
 struct Story;
 struct FileOrigin;
@@ -213,27 +214,16 @@ private:
 		std::vector<Data::DialogInfo> &&from,
 		int splitIndex);
 
-	void requestMessagesCount(int localSplitIndex);
-	void requestMessagesCountFromDate(int localSplitIndex, int count);
-	void requestDatedAccountMessagesCount(
-		int localSplitIndex,
-		int count,
-		bool fromCoversSplit,
-		int tillOffsetDate);
-	void requestMessagesCountAtDate(
-		int localSplitIndex,
-		int offsetDate,
-		std::optional<int> expectedCount,
-		Fn<void(std::optional<int>)> done);
-	void checkFirstMessageDate(
-		int localSplitIndex,
-		int count,
-		Fn<void(int, bool)> done);
-	void messagesCountLoaded(
-		int localSplitIndex,
-		int count,
-		std::optional<int> rangeCount = {});
+	void requestMessagesCount(int index);
+	void countMessages(
+		int index,
+		const Data::MessagePage &page,
+		Fn<void(int)> done);
+	[[nodiscard]] bool startChat();
 	void requestMessagesSlice();
+	void consumeMessagesSlice(
+		const MTPmessages_Messages &result,
+		const Data::MessagePage &page);
 	void requestChatMessages(
 		int splitIndex,
 		int offsetId,
