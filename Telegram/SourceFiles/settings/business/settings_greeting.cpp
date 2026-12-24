@@ -42,13 +42,22 @@ public:
 
 	[[nodiscard]] bool closeByOutsideClick() const override;
 	[[nodiscard]] rpl::producer<QString> title() override;
+	void sectionSaveState(std::any &state) override;
+	void sectionRestoreState(const std::any &state) override;
 
 	const Ui::RoundRect *bottomSkipRounding() const override {
 		return &_bottomSkipRounding;
 	}
 
 private:
-	void setupContent(not_null<Window::SessionController*> controller);
+	struct Unsent {
+		Data::GreetingSettings value;
+		rpl::variable<bool> accountChanged = false;
+	};
+
+	void setupContent(
+		not_null<Window::SessionController*> controller,
+		const Data::GreetingSettings &current);
 	[[nodiscard]] Data::GreetingSettings collect() const;
 	void save();
 
@@ -59,6 +68,7 @@ private:
 	rpl::variable<int> _noActivityDays;
 	rpl::variable<bool> _enabled;
 	Data::GreetingSettings _initial;
+	const std::shared_ptr<Unsent> _unsent = std::make_shared<Unsent>();
 	BusinessShortcutId _shortcutId = 0;
 
 };
@@ -68,7 +78,6 @@ Greeting::Greeting(
 	not_null<Window::SessionController*> controller)
 : Section(parent, controller)
 , _bottomSkipRounding(st::boxRadius, st::boxDividerBg) {
-	setupContent(controller);
 }
 
 void EditPeriodBox(
@@ -114,13 +123,33 @@ rpl::producer<QString> Greeting::title() {
 	return tr::lng_greeting_title();
 }
 
+void Greeting::sectionSaveState(std::any &state) {
+	if (_unsent->value) {
+		state = _unsent;
+	}
+}
+
+void Greeting::sectionRestoreState(const std::any &state) {
+	const auto info = &controller()->session().data().businessInfo();
+	const auto current = info->greetingSettings();
+	const auto saved = std::any_cast<std::shared_ptr<Unsent>>(&state);
+	const auto restore = saved
+		&& !current
+		&& !(*saved)->accountChanged.current();
+	setupContent(controller(), restore ? (*saved)->value : current);
+	if (!restore) {
+		_initial = collect();
+	}
+	_unsent->accountChanged = info->greetingSettingsChanged(
+	) | rpl::map_to(true);
+}
+
 void Greeting::setupContent(
-		not_null<Window::SessionController*> controller) {
+		not_null<Window::SessionController*> controller,
+		const Data::GreetingSettings &current) {
 	using namespace rpl::mappers;
 
 	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
-	const auto info = &controller->session().data().businessInfo();
-	const auto current = info->greetingSettings();
 	const auto disabled = !current.noActivityDays;
 
 	_recipients = disabled
@@ -219,6 +248,9 @@ void Greeting::setupContent(
 		}
 		const auto owner = &controller->session().data();
 		const auto id = owner->shortcutMessages().emplaceShortcut("hello");
+		if (!_initial && !LookupShortcutId(session, u"hello"_q)) {
+			_unsent->value = collect();
+		}
 		showOther(ShortcutMessagesId(id));
 	});
 	Ui::AddSkip(createInner);
@@ -263,8 +295,6 @@ void Greeting::setupContent(
 
 	wrap->toggleOn(enabled->toggledValue());
 	wrap->finishAnimating();
-
-	_initial = collect();
 
 	Ui::ResizeFitChild(this, content);
 }

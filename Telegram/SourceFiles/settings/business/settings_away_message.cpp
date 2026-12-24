@@ -40,9 +40,18 @@ public:
 
 	[[nodiscard]] bool closeByOutsideClick() const override;
 	[[nodiscard]] rpl::producer<QString> title() override;
+	void sectionSaveState(std::any &state) override;
+	void sectionRestoreState(const std::any &state) override;
 
 private:
-	void setupContent(not_null<Window::SessionController*> controller);
+	struct Unsent {
+		Data::AwaySettings value;
+		rpl::variable<bool> accountChanged = false;
+	};
+
+	void setupContent(
+		not_null<Window::SessionController*> controller,
+		const Data::AwaySettings &current);
 	[[nodiscard]] Data::AwaySettings collect() const;
 	void save();
 
@@ -52,6 +61,7 @@ private:
 	rpl::variable<bool> _offlineOnly;
 	rpl::variable<bool> _enabled;
 	Data::AwaySettings _initial;
+	const std::shared_ptr<Unsent> _unsent = std::make_shared<Unsent>();
 	BusinessShortcutId _shortcutId = 0;
 
 };
@@ -193,7 +203,6 @@ AwayMessage::AwayMessage(
 	QWidget *parent,
 	not_null<Window::SessionController*> controller)
 : Section(parent, controller) {
-	setupContent(controller);
 }
 
 AwayMessage::~AwayMessage() {
@@ -210,14 +219,34 @@ rpl::producer<QString> AwayMessage::title() {
 	return tr::lng_away_title();
 }
 
+void AwayMessage::sectionSaveState(std::any &state) {
+	if (_unsent->value) {
+		state = _unsent;
+	}
+}
+
+void AwayMessage::sectionRestoreState(const std::any &state) {
+	const auto info = &controller()->session().data().businessInfo();
+	const auto current = info->awaySettings();
+	const auto saved = std::any_cast<std::shared_ptr<Unsent>>(&state);
+	const auto restore = saved
+		&& !current
+		&& !(*saved)->accountChanged.current();
+	setupContent(controller(), restore ? (*saved)->value : current);
+	if (!restore) {
+		_initial = collect();
+	}
+	_unsent->accountChanged = info->awaySettingsChanged(
+	) | rpl::map_to(true);
+}
+
 void AwayMessage::setupContent(
-		not_null<Window::SessionController*> controller) {
+		not_null<Window::SessionController*> controller,
+		const Data::AwaySettings &current) {
 	using namespace Data;
 	using namespace rpl::mappers;
 
 	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
-	const auto info = &controller->session().data().businessInfo();
-	const auto current = info->awaySettings();
 	const auto disabled = (current.schedule.type == AwayScheduleType::Never);
 
 	_recipients = disabled
@@ -309,6 +338,9 @@ void AwayMessage::setupContent(
 		}
 		const auto owner = &controller->session().data();
 		const auto id = owner->shortcutMessages().emplaceShortcut("away");
+		if (!_initial && !LookupShortcutId(session, u"away"_q)) {
+			_unsent->value = collect();
+		}
 		showOther(ShortcutMessagesId(id));
 	});
 	Ui::AddSkip(createInner);
@@ -347,8 +379,6 @@ void AwayMessage::setupContent(
 
 	wrap->toggleOn(enabled->toggledValue());
 	wrap->finishAnimating();
-
-	_initial = collect();
 
 	Ui::ResizeFitChild(this, content);
 }
