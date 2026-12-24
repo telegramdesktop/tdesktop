@@ -827,6 +827,8 @@ void Account::reset() {
 	_botStoragesMap.clear();
 	_botStoragesNotReadMap.clear();
 	_prefsKey = _locationsKey = _trustedPeersKey = 0;
+	_trustedPeers.clear();
+	_trustedPayPerMessage.clear();
 	_prefs.clear();
 	_prefsChanged = false;
 	_writePrefsTimer.cancel();
@@ -847,6 +849,7 @@ void Account::reset() {
 	_settingsKey = _recentHashtagsAndBotsKey = _exportSettingsKey = 0;
 	_searchSuggestionsKey = 0;
 	_roundPlaceholderKey = 0;
+	_roundPlaceholder = QImage();
 	_inlineBotsDownloadsKey = 0;
 	_mediaLastPlaybackPositionsKey = 0;
 	_walletEngineStoragesMap.clear();
