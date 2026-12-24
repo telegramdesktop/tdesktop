@@ -32,6 +32,8 @@ void SetExportTarget(
 	const PasswordCheckState &state,
 	PeerId self);
 
+[[nodiscard]] QDateTime WithExportTime(QDateTime date, TimeId seconds);
+
 constexpr auto kSizeValueCount = 100;
 int64 SizeLimitByIndex(int index);
 
