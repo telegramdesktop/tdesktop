@@ -695,11 +695,20 @@ rpl::producer<uint64> Stickers::setDeleted() const {
 	return _setDeleted.events();
 }
 
-void Stickers::archiveLocally(uint64 setId) {
-	const auto i = sets().find(setId);
-	if (i != sets().end()) {
-		removeFromInstalled(i->second->type(), { setId }, Removal::Archive);
+void Stickers::setRemovalUndo(uint64 setId, Fn<void()> undo) {
+	if (undo) {
+		_removalUndo[setId] = std::move(undo);
+	} else {
+		_removalUndo.remove(setId);
 	}
+}
+
+bool Stickers::undoRemoval(uint64 setId) {
+	if (const auto callback = _removalUndo.take(setId)) {
+		(*callback)();
+		return true;
+	}
+	return false;
 }
 
 void Stickers::installLocally(uint64 setId) {

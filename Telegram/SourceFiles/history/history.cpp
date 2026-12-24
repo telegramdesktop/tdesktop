@@ -477,6 +477,11 @@ void History::startSavingCloudDraft(
 		PeerId monoforumPeerId) {
 	const auto key = Data::DraftKey::Local(topicRootId, monoforumPeerId);
 	++_savingCloudDraftRequests[key];
+	if (const auto batch = owner().histories().collectingPaidSend(peer->id)) {
+		batch->onCancel([=] {
+			finishSavingCloudDraft(topicRootId, monoforumPeerId, 0);
+		});
+	}
 }
 
 void History::finishSavingCloudDraft(
@@ -800,12 +805,15 @@ void History::destroyMessagesByTopic(MsgId topicRootId) {
 	}
 }
 
-void History::destroyMessagesBySublist(not_null<PeerData*> sublistPeer) {
+void History::destroyMessagesBySublist(
+		not_null<PeerData*> sublistPeer,
+		MsgId tillId) {
 	auto toDestroy = std::vector<not_null<HistoryItem*>>();
 	toDestroy.reserve(_items.size());
 	const auto peerId = sublistPeer->id;
 	for (const auto &message : _items) {
-		if (message->sublistPeerId() == peerId) {
+		if (message->sublistPeerId() == peerId
+			&& (!tillId || (message->isRegular() && message->id <= tillId))) {
 			toDestroy.push_back(message.get());
 		}
 	}
@@ -2380,6 +2388,23 @@ bool History::useMyUnreadInParent() const {
 	return !isForum() && !amMonoforumAdmin();
 }
 
+MsgId History::pendingReadTill() const {
+	return _pendingReadTill;
+}
+
+void History::setPendingReadTill(MsgId till) {
+	{
+		const auto notifier = unreadStateChangeNotifier(
+			useMyUnreadInParent());
+		_pendingReadTill = till;
+		_pendingReadCount = till ? unreadCount() : 0;
+		if (isLinkedCommunityMember()) {
+			_communityInfo->oneUnreadStateChanged();
+		}
+	}
+	updateChatListEntry();
+}
+
 void History::setUnreadCount(int newUnreadCount) {
 	Expects(folderKnown());
 
@@ -2388,6 +2413,12 @@ void History::setUnreadCount(int newUnreadCount) {
 	}
 	const auto notifier = unreadStateChangeNotifier(useMyUnreadInParent());
 	_unreadCount = newUnreadCount;
+	if (_pendingReadTill) {
+		accumulate_min(_pendingReadCount, newUnreadCount);
+		if (!_pendingReadCount) {
+			_pendingReadTill = 0;
+		}
+	}
 
 	const auto lastOutgoing = [&] {
 		const auto last = lastMessage();
@@ -2681,7 +2712,8 @@ void History::applyPinnedUpdate(const MTPDupdateDialogPinned &data) {
 }
 
 TimeId History::adjustedChatListTimeId() const {
-	const auto result = std::max(chatListTimeId(), topMessageHintDate());
+	const auto hint = _topMessageHint ? _topMessageHint->date() : TimeId();
+	const auto result = std::max(chatListTimeId(), hint);
 	if (const auto channel = peer->asChannel()) {
 		if (channel->isCommunity()) {
 			if (const auto info = channel->communityInfo()) {
@@ -2839,10 +2871,11 @@ History *History::migrateSibling() const {
 
 Dialogs::UnreadState History::chatListUnreadState() const {
 	if (const auto forum = peer->forum()) {
-		return AdjustedForumUnreadState(forum->topicsList()->unreadState());
+		return AdjustedForumUnreadState(
+			forum->topicsList()->visibleUnreadState());
 	} else if (const auto monoforum = peer->monoforum()) {
 		return AdjustedForumUnreadState(
-			withMyMuted(monoforum->chatsList()->unreadState()));;
+			withMyMuted(monoforum->chatsList()->visibleUnreadState()));
 	}
 	return computeUnreadState();
 }
@@ -2853,7 +2886,9 @@ Dialogs::BadgesState History::chatListBadgesState() const {
 		if (const auto info = channel->communityInfo()) {
 			auto state = Dialogs::UnreadState();
 			for (const auto &history : info->histories()) {
-				state += history->chatListUnreadState();
+				if (!history->pendingRemoval() && !history->pendingClear()) {
+					state += history->chatListUnreadState();
+				}
 			}
 			return Dialogs::BadgesForUnread(
 				state,
@@ -2864,13 +2899,13 @@ Dialogs::BadgesState History::chatListBadgesState() const {
 	} else if (const auto forum = peer->forum()) {
 		return adjustBadgesStateByFolder(
 			Dialogs::BadgesForUnread(
-				forum->topicsList()->unreadState(),
+				forum->topicsList()->visibleUnreadState(),
 				Dialogs::CountInBadge::Chats,
 				Dialogs::IncludeInBadge::UnmutedOrAll));
 	} else if (const auto monoforum = peer->monoforum()) {
 		return adjustBadgesStateByFolder(
 			Dialogs::BadgesForUnread(
-				withMyMuted(monoforum->chatsList()->unreadState()),
+				withMyMuted(monoforum->chatsList()->visibleUnreadState()),
 				Dialogs::CountInBadge::Chats,
 				Dialogs::IncludeInBadge::All));
 	}
@@ -2899,8 +2934,8 @@ Dialogs::BadgesState History::adjustBadgesStateByFolder(
 
 Dialogs::UnreadState History::computeUnreadState() const {
 	auto result = Dialogs::UnreadState();
-	const auto count = _unreadCount.value_or(0);
-	const auto mark = !count && unreadMark();
+	const auto count = unreadCount() - _pendingReadCount;
+	const auto mark = !count && !_pendingReadTill && unreadMark();
 	const auto muted = this->muted();
 	result.messages = count;
 	result.chats = count ? 1 : 0;
@@ -3968,20 +4003,22 @@ const Data::Thread *History::threadFor(
 void History::forumChanged(Data::Forum *old) {
 	if (inChatList()) {
 		notifyUnreadStateChange(old
-			? AdjustedForumUnreadState(old->topicsList()->unreadState())
+			? AdjustedForumUnreadState(
+				old->topicsList()->visibleUnreadState())
 			: computeUnreadState());
 	}
 
 	if (const auto forum = peer->forum()) {
 		_flags |= Flag::IsForum;
 
-		forum->topicsList()->unreadStateChanges(
+		forum->topicsList()->visibleUnreadStateValue(
+		) | rpl::combine_previous(
 		) | rpl::filter([=] {
 			return (_flags & Flag::IsForum) && inChatList();
-		}) | rpl::map(
-			AdjustedForumUnreadState
-		) | rpl::on_next([=](const Dialogs::UnreadState &old) {
-			notifyUnreadStateChange(old);
+		}) | rpl::on_next([=](
+				const Dialogs::UnreadState &old,
+				const Dialogs::UnreadState &) {
+			notifyUnreadStateChange(AdjustedForumUnreadState(old));
 		}, forum->lifetime());
 
 		forum->chatsListChanges(
@@ -4005,20 +4042,22 @@ void History::monoforumChanged(Data::SavedMessages *old) {
 	if (inChatList()) {
 		notifyUnreadStateChange(old
 			? AdjustedForumUnreadState(
-				withMyMuted(old->chatsList()->unreadState()))
+				withMyMuted(old->chatsList()->visibleUnreadState()))
 			: computeUnreadState());
 	}
 
 	if (const auto monoforum = peer->monoforum()) {
 		_flags |= Flag::IsMonoforumAdmin;
 
-		monoforum->chatsList()->unreadStateChanges(
+		monoforum->chatsList()->visibleUnreadStateValue(
+		) | rpl::combine_previous(
 		) | rpl::filter([=] {
 			return (_flags & Flag::IsMonoforumAdmin) && inChatList();
-		}) | rpl::map([=](const Dialogs::UnreadState &was) {
-			return AdjustedForumUnreadState(withMyMuted(was));
-		}) | rpl::on_next([=](const Dialogs::UnreadState &old) {
-			notifyUnreadStateChange(old);
+		}) | rpl::on_next([=](
+				const Dialogs::UnreadState &old,
+				const Dialogs::UnreadState &) {
+			notifyUnreadStateChange(
+				AdjustedForumUnreadState(withMyMuted(old)));
 		}, monoforum->lifetime());
 
 		monoforum->chatsListChanges(

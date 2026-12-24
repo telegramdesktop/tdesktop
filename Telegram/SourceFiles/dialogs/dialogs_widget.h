@@ -108,6 +108,7 @@ public:
 	void setGeometryWithTopMoved(const QRect &newGeometry, int topDelta);
 
 	void updateDragInScroll(bool inScroll);
+	void setUndoToastHeight(int height);
 
 	void showForum(
 		not_null<Data::Forum*> forum,
@@ -404,6 +405,7 @@ private:
 	Ui::Animations::Simple _scrollToTopShown;
 	object_ptr<Ui::JumpDownButton> _scrollToTop;
 	bool _scrollToTopIsShown = false;
+	int _undoToastHeight = 0;
 	bool _forumSearchRequested = false;
 	HashOrCashtag _searchHashOrCashtag = {};
 	bool _searchWithPostsPreview = false;

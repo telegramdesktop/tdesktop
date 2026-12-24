@@ -32,6 +32,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document.h"
 #include "data/data_file_click_handler.h"
 #include "data/data_folder.h"
+#include "data/data_histories.h"
 #include "data/data_media_types.h"
 #include "data/data_message_reactions.h"
 #include "data/data_peer.h"
@@ -686,6 +687,22 @@ ListWidget::ListWidget(
 	) | rpl::on_next([this](Data::RequestViewRepaint data) {
 		if (data.view->delegate() == this) {
 			repaintItem(data.view, data.rect);
+		}
+	}, lifetime());
+	_session->data().histories().pendingMessages().changes(
+	) | rpl::on_next([=](not_null<History*> history) {
+		auto changed = false;
+		for (const auto &view : _items) {
+			if (view->history() == history) {
+				view->setPendingResize();
+				changed = true;
+			}
+		}
+		if (changed) {
+			saveScrollState();
+			_resizePending = true;
+			updateItemsGeometry();
+			update();
 		}
 	}, lifetime());
 	_session->data().viewResizeRequest(
@@ -6455,7 +6472,7 @@ void ListWidget::refreshAttachmentsFromTill(int from, int till) {
 		}
 	}
 	if (till == int(_items.size())) {
-		_items.back()->setAttachToNext(false);
+		view->setAttachToNext(false);
 	}
 }
 

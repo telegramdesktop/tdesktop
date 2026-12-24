@@ -8,6 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/timer.h"
+#include "data/data_paid_send.h"
+#include "data/data_pending_messages.h"
 
 class History;
 class HistoryItem;
@@ -97,11 +99,12 @@ public:
 		bool justClear,
 		bool revoke);
 
-	void deleteMessagesByDates(
-		not_null<History*> history,
-		QDate firstDayToDelete,
-		QDate lastDayToDelete,
-		bool revoke);
+	[[nodiscard]] PaidSend *collectingPaidSend(PeerId peerId) const;
+	void collectPaidSend(not_null<PaidSend*> batch, Fn<void()> prepare);
+
+	[[nodiscard]] PendingMessages &pendingMessages() {
+		return _pendingMessages;
+	}
 	void deleteMessagesByDates(
 		not_null<History*> history,
 		TimeId minDate,
@@ -237,6 +240,8 @@ private:
 	base::flat_map<int, not_null<History*>> _historyByRequest;
 	int _requestAutoincrement = 0;
 	base::Timer _readRequestsTimer;
+	PaidSend *_collectingPaidSend = nullptr;
+	PendingMessages _pendingMessages;
 
 	base::flat_set<not_null<Data::Folder*>> _dialogFolderRequests;
 	base::flat_map<

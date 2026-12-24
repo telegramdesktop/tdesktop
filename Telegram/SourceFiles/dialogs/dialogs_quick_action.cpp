@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_quick_action.h"
 
 #include "apiwrap.h"
+#include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_community.h"
 #include "data/data_histories.h"
@@ -16,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/ui/dialogs_quick_action_context.h"
 #include "dialogs/dialogs_entry.h"
 #include "history/history.h"
+#include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "lottie/lottie_icon.h"
 #include "main/main_session.h"
@@ -24,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/toast/toast.h"
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
+#include "window/window_undo_toast.h"
 
 #include "styles/style_chat_helpers.h"
 #include "styles/style_dialogs.h"
@@ -94,6 +97,55 @@ const style::font &SwipeActionFont(
 	return info->channel();
 }
 
+[[nodiscard]] bool MarkReadWithUndo(not_null<History*> history) {
+	constexpr auto kUserThreshold = 5;
+	constexpr auto kDefaultThreshold = 10;
+	const auto peer = history->peer;
+	const auto threshold = (peer->isUser() && !peer->isBot())
+		? kUserThreshold
+		: kDefaultThreshold;
+	if (history->unreadCount() < threshold) {
+		return false;
+	}
+	const auto last = history->lastServerMessage();
+	const auto till = last
+		? last->id
+		: history->loadedAtBottom() ? history->maxMsgId() : MsgId();
+	if (!till
+		|| history->asForum()
+		|| peer->monoforum()
+		|| history->migrateSibling()) {
+		return false;
+	}
+	const auto session = &history->session();
+	const auto clear = [=] {
+		if (history->pendingReadTill() == till) {
+			history->setPendingReadTill(0);
+		}
+	};
+	history->setPendingReadTill(till);
+	auto action = Window::UndoAction{
+		.text = tr::lng_quick_dialog_action_toast_read_success(
+			tr::now,
+			tr::marked),
+		.commit = [=] {
+			if (history->pendingReadTill() == till) {
+				history->owner().histories().readInboxTill(history, till);
+				clear();
+			}
+		},
+		.undo = clear,
+		.dismissRequests = session->changes().realtimeHistoryUpdates(
+			Data::HistoryUpdate::Flag::UnreadView
+		) | rpl::filter([=](const Data::HistoryUpdate &update) {
+			return update.history == history
+				&& history->pendingReadTill() != till;
+		}) | rpl::to_empty,
+	};
+	Window::ShowUndoToast(session, std::move(action));
+	return true;
+}
+
 } // namespace
 
 void PerformQuickDialogAction(
@@ -141,25 +193,26 @@ void PerformQuickDialogAction(
 		if (MarkAsReadMenu::IsUnreadThread(history)) {
 			if (const auto info = QuickActionCommunity(history)) {
 				MarkAsReadMenu::MarkAsReadChatList(info->chatsList());
+			} else if (MarkReadWithUndo(history)) {
+				return;
 			} else {
 				MarkAsReadMenu::MarkAsReadThread(history);
 			}
 			controller->showToast(
 				tr::lng_quick_dialog_action_toast_read_success(tr::now));
-		} else if (history) {
+		} else if (history->pendingReadTill()) {
+			history->setPendingReadTill(0);
+		} else {
 			peer->owner().histories().changeDialogUnreadMark(history, true);
 			controller->showToast(
 				tr::lng_quick_dialog_action_toast_unread_success(tr::now));
 		}
 	} else if (action == Dialogs::Ui::QuickDialogAction::Archive) {
 		const auto isArchived = Window::IsArchived(history);
-		controller->showToast(isArchived
-			? tr::lng_quick_dialog_action_toast_unarchive_success(tr::now)
-			: tr::lng_quick_dialog_action_toast_archive_success(tr::now));
-		history->session().api().toggleHistoryArchived(
+		Window::ToggleHistoryArchived(
+			controller->uiShow(),
 			history,
-			!isArchived,
-			[] {});
+			!isArchived);
 	} else if (action == Dialogs::Ui::QuickDialogAction::Delete) {
 		Window::DeleteAndLeaveHandler(controller, peer)();
 	}

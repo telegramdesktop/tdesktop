@@ -664,8 +664,21 @@ InnerWidget::InnerWidget(
 	session().changes().entryUpdates(
 		Data::EntryUpdate::Flag::Repaint
 		| Data::EntryUpdate::Flag::Height
+		| Data::EntryUpdate::Flag::Visibility
 	) | rpl::on_next([=](const Data::EntryUpdate &update) {
 		const auto entry = update.entry;
+		if (update.flags & Data::EntryUpdate::Flag::Visibility) {
+			if (_state == WidgetState::Filtered) {
+				setFilteredPressed(-1, false, false);
+				_filteredSelected = -1;
+				refreshFilterResults();
+			}
+			if (communityModeShown()) {
+				rebuildCommunitySections();
+			}
+			_listViews->moved();
+			refresh();
+		}
 		if (update.flags & Data::EntryUpdate::Flag::Height) {
 			if (updateEntryHeight(entry)) {
 				refresh();
@@ -5024,7 +5037,8 @@ void InnerWidget::refreshFilterResults() {
 		}
 	}
 	for (const auto &[key, row] : _filterResultsGlobal) {
-		if (!ranges::contains(_filterResults, key, &FilterResult::key)) {
+		if (!key.entry()->pendingRemoval()
+			&& !ranges::contains(_filterResults, key, &FilterResult::key)) {
 			const auto height = filteredHeight();
 			_filterResults.emplace_back(row.get());
 			_filterResults.back().top = height;
@@ -5042,10 +5056,13 @@ void InnerWidget::appendToFiltered(Key key) {
 	auto row = std::make_unique<Row>(key, 0, 0);
 	row->recountHeight(_narrowRatio, _filterId);
 	const auto &[i, ok] = _filterResultsGlobal.emplace(key, std::move(row));
+	trackResultsHistory(key.owningHistory());
+	if (key.entry()->pendingRemoval()) {
+		return;
+	}
 	const auto height = filteredHeight();
 	_filterResults.emplace_back(i->second.get());
 	_filterResults.back().top = height;
-	trackResultsHistory(key.owningHistory());
 }
 
 InnerWidget::~InnerWidget() {

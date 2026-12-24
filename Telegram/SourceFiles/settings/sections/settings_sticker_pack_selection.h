@@ -56,7 +56,6 @@ private:
 	const not_null<Window::SessionController*> _controller;
 	const Data::StickersType _type;
 	rpl::variable<base::flat_set<uint64>> _selected;
-	rpl::variable<bool> _sending;
 
 };
 

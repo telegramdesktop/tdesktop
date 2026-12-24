@@ -10316,7 +10316,7 @@ void HistoryWidget::checkPinnedBarState() {
 		: (_migrated && !peerIsChannel(currentPinnedId.peer))
 		? (currentPinnedId.msg - ServerMaxMsgId)
 		: currentPinnedId.msg;
-	if (universalPinnedId == hiddenId) {
+	if (_history->unpinningAll() || universalPinnedId == hiddenId) {
 		if (_pinnedBar) {
 			_pinnedBar->setContent(rpl::single(Ui::MessageBarContent()));
 			_pinnedTracker->reset();

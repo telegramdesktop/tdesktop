@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/share_box.h"
 #include "boxes/sticker_set_box.h"
 #include "boxes/stickers_box.h"
+#include "chat_helpers/sticker_pack_undo.h"
 #include "chat_helpers/stickers_list_footer.h"
 #include "chat_helpers/stickers_lottie.h"
 #include "core/application.h"
@@ -4535,27 +4536,7 @@ object_ptr<Ui::BoxContent> MakeConfirmRemoveSetBox(
 		.text = text,
 		.confirmed = [=](Fn<void()> &&close) {
 			close();
-			const auto &sets = session->data().stickers().sets();
-			const auto it = sets.find(setId);
-			if (it != sets.cend()) {
-				const auto set = it->second.get();
-				if (set->id && set->accessHash) {
-					session->api().request(MTPmessages_UninstallStickerSet(
-						MTP_inputStickerSetID(
-							MTP_long(set->id),
-							MTP_long(set->accessHash)))
-					).send();
-				} else if (!set->shortName.isEmpty()) {
-					session->api().request(MTPmessages_UninstallStickerSet(
-						MTP_inputStickerSetShortName(
-							MTP_string(set->shortName)))
-					).send();
-				}
-				session->data().stickers().removeFromInstalled(
-					set->type(),
-					{ setId },
-					Data::Stickers::Removal::Uninstall);
-			}
+			RemoveStickerPacksWithUndo(session, { setId }, false);
 		},
 		.confirmText = tr::lng_stickers_remove_pack_confirm(),
 		.labelStyle = &st,

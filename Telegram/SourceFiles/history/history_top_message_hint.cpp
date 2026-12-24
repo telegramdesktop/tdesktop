@@ -8,7 +8,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_top_message_hint.h"
 
 #include "data/data_channel.h"
+#include "data/data_histories.h"
 #include "data/data_session.h"
+#include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
@@ -155,6 +157,15 @@ TimeId HistoryTopMessageHint::date() const {
 	return (_date && eligible() && !unavailable(_id)) ? _date : 0;
 }
 
+TimeId HistoryTopMessageHint::previewDate() const {
+	const auto result = date();
+	if (!result || !_history->hasPendingMessageRemoval()) {
+		return result;
+	}
+	const auto &pending = _history->owner().histories().pendingMessages();
+	return pending.hidden(_history, _id, result) ? TimeId() : result;
+}
+
 HistoryItem *HistoryTopMessageHint::item() const {
 	if (!date()) {
 		return nullptr;
@@ -283,12 +294,25 @@ void History::clearTopMessageHint() {
 }
 
 TimeId History::topMessageHintDate() const {
-	return _topMessageHint ? _topMessageHint->date() : TimeId();
+	return _topMessageHint ? _topMessageHint->previewDate() : TimeId();
 }
 
 HistoryItem *History::chatListPreviewMessage() const {
-	const auto item = _topMessageHint ? _topMessageHint->item() : nullptr;
-	return item ? item : chatListMessage();
+	if (pendingClear()) {
+		return nullptr;
+	}
+	const auto useHint = _topMessageHint
+		&& (!hasPendingMessageRemoval() || _topMessageHint->previewDate());
+	const auto hint = useHint ? _topMessageHint->item() : nullptr;
+	const auto item = hint ? hint : chatListMessage();
+	if (!item
+		|| !hasPendingMessageRemoval()
+		|| !owner().histories().pendingMessages().hidden(item)) {
+		return item;
+	}
+	const auto view = item->mainView();
+	const auto previous = view ? view->previousDisplayedInBlocks() : nullptr;
+	return previous ? previous->data().get() : nullptr;
 }
 
 bool History::chatListPreviewMessageUnread(

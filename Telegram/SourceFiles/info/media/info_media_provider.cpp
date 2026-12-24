@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_chat.h"
 #include "data/data_document.h"
 #include "data/data_forum_topic.h"
+#include "data/data_histories.h"
 #include "data/data_peer_values.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
@@ -273,10 +274,21 @@ bool Provider::isPossiblyMyPeerId(PeerId peerId) const {
 }
 
 std::optional<int> Provider::fullCount() {
-	return _slice.fullCount();
+	const auto clearing = [](not_null<PeerData*> peer) {
+		const auto history = peer->owner().historyLoaded(peer);
+		return history && history->pendingClear();
+	};
+	if (clearing(_peer) && (!_migrated || clearing(_migrated))) {
+		return 0;
+	}
+	const auto count = _slice.fullCount();
+	return count
+		? std::make_optional(std::max(0, *count - _hiddenCount))
+		: std::nullopt;
 }
 
 void Provider::restart() {
+	_hiddenCount = 0;
 	_layouts.clear();
 	_universalAroundId = kDefaultAroundId;
 	_idsLimit = kMinimalIdsLimit;
@@ -360,6 +372,7 @@ rpl::producer<> Provider::refreshed() {
 
 std::vector<ListSection> Provider::fillSections(
 		not_null<Overview::Layout::Delegate*> delegate) {
+	_hiddenCount = 0;
 	markLayoutsStale();
 	const auto guard = gsl::finally([&] { clearStaleLayouts(); });
 
@@ -545,31 +558,27 @@ FullMsgId Provider::computeFullId(
 BaseLayout *Provider::getLayout(
 		UniversalMsgId universalId,
 		not_null<Overview::Layout::Delegate*> delegate) {
+	auto &data = _controller->session().data();
 	auto it = _layouts.find(universalId);
-	if (it == _layouts.end()) {
-		if (auto layout = createLayout(universalId, delegate, _type)) {
-			layout->initDimensions();
-			it = _layouts.emplace(
-				universalId,
-				std::move(layout)).first;
-		} else {
+	const auto item = (it == end(_layouts))
+		? data.message(computeFullId(universalId))
+		: it->second.item->getItem().get();
+	if (!item) {
+		return nullptr;
+	} else if (data.histories().pendingMessages().hidden(item)) {
+		++_hiddenCount;
+		return nullptr;
+	}
+	if (it == end(_layouts)) {
+		auto layout = CreateLayout(delegate, item, _type);
+		if (!layout) {
 			return nullptr;
 		}
+		layout->initDimensions();
+		it = _layouts.emplace(universalId, std::move(layout)).first;
 	}
 	it->second.stale = false;
 	return it->second.item.get();
-}
-
-std::unique_ptr<BaseLayout> Provider::createLayout(
-		UniversalMsgId universalId,
-		not_null<Overview::Layout::Delegate*> delegate,
-		Type type) {
-	const auto item = _controller->session().data().message(
-		computeFullId(universalId));
-	if (!item) {
-		return nullptr;
-	}
-	return CreateLayout(delegate, item, type);
 }
 
 std::unique_ptr<BaseLayout> CreateLayout(

@@ -146,6 +146,8 @@ PRIVATE
 
     api/api_ai_compose_styles.cpp
     api/api_ai_compose_styles.h
+    api/api_archive.cpp
+    api/api_archive.h
     api/api_attached_stickers.cpp
     api/api_attached_stickers.h
     api/api_authorizations.cpp
@@ -186,6 +188,8 @@ PRIVATE
     api/api_credits.h
     api/api_credits_history_entry.cpp
     api/api_credits_history_entry.h
+    api/api_delete_thread.cpp
+    api/api_delete_thread.h
     api/api_earn.cpp
     api/api_earn.h
     api/api_album_order.cpp
@@ -456,12 +460,14 @@ PRIVATE
     boxes/self_destruction_box.h
     boxes/send_credits_box.cpp
     boxes/send_credits_box.h
-    boxes/send_gif_with_caption_box.cpp
-    boxes/send_gif_with_caption_box.h
     boxes/send_files_box.cpp
     boxes/send_files_box.h
     boxes/send_files_box_reply_header.cpp
     boxes/send_files_box_reply_header.h
+    boxes/send_files_box_undo.cpp
+    boxes/send_files_box_undo.h
+    boxes/send_gif_with_caption_box.cpp
+    boxes/send_gif_with_caption_box.h
     boxes/send_story_box.cpp
     boxes/send_story_box.h
     boxes/send_story_row.cpp
@@ -670,6 +676,8 @@ PRIVATE
     chat_helpers/spellchecker_common.h
     chat_helpers/spellchecker_locale_ids.cpp
     chat_helpers/spellchecker_locale_ids.h
+    chat_helpers/sticker_pack_undo.cpp
+    chat_helpers/sticker_pack_undo.h
     chat_helpers/stickers_dice_pack.cpp
     chat_helpers/stickers_dice_pack.h
     chat_helpers/stickers_emoji_pack.cpp
@@ -900,6 +908,10 @@ PRIVATE
     data/data_message_reactions.cpp
     data/data_message_reactions.h
     data/data_msg_id.h
+    data/data_paid_send.cpp
+    data/data_paid_send.h
+    data/data_pending_messages.cpp
+    data/data_pending_messages.h
     data/data_peer.cpp
     data/data_peer.h
     data/data_peer_bot_command.cpp
@@ -952,6 +964,8 @@ PRIVATE
     data/data_stories.h
     data/data_stories_ids.cpp
     data/data_stories_ids.h
+    data/data_stories_profile.cpp
+    data/data_stories_profile.h
     data/data_story.cpp
     data/data_story.h
     data/data_story_drafts.cpp
@@ -996,6 +1010,8 @@ PRIVATE
     dialogs/ui/dialogs_video_userpic.h
     dialogs/dialogs_loading_skeleton.cpp
     dialogs/dialogs_loading_skeleton.h
+    dialogs/dialogs_archive.cpp
+    dialogs/dialogs_archive.h
     dialogs/dialogs_archive_slide.cpp
     dialogs/dialogs_archive_slide.h
     dialogs/dialogs_community_chats_list.cpp
@@ -1006,6 +1022,8 @@ PRIVATE
     dialogs/dialogs_community_rows_view.h
     dialogs/dialogs_entry.cpp
     dialogs/dialogs_entry.h
+    dialogs/dialogs_folder_undo.cpp
+    dialogs/dialogs_folder_undo.h
     dialogs/dialogs_indexed_list.cpp
     dialogs/dialogs_indexed_list.h
     dialogs/dialogs_inner_widget.cpp
@@ -1063,6 +1081,8 @@ PRIVATE
     dialogs/suggestions/suggestion_premium_offer.cpp
     dialogs/suggestions/suggestion_unreviewed_auth.cpp
     dialogs/suggestions/suggestion_userpic_setup.cpp
+    dialogs/dialogs_undo.cpp
+    dialogs/dialogs_undo.h
     dialogs/dialogs_widget.cpp
     dialogs/dialogs_widget.h
     editor/audio_track_timeline.cpp
@@ -1420,6 +1440,8 @@ PRIVATE
     history/view/history_view_translate_tracker.h
     history/view/history_view_top_bar_widget.cpp
     history/view/history_view_top_bar_widget.h
+    history/view/history_view_unpin.cpp
+    history/view/history_view_unpin.h
     history/view/history_view_view_button.cpp
     history/view/history_view_view_button.h
     history/view/history_view_visit_actions.cpp
@@ -1452,6 +1474,8 @@ PRIVATE
     history/history_inner_widget_accessibility.h
     history/history_location_manager.cpp
     history/history_location_manager.h
+    history/history_paid_send.cpp
+    history/history_paid_send.h
     history/history_reply_keyboard.cpp
     history/history_streamed_drafts.cpp
     history/history_streamed_drafts.h
@@ -1459,6 +1483,8 @@ PRIVATE
     history/history_top_message_hint.h
     history/history_translation.cpp
     history/history_translation.h
+    history/history_undo.cpp
+    history/history_undo.h
     history/history_unread_things.cpp
     history/history_unread_things.h
     history/history_view_highlight_manager.cpp
@@ -1687,6 +1713,8 @@ PRIVATE
     info/info_wrap_widget.h
     inline_bots/bot_attach_web_view.cpp
     inline_bots/bot_attach_web_view.h
+    inline_bots/bot_emoji_status_access.cpp
+    inline_bots/bot_emoji_status_access.h
     inline_bots/inline_bot_confirm_prepared.cpp
     inline_bots/inline_bot_confirm_prepared.h
     inline_bots/inline_bot_downloads.cpp
@@ -1841,6 +1869,8 @@ PRIVATE
     media/stories/media_stories_slider.h
     media/stories/media_stories_stealth.cpp
     media/stories/media_stories_stealth.h
+    media/stories/media_stories_undo.cpp
+    media/stories/media_stories_undo.h
     media/stories/media_stories_view.cpp
     media/stories/media_stories_view.h
     media/streaming/media_streaming_audio_track.cpp
@@ -2646,6 +2676,10 @@ PRIVATE
     ui/controls/silent_toggle.h
     ui/controls/table_rows.cpp
     ui/controls/table_rows.h
+    ui/controls/undo_button.cpp
+    ui/controls/undo_button.h
+    ui/controls/undo_shortcut.cpp
+    ui/controls/undo_shortcut.h
     ui/controls/userpic_button.cpp
     ui/controls/userpic_button.h
     ui/effects/animated_string.cpp
@@ -2908,6 +2942,8 @@ PRIVATE
     window/window_main_menu_helpers.h
     window/window_media_preview.cpp
     window/window_media_preview.h
+    window/window_moderation_undo.cpp
+    window/window_moderation_undo.h
     window/window_no_paid_token.cpp
     window/window_no_paid_token.h
     window/window_peer_menu.cpp
@@ -2934,6 +2970,8 @@ PRIVATE
     window/window_text_drop.cpp
     window/window_text_drop.h
     window/window_top_bar_wrap.h
+    window/window_undo_toast.cpp
+    window/window_undo_toast.h
     window/window_unlock_passcode_box.cpp
     window/window_unlock_passcode_box.h
     window/themes/window_theme.cpp

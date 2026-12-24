@@ -77,6 +77,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/download_bar.h"
 #include "ui/controls/jump_down_button.h"
 #include "ui/controls/swipe_handler.h"
+#include "ui/controls/undo_shortcut.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/buttons.h"
@@ -471,6 +472,7 @@ Widget::Widget(
 		Ui::PostponeCall(this, [=] { listScrollUpdated(); });
 	}, lifetime());
 
+	Ui::RegisterUndoField(_search->rawTextEdit(), this);
 	setAttribute(Qt::WA_InputMethodEnabled);
 	controller->widget()->imeCompositionStarts(
 	) | rpl::filter([=] {
@@ -1527,11 +1529,20 @@ void Widget::startScrollUpButtonAnimation(bool shown) {
 		smallColumn ? 0 : st::historyToDownDuration);
 }
 
+void Widget::setUndoToastHeight(int height) {
+	if (_undoToastHeight != height) {
+		_undoToastHeight = height;
+		updateScrollUpPosition();
+	}
+}
+
 void Widget::updateScrollUpPosition() {
 	// _scrollToTop is a child widget of _scroll, not me.
 	auto top = anim::interpolate(
 		0,
-		_scrollToTop->height() + st::connectingMargin.top(),
+		_scrollToTop->height()
+			+ st::connectingMargin.top()
+			+ _undoToastHeight,
 		_scrollToTopShown.value(_scrollToTopIsShown ? 1. : 0.));
 	_scrollToTop->moveToRight(
 		st::historyToDownPosition.x(),

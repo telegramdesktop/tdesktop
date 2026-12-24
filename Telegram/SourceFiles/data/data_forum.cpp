@@ -412,6 +412,11 @@ void Forum::updateUnreadCounts(
 	}
 }
 
+void Forum::topicVisibilityChanged() {
+	reorderLastTopics();
+	_chatsListChanges.fire({});
+}
+
 void Forum::listMessageChanged(HistoryItem *from, HistoryItem *to) {
 	if (from || to) {
 		reorderLastTopics();

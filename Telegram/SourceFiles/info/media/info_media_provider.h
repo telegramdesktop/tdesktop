@@ -97,10 +97,6 @@ private:
 	[[nodiscard]] BaseLayout *getLayout(
 		UniversalMsgId universalId,
 		not_null<Overview::Layout::Delegate*> delegate);
-	[[nodiscard]] std::unique_ptr<BaseLayout> createLayout(
-		UniversalMsgId universalId,
-		not_null<Overview::Layout::Delegate*> delegate,
-		Type type);
 
 	[[nodiscard]] SparseIdsMergedSlice::Key sliceKey(
 		UniversalMsgId universalId) const;
@@ -120,6 +116,7 @@ private:
 	UniversalMsgId _universalAroundId = kDefaultAroundId;
 	int _idsLimit = kMinimalIdsLimit;
 	SparseIdsMergedSlice _slice;
+	int _hiddenCount = 0;
 
 	std::unordered_map<UniversalMsgId, CachedItem> _layouts;
 	rpl::event_stream<not_null<BaseLayout*>> _layoutRemoved;

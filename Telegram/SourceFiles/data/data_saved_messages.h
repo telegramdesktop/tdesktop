@@ -69,6 +69,7 @@ public:
 	void apply(const MTPDupdateSavedDialogPinned &update);
 	void applySublistDeleted(not_null<PeerData*> sublistPeer);
 
+	void sublistVisibilityChanged();
 	void listMessageChanged(HistoryItem *from, HistoryItem *to);
 	[[nodiscard]] int recentSublistsListVersion() const;
 	void recentSublistsInvalidate(not_null<SavedSublist*> sublist);

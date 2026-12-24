@@ -155,7 +155,9 @@ public:
 	void destroyMessage(not_null<HistoryItem*> item);
 	void destroyMessagesByDates(TimeId minDate, TimeId maxDate);
 	void destroyMessagesByTopic(MsgId topicRootId);
-	void destroyMessagesBySublist(not_null<PeerData*> sublistPeer);
+	void destroyMessagesBySublist(
+		not_null<PeerData*> sublistPeer,
+		MsgId tillId = 0);
 
 	void unpinMessagesFor(MsgId topicRootId, PeerId monoforumPeerId);
 
@@ -237,6 +239,8 @@ public:
 	[[nodiscard]] bool unreadCountRefreshNeeded(MsgId readTillId) const;
 
 	void setUnreadCount(int newUnreadCount);
+	[[nodiscard]] MsgId pendingReadTill() const;
+	void setPendingReadTill(MsgId till);
 	void setUnreadMark(bool unread);
 	void setFakeUnreadWhileOpened(bool enabled);
 	[[nodiscard]] bool fakeUnreadWhileOpened() const;
@@ -707,6 +711,8 @@ private:
 	std::optional<MsgId> _inboxReadBefore;
 	std::optional<MsgId> _outboxReadBefore;
 	std::optional<int> _unreadCount;
+	MsgId _pendingReadTill = 0;
+	int _pendingReadCount = 0;
 	int _unreadPollVotesCount = 0;
 	std::optional<HistoryItem*> _lastMessage;
 	std::optional<HistoryItem*> _lastServerMessage;

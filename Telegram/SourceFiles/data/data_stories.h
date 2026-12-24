@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/expected.h"
 #include "base/timer.h"
 #include "base/weak_ptr.h"
+#include "data/data_stories_profile.h"
 #include "data/data_story.h"
 
 namespace Data {
@@ -20,10 +21,6 @@ class GroupCall;
 namespace Main {
 class Session;
 } // namespace Main
-
-namespace Ui {
-class Show;
-} // namespace Ui
 
 namespace Data {
 
@@ -209,10 +206,7 @@ public:
 	void setViewedSelfTill(StoryId tillId);
 	[[nodiscard]] rpl::producer<> viewedSelfTillChanged() const;
 
-	void toggleHidden(
-		PeerId peerId,
-		bool hidden,
-		std::shared_ptr<Ui::Show> show);
+	bool toggleHidden(PeerId peerId, bool hidden);
 
 	static constexpr auto kViewsPerPage = 50;
 	void loadViewsSlice(
@@ -264,8 +258,8 @@ public:
 	void notifyAlbumUpdate(StoryAlbumUpdate &&update);
 
 	void deleteList(const std::vector<FullStoryId> &ids);
-	void toggleInProfileList(
-		const std::vector<FullStoryId> &ids,
+	[[nodiscard]] Fn<void(bool)> stageInProfileList(
+		std::vector<FullStoryId> ids,
 		bool inProfile);
 	[[nodiscard]] bool canTogglePinnedList(
 		const std::vector<FullStoryId> &ids,
@@ -300,6 +294,7 @@ public:
 		not_null<PeerData*> peer,
 		Fn<void()> done = nullptr);
 
+	[[nodiscard]] bool profileValue(FullStoryId id, bool serverValue) const;
 	void savedStateChanged(not_null<Story*> story);
 	[[nodiscard]] std::shared_ptr<HistoryItem> lookupItem(
 		not_null<Story*> story);
@@ -324,6 +319,12 @@ private:
 		base::flat_map<int, Set> sets;
 		uint64 hash = 0;
 		mtpRequestId requestId = 0;
+	};
+	struct ProfileSet : Set {
+		[[nodiscard]] bool covers(StoryId id) const;
+
+		std::vector<StoryId> pinOrder;
+		mtpRequestId toggleRequestId = 0;
 	};
 	struct RecentState {
 		StoryId maxId = 0;
@@ -393,8 +394,18 @@ private:
 	void preloadFinished(FullStoryId id, bool markAsPreloaded = false);
 	void preloadListsMore();
 
+	void moveSource(PeerId peerId, bool hidden);
 	void notifySourcesChanged(StorySourcesList list);
 	void pushHiddenCountsToFolder();
+	void applyInProfileList(
+		const std::vector<FullStoryId> &ids,
+		bool inProfile);
+	void finishProfileChange(
+		const std::vector<FullStoryId> &ids,
+		uint64 sequence,
+		bool inProfile,
+		const QVector<MTPint> &accepted);
+	void refreshProfilePins(PeerId peerId);
 	void setPinnedToTop(
 		PeerId peerId,
 		std::vector<StoryId> &&pinnedToTop);
@@ -445,6 +456,7 @@ private:
 	bool _sourcesLoaded[kStorySourcesListCount] = { false };
 	QString _sourcesStates[kStorySourcesListCount];
 	Folder *_folderForHidden = nullptr;
+	base::flat_map<PeerId, mtpRequestId> _toggleHiddenRequests;
 
 	mtpRequestId _loadMoreRequestId[kStorySourcesListCount] = { 0 };
 
@@ -453,7 +465,9 @@ private:
 	rpl::event_stream<> _viewedSelfTillChanged;
 
 	std::unordered_map<PeerId, Set> _archive;
-	std::unordered_map<PeerId, Set> _saved;
+	std::unordered_map<PeerId, ProfileSet> _saved;
+	base::flat_map<FullStoryId, StoryProfileChanges> _profileChanges;
+	uint64 _profileSequence = 0;
 	std::unordered_map<PeerId, Albums> _albums;
 	rpl::event_stream<StoryAlbumIdsKey> _albumIdsChanged;
 

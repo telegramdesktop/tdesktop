@@ -2015,6 +2015,7 @@ bool HistoryItem::markContentsRead(bool fromThisClient) {
 }
 
 void HistoryItem::setIsPinned(bool pinned) {
+	_history->owner().histories().pendingMessages().forgetUnpin(fullId());
 	const auto changed = (isPinned() != pinned);
 	const auto guard = gsl::finally([&] {
 		if (changed) {

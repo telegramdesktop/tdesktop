@@ -300,6 +300,7 @@ private:
 
 	void openDialogToAddFileToAlbum();
 	void refreshAllAfterChanges(int fromItem, Fn<void()> perform = nullptr);
+	void removeFileWithUndo(int index);
 	void unpackArchive(int index);
 	[[nodiscard]] std::vector<int> archivableIndices(bool selectedOnly) const;
 	[[nodiscard]] bool hasSelection() const;

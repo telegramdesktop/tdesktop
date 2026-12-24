@@ -295,13 +295,15 @@ protected:
 	virtual void updateRowHook(not_null<PeerListRow*> row) {
 	}
 
+	void refreshContactRows();
+	bool appendRow(not_null<UserData*> user);
+
 private:
+	void rebuildRows();
 	void sort();
 	void sortByOnline();
 	void applySectionHeaders();
-	void rebuildRows();
 	void checkForEmptyRows();
-	bool appendRow(not_null<UserData*> user);
 
 	const not_null<Main::Session*> _session;
 	SortMode _sortMode = SortMode::Alphabet;

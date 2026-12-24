@@ -856,7 +856,7 @@ void Histories::deleteAllMessages(
 		MsgId deleteTillId,
 		bool justClear,
 		bool revoke) {
-	sendRequest(history, RequestType::Delete, [=](Fn<void()> finish) {
+	const auto remove = [=](Fn<void()> finish) {
 		const auto peer = history->peer;
 		const auto chat = peer->asChat();
 		const auto channel = peer->asChannel();
@@ -865,11 +865,12 @@ void Histories::deleteAllMessages(
 				channel->inputChannel()
 			)).done([=](const MTPUpdates &result) {
 				session().api().applyUpdates(result);
+				finish();
 			//}).fail([=](const MTP::Error &error) {
 			//	if (error.type() == u"CHANNEL_TOO_LARGE"_q) {
 			//		Ui::show(Box<Ui::InformBox>(tr::lng_cant_delete_channel(tr::now)));
 			//	}
-			}).send();
+			}).fail(finish).send();
 		} else if (channel) {
 			using Flag = MTPchannels_DeleteHistory::Flag;
 			return session().api().request(MTPchannels_DeleteHistory(
@@ -908,7 +909,7 @@ void Histories::deleteAllMessages(
 			return session().api().request(MTPmessages_DeleteHistory(
 				MTP_flags(flags),
 				peer->input(),
-				MTP_int(0),
+				MTP_int(deleteTillId),
 				MTPint(), // min_date
 				MTPint() // max_date
 			)).done([=](const MTPmessages_AffectedHistory &result) {
@@ -925,25 +926,8 @@ void Histories::deleteAllMessages(
 				finish();
 			}).fail(finish).send();
 		}
-	});
-}
-
-void Histories::deleteMessagesByDates(
-		not_null<History*> history,
-		QDate firstDayToDelete,
-		QDate lastDayToDelete,
-		bool revoke) {
-	const auto firstSecondToDelete = base::unixtime::serialize(
-		{ firstDayToDelete, QTime(0, 0) }
-	);
-	const auto lastSecondToDelete = base::unixtime::serialize(
-		{ lastDayToDelete, QTime(23, 59, 59) }
-	);
-	deleteMessagesByDates(
-		history,
-		firstSecondToDelete - 1,
-		lastSecondToDelete + 1,
-		revoke);
+	};
+	sendRequest(history, RequestType::Delete, remove);
 }
 
 void Histories::deleteMessagesByDates(
@@ -1152,6 +1136,20 @@ bool Histories::isCreatingTopic(
 	return forum && forum->creating(rootId);
 }
 
+PaidSend *Histories::collectingPaidSend(PeerId peerId) const {
+	return (_collectingPaidSend && _collectingPaidSend->peerId() == peerId)
+		? _collectingPaidSend
+		: nullptr;
+}
+
+void Histories::collectPaidSend(
+		not_null<PaidSend*> batch,
+		Fn<void()> prepare) {
+	const auto was = std::exchange(_collectingPaidSend, batch.get());
+	const auto guard = gsl::finally([&] { _collectingPaidSend = was; });
+	prepare();
+}
+
 int Histories::sendPreparedMessage(
 		not_null<History*> history,
 		FullReplyTo replyTo,
@@ -1159,6 +1157,18 @@ int Histories::sendPreparedMessage(
 		Fn<PreparedMessage(not_null<History*>, FullReplyTo)> message,
 		Fn<void(const MTPUpdates&, const MTP::Response&)> done,
 		Fn<void(const MTP::Error&, const MTP::Response&)> fail) {
+	if (const auto batch = collectingPaidSend(history->peer->id)) {
+		batch->postpone([=] {
+			sendPreparedMessage(
+				history,
+				replyTo,
+				randomId,
+				message,
+				done,
+				fail);
+		});
+		return 0;
+	}
 	if (isCreatingTopic(history, replyTo.topicRootId)) {
 		const auto id = ++_requestAutoincrement;
 		const auto creatingId = FullMsgId(

@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_channel.h"
 #include "data/data_forum.h"
 #include "data/data_forum_topic.h"
+#include "data/data_histories.h"
 #include "data/data_message_reactions.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
@@ -83,6 +84,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace HistoryView {
 namespace {
+
+[[nodiscard]] bool PendingRemoval(not_null<HistoryItem*> item) {
+	const auto history = item->history();
+	return history->hasPendingMessageRemoval()
+		&& history->owner().histories().pendingMessages().hidden(item);
+}
 
 [[nodiscard]] auto FlatSelectionEndpointFromState(const TextState &state)
 -> MessageSelectionFlatEndpoint {
@@ -1655,7 +1662,7 @@ bool Element::isHiddenByGroup() const {
 }
 
 bool Element::isHidden() const {
-	return isHiddenByGroup();
+	return isHiddenByGroup() || PendingRemoval(data());
 }
 
 void Element::overrideMedia(std::unique_ptr<Media> media) {
@@ -1747,13 +1754,23 @@ void Element::refreshMedia(Element *replacing) {
 	if (const auto media = item->media()) {
 		if (media->canBeGrouped()) {
 			if (const auto group = history()->owner().groups().find(item)) {
-				if (group->items.front() != item) {
+				const auto filter = history()->hasPendingMessageRemoval()
+					&& !history()->pendingClear();
+				auto visible = HistoryItemsList();
+				if (filter) {
+					ranges::remove_copy_if(
+						group->items,
+						ranges::back_inserter(visible),
+						PendingRemoval);
+				}
+				const auto &items = filter ? visible : group->items;
+				if (items.empty() || items.front() != item) {
 					_media = nullptr;
 					_flags |= Flag::HiddenByGroup;
+				} else if (items.size() == 1) {
+					_media = media->createView(this, replacing);
 				} else {
-					_media = std::make_unique<GroupedMedia>(
-						this,
-						group->items);
+					_media = std::make_unique<GroupedMedia>(this, items);
 					if (!pendingResize()) {
 						history()->owner().requestViewResize(this);
 					}
@@ -2729,6 +2746,10 @@ QSize Element::countOptimalSize() {
 }
 
 QSize Element::countCurrentSize(int newWidth) {
+	if (PendingRemoval(data())) {
+		_flags &= ~Flag::NeedsResize;
+		return QSize(newWidth, 0);
+	}
 	if (_flags & Flag::NeedsResize) {
 		initDimensions();
 	}

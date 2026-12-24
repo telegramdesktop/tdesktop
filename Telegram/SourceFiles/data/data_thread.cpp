@@ -235,6 +235,25 @@ void Thread::setHasPinnedMessages(bool has) {
 		EntryUpdate::Flag::HasPinnedMessages);
 }
 
+void Thread::setPendingMessageRemoval(bool pending) {
+	if (pending) {
+		_flags |= Flag::PendingMessageRemoval;
+	} else {
+		_flags &= ~Flag::PendingMessageRemoval;
+	}
+}
+
+void Thread::setUnpinningAll(bool unpinning) {
+	if (unpinning) {
+		_flags |= Flag::UnpinningAll;
+	} else {
+		_flags &= ~Flag::UnpinningAll;
+	}
+	session().changes().entryUpdated(
+		this,
+		EntryUpdate::Flag::HasPinnedMessages);
+}
+
 void Thread::saveMeAsActiveSubsectionThread() {
 	if (const auto peer = owningHistory()->peer; peer->useSubsectionTabs()) {
 		if (const auto forum = peer->forum()) {

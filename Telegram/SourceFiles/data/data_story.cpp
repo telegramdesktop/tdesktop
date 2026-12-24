@@ -797,7 +797,9 @@ void Story::applyFields(
 		: data.vsent_reaction()
 		? Data::ReactionFromMTP(*data.vsent_reaction())
 		: Data::ReactionId();
-	const auto inProfile = data.is_pinned();
+	const auto inProfile = owner().stories().profileValue(
+		fullId(),
+		data.is_pinned());
 	const auto edited = data.is_edited();
 	const auto privacy = data.is_public()
 		? StoryPrivacy::Public

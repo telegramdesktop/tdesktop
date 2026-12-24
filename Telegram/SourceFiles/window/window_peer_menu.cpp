@@ -72,11 +72,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
+#include "dialogs/dialogs_archive.h"
 #include "dialogs/dialogs_key.h"
+#include "dialogs/dialogs_undo.h"
 #include "export/export_manager.h"
 #include "history/view/controls/history_view_forward_panel.h"
 #include "history/view/history_view_context_menu.h"
 #include "history/view/history_view_schedule_box.h"
+#include "history/view/history_view_unpin.h"
 #include "history/history.h"
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h" // GetErrorForSending.
@@ -202,7 +205,7 @@ const char kOptionViewProfileInChatsListContextMenu[]
 
 namespace {
 
-constexpr auto kArchivedToastDuration = crl::time(5000);
+constexpr auto kHideArchiveToastDuration = crl::time(3000);
 
 [[nodiscard]] bool InsideCollapsedCommunity(History *history) {
 	// A member chat hidden inside a collapsed community lives in that
@@ -2136,20 +2139,24 @@ void Filler::fillArchiveActions() {
 			const auto text = inmenu
 				? tr::lng_context_archive_to_list(tr::now)
 				: tr::lng_context_archive_to_menu(tr::now);
-			_addAction(text, [=] {
+			const auto toggle = [=] {
 				if (!inmenu) {
 					controller->showToast({
-						.text = {
-							tr::lng_context_archive_to_menu_info(tr::now)
-						},
+						.text = tr::lng_context_archive_to_menu_info(
+							tr::now,
+							tr::marked),
 						.st = &st::windowArchiveToast,
-						.duration = kArchivedToastDuration,
+						.duration = kHideArchiveToastDuration,
 					});
 				}
 				controller->session().settings().setArchiveInMainMenu(!inmenu);
 				controller->session().saveSettingsDelayed();
 				controller->window().hideSettingsAndLayer();
-			}, inmenu ? &st::menuIconFromMainMenu : &st::menuIconToMainMenu);
+			};
+			_addAction(
+				text,
+				toggle,
+				inmenu ? &st::menuIconFromMainMenu : &st::menuIconToMainMenu);
 		}
 
 		MarkAsReadMenu::AddChatListAction(
@@ -2184,6 +2191,7 @@ void Filler::fillArchiveActions() {
 void Filler::fillSavedSublistActions() {
 	addNewWindow(false);
 	addTogglePin();
+	addDeleteChat();
 }
 
 void Filler::fillMonoforumPeerActions() {
@@ -2340,7 +2348,7 @@ void PeerMenuDeleteTopicWithConfirmation(
 	const auto callback = [=](Fn<void()> &&close) {
 		close();
 		if (const auto strong = weak.get()) {
-			PeerMenuDeleteTopic(navigation, strong);
+			Dialogs::DeleteThreadWithUndo(strong);
 		}
 	};
 	const auto controller = navigation->parentController();
@@ -2371,30 +2379,6 @@ void PeerMenuDeleteTopicWithConfirmation(
 			.labelPadding = st::boxRowPadding,
 		});
 	}));
-}
-
-void PeerMenuDeleteTopic(
-		not_null<Window::SessionNavigation*> navigation,
-		not_null<PeerData*> peer,
-		MsgId rootId) {
-	const auto api = &peer->session().api();
-	api->request(MTPmessages_DeleteTopicHistory(
-		peer->input(),
-		MTP_int(rootId)
-	)).done([=](const MTPmessages_AffectedHistory &result) {
-		const auto offset = api->applyAffectedHistory(peer, result);
-		if (offset > 0) {
-			PeerMenuDeleteTopic(navigation, peer, rootId);
-		} else if (const auto forum = peer->forum()) {
-			forum->applyTopicDeleted(rootId);
-		}
-	}).send();
-}
-
-void PeerMenuDeleteTopic(
-		not_null<Window::SessionNavigation*> navigation,
-		not_null<Data::ForumTopic*> topic) {
-	PeerMenuDeleteTopic(navigation, topic->peer(), topic->rootId());
 }
 
 void PeerMenuCreatePoll(
@@ -4099,25 +4083,7 @@ void ToggleMessagePinned(
 			Box(PinMessageBox, item),
 			Ui::LayerOption::CloseOther);
 	} else {
-		const auto peer = item->history()->peer;
-		const auto session = &peer->session();
-		const auto callback = crl::guard(session, [=](Fn<void()> &&close) {
-			close();
-			session->api().request(MTPmessages_UpdatePinnedMessage(
-				MTP_flags(MTPmessages_UpdatePinnedMessage::Flag::f_unpin),
-				peer->input(),
-				MTP_int(itemId.msg)
-			)).done([=](const MTPUpdates &result) {
-				session->api().applyUpdates(result);
-			}).send();
-		});
-		navigation->parentController()->show(
-			Ui::MakeConfirmBox({
-				.text = tr::lng_pinned_unpin_sure(),
-				.confirmed = callback,
-				.confirmText = tr::lng_pinned_unpin(),
-			}),
-			Ui::LayerOption::CloseOther);
+		UnpinMessages(navigation, { itemId });
 	}
 }
 
@@ -4145,26 +4111,7 @@ void UnpinMessages(
 	const auto session = &navigation->session();
 	const auto callback = crl::guard(session, [=](Fn<void()> &&close) {
 		close();
-		const auto api = &session->api();
-		const auto sendRequest = [=](auto self, int index) -> void {
-			while (index < count) {
-				const auto item = session->data().message(items[index]);
-				if (!item || !item->canPin() || !item->isPinned()) {
-					++index;
-					continue;
-				}
-				api->request(MTPmessages_UpdatePinnedMessage(
-					MTP_flags(MTPmessages_UpdatePinnedMessage::Flag::f_unpin),
-					item->history()->peer->input(),
-					MTP_int(item->id)
-				)).done([=](const MTPUpdates &result) {
-					session->api().applyUpdates(result);
-					self(self, index + 1);
-				}).send();
-				return;
-			}
-		};
-		sendRequest(sendRequest, 0);
+		HistoryView::UnpinWithUndo(session, items);
 		if (onConfirmed) {
 			onConfirmed();
 		}
@@ -4203,15 +4150,12 @@ void HidePinnedBar(
 			? (top.msg - ServerMaxMsgId)
 			: top.msg;
 		if (universal) {
-			session.settings().setHiddenPinnedMessageId(
-				peer->id,
+			HistoryView::HidePinnedWithUndo(
+				peer,
 				topicRootId,
 				monoforumPeerId,
-				universal);
-			session.saveSettingsDelayed();
-			if (onHidden) {
-				onHidden();
-			}
+				universal,
+				onHidden);
 		} else {
 			session.api().requestFullPeer(peer);
 		}
@@ -4231,34 +4175,10 @@ void UnpinAllMessages(
 	const auto weak = base::make_weak(thread);
 	const auto callback = crl::guard(navigation, [=](Fn<void()> &&close) {
 		close();
-		const auto strong = weak.get();
-		if (!strong) {
-			return;
+		navigation->showBackFromStack();
+		if (const auto strong = weak.get()) {
+			HistoryView::UnpinAllWithUndo(strong);
 		}
-		const auto api = &strong->session().api();
-		const auto sendRequest = [=](auto self) -> void {
-			const auto history = strong->owningHistory();
-			const auto topicRootId = strong->topicRootId();
-			const auto sublist = strong->asSublist();
-			const auto monoforumPeerId = strong->monoforumPeerId();
-			using Flag = MTPmessages_UnpinAllMessages::Flag;
-			api->request(MTPmessages_UnpinAllMessages(
-				MTP_flags((topicRootId ? Flag::f_top_msg_id : Flag())
-					| (sublist ? Flag::f_saved_peer_id : Flag())),
-				history->peer->input(),
-				MTP_int(topicRootId.bare),
-				sublist ? sublist->sublistPeer()->input() : MTPInputPeer()
-			)).done([=](const MTPmessages_AffectedHistory &result) {
-				const auto peer = history->peer;
-				const auto offset = api->applyAffectedHistory(peer, result);
-				if (offset > 0) {
-					self(self);
-				} else {
-					history->unpinMessagesFor(topicRootId, monoforumPeerId);
-				}
-			}).send();
-		};
-		sendRequest(sendRequest);
 	});
 	navigation->parentController()->show(
 		Ui::MakeConfirmBox({
@@ -4273,25 +4193,20 @@ void ToggleHistoryArchived(
 		std::shared_ptr<ChatHelpers::Show> show,
 		not_null<History*> history,
 		bool archived) {
-	const auto callback = [=] {
-		show->showToast(Ui::Toast::Config{
-			.text = { (archived
-				? tr::lng_archived_added(tr::now)
-				: tr::lng_archived_removed(tr::now)) },
-			.iconLottie = (archived
-				? u"toast/chats_archived"_q
-				: QString()),
-			.iconLottieSize = st::toastLottieIconSize,
-			.st = &st::windowArchiveToast,
-			.duration = (archived
-				? kArchivedToastDuration
-				: Ui::Toast::kDefaultDuration),
-		});
-	};
-	history->session().api().toggleHistoryArchived(
-		history,
-		archived,
-		callback);
+	if (archived) {
+		Dialogs::ArchiveChats(std::move(show), { history });
+	} else {
+		const auto callback = [=] {
+			show->showToast({
+				.text = tr::lng_archived_removed(tr::now, tr::marked),
+				.st = &st::windowArchiveToast,
+			});
+		};
+		history->session().api().toggleHistoryArchived(
+			history,
+			false,
+			callback);
+	}
 }
 
 Fn<void()> ClearHistoryHandler(

@@ -89,6 +89,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_slide_animation.h"
 #include "window/window_text_drop.h"
 #include "window/window_top_bar_wrap.h"
+#include "window/window_undo_toast.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
@@ -318,6 +319,7 @@ MainWidget::MainWidget(
 		Dialogs::Widget::Layout::Main)
 	: nullptr)
 , _history(std::in_place, this, _controller)
+, _undoToast(std::make_unique<Window::UndoToast>(this, _dialogs.get()))
 , _sideShadow(_dialogs
 	? base::make_unique_q<Ui::PlainShadow>(this)
 	: nullptr)
@@ -2674,6 +2676,7 @@ void MainWidget::orderWidgets() {
 		_player->entity()->raiseDropdowns();
 	}
 	if (_hider) _hider->raise();
+	_undoToast->raise();
 }
 
 QPixmap MainWidget::grabForShowAnimation(const Window::SectionSlideParams &params) {
@@ -3199,6 +3202,13 @@ void MainWidget::updateDialogsWidthAnimated() {
 			anim::easeOutCirc);
 		updateControlsGeometry();
 	}
+}
+
+Window::AbstractSectionWidget *MainWidget::chatColumn() const {
+	if (_mainSection) {
+		return _mainSection.data();
+	}
+	return _history->peer() ? _history.get() : nullptr;
 }
 
 Window::AbstractSectionWidget *MainWidget::firstColumn() const {

@@ -495,8 +495,14 @@ void ChatFilters::requestToggleTags(bool value, Fn<void()> fail) {
 void ChatFilters::received(const QVector<MTPDialogFilter> &list) {
 	auto position = 0;
 	auto changed = false;
+	auto removed = base::take(_removed);
 	for (const auto &filter : list) {
 		auto parsed = ChatFilter::FromTL(filter, _owner);
+		auto pending = removed.take(parsed.id());
+		if (pending && **pending == parsed) {
+			_removed.emplace(parsed.id(), std::move(*pending));
+			continue;
+		}
 		const auto b = begin(_list) + position;
 		const auto e = end(_list);
 		const auto i = ranges::find(b, e, parsed.id(), &ChatFilter::id);
@@ -514,6 +520,7 @@ void ChatFilters::received(const QVector<MTPDialogFilter> &list) {
 		}
 		++position;
 	}
+	removed.clear();
 	while (position < _list.size()) {
 		applyRemove(position);
 		changed = true;
@@ -660,6 +667,12 @@ void ChatFilters::set(ChatFilter filter) {
 	if (!filter.id()) {
 		return;
 	}
+	if (const auto i = _removed.find(filter.id()); i != end(_removed)) {
+		if (*i->second == filter) {
+			return;
+		}
+		_removed.erase(i);
+	}
 	const auto i = ranges::find(_list, filter.id(), &ChatFilter::id);
 	if (i == end(_list)) {
 		applyInsert(std::move(filter), _list.size());
@@ -679,12 +692,37 @@ void ChatFilters::applyInsert(ChatFilter filter, int position) {
 }
 
 void ChatFilters::remove(FilterId id) {
+	_removed.remove(id);
 	const auto i = ranges::find(_list, id, &ChatFilter::id);
 	if (i == end(_list)) {
 		return;
 	}
 	applyRemove(i - begin(_list));
 	_listChanged.fire({});
+}
+
+std::weak_ptr<const ChatFilter> ChatFilters::removeTemporarily(FilterId id) {
+	const auto i = ranges::find(_list, id, &ChatFilter::id);
+	if (!id || i == end(_list)) {
+		return {};
+	}
+	const auto removed = std::make_shared<ChatFilter>(*i);
+	_removed.emplace(id, removed);
+	applyRemove(i - begin(_list));
+	_listChanged.fire({});
+	return removed;
+}
+
+void ChatFilters::finishRemoval(
+		const std::weak_ptr<const ChatFilter> &removed,
+		std::optional<int> restoreAt) {
+	if (const auto filter = removed.lock()) {
+		_removed.remove(filter->id());
+		if (restoreAt) {
+			applyInsert(*filter, std::min(*restoreAt, int(_list.size())));
+			_listChanged.fire({});
+		}
+	}
 }
 
 void ChatFilters::moveAllToFront() {
@@ -759,15 +797,15 @@ bool ChatFilters::applyChange(ChatFilter &filter, ChatFilter &&updated) {
 			}
 		};
 		const auto feedList = [&](not_null<const Dialogs::MainList*> list) {
-			for (const auto &entry : *list->indexed()) {
-				if (const auto history = entry->history()) {
-					const auto wasTags = tagsExistence(entry);
+			list->indexed()->all().forEachRow([&](auto row) {
+				if (const auto history = row->history()) {
+					const auto wasTags = tagsExistence(row);
 					feedHistory(history);
-					if (wasTags != tagsExistence(entry)) {
-						entryToRefreshHeight = entry->entry();
+					if (wasTags != tagsExistence(row)) {
+						entryToRefreshHeight = row->entry();
 					}
 				}
-			}
+			});
 		};
 		feedList(_owner->chatsList());
 		if (const auto folder = _owner->folderLoaded(Data::Folder::kId)) {

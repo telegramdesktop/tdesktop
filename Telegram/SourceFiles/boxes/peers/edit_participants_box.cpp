@@ -474,9 +474,9 @@ Fn<void(
 				oldRights,
 				newRights,
 				done,
-				[=](const QString &errorType) {
+				[=](const MTP::Error &error) {
 					if (show) {
-						show->showToast(errorType);
+						MTP::ShowErrorFallback(show, error);
 					}
 					if (onFail) {
 						onFail();

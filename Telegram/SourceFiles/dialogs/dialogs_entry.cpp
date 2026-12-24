@@ -13,8 +13,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/core_settings.h"
 #include "data/data_changes.h"
 #include "data/data_chat_filters.h"
+#include "data/data_community.h"
 #include "data/data_folder.h"
+#include "data/data_forum.h"
 #include "data/data_forum_topic.h"
+#include "data/data_saved_messages.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
 #include "dialogs/dialogs_indexed_list.h"
@@ -492,6 +495,61 @@ void Entry::addChatListEntryByLetter(
 	if (i != end(_chatListLinks)) {
 		i->second.letters.emplace(letter, row);
 	}
+}
+
+void Entry::refreshListVisibility() {
+	for (const auto &[id, links] : _chatListLinks) {
+		const auto list = id
+			? owner().chatsFilters().chatsList(id)
+			: owner().chatsListFor(this);
+		list->refreshVisibility(links.main);
+	}
+	const auto history = asHistory();
+	if (history && history->isLinkedCommunityMember()) {
+		history->communityListInfo()->oneUnreadStateChanged();
+	}
+}
+
+void Entry::setPendingClear(bool pending) {
+	if (pending != pendingClear()) {
+		if (pending) {
+			_flags |= Flag::PendingClear;
+		} else {
+			_flags &= ~Flag::PendingClear;
+		}
+		refreshListVisibility();
+	}
+	updateChatListEntry();
+}
+
+bool Entry::pendingClear() const {
+	return (_flags & Flag::PendingClear);
+}
+
+void Entry::setPendingRemoval(bool pending) {
+	if (pending == pendingRemoval()) {
+		return;
+	}
+	if (pending) {
+		_flags |= Flag::PendingRemoval;
+	} else {
+		_flags &= ~Flag::PendingRemoval;
+	}
+	refreshListVisibility();
+	if (const auto topic = asTopic()) {
+		topic->forum()->topicVisibilityChanged();
+	} else if (const auto sublist = asSublist()) {
+		sublist->parent()->sublistVisibilityChanged();
+	} else if (const auto archive = folder()) {
+		archive->reorderLastHistories();
+	}
+	session().changes().entryUpdated(
+		this,
+		Data::EntryUpdate::Flag::Visibility);
+}
+
+bool Entry::pendingRemoval() const {
+	return (_flags & Flag::PendingRemoval);
 }
 
 void Entry::updateChatListEntry() {

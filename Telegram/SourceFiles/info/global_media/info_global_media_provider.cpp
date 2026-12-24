@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/algorithm.h"
 #include "core/application.h"
 #include "data/data_document.h"
+#include "data/data_histories.h"
 #include "data/data_session.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -178,12 +179,14 @@ bool Provider::isPossiblyMyItem(not_null<const HistoryItem*> item) {
 }
 
 std::optional<int> Provider::fullCount() {
-	return _sliceSnapshot
-		? std::make_optional(_sliceSnapshot->fullCount)
-		: std::nullopt;
+	if (!_sliceSnapshot) {
+		return std::nullopt;
+	}
+	return std::max(0, _sliceSnapshot->fullCount - _hiddenCount);
 }
 
 void Provider::restart() {
+	_hiddenCount = 0;
 	_layouts.clear();
 	++_generation;
 	_aroundId = Data::MaxMessagePosition;
@@ -522,6 +525,7 @@ auto Provider::sliceSnapshot() const
 
 std::vector<Media::ListSection> Provider::fillSections(
 		not_null<Overview::Layout::Delegate*> delegate) {
+	_hiddenCount = 0;
 	markLayoutsStale();
 	const auto guard = gsl::finally([&] { clearStaleLayouts(); });
 
@@ -612,41 +616,27 @@ void Provider::itemRemoved(not_null<const HistoryItem*> item) {
 Media::BaseLayout *Provider::getLayout(
 		FullMsgId itemId,
 		not_null<Overview::Layout::Delegate*> delegate) {
+	auto &data = _controller->session().data();
 	auto it = _layouts.find(itemId);
-	if (it == _layouts.end()) {
-		if (auto layout = createLayout(itemId, delegate, _type)) {
-			layout->initDimensions();
-			it = _layouts.emplace(
-				itemId,
-				std::move(layout)).first;
-		} else {
+	const auto item = (it == end(_layouts))
+		? data.message(itemId)
+		: it->second.item->getItem().get();
+	if (!item) {
+		return nullptr;
+	} else if (data.histories().pendingMessages().hidden(item)) {
+		++_hiddenCount;
+		return nullptr;
+	}
+	if (it == end(_layouts)) {
+		auto layout = Media::CreateLayout(delegate, item, _type, true);
+		if (!layout) {
 			return nullptr;
 		}
+		layout->initDimensions();
+		it = _layouts.emplace(itemId, std::move(layout)).first;
 	}
 	it->second.stale = false;
 	return it->second.item.get();
-}
-
-std::unique_ptr<Media::BaseLayout> Provider::createLayout(
-		FullMsgId itemId,
-		not_null<Overview::Layout::Delegate*> delegate,
-		Type type) {
-	const auto item = _controller->session().data().message(itemId);
-	if (!item) {
-		return nullptr;
-	}
-	switch (type) {
-	case Type::Photo:
-	case Type::GIF:
-	case Type::Video:
-	case Type::File:
-	case Type::MusicFile:
-	case Type::RoundVoiceFile:
-	case Type::Link:
-	case Type::RoundFile:
-		return Media::CreateLayout(delegate, item, type, true);
-	}
-	Unexpected("Type in ListWidget::createLayout()");
 }
 
 Media::ListItemSelectionData Provider::computeSelectionData(

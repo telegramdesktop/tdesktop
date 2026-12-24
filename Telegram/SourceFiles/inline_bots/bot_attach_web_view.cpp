@@ -52,6 +52,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_reply_markup.h"
 #include "info/bot/starref/info_bot_starref_common.h" // MakePeerBubbleButton
 #include "info/profile/info_profile_values.h"
+#include "inline_bots/bot_emoji_status_access.h"
 #include "inline_bots/inline_bot_confirm_prepared.h"
 #include "inline_bots/inline_bot_downloads.h"
 #include "inline_bots/inline_bot_result.h"
@@ -1972,26 +1973,21 @@ void WebViewInstance::botStorageClear() {
 
 void WebViewInstance::botRequestEmojiStatusAccess(
 		Fn<void(bool allowed)> callback) {
-	if (_bot->botInfo->canManageEmojiStatus) {
+	if (!_bot->botInfo || _bot->botInfo->emojiStatusAccessPending) {
+		callback(false);
+	} else if (_bot->botInfo->canManageEmojiStatus) {
 		callback(true);
 	} else if (const auto panel = _panel.get()) {
 		const auto bot = _bot;
-		panel->showBox(Box(ConfirmEmojiStatusAccessBox, bot, [=](bool ok) {
-			if (!ok) {
+		const auto parent = QPointer<QWidget>(panel->toastParent());
+		const auto confirmed = [=](bool ok) {
+			if (ok) {
+				GrantEmojiStatusAccess(bot, parent, callback);
+			} else {
 				callback(false);
-				return;
 			}
-			const auto session = &bot->session();
-			bot->botInfo->canManageEmojiStatus = true;
-			session->api().request(MTPbots_ToggleUserEmojiStatusPermission(
-				bot->inputUser(),
-				MTP_bool(true)
-			)).done([=] {
-				callback(true);
-			}).fail([=] {
-				callback(false);
-			}).send();
-		}));
+		};
+		panel->showBox(Box(ConfirmEmojiStatusAccessBox, bot, confirmed));
 	} else {
 		callback(false);
 	}

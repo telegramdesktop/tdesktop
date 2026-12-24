@@ -93,6 +93,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "tray.h"
 #include "ui/accessible/ui_accessible_factory.h"
 #include "ui/boxes/confirm_box.h"
+#include "ui/controls/undo_shortcut.h"
 #include "ui/effects/spoiler_mess.h"
 #include "ui/gl/gl_detection.h"
 #include "ui/text/text.h"
@@ -745,7 +746,8 @@ bool Application::eventFilter(QObject *object, QEvent *e) {
 		updateNonIdle();
 		_inAppKeyPressed.fire({});
 		const auto event = static_cast<QKeyEvent*>(e);
-		if (skipGuardedEnter(event)) {
+		if (skipGuardedEnter(event)
+			|| Ui::HandleUndoKey(object, event)) {
 			return true;
 		}
 		if (base::Platform::GlobalShortcuts::IsToggleFullScreenKey(event)

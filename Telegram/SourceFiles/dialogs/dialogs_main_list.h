@@ -36,6 +36,7 @@ public:
 
 	RowsByLetter addEntry(Key key);
 	void removeEntry(Key key);
+	void refreshVisibility(not_null<Row*> row);
 
 	void unreadStateChanged(
 		const UnreadState &wasState,
@@ -44,7 +45,9 @@ public:
 	void updateCloudUnread(const MTPDdialogFolder &data);
 	[[nodiscard]] bool cloudUnreadKnown() const;
 	[[nodiscard]] UnreadState unreadState() const;
-	[[nodiscard]] rpl::producer<UnreadState> unreadStateChanges() const;
+	[[nodiscard]] UnreadState visibleUnreadState() const;
+	[[nodiscard]] rpl::producer<> unreadStateChanges() const;
+	[[nodiscard]] rpl::producer<UnreadState> visibleUnreadStateValue() const;
 
 	[[nodiscard]] not_null<IndexedList*> indexed();
 	[[nodiscard]] not_null<const IndexedList*> indexed() const;
@@ -65,7 +68,8 @@ private:
 	PinnedList _pinned;
 	UnreadState _unreadState;
 	UnreadState _cloudUnreadState;
-	rpl::event_stream<UnreadState> _unreadStateChanges;
+	base::flat_set<not_null<Entry*>> _hiddenBadges;
+	rpl::event_stream<> _unreadStateChanges;
 	rpl::variable<int> _fullListSize = 0;
 	int _cloudListSize = 0;
 
@@ -77,10 +81,9 @@ private:
 };
 
 auto MainList::unreadStateChangeNotifier(bool notify) {
-	const auto wasState = notify ? unreadState() : UnreadState();
 	return gsl::finally([=] {
 		if (notify) {
-			_unreadStateChanges.fire_copy(wasState);
+			_unreadStateChanges.fire({});
 		}
 	});
 }

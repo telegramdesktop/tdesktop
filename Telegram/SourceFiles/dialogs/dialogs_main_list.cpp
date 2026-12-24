@@ -37,7 +37,7 @@ MainList::MainList(
 }
 
 bool MainList::empty() const {
-	return _all.empty();
+	return !_all.all().fullSize();
 }
 
 bool MainList::loaded() const {
@@ -81,6 +81,7 @@ void MainList::clear() {
 	});
 	const auto notifier = unreadStateChangeNotifier(true);
 	_pinned.clear();
+	_hiddenBadges.clear();
 	_all.clear();
 	_unreadState = UnreadState();
 	_cloudUnreadState = UnreadState();
@@ -91,6 +92,9 @@ void MainList::clear() {
 
 RowsByLetter MainList::addEntry(Key key) {
 	const auto result = _all.addToEnd(key);
+	if (key.entry()->pendingClear() || key.entry()->pendingRemoval()) {
+		_hiddenBadges.emplace(key.entry());
+	}
 
 	const auto unread = key.entry()->chatListUnreadState();
 	unreadEntryChanged(unread, true);
@@ -100,6 +104,7 @@ RowsByLetter MainList::addEntry(Key key) {
 }
 
 void MainList::removeEntry(Key key) {
+	_hiddenBadges.remove(key.entry());
 	_all.remove(key);
 
 	const auto unread = key.entry()->chatListUnreadState();
@@ -107,8 +112,23 @@ void MainList::removeEntry(Key key) {
 	recomputeFullListSize();
 }
 
+void MainList::refreshVisibility(not_null<Row*> row) {
+	const auto notifier = unreadStateChangeNotifier(true);
+	const auto entry = row->entry();
+	if (entry->pendingClear() || entry->pendingRemoval()) {
+		_hiddenBadges.emplace(entry);
+	} else {
+		_hiddenBadges.remove(entry);
+	}
+	if (entry->pendingRemoval() != (row->index() < 0)) {
+		_all.setHidden(row, entry->pendingRemoval());
+	}
+}
+
 void MainList::recomputeFullListSize() {
-	_fullListSize = std::max(_all.size(), loaded() ? 0 : _cloudListSize);
+	_fullListSize = std::max(
+		_all.all().fullSize(),
+		loaded() ? 0 : _cloudListSize);
 }
 
 void MainList::unreadStateChanged(
@@ -122,7 +142,10 @@ void MainList::unreadStateChanged(
 	const auto updateCloudUnread = _cloudUnreadState.known
 		&& wasState.known
 		&& nowState.known;
-	const auto notify = !useClouded || wasState.known;
+	const auto notify = !useClouded
+		|| wasState.known
+		|| wasState.marks != nowState.marks
+		|| (nowState.known && !_hiddenBadges.empty());
 	const auto notifier = unreadStateChangeNotifier(notify);
 	_unreadState += nowState - wasState;
 	if (_unreadState.chatsMuted > _unreadState.chats
@@ -147,7 +170,10 @@ void MainList::unreadEntryChanged(
 		return;
 	}
 	const auto updateCloudUnread = _cloudUnreadState.known && state.known;
-	const auto notify = !_cloudUnreadState.known || loaded() || state.known;
+	const auto notify = !_cloudUnreadState.known
+		|| loaded()
+		|| state.known
+		|| state.marks;
 	const auto notifier = unreadStateChangeNotifier(notify);
 	if (added) {
 		_unreadState += state;
@@ -206,6 +232,8 @@ UnreadState MainList::unreadState() const {
 		result.messagesMuted = result.messages;
 		result.chatsMuted = result.chats;
 		result.marksMuted = result.marks;
+		result.reactionsMuted = result.reactions;
+		result.pollsMuted = result.polls;
 	}
 #ifdef Q_OS_WIN
 	[[maybe_unused]] volatile auto touch = 0
@@ -218,8 +246,42 @@ UnreadState MainList::unreadState() const {
 	return result;
 }
 
-rpl::producer<UnreadState> MainList::unreadStateChanges() const {
+UnreadState MainList::visibleUnreadState() const {
+	auto result = unreadState();
+	const auto cloud = _cloudUnreadState.known && !loaded();
+	if (!cloud && _hiddenBadges.empty()) {
+		return result;
+	}
+	for (const auto &entry : _hiddenBadges) {
+		const auto state = entry->chatListUnreadState();
+		if (!cloud || state.known) {
+			result -= state;
+		} else {
+			result.marks -= state.marks;
+			result.marksMuted -= state.marksMuted;
+		}
+	}
+	const auto normalize = [=](int &total, int &muted) {
+		total = std::max(total, 0);
+		muted = _allAreMuted ? total : std::clamp(muted, 0, total);
+	};
+	normalize(result.messages, result.messagesMuted);
+	normalize(result.chats, result.chatsMuted);
+	normalize(result.marks, result.marksMuted);
+	normalize(result.reactions, result.reactionsMuted);
+	normalize(result.polls, result.pollsMuted);
+	result.mentions = std::max(result.mentions, 0);
+	return result;
+}
+
+rpl::producer<> MainList::unreadStateChanges() const {
 	return _unreadStateChanges.events();
+}
+
+rpl::producer<UnreadState> MainList::visibleUnreadStateValue() const {
+	return rpl::single(rpl::empty) | rpl::then(
+		unreadStateChanges()
+	) | rpl::map([=] { return visibleUnreadState(); });
 }
 
 not_null<IndexedList*> MainList::indexed() {

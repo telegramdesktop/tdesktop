@@ -33,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
+#include "dialogs/dialogs_undo.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
@@ -61,6 +62,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
 #include "window/window_controller.h"
+#include "window/window_moderation_undo.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_boxes.h"
@@ -1514,30 +1516,14 @@ void CreateModerateMessagesBox(
 				const auto restrictions = computeRestrictions
 					? computeRestrictions()
 					: ChatRestrictions();
+				const auto apply = Window::MakeModerationAction(
+					peer,
+					kick ? std::nullopt : std::optional(restrictions));
 				const auto request = [=](
 						not_null<PeerData*> peer,
 						not_null<ChannelData*> channel) {
-					if (base::IsAltPressed() || base::IsCtrlPressed()) {
-						return;
-					}
-					if (!kick) {
-						Api::ChatParticipants::Restrict(
-							channel,
-							peer,
-							ChatRestrictionsInfo(), // Unused.
-							ChatRestrictionsInfo(restrictions, 0),
-							nullptr,
-							nullptr);
-					} else {
-						const auto block = channel->isMonoforum()
-							? channel->monoforumBroadcast()
-							: channel.get();
-						if (block) {
-							block->session().api().chatParticipants().kick(
-								block,
-								peer,
-								{ block->restrictions(), 0 });
-						}
+					if (!base::IsAltPressed() && !base::IsCtrlPressed()) {
+						apply(peer, channel);
 					}
 				};
 				if (collectCommon && !collectCommon->empty()) {
@@ -1735,20 +1721,21 @@ void DeleteChatBox(
 			bool revoke,
 			bool stopBot,
 			bool removeFromChats) {
-		Core::App().closeChatFromWindows(peer);
-		if (stopBot) {
-			peer->session().api().blockedPeers().block(peer);
-		}
-		if (removeFromChats) {
-			RemoveChatFromFilters(peer);
-		}
 		// Don't delete old history by default,
 		// because Android app doesn't.
 		//
 		//if (const auto from = peer->migrateFrom()) {
 		//	peer->session().api().deleteConversation(from, false);
 		//}
-		peer->session().api().deleteConversation(peer, revoke);
+		Dialogs::DeleteChatsWithUndo({ { peer, revoke } }, [=] {
+			if (stopBot) {
+				peer->session().api().blockedPeers().block(peer);
+			}
+			if (removeFromChats) {
+				RemoveChatFromFilters(peer);
+			}
+			peer->session().api().deleteConversation(peer, revoke);
+		});
 	};
 	const auto close = crl::guard(box, [=] { box->closeBox(); });
 	box->addButton(std::move(buttonText), [=] {
@@ -1805,15 +1792,13 @@ void DeleteSublistBox(
 	Ui::AddSkip(container);
 
 	const auto close = crl::guard(box, [=] { box->closeBox(); });
-	box->addButton(tr::lng_box_delete(), [=] {
-		const auto strong = weak.get();
-		const auto parentChat = strong ? strong->parentChat() : nullptr;
-		if (!parentChat) {
-			return;
-		}
-		peer->session().api().deleteSublistHistory(parentChat, peer);
+	const auto remove = [=] {
 		close();
-	}, st::attentionBoxButton);
+		if (const auto strong = weak.get()) {
+			Dialogs::DeleteThreadWithUndo(strong);
+		}
+	};
+	box->addButton(tr::lng_box_delete(), remove, st::attentionBoxButton);
 	box->addButton(tr::lng_cancel(), close);
 }
 

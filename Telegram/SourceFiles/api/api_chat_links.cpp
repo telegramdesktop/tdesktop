@@ -83,7 +83,7 @@ void ChatLinks::edit(
 		MTP_string(link),
 		ToMTP(session, title, message)
 	)).done([=](const MTPBusinessChatLink &result) {
-		const auto parsed = FromMTP(session, result);
+		auto parsed = FromMTP(session, result);
 		if (parsed.link != link) {
 			LOG(("API Error: EditBusinessChatLink changed the link."));
 			if (done) done(Link());
@@ -91,6 +91,7 @@ void ChatLinks::edit(
 		}
 		const auto i = ranges::find(_list, link, &Link::link);
 		if (i != end(_list)) {
+			parsed.pendingRemoval = i->pendingRemoval;
 			*i = parsed;
 			_updates.fire({ .was = link, .now = parsed });
 			if (done) done(parsed);
@@ -104,25 +105,30 @@ void ChatLinks::edit(
 	}).send();
 }
 
-void ChatLinks::destroy(
-		const QString &link,
-		Fn<void()> done) {
-	_api->request(MTPaccount_DeleteBusinessChatLink(
-		MTP_string(link)
-	)).done([=] {
+bool ChatLinks::setRemovalPending(const QString &link, bool pending) {
+	const auto i = ranges::find(_list, link, &Link::link);
+	if (i == end(_list) || i->pendingRemoval == pending) {
+		return false;
+	}
+	i->pendingRemoval = pending;
+	_updates.fire({ .was = link, .now = *i });
+	return true;
+}
+
+void ChatLinks::destroy(const QString &link) {
+	auto request = MTPaccount_DeleteBusinessChatLink(MTP_string(link));
+	const auto restore = [=] { setRemovalPending(link, false); };
+	_api->request(std::move(request)).done([=](const MTPBool &result) {
+		if (!mtpIsTrue(result)) {
+			restore();
+			return;
+		}
 		const auto i = ranges::find(_list, link, &Link::link);
 		if (i != end(_list)) {
 			_list.erase(i);
-			_updates.fire({ .was = link });
-			if (done) done();
-		} else {
-			LOG(("API Error: DeleteBusinessChatLink link not found."));
-			if (done) done();
 		}
-	}).fail([=](const MTP::Error &error) {
-		const auto type = error.type();
-		if (done) done();
-	}).send();
+		_updates.fire({ .was = link });
+	}).fail(restore).send();
 }
 
 void ChatLinks::preload() {

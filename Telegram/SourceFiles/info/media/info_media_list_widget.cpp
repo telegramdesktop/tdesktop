@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_download_manager.h"
 #include "data/data_file_click_handler.h"
 #include "data/data_forum_topic.h"
+#include "data/data_histories.h"
 #include "data/data_media_types.h"
 #include "data/data_peer_values.h"
 #include "data/data_photo.h"
@@ -51,9 +52,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwidget.h"
 #include "mainwindow.h"
 #include "media/player/media_player_instance.h"
-#include "media/stories/media_stories_controller.h" // ...TogglePinnedToast.
+#include "media/stories/media_stories_controller.h"
 #include "media/stories/media_stories_share.h" // PrepareShareBox.
 #include "media/stories/media_stories_stealth.h"
+#include "media/stories/media_stories_undo.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_style.h"
 #include "ui/controls/delete_message_context_action.h"
@@ -77,8 +79,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_menu_icons.h"
 
 #include <QtCore/QMimeData>
-#include <QtWidgets/QApplication>
 #include <QtGui/QClipboard>
+#include <QtWidgets/QApplication>
 
 namespace Info {
 namespace Media {
@@ -252,6 +254,15 @@ void ListWidget::start() {
 
 		if (dynamic_cast<Provider*>(_provider.get())
 			|| globalMediaProvider()) {
+			session().data().histories().pendingMessages().changes(
+			) | rpl::on_next([=](not_null<History*> history) {
+				if (_controller->isGlobalMedia()
+					|| _controller->peer() == history->peer
+					|| _controller->migrated() == history->peer) {
+					refreshRows();
+				}
+			}, lifetime());
+
 			session().data().itemViewRefreshRequest(
 			) | rpl::on_next([=](not_null<const HistoryItem*> item) {
 				const auto layout = _provider->lookupLayout(item);
@@ -1896,11 +1907,11 @@ void ListWidget::toggleStoryInProfile(
 	const auto controller = _controller;
 	const auto sure = [=](Fn<void()> close) {
 		using namespace ::Media::Stories;
-		controller->session().data().stories().toggleInProfileList(
+		ToggleInProfileWithUndo(
+			&controller->session(),
 			list,
-			toProfile);
-		controller->showToast(
-			PrepareToggleInProfileToast(channel, count, toProfile));
+			toProfile,
+			controller->uiShow()->toastParent());
 		close();
 		if (confirmed) {
 			confirmed();
@@ -2044,6 +2055,7 @@ void ListWidget::deleteItems(SelectedItems &&items, Fn<void()> confirmed) {
 		auto box = Box<DeleteMessagesBox>(
 			&_controller->session(),
 			std::move(list));
+		box->setUndoParent(window->uiShow()->toastParent());
 		const auto weak = box.data();
 		window->show(std::move(box));
 		setActionBoxWeak(weak);

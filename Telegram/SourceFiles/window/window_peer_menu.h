@@ -147,9 +147,6 @@ void PeerMenuAddTodoListTasks(
 void PeerMenuDeleteTopicWithConfirmation(
 	not_null<Window::SessionNavigation*> navigation,
 	not_null<Data::ForumTopic*> topic);
-void PeerMenuDeleteTopic(
-	not_null<Window::SessionNavigation*> navigation,
-	not_null<Data::ForumTopic*> topic);
 
 struct ClearChat {
 };

@@ -52,6 +52,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_premium_limits.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
+#include "dialogs/dialogs_undo.h"
 #include "history/admin_log/history_admin_log_section.h"
 #include "history/view/history_view_welcome_messages_section.h"
 #include "history/history_item.h"
@@ -3055,33 +3056,7 @@ void Controller::deleteWithConfirmation() {
 }
 
 void Controller::deletePeer() {
-	Expects(_peer->isChat() || _peer->isChannel());
-
-	const auto peer = _peer;
-	const auto chat = peer->asChat();
-	const auto channel = peer->asChannel();
-	const auto migrated = channel ? channel->migrateFrom() : nullptr;
-
-	const auto session = &peer->session();
-
-	_navigation->parentController()->hideLayer();
-	Core::App().closeChatFromWindows(peer);
-	if (chat) {
-		session->api().deleteConversation(chat, true);
-		return;
-	}
-	if (migrated) {
-		session->api().deleteConversation(migrated, false);
-	}
-	session->api().request(MTPchannels_DeleteChannel(
-		channel->inputChannel()
-	)).done([=](const MTPUpdates &result) {
-		session->api().applyUpdates(result);
-	//}).fail([=](const MTP::Error &error) {
-	//	if (error.type() == u"CHANNEL_TOO_LARGE"_q) {
-	//		Ui::show(Box<Ui::InformBox>(tr::lng_cant_delete_channel(tr::now)));
-	//	}
-	}).send();
+	Dialogs::DeleteManagedChatWithUndo(_navigation->uiShow(), _peer);
 }
 
 } // namespace

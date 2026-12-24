@@ -385,6 +385,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_pinned_pin_old_sure" = "Do you want to pin an older message while leaving a more recent one pinned?";
 "lng_pinned_pin" = "Pin";
 "lng_pinned_unpin" = "Unpin";
+"lng_undo_unpinned" = "Message unpinned";
+"lng_undo_unpinned_many#one" = "{count} message unpinned";
+"lng_undo_unpinned_many#other" = "{count} messages unpinned";
+"lng_undo_unpinned_all" = "All messages unpinned";
+"lng_undo_pinned_hidden" = "Pinned messages hidden";
 "lng_pinned_notify" = "Notify all members";
 "lng_pinned_also_for_other" = "Also pin for {user}";
 "lng_pinned_messages_title#one" = "{count} pinned message";
@@ -4992,6 +4997,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_stickers_group_from_featured" = "Choose from trending stickers";
 "lng_stickers_nothing_found" = "No stickers found";
 "lng_stickers_remove_pack_confirm" = "Remove";
+"lng_undo_pack_removed" = "**{name}** removed";
+"lng_undo_pack_archived" = "**{name}** archived";
+"lng_undo_packs_removed#one" = "{count} pack removed";
+"lng_undo_packs_removed#other" = "{count} packs removed";
+"lng_undo_packs_archived#one" = "{count} pack archived";
+"lng_undo_packs_archived#other" = "{count} packs archived";
 "lng_stickers_archive_pack" = "Archive Stickers";
 "lng_stickers_has_been_archived" = "Sticker set has been archived.";
 "lng_emoji_group_set" = "Group emoji set";
@@ -5524,6 +5535,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_bot_emoji_status_text" = "Do you want to set this emoji status suggested by {bot}?";
 "lng_bot_emoji_status_access_text" = "{bot} requests access to set your **emoji status**. You will be able to revoke this access in the profile page of {name}.";
 "lng_bot_emoji_status_access_allow" = "Allow";
+"lng_bot_emoji_status_access_granted" = "{bot} can now change your emoji status.";
 "lng_bot_share_prepared_title" = "Share Message";
 "lng_bot_share_prepared_about" = "{bot} mini app suggests you to send this message to a chat you select.";
 "lng_bot_share_prepared_button" = "Share With...";
@@ -5632,8 +5644,34 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_dialogs_block_sure#other" = "Block {count} selected users? They will no longer be able to send you messages or add you to groups.";
 "lng_dialogs_clear_sure#one" = "Clear the history of {count} selected chat for yourself? This cannot be undone.";
 "lng_dialogs_clear_sure#other" = "Clear the history of {count} selected chats for yourself? This cannot be undone.";
-"lng_dialogs_delete_sure#one" = "Delete {count} selected chat for yourself? This cannot be undone.";
-"lng_dialogs_delete_sure#other" = "Delete {count} selected chats for yourself? This cannot be undone.";
+"lng_dialogs_delete_for_all" = "Delete for everyone where possible";
+"lng_undo_action" = "Undo";
+"lng_undo_archived" = "Chat archived";
+"lng_undo_archived_many#one" = "{count} chat archived";
+"lng_undo_archived_many#other" = "{count} chats archived";
+"lng_undo_folder_removed" = "Folder {folder} removed";
+"lng_undo_contacts_deleted#one" = "{count} contact deleted";
+"lng_undo_contacts_deleted#other" = "{count} contacts deleted";
+"lng_undo_chat_link_deleted" = "Chat link deleted";
+"lng_undo_topic_deleted" = "Topic deleted";
+"lng_undo_sublist_deleted" = "Chat deleted";
+"lng_undo_chat_deleted" = "Chat deleted";
+"lng_undo_group_deleted" = "Group deleted";
+"lng_undo_channel_deleted" = "Channel deleted";
+"lng_undo_community_deleted" = "Community deleted";
+"lng_undo_group_left" = "You left the group";
+"lng_undo_channel_left" = "You left the channel";
+"lng_undo_chats_deleted#one" = "{count} chat deleted";
+"lng_undo_chats_deleted#other" = "{count} chats deleted";
+"lng_undo_history_cleared" = "History cleared";
+"lng_undo_histories_cleared#one" = "History cleared in {count} chat";
+"lng_undo_histories_cleared#other" = "History cleared in {count} chats";
+"lng_undo_messages_deleted#one" = "{count} message deleted";
+"lng_undo_messages_deleted#other" = "{count} messages deleted";
+"lng_undo_dates_deleted#one" = "Messages from {count} day deleted";
+"lng_undo_dates_deleted#other" = "Messages from {count} days deleted";
+"lng_dialogs_delete_sure#one" = "Delete {count} selected chat? This cannot be undone.";
+"lng_dialogs_delete_sure#other" = "Delete {count} selected chats? This cannot be undone.";
 "lng_dialogs_delete_leave_sure#one" = "Leave and delete {count} selected chat? This cannot be undone.";
 "lng_dialogs_delete_leave_sure#other" = "Delete {count} selected chats and leave the selected groups and channels? This cannot be undone.";
 "lng_context_mark_unread" = "Mark as unread";
@@ -5663,6 +5701,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_context_ban_user" = "Ban";
 "lng_context_unban_user" = "Unban";
 "lng_context_unban_done" = "User unbanned";
+"lng_undo_ban" = "Ban applied";
+"lng_undo_restrictions" = "Member permissions restricted";
+"lng_undo_restrictions_changed" = "Permissions have changed and could not be restored.";
 "lng_context_unban_sure" = "Unban {user} in this group?";
 "lng_context_delete_and_ban" = "Delete and ban";
 "lng_context_remove_from_group" = "Remove from group";
@@ -5948,6 +5989,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_send_media_invalid_files" = "Sorry, no valid files found.";
 "lng_send_image" = "Send an image";
 "lng_send_file" = "Send as a file";
+"lng_undo_file_removed" = "File removed";
+"lng_undo_photo_removed" = "Photo removed";
+"lng_undo_video_removed" = "Video removed";
 "lng_send_as_voice_message" = "Send as Voice Message";
 "lng_send_voice_file_failed" = "This file could not be sent as a voice message.";
 "lng_send_video" = "Send a video file";
@@ -7068,6 +7112,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_slowmode_seconds#other" = "{count} seconds";
 
 "lng_payment_confirm_title" = "Confirm payment";
+"lng_undo_paid_messages#one" = "Sending {count} message for {amount}";
+"lng_undo_paid_messages#other" = "Sending {count} messages for {amount}";
 "lng_payment_confirm_text#one" = "{name} charges **{count}** Star per message.";
 "lng_payment_confirm_text#other" = "{name} charges **{count}** Stars per message.";
 "lng_payment_confirm_amount#one" = "**{count}** Star";
@@ -8586,6 +8632,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_stories_reaction_as_message" = "Send reaction as a private message";
 
 "lng_stories_album_add" = "Add Album";
+"lng_undo_stories_album#one" = "{count} story removed from album";
+"lng_undo_stories_album#other" = "{count} stories removed from album";
 "lng_stories_album_new_title" = "Create a New Album";
 "lng_stories_album_new_button" = "New Album";
 "lng_stories_album_new_text" = "Choose a name for your album and start adding your stories there.";

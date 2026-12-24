@@ -75,16 +75,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/inactive_press.h"
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
+#include "window/window_moderation_undo.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 
+#include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
 #include <QtGui/QPainter>
 #include <QtWidgets/QApplication>
-#include <QtGui/QGuiApplication>
-#include <QtGui/QClipboard>
 
 namespace AdminLog {
 namespace {
@@ -2852,11 +2853,14 @@ void InnerWidget::suggestRestrictParticipant(
 			}, [=] {
 				lifetime->destroy();
 			}, *lifetime);
-			participant->session().api().chatParticipants().kick(
+			const auto changed = crl::guard(this, [=](bool banned) {
+				setParticipantBanned(participant, banned);
+			});
+			const auto apply = Window::MakeModerationAction(
 				_channel,
-				participant,
-				{ _channel->restrictions(), 0 });
-			setParticipantBanned(participant, true);
+				std::nullopt,
+				changed);
+			apply(participant, _channel);
 		};
 		const auto addAction = Ui::Menu::CreateAddActionCallback(_menu);
 		addAction({

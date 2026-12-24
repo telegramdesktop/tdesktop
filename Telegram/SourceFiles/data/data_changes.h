@@ -258,8 +258,9 @@ struct EntryUpdate {
 		Height            = (1U << 4),
 		Destroyed         = (1U << 5),
 		DraftReleased     = (1U << 6),
+		Visibility        = (1U << 7),
 
-		LastUsedBit       = (1U << 6),
+		LastUsedBit       = (1U << 7),
 	};
 	using Flags = base::flags<Flag>;
 	friend inline constexpr auto is_flag_type(Flag) { return true; }

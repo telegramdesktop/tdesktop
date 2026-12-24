@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/share_box.h"
 #include "boxes/sticker_set_box.h"
 #include "chat_helpers/compose/compose_show.h"
+#include "chat_helpers/sticker_pack_undo.h"
 #include "chat_helpers/stickers_list_widget.h"
 #include "chat_helpers/stickers_lottie.h"
 #include "data/stickers/data_custom_emoji.h"
@@ -179,7 +180,7 @@ private:
 		const QVector<MTPStickerSetCovered> &sets);
 	void showPack(uint64 id, bool edit = false);
 	void addPack(uint64 id);
-	void changePack(not_null<Data::StickersSet*> set, bool archive);
+	void installPack(not_null<Data::StickersSet*> set);
 	void showMenu(
 		not_null<Ui::RpWidget*> anchor,
 		uint64 id,
@@ -1153,9 +1154,7 @@ void PackList::setupArchiveAction(not_null<PackRow*> row, uint64 id) {
 		st::stickersTrendingInstalled);
 	remove->setFullRadius(true);
 	remove->setClickedCallback([=] {
-		if (const auto set = lookup(id)) {
-			changePack(set, true);
-		}
+		ChatHelpers::RemoveStickerPacksWithUndo(_session, { id }, true);
 	});
 
 	auto installed = rpl::single() | rpl::then(
@@ -1186,6 +1185,9 @@ void PackList::showPack(uint64 id, bool edit) {
 }
 
 void PackList::addPack(uint64 id) {
+	if (_session->data().stickers().undoRemoval(id)) {
+		return;
+	}
 	const auto set = lookup(id);
 	if (!set) {
 		return;
@@ -1201,10 +1203,10 @@ void PackList::addPack(uint64 id) {
 			return;
 		}
 	}
-	changePack(set, false);
+	installPack(set);
 }
 
-void PackList::changePack(not_null<Data::StickersSet*> set, bool archive) {
+void PackList::installPack(not_null<Data::StickersSet*> set) {
 	const auto id = set->id;
 	const auto pending = _changing;
 	if (!pending->emplace(id).second) {
@@ -1216,19 +1218,15 @@ void PackList::changePack(not_null<Data::StickersSet*> set, bool archive) {
 	session->api().request(
 		MTPmessages_InstallStickerSet(
 			set->mtpInput(),
-			MTP_bool(archive)
+			MTP_boolFalse()
 		)).done([=](const MTPmessages_StickerSetInstallResult &result) {
 		pending->remove(id);
 		auto &stickers = session->data().stickers();
-		if (archive) {
-			stickers.archiveLocally(id);
-		} else {
-			stickers.installLocally(id);
-			const auto i = stickers.sets().find(id);
-			if (i == stickers.sets().end() || i->second->stickers.empty()) {
-				session->api().scheduleStickerSetRequest(id, hash);
-				session->api().requestStickerSets();
-			}
+		stickers.installLocally(id);
+		const auto i = stickers.sets().find(id);
+		if (i == stickers.sets().end() || i->second->stickers.empty()) {
+			session->api().scheduleStickerSetRequest(id, hash);
+			session->api().requestStickerSets();
 		}
 		using Archive = MTPDmessages_stickerSetInstallResultArchive;
 		result.match([&](const Archive &d) {
@@ -1295,9 +1293,10 @@ void PackList::showMenu(
 		menu->addAction(
 			tr::lng_archived_add(tr::now),
 			[=] {
-				if (const auto set = lookup(id)) {
-					changePack(set, true);
-				}
+				ChatHelpers::RemoveStickerPacksWithUndo(
+					_session,
+					{ id },
+					true);
 			},
 			&st::menuIconArchive);
 		if (!(set->flags & Flag::Official)) {

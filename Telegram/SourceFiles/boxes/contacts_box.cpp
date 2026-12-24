@@ -10,6 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "base/qt/qt_key_modifiers.h"
 #include "boxes/peer_list_controllers.h"
+#include "chat_helpers/compose/compose_show.h"
+#include "data/data_session.h"
 #include "data/data_user.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
@@ -20,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/popup_menu.h"
 #include "window/window_separate_id.h"
 #include "window/window_session_controller.h"
+#include "window/window_undo_toast.h"
 
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
@@ -107,6 +110,7 @@ public:
 	void deleteSelected();
 
 protected:
+	void prepareViewHook() override;
 	std::unique_ptr<PeerListRow> createRow(
 		not_null<UserData*> user) override;
 
@@ -123,7 +127,6 @@ private:
 	[[nodiscard]] static bool Selectable(not_null<PeerListRow*> row);
 	void toggleSelected(not_null<PeerListRow*> row);
 	void applySelected(base::flat_set<PeerListRowId> ids);
-	void removeRows(const std::vector<not_null<UserData*>> &users);
 
 	const not_null<Window::SessionController*> _window;
 	base::flat_set<PeerListRowId> _selected;
@@ -159,7 +162,7 @@ bool ContactsListController::Selectable(not_null<PeerListRow*> row) {
 
 std::unique_ptr<PeerListRow> ContactsListController::createRow(
 		not_null<UserData*> user) {
-	if (user->isSelf()) {
+	if (user->isSelf() || session().data().contactRemovalPending(user)) {
 		return nullptr;
 	}
 	auto result = std::make_unique<SelectableContactRow>(
@@ -323,18 +326,52 @@ void ContactsListController::deleteSelected() {
 	const auto confirmed = crl::guard(this, [=](Fn<void()> close) {
 		close();
 		clearSelection();
-		auto inputs = QVector<MTPInputUser>();
-		inputs.reserve(users.size());
-		for (const auto &user : users) {
-			inputs.push_back(user->inputUser());
+		const auto owner = &session();
+		auto batch = users;
+		std::erase_if(batch, [=](not_null<UserData*> user) {
+			return !user->isContact()
+				|| owner->data().contactRemovalPending(user);
+		});
+		if (batch.empty()) {
+			return;
 		}
-		const auto api = &session().api();
-		api->request(MTPcontacts_DeleteContacts(
-			MTP_vector<MTPInputUser>(std::move(inputs))
-		)).done(crl::guard(this, [=](const MTPUpdates &result) {
-			removeRows(users);
-			api->applyUpdates(result);
-		})).send();
+		const auto finish = [=] {
+			owner->data().setContactRemovalPending(batch, false);
+		};
+		owner->data().setContactRemovalPending(batch, true);
+		auto action = Window::UndoAction{
+			.text = tr::lng_undo_contacts_deleted(
+				tr::now,
+				lt_count,
+				batch.size(),
+				tr::marked),
+			.commit = [=] {
+				auto inputs = QVector<MTPInputUser>();
+				for (const auto &user : batch) {
+					if (user->isContact()) {
+						inputs.push_back(user->inputUser());
+					}
+				}
+				if (inputs.empty()) {
+					finish();
+					return;
+				}
+				const auto api = &owner->api();
+				auto request = MTPcontacts_DeleteContacts(
+					MTP_vector<MTPInputUser>(std::move(inputs)));
+				api->request(
+					std::move(request)
+				).done([=](const MTPUpdates &result) {
+					api->applyUpdates(result);
+					finish();
+				}).fail(finish).send();
+			},
+			.undo = finish,
+		};
+		Window::ShowUndoToast(
+			owner,
+			std::move(action),
+			_window->uiShow()->toastParent());
 	});
 	delegate()->peerListUiShow()->showBox(Ui::MakeConfirmBox({
 		.text = text,
@@ -344,14 +381,25 @@ void ContactsListController::deleteSelected() {
 	}));
 }
 
-void ContactsListController::removeRows(
-		const std::vector<not_null<UserData*>> &users) {
-	for (const auto &user : users) {
-		if (const auto row = delegate()->peerListFindRow(user->id.value)) {
-			delegate()->peerListRemoveRow(row);
+void ContactsListController::prepareViewHook() {
+	session().data().contactRemovalChanges(
+	) | rpl::on_next([=](const std::vector<not_null<UserData*>> &users) {
+		auto selected = _selected;
+		for (const auto &user : users) {
+			const auto id = user->id.value;
+			if (user->isContact()
+				&& !session().data().contactRemovalPending(user)) {
+				appendRow(user);
+			} else if (const auto row = delegate()->peerListFindRow(id)) {
+				selected.remove(id);
+				delegate()->peerListRemoveRow(row);
+			}
 		}
-	}
-	delegate()->peerListRefreshRows();
+		if (selected != _selected) {
+			applySelected(std::move(selected));
+		}
+		refreshContactRows();
+	}, lifetime());
 }
 
 } // namespace

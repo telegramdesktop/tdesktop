@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/premium_preview_box.h"
 #include "boxes/send_credits_box.h"
 #include "boxes/send_files_box_reply_header.h"
+#include "boxes/send_files_box_undo.h"
 #include "boxes/send_gif_with_caption_box.h"
 #include "chat_helpers/emoji_pack_source.h"
 #include "chat_helpers/emoji_suggestions_widget.h"
@@ -71,6 +72,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/vertical_list.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
+#include "window/window_undo_toast.h"
 
 #include "styles/style_boxes.h"
 #include "styles/style_chat.h"
@@ -1073,6 +1075,42 @@ void SendFilesBox::refreshAllAfterChanges(int fromItem, Fn<void()> perform) {
 	refreshControls();
 	captionResized();
 	updateSelectionMode();
+}
+
+void SendFilesBox::removeFileWithUndo(int index) {
+	auto removed = std::make_shared<SendFiles::RemovedFile>();
+	refreshAllAfterChanges(index, [&] {
+		removed->take(_list, index, _caption.data());
+	});
+	const auto restore = crl::guard(this, [=] {
+		if (_confirmed || _stashed || _whenReadySend || isHidden()) {
+			return;
+		}
+		const auto &added = removed->files();
+		if (!checkWith(added, _sendWay.current())) {
+			return;
+		} else if (_limits & SendFilesAllow::OnlyOne) {
+			auto queued = base::take(_list.filesToProcess);
+			const auto allowed = _list.canBeSentInSlowmodeWith(added);
+			_list.filesToProcess = std::move(queued);
+			if (!allowed) {
+				showToast(tr::lng_slowmode_no_many(tr::now));
+				return;
+			}
+		}
+		const auto at = std::min(index, int(_list.files.size()));
+		refreshAllAfterChanges(at, [&] {
+			removed->restore(_list, at, _caption.data());
+		});
+	});
+	auto action = Window::UndoAction{
+		.text = removed->text(),
+		.undo = restore,
+	};
+	Window::ShowUndoToast(
+		&_show->session(),
+		std::move(action),
+		_scroll.data());
 }
 
 void SendFilesBox::unpackArchive(int index) {
@@ -2201,16 +2239,7 @@ void SendFilesBox::pushBlock(int from, int till) {
 				closeBox();
 				return;
 			}
-			refreshAllAfterChanges(index, [&] {
-				_list.files.erase(_list.files.begin() + index);
-				if (index == _list.files.size()) {
-					auto &last = _list.files.back();
-					const auto was = base::take(last.caption);
-					if (fieldText().empty() && !last.isSticker()) {
-						_caption->setTextWithTags(was);
-					}
-				}
-			});
+			removeFileWithUndo(index);
 		});
 	}, widget->lifetime());
 

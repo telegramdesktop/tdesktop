@@ -16,6 +16,7 @@ struct ChatLink {
 	QString title;
 	TextWithEntities message;
 	int clicks = 0;
+	bool pendingRemoval = false;
 };
 
 struct ChatLinkUpdate {
@@ -39,9 +40,8 @@ public:
 		const QString &title,
 		const TextWithEntities &message,
 		Fn<void(Link)> done = nullptr);
-	void destroy(
-		const QString &link,
-		Fn<void()> done = nullptr);
+	bool setRemovalPending(const QString &link, bool pending);
+	void destroy(const QString &link);
 
 	void preload();
 	[[nodiscard]] const std::vector<ChatLink> &list() const;

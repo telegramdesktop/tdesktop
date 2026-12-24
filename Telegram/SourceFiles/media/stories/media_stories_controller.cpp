@@ -46,6 +46,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/stories/media_stories_sibling.h"
 #include "media/stories/media_stories_slider.h"
 #include "media/stories/media_stories_stealth.h"
+#include "media/stories/media_stories_undo.h"
 #include "media/stories/media_stories_view.h"
 #include "payments/payments_reaction_process.h"
 #include "ui/boxes/confirm_box.h"
@@ -1889,17 +1890,16 @@ void Controller::toggleInProfileRequested(bool inProfile) {
 	if (!story || !story->peer()->isSelf()) {
 		return;
 	}
+	const auto parent = QPointer<QWidget>(uiShow()->toastParent());
+	const auto session = &story->owner().session();
+	const auto id = story->fullId();
 	if (!inProfile
 		&& v::is<Data::StoriesContextAlbum>(_context.data)
 		&& (v::get<Data::StoriesContextAlbum>(_context.data).id
 			!= Data::kStoriesAlbumIdArchive)) {
 		moveFromShown();
 	}
-	story->owner().stories().toggleInProfileList(
-		{ story->fullId() },
-		inProfile);
-	const auto channel = story->peer()->isChannel();
-	uiShow()->showToast(PrepareToggleInProfileToast(channel, 1, inProfile));
+	ToggleInProfileWithUndo(session, { id }, inProfile, parent);
 }
 
 void Controller::moveFromShown() {
@@ -2024,48 +2024,6 @@ void Controller::updatePowerSaveBlocker(const Player::TrackState &state) {
 		base::PowerSaveBlockType::PreventDisplaySleep,
 		[] { return u"Stories playback is active"_q; },
 		[=] { return _wrap->window()->windowHandle(); });
-}
-
-Ui::Toast::Config PrepareToggleInProfileToast(
-		bool channel,
-		int count,
-		bool inProfile) {
-	return {
-		.text = (inProfile
-			? (count == 1
-				? (channel
-					? tr::lng_stories_channel_save_done
-					: tr::lng_stories_save_done)(
-						tr::now,
-						tr::bold)
-				: (channel
-					? tr::lng_stories_channel_save_done_many
-					: tr::lng_stories_save_done_many)(
-						tr::now,
-						lt_count,
-						count,
-						tr::bold)).append(
-							'\n').append((channel
-								? tr::lng_stories_channel_save_done_about
-								: tr::lng_stories_save_done_about)(tr::now))
-			: (count == 1
-				? (channel
-					? tr::lng_stories_channel_archive_done
-					: tr::lng_stories_archive_done)(
-						tr::now,
-						tr::marked)
-				: (channel
-					? tr::lng_stories_channel_archive_done_many
-					: tr::lng_stories_archive_done_many)(
-						tr::now,
-						lt_count,
-						count,
-						tr::marked))),
-		.st = &st::storiesActionToast,
-		.duration = (inProfile
-			? Data::Stories::kInProfileToastDuration
-			: Ui::Toast::kDefaultDuration),
-	};
 }
 
 Ui::Toast::Config PrepareTogglePinToast(

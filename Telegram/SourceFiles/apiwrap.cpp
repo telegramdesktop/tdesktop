@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 
 #include "api/api_ai_compose_styles.h"
+#include "api/api_archive.h"
 #include "api/api_attached_stickers.h"
 #include "api/api_authorizations.h"
 #include "api/api_blocked_peers.h"
@@ -590,21 +591,23 @@ void ApiWrap::toggleHistoriesArchived(
 	peers.reserve(histories.size());
 	auto pinned = false;
 	auto &pending = _historyArchivedRequests;
+	const auto after = pending.empty()
+		? mtpRequestId()
+		: ranges::max(pending | ranges::views::values);
 	for (const auto &history : histories) {
-		if (const auto old = pending.take(history)) {
-			const auto shared = ranges::any_of(
-				pending,
-				[&](const auto &pair) { return pair.second == *old; });
-			if (!shared) {
-				request(*old).cancel();
-			}
-		}
 		pinned |= history->isPinnedDialog(0);
 		peers.push_back(
 			MTP_inputFolderPeer(
 				history->peer->input(),
 				MTP_int(archived ? archiveId : 0)));
 	}
+	const auto move = [=](not_null<History*> history, bool toArchive) {
+		if (toArchive) {
+			history->setFolder(_session->data().folder(archiveId));
+		} else {
+			history->clearFolder();
+		}
+	};
 	const auto finish = [=](mtpRequestId id, bool success) {
 		auto applied = false;
 		for (const auto &history : histories) {
@@ -613,20 +616,18 @@ void ApiWrap::toggleHistoriesArchived(
 				continue;
 			}
 			_historyArchivedRequests.erase(i);
-			if (!success) {
-				continue;
-			}
 			applied = true;
-			if (archived) {
-				history->setFolder(_session->data().folder(archiveId));
-			} else {
-				history->clearFolder();
+			if (!success && bool(history->folder()) == archived) {
+				move(history, !archived);
+				_session->data().histories().requestDialogEntry(history);
 			}
 		}
-		if (applied && pinned) {
-			_session->data().notifyPinnedDialogsOrderUpdated();
+		if (applied && !success && pinned) {
+			reloadPinnedDialogs(archived
+				? nullptr
+				: _session->data().folder(archiveId).get());
 		}
-		if (applied && callback) {
+		if (applied && success && callback) {
 			callback();
 		}
 	};
@@ -634,13 +635,17 @@ void ApiWrap::toggleHistoriesArchived(
 	const auto id = request(MTPfolders_EditPeerFolders(edit)).done([=](
 			const MTPUpdates &result,
 			mtpRequestId id) {
-		applyUpdates(result);
+		applyUpdates(Api::FilterArchiveUpdates(result, histories, archived));
 		finish(id, true);
 	}).fail([=](const MTP::Error &error, mtpRequestId id) {
 		finish(id, false);
-	}).send();
+	}).afterRequest(after).send();
 	for (const auto &history : histories) {
-		pending.emplace(history, id);
+		pending[history] = id;
+		move(history, archived);
+	}
+	if (pinned) {
+		_session->data().notifyPinnedDialogsOrderUpdated();
 	}
 }
 
@@ -1716,32 +1721,6 @@ void ApiWrap::deleteParticipantReaction(
 	}).send();
 }
 
-void ApiWrap::deleteSublistHistory(
-		not_null<ChannelData*> channel,
-		not_null<PeerData*> sublistPeer) {
-	deleteSublistHistorySend(channel, sublistPeer);
-}
-
-void ApiWrap::deleteSublistHistorySend(
-		not_null<ChannelData*> parentChat,
-		not_null<PeerData*> sublistPeer) {
-	request(MTPmessages_DeleteSavedHistory(
-		MTP_flags(MTPmessages_DeleteSavedHistory::Flag::f_parent_peer),
-		parentChat->input(),
-		sublistPeer->input(),
-		MTP_int(0), // max_id
-		MTP_int(0), // min_date
-		MTP_int(0) // max_date
-	)).done([=](const MTPmessages_AffectedHistory &result) {
-		const auto offset = applyAffectedHistory(parentChat, result);
-		if (offset > 0) {
-			deleteSublistHistorySend(parentChat, sublistPeer);
-		} else if (const auto monoforum = parentChat->monoforum()) {
-			monoforum->applySublistDeleted(sublistPeer);
-		}
-	}).send();
-}
-
 void ApiWrap::scheduleStickerSetRequest(uint64 setId, uint64 access) {
 	if (!_stickerSetRequests.contains(setId)) {
 		_stickerSetRequests.emplace(setId, StickerSetRequest{ access });
@@ -2464,23 +2443,39 @@ void ApiWrap::deleteHistory(
 			}
 		}
 		if (!history->lastMessageKnown()) {
+			const auto channel = peer->asChannel();
+			if (channel && channel->isCommunity()) {
+				return;
+			}
 			if (retries >= kDeleteHistoryRetryLimit) {
 				// The entry keeps coming back without a known last message
 				// - offline, or a flood wait. Give up instead of spinning
 				// requests forever.
 				return;
 			}
-			history->owner().histories().requestDialogEntry(history, [=] {
+			auto &histories = history->owner().histories();
+			const auto pending = &histories.pendingMessages();
+			const auto hold = history->pendingClear()
+				? pending->add({ { history } })
+				: nullptr;
+			const auto retry = [=] {
 				// The last message may be not known here again: callbacks
 				// of one dialog entry request are invoked back to back and
 				// an earlier one could destroy a client-side last message,
 				// which makes it unknown. deleteHistory() just requests
 				// the entry once more in that case.
 				deleteHistory(peer, justClear, revoke, retries + 1);
-			});
+				if (hold) {
+					pending->remove(hold);
+					history->owner().sendHistoryChangeNotifications();
+				}
+			};
+			histories.requestDialogEntry(history, retry);
 			return;
 		}
 		deleteTillId = history->lastMessage()->id;
+	} else if (const auto last = history->lastServerMessage()) {
+		deleteTillId = last->id;
 	}
 	if (const auto channel = peer->asChannel()) {
 		if (!justClear && !revoke) {
@@ -4598,6 +4593,20 @@ void ApiWrap::sendVoiceMessage(
 		bool video,
 		std::shared_ptr<Media::Encode::VideoSource> videoSource,
 		const SendAction &action) {
+	const auto peerId = action.history->peer->id;
+	if (const auto batch = _session->data().histories().collectingPaidSend(
+			peerId)) {
+		batch->postpone([=] {
+			sendVoiceMessage(
+				result,
+				waveform,
+				duration,
+				video,
+				videoSource,
+				action);
+		});
+		return;
+	}
 	const auto caption = TextWithTags();
 	const auto to = FileLoadTaskOptions(action);
 	_fileLoader->addTask(
@@ -4661,6 +4670,16 @@ void ApiWrap::sendFiles(
 		SendMediaType type,
 		std::shared_ptr<SendingAlbum> album,
 		SendAction action) {
+	const auto peerId = action.history->peer->id;
+	if (const auto batch = _session->data().histories().collectingPaidSend(
+			peerId)) {
+		const auto files = std::make_shared<Ui::PreparedList>(
+			std::move(list));
+		batch->postpone([=] {
+			sendFiles(std::move(*files), type, album, action);
+		});
+		return;
+	}
 	const auto &ephemeral = _session->ephemeralMessages();
 	if (album && !ephemeral.isEphemeralBotReply(action.replyTo.messageId)) {
 		const auto peer = action.history->peer;
@@ -4739,6 +4758,12 @@ void ApiWrap::sendFile(
 		const QByteArray &fileContent,
 		SendMediaType type,
 		const SendAction &action) {
+	const auto peerId = action.history->peer->id;
+	if (const auto batch = _session->data().histories().collectingPaidSend(
+			peerId)) {
+		batch->postpone([=] { sendFile(fileContent, type, action); });
+		return;
+	}
 	const auto to = FileLoadTaskOptions(action);
 	auto caption = TextWithTags();
 	const auto spoiler = false;
@@ -5115,6 +5140,11 @@ void ApiWrap::sendMessage(
 		}
 	};
 
+	if (const auto batch = history->owner().histories().collectingPaidSend(
+			peer->id)) {
+		batch->onCancel([=] { report(false); });
+	}
+
 	auto action = message.action;
 	action.generateLocal = true;
 	if (!commandOnly) {
@@ -5157,8 +5187,6 @@ void ApiWrap::sendMessage(
 		history,
 		_session->user()).flags;
 	TextUtilities::PrepareForSending(left, prepareFlags);
-
-	auto lastMessage = (HistoryItem*)nullptr;
 
 	auto &histories = history->owner().histories();
 	const auto messageLengthLimit = Data::PremiumLimits(
@@ -5313,7 +5341,7 @@ void ApiWrap::sendMessage(
 			sendFlags |= MTPmessages_SendMessage::Flag::f_allow_paid_stars;
 			mediaFlags |= MTPmessages_SendMedia::Flag::f_allow_paid_stars;
 		}
-		lastMessage = history->addNewLocalMessage({
+		auto fields = HistoryItemCommonFields{
 			.id = newId.msg,
 			.flags = flags,
 			.from = NewMessageFromId(action),
@@ -5325,7 +5353,8 @@ void ApiWrap::sendMessage(
 			.postAuthor = NewMessagePostAuthor(action),
 			.effectId = action.options.effectId,
 			.suggest = HistoryMessageSuggestInfo(action.options),
-		}, sending, media);
+		};
+		history->addNewLocalMessage(std::move(fields), sending, media);
 		const auto done = [=](
 				const MTPUpdates &result,
 				const MTP::Response &response) {
@@ -5343,7 +5372,9 @@ void ApiWrap::sendMessage(
 				const MTP::Error &error,
 				const MTP::Response &response) {
 			if (error.type() == u"MESSAGE_EMPTY"_q) {
-				lastMessage->destroy();
+				if (const auto item = _session->data().message(newId)) {
+					item->destroy();
+				}
 			} else {
 				sendMessageFail(error, peer, randomId, newId);
 				if (!commandOnly && !action.options.scheduled

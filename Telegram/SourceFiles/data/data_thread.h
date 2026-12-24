@@ -125,6 +125,14 @@ public:
 
 	[[nodiscard]] bool hasPinnedMessages() const;
 	void setHasPinnedMessages(bool has);
+	void setPendingMessageRemoval(bool pending);
+	[[nodiscard]] bool hasPendingMessageRemoval() const {
+		return _flags & Flag::PendingMessageRemoval;
+	}
+	void setUnpinningAll(bool unpinning);
+	[[nodiscard]] bool unpinningAll() const {
+		return _flags & Flag::UnpinningAll;
+	}
 
 	void saveMeAsActiveSubsectionThread();
 
@@ -137,6 +145,8 @@ private:
 		Muted = (1 << 1),
 		UnreadThingsKnown = (1 << 2),
 		HasPinnedMessages = (1 << 3),
+		UnpinningAll = (1 << 4),
+		PendingMessageRemoval = (1 << 5),
 	};
 	friend inline constexpr bool is_flag_type(Flag) { return true; }
 

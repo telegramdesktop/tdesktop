@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_chat_filters.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
+#include "dialogs/dialogs_folder_undo.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/boxes/confirm_box.h"
@@ -21,38 +22,50 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 
 namespace Api {
-namespace {
 
 void RemoveChatFilter(
 		not_null<Main::Session*> session,
 		FilterId filterId,
-		std::vector<not_null<PeerData*>> leave) {
+		const std::vector<not_null<PeerData*>> &leave,
+		Fn<void()> done,
+		Fn<void()> fail) {
 	const auto api = &session->api();
-	session->data().chatsFilters().apply(MTP_updateDialogFilter(
-		MTP_flags(MTPDupdateDialogFilter::Flag(0)),
-		MTP_int(filterId),
-		MTPDialogFilter()));
+	const auto failed = [=] {
+		if (fail) {
+			fail();
+		}
+	};
 	if (leave.empty()) {
-		api->request(MTPmessages_UpdateDialogFilter(
-			MTP_flags(MTPmessages_UpdateDialogFilter::Flag(0)),
+		using Flag = MTPmessages_UpdateDialogFilter::Flag;
+		auto request = MTPmessages_UpdateDialogFilter(
+			MTP_flags(Flag(0)),
 			MTP_int(filterId),
-			MTPDialogFilter()
-		)).send();
+			MTPDialogFilter());
+		api->request(
+			std::move(request)
+		).done([=](const MTPBool &result) {
+			if (const auto &callback = mtpIsTrue(result) ? done : fail) {
+				callback();
+			}
+		}).fail(failed).send();
 	} else {
-		api->request(MTPchatlists_LeaveChatlist(
+		auto peers = QVector<MTPInputPeer>();
+		for (const auto &peer : leave) {
+			peers.push_back(peer->input());
+		}
+		auto request = MTPchatlists_LeaveChatlist(
 			MTP_inputChatlistDialogFilter(MTP_int(filterId)),
-			MTP_vector<MTPInputPeer>(ranges::views::all(
-				leave
-			) | ranges::views::transform([](not_null<PeerData*> peer) {
-				return MTPInputPeer(peer->input());
-			}) | ranges::to<QVector<MTPInputPeer>>())
-		)).done([=](const MTPUpdates &result) {
+			MTP_vector<MTPInputPeer>(std::move(peers)));
+		api->request(
+			std::move(request)
+		).done([=](const MTPUpdates &result) {
 			api->applyUpdates(result);
-		}).send();
+			if (done) {
+				done();
+			}
+		}).fail(failed).send();
 	}
 }
-
-} // namespace
 
 RemoveComplexChatFilter::RemoveComplexChatFilter() = default;
 
@@ -82,7 +95,7 @@ void RemoveComplexChatFilter::request(
 		}));
 	};
 	const auto simple = [=] {
-		confirm([=] { RemoveChatFilter(session, id, {}); });
+		confirm([=] { Dialogs::RemoveFolderWithUndo(session, id, {}); });
 	};
 	const auto suggestRemoving = Api::ExtractSuggestRemoving(filter);
 	if (suggestRemoving.empty()) {
@@ -106,10 +119,10 @@ void RemoveComplexChatFilter::request(
 		) | ranges::views::transform([=](const MTPPeer &peer) {
 			return session->data().peer(peerFromMTP(peer));
 		}) | ranges::to_vector;
-		const auto chosen = crl::guard(widget, [=](
-				std::vector<not_null<PeerData*>> peers) {
-			RemoveChatFilter(session, id, std::move(peers));
-		});
+		const auto remove = [=](std::vector<not_null<PeerData*>> peers) {
+			Dialogs::RemoveFolderWithUndo(session, id, std::move(peers));
+		};
+		const auto chosen = crl::guard(widget, remove);
 		confirm(crl::guard(widget, [=] {
 			Api::ProcessFilterRemove(
 				weak,

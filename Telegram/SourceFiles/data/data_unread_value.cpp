@@ -16,25 +16,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/notifications_manager.h"
 
 namespace Data {
-namespace {
-
-rpl::producer<Dialogs::UnreadState> MainListUnreadState(
-		not_null<Dialogs::MainList*> list) {
-	return rpl::single(rpl::empty) | rpl::then(
-		list->unreadStateChanges() | rpl::to_empty
-	) | rpl::map([=] {
-		return list->unreadState();
-	});
-}
-
-} // namespace
 
 [[nodiscard]] Dialogs::UnreadState MainListMapUnreadState(
 		not_null<Main::Session*> session,
 		const Dialogs::UnreadState &state) {
-	const auto folderId = Data::Folder::kId;
-	if (const auto folder = session->data().folderLoaded(folderId)) {
-		return state - folder->chatsList()->unreadState();
+	const auto &data = session->data();
+	const auto folder = data.folderLoaded(Folder::kId);
+	if (folder && data.chatsList()->indexed()->getRow(folder)) {
+		return state - folder->chatListUnreadState();
 	}
 	return state;
 }
@@ -44,10 +33,9 @@ rpl::producer<Dialogs::UnreadState> UnreadStateValue(
 		FilterId filterId) {
 	if (filterId > 0) {
 		const auto filters = &session->data().chatsFilters();
-		return MainListUnreadState(filters->chatsList(filterId));
+		return filters->chatsList(filterId)->visibleUnreadStateValue();
 	}
-	return MainListUnreadState(
-		session->data().chatsList()
+	return session->data().chatsList()->visibleUnreadStateValue(
 	) | rpl::map([=](const Dialogs::UnreadState &state) {
 		return MainListMapUnreadState(session, state);
 	});

@@ -40,6 +40,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
+#include "history/history_paid_send.h"
 #include "iv/iv_rich_page.h"
 #include "lang/lang_keys.h"
 #include "main/main_account.h"
@@ -568,9 +569,19 @@ bool SendPaymentHelper::check(
 
 		return false;
 	} else if (const auto stars = details->stars; stars > starsApproved) {
-		ShowSendPaidConfirm(show, peer, *details, [=] {
-			resend(stars);
-		}, styles, checkSuggestPriceStars);
+		const auto send = [=] { resend(stars); };
+		const auto confirm = HistoryView::WithPaidSendUndo(
+			peer,
+			options,
+			*details,
+			send);
+		ShowSendPaidConfirm(
+			show,
+			peer,
+			*details,
+			confirm,
+			styles,
+			checkSuggestPriceStars);
 		return false;
 	} else if (checkSuggestPriceStars
 		&& (CreditsAmount(details->stars + checkSuggestPriceStars)
