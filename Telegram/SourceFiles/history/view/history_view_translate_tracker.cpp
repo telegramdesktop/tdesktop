@@ -35,19 +35,41 @@ constexpr auto kMaxCheckInBunch = 100;
 constexpr auto kRequestLengthLimit = 24 * 1024;
 constexpr auto kRequestCountLimit = 20;
 
+struct TranslationSource {
+	TextWithEntities text;
+	std::shared_ptr<const Iv::RichPage> page;
+
+	friend inline bool operator==(
+		const TranslationSource &,
+		const TranslationSource &) = default;
+};
+
 [[nodiscard]] HistoryItem *LookupTranslatable(
 		not_null<Data::Session*> owner,
 		FullMsgId id,
 		LanguageId to) {
 	const auto item = owner->message(id);
 	const auto translation = item ? item->translation() : nullptr;
-	if (!translation || !translation->requested || translation->to != to) {
+	if (!translation || !translation->requested) {
 		return nullptr;
-	} else if (item->computeUnavailableReason().isEmpty()) {
-		return item;
+	} else if (item->history()->translatedTo() == to
+		&& item->computeUnavailableReason().isEmpty()) {
+		return (translation->to == to) ? item : nullptr;
 	}
 	item->translationShowRequiresRequest({});
 	return nullptr;
+}
+
+[[nodiscard]] TranslationSource LookupSource(not_null<HistoryItem*> item) {
+	auto text = item->originalText();
+	// Syntax highlighting adds these without an edit.
+	text.entities.erase(
+		ranges::remove(
+			text.entities,
+			EntityType::Colorized,
+			&EntityInText::type),
+		text.entities.end());
+	return { .text = std::move(text), .page = item->richPage() };
 }
 
 } // namespace
@@ -199,8 +221,9 @@ bool TranslateTracker::add(
 		_shownToChanged = true;
 	}
 	const auto to = excluded ? LanguageId() : _shownTo;
-	if (item->translationShowRequiresCheck(to)
-		|| (_shownToChanged && entry.shown != to)) {
+	if (item->history()->translatedTo() == _shownTo
+		&& (item->translationShowRequiresCheck(to)
+			|| (_shownToChanged && entry.shown != to))) {
 		_switchTranslations[item] = {
 			.to = to,
 			.summary = (news && !excluded)
@@ -223,8 +246,6 @@ void TranslateTracker::switchTranslation(
 	if (item->translationShowRequiresRequest(data.to)) {
 		_itemsToRequest.emplace(item->fullId(), ItemToRequest{
 			.length = int(item->originalText().text.size()),
-			.rich = (_provider->supportsMessageId()
-				&& (item->richPage() != nullptr)),
 		});
 	} else if (shown) {
 		// This list could lay the text out while its language was not shown.
@@ -347,13 +368,18 @@ void TranslateTracker::requestSome() {
 	_requested.clear();
 	_requested.reserve(_itemsToRequest.size());
 	const auto session = &_history->session();
+	const auto owner = &session->data();
+	const auto isRich = [&](FullMsgId id) {
+		const auto item = owner->message(id);
+		return _provider->supportsMessageId() && item && item->richPage();
+	};
 	const auto peerId = _itemsToRequest.back().first.peer;
-	const auto rich = _itemsToRequest.back().second.rich;
+	const auto rich = isRich(_itemsToRequest.back().first);
 	auto length = 0;
 	for (auto i = _itemsToRequest.end(); i != _itemsToRequest.begin();) {
 		--i;
 		if (i->first.peer != peerId
-			|| i->second.rich != rich) {
+			|| isRich(i->first) != rich) {
 			break;
 		}
 		length += i->second.length;
@@ -371,11 +397,12 @@ void TranslateTracker::requestSome() {
 		requestSomeRich(to, peerId);
 		return;
 	}
-	const auto owner = &session->data();
 	auto requests = std::vector<Ui::TranslateProviderRequest>();
 	requests.reserve(_requested.size());
 	auto ids = std::vector<FullMsgId>();
 	ids.reserve(_requested.size());
+	auto sources = std::vector<TranslationSource>();
+	sources.reserve(_requested.size());
 	for (const auto &id : _requested) {
 		if (const auto item = LookupTranslatable(owner, id, to)) {
 			requests.push_back(Ui::PrepareTranslateProviderRequest(
@@ -384,6 +411,7 @@ void TranslateTracker::requestSome() {
 				id.msg,
 				item->originalText()));
 			ids.push_back(id);
+			sources.push_back(LookupSource(item));
 		}
 	}
 	_requested = std::move(ids);
@@ -403,8 +431,8 @@ void TranslateTracker::requestSome() {
 			if (index < 0 || index >= _requested.size()) {
 				return;
 			}
-			const auto &id = _requested[index];
-			if (const auto item = owner->message(id)) {
+			const auto item = owner->message(_requested[index]);
+			if (item && LookupSource(item) == sources[index]) {
 				item->translationDone(
 					to,
 					result.text.value_or(TextWithEntities()));
@@ -437,11 +465,14 @@ void TranslateTracker::requestSomeRich(LanguageId to, PeerId peerId) {
 	mtpIds.reserve(_requested.size());
 	auto ids = std::vector<FullMsgId>();
 	ids.reserve(_requested.size());
+	auto sources = std::vector<TranslationSource>();
+	sources.reserve(_requested.size());
 	for (const auto &id : _requested) {
 		const auto item = LookupTranslatable(owner, id, to);
 		if (item && item->richPage()) {
 			mtpIds.push_back(MTP_int(id.msg));
 			ids.push_back(id);
+			sources.push_back(LookupSource(item));
 		}
 	}
 	_requested = std::move(ids);
@@ -451,7 +482,18 @@ void TranslateTracker::requestSomeRich(LanguageId to, PeerId peerId) {
 	}
 	_requestInProcess = true;
 	const auto requestToken = ++_requestToken;
-	const auto finish = [=] {
+	const auto finish = [=](const QVector<MTPRichMessage> &list) {
+		if (!_requestInProcess || (_requestToken != requestToken)) {
+			return;
+		}
+		for (auto i = 0, count = int(_requested.size()); i != count; ++i) {
+			const auto item = owner->message(_requested[i]);
+			if (item && LookupSource(item) == sources[i]) {
+				item->translationDone(to, (i < list.size())
+					? Iv::ParseRichPage(session, list[i])
+					: nullptr);
+			}
+		}
 		_requestInProcess = false;
 		_requested.clear();
 		requestSome();
@@ -469,28 +511,9 @@ void TranslateTracker::requestSomeRich(LanguageId to, PeerId peerId) {
 		MTPstring(), // tone
 		MTP_string(ref)
 	)).done([=](const MTPmessages_TranslatedRichMessage &result) {
-		if (!_requestInProcess || (_requestToken != requestToken)) {
-			return;
-		}
-		const auto &list = result.data().vresult().v;
-		for (auto i = 0, count = int(_requested.size()); i != count; ++i) {
-			if (const auto item = owner->message(_requested[i])) {
-				item->translationDone(to, (i < list.size())
-					? Iv::ParseRichPage(session, list[i])
-					: nullptr);
-			}
-		}
-		finish();
-	}).fail([=](const MTP::Error &) {
-		if (!_requestInProcess || (_requestToken != requestToken)) {
-			return;
-		}
-		for (const auto &id : _requested) {
-			if (const auto item = owner->message(id)) {
-				item->translationDone(to, TextWithEntities());
-			}
-		}
-		finish();
+		finish(result.data().vresult().v);
+	}).fail([=] {
+		finish({});
 	}).send();
 }
 

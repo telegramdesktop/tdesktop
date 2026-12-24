@@ -52,7 +52,6 @@ private:
 	};
 	struct ItemToRequest {
 		int length = 0;
-		bool rich = false;
 	};
 
 	void setup();
