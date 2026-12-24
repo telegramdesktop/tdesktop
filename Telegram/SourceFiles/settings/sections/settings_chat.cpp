@@ -617,10 +617,9 @@ void BackgroundRow::updateImage() {
 				const auto result = (w * size) / scaledw;
 				return std::min({ result, w, h });
 			}();
-			auto small = prepared.copy((w - s) / 2, (h - s) / 2, s, s);
-			if (inverted) {
-				small = Ui::InvertPatternImage(std::move(small));
-			}
+			const auto small = Ui::PreparePatternForPainting(
+				prepared.copy((w - s) / 2, (h - s) / 2, s, s),
+				inverted);
 			p.drawImage(QRect(0, 0, fullsize, fullsize), small);
 		};
 		return Ui::GenerateBackgroundImage(
