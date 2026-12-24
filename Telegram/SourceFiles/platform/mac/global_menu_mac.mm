@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_inner_widget.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "ui/controls/undo_shortcut.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/fields/input_field.h"
 #include "window/main_window.h"
@@ -368,7 +369,7 @@ void Manager::recomputeState() {
 
 	auto next = ComputedState{
 		.logoutDisabled = !logged && !Core::App().passcodeLocked(),
-		.undoDisabled = !canUndo,
+		.undoDisabled = !canUndo && !Ui::CanUndoToast(),
 		.redoDisabled = !canRedo,
 		.cutDisabled = !canCut,
 		.copyDisabled = !canCopy,
@@ -465,7 +466,11 @@ void Manager::buildEditMenu(QMenu *edit) {
 	_undo = edit->addAction(
 		u"Undo"_q,
 		receiver,
-		[] { SendKeySequence(Qt::Key_Z, Qt::ControlModifier); },
+		[] {
+			if (!Ui::TryUndoToast()) {
+				SendKeySequence(Qt::Key_Z, Qt::ControlModifier);
+			}
+		},
 		QKeySequence::Undo);
 	_undo->setShortcutContext(Qt::WidgetShortcut);
 	_redo = edit->addAction(

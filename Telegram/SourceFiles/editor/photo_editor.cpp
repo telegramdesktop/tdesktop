@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "media/audio/media_audio_capture.h"
 #include "ui/controls/round_video_recorder.h"
+#include "ui/controls/undo_shortcut.h"
 #include "ui/layers/layer_manager.h"
 #include "ui/layers/layer_widget.h"
 #include "ui/wrap/fade_wrap.h"
@@ -358,6 +359,7 @@ PhotoEditor::PhotoEditor(
 	_brushes,
 	_brushTool))
 , _hasSaveButton(data.hasSaveButton || data.story.has_value()) {
+	Ui::ReserveUndoShortcut(this);
 	_modifications.cropType = data.cropType;
 	_modifications.cropMode = data.cropMode;
 	if (data.story && !data.story->videoObject.empty()) {

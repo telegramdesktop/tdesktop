@@ -937,9 +937,6 @@ void Controller::startUndoable(not_null<PeerListRow*> row, bool reject) {
 		}
 	};
 	const auto undo = [=] {
-		if (action->stage != PendingAction::Stage::Pending) {
-			return;
-		}
 		action->stage = PendingAction::Stage::Undone;
 		action->row->setPending(false);
 		if (const auto strong = _toast.get()) {
@@ -957,6 +954,7 @@ void Controller::startUndoable(not_null<PeerListRow*> row, bool reject) {
 		undoText,
 		rpl::single(finish),
 		total,
+		crl::guard(this, [=] { return _current == action; }),
 		undo,
 		hideToast);
 }

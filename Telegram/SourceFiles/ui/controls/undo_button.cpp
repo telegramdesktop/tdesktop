@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/undo_button.h"
 
 #include "base/timer.h"
+#include "ui/controls/undo_shortcut.h"
 #include "ui/effects/numbers_animation.h"
 #include "ui/abstract_button.h"
 #include "ui/arc_angles.h"
@@ -30,13 +31,13 @@ void AddUndoButton(
 		const QString &text,
 		rpl::producer<crl::time> finish,
 		crl::time total,
+		Fn<bool()> active,
 		Fn<void()> click,
 		Fn<void()> timeout,
 		rpl::producer<int> bottomRowHeight) {
 	const auto button = CreateChild<AbstractButton>(parent);
 	button->setAccessibleName(text);
 	button->setFocusPolicy(Qt::TabFocus);
-	button->setClickedCallback(std::move(click));
 	const auto natural = UndoButtonWidth(text, total > 0);
 	rpl::combine(
 		parent->sizeValue(),
@@ -56,6 +57,10 @@ void AddUndoButton(
 	const auto repaint = [=] { button->update(); };
 	const auto state = button->lifetime().make_state<State>(
 		NumbersAnimation(st::toastUndoFont, repaint));
+	const auto available = [=] {
+		return crl::now() < state->finish && active();
+	};
+	SetupUndoShortcut(button, available, std::move(click));
 	state->animation.init(repaint);
 	const auto tick = [=] {
 		const auto left = state->finish - crl::now();
@@ -122,11 +127,11 @@ void AddUndoButton(
 		}
 	});
 	button->show();
-	if (total <= 0) {
-		return;
-	}
 	std::move(finish) | rpl::on_next([=](crl::time value) {
 		state->finish = value;
+		if (total <= 0) {
+			return;
+		}
 		if (!anim::Disabled() && !state->animation.animating()) {
 			state->animation.start();
 		}

@@ -237,6 +237,7 @@ void PaidReactionToast::showFor(
 		undoText,
 		_timeFinish.value(),
 		total,
+		[=] { return _weak.get() == strong; },
 		undo,
 		hideToast);
 	const auto preview = Ui::CreateChild<Ui::RpWidget>(widget.get());

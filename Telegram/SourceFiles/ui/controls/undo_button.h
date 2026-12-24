@@ -20,6 +20,7 @@ void AddUndoButton(
 	const QString &text,
 	rpl::producer<crl::time> finish,
 	crl::time total,
+	Fn<bool()> active,
 	Fn<void()> click,
 	Fn<void()> timeout,
 	rpl::producer<int> bottomRowHeight = rpl::single(0));

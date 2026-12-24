@@ -58,6 +58,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
+#include "ui/controls/undo_shortcut.h"
 #include "ui/image/image.h"
 #include "ui/image/image_location.h"
 #include "ui/layers/generic_box.h"
@@ -972,6 +973,7 @@ Widget::Widget(
 , _article(std::make_shared<Markdown::MarkdownArticle>(*_articleStyle))
 , _theme(Markdown::CreateStandaloneChatTheme())
 , _style(std::make_unique<Ui::ChatStyle>(style::main_palette::get())) {
+	Ui::ReserveUndoShortcut(this);
 	_style->apply(_theme.get());
 	_highlightColors = Markdown::HighlightColors(_style.get());
 

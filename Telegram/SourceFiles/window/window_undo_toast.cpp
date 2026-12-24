@@ -249,11 +249,8 @@ void UndoToast::present(
 		undo,
 		rpl::single(_deadline),
 		countdown ? _action.duration : 0,
-		crl::guard(this, [=] {
-			if (_generation == generation) {
-				finish(crl::now() >= _deadline);
-			}
-		}),
+		crl::guard(this, [=] { return _generation == generation; }),
+		[=] { finish(false); },
 		[] {},
 		std::move(bottom));
 	if (parent == _dialogs) {
@@ -275,7 +272,6 @@ void UndoToast::hide(bool animated) {
 		_dialogs->setUndoToastHeight(0);
 	}
 	if (const auto old = base::take(_toast).get()) {
-		old->widget()->setEnabled(false);
 		if (animated) {
 			old->hideAnimated();
 		} else {
