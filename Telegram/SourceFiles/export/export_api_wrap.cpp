@@ -1876,28 +1876,57 @@ void ApiWrap::countMessages(
 		done(process.unfiltered ? -1 : range.count);
 		return;
 	}
-	const auto top = (index + 1 == process.info.splits.size()
-		&& process.info.splits[index] >= 0)
+	const auto split = process.info.splits[index];
+	const auto top = (index + 1 == process.info.splits.size() && split >= 0)
 		? process.info.topMessageId
 		: 0;
+	const auto failed = [=] { done(-1); };
+	const auto checkUpper = [=](const MTPmessages_Messages &result) {
+		const auto upper = Data::InspectMessagePage(result, *_settings);
+		const auto finish = [=](int newestId) {
+			const auto count = Data::CountToDate(
+				upper,
+				*_settings,
+				page.total,
+				range.count,
+				page.size,
+				newestId);
+			done(count);
+		};
+		if (upper.offset >= 0
+			|| top
+			|| !upper.exact
+			|| upper.total != page.total
+			|| upper.included != 1) {
+			finish(top);
+			return;
+		}
+		// A missing offset can mean zero at the top of this split.
+		const auto checkTop = [=](const MTPmessages_Messages &result) {
+			const auto head = Data::InspectMessagePage(result, *_settings);
+			finish((head.exact && head.total == page.total && head.size == 1)
+				? head.newestId
+				: 0);
+		};
+		requestChatMessages(
+			split,
+			0,
+			0,
+			0,
+			1,
+			MessageDateLimits::Ignore,
+			checkTop,
+			failed);
+	};
 	requestChatMessages(
-		process.info.splits[index],
+		split,
 		0,
 		_settings->singlePeerTill - 1,
 		0,
 		1,
 		MessageDateLimits::Ignore,
-		[=](const MTPmessages_Messages &result) {
-			const auto count = Data::CountToDate(
-				Data::InspectMessagePage(result, *_settings),
-				*_settings,
-				page.total,
-				range.count,
-				page.size,
-				top);
-			done(count);
-		},
-		[=] { done(-1); });
+		checkUpper,
+		failed);
 }
 
 bool ApiWrap::startChat() {
