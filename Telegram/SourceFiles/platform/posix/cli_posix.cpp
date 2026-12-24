@@ -8,11 +8,28 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/platform_cli.h"
 
 #include <cstdio>
+#include <sys/ioctl.h>
+#include <unistd.h>
 
 namespace Platform {
 
 bool AbsolutePackagePath(const QString &path) {
 	return path.startsWith('/');
+}
+
+bool WriteCliVersion(VersionFormatter format) {
+	const auto allowColor = qEnvironmentVariableIsEmpty("NO_COLOR");
+	const auto term = qgetenv("TERM");
+	const auto colors = qgetenv("COLORTERM");
+	auto size = winsize();
+	const auto terminal = isatty(STDOUT_FILENO)
+		&& term != "dumb"
+		&& ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0;
+	const auto color = allowColor
+		&& (colors == "truecolor"
+			|| colors == "24bit"
+			|| term.endsWith("-direct"));
+	return WriteCliOutput(format(terminal ? size.ws_col : 0, color), false);
 }
 
 bool WriteCliOutput(const QByteArray &text, bool error) {
