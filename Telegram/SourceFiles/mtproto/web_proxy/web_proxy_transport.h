@@ -18,6 +18,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace MTP::WebProxy {
 
+class WebviewCarrier;
+
 class Transport final : public QObject {
 	Q_OBJECT
 
@@ -46,6 +48,9 @@ public:
 	static void Deactivate();
 	static void Shutdown();
 	[[nodiscard]] static Transport *Instance();
+	[[nodiscard]] static Transport *ForCheck(
+		const ProxyData &proxy,
+		rpl::lifetime &lifetime);
 	[[nodiscard]] static State CurrentState(const ProxyData &proxy);
 	[[nodiscard]] static rpl::producer<StateChange> StateChanges();
 	[[nodiscard]] static bool ToggleWebviewDisabled();
@@ -57,12 +62,16 @@ public:
 	void sendData(uint32 streamId, QByteArray data);
 	void grantWindow(uint32 streamId, uint32 amount);
 
+	explicit Transport(const ProxyData &proxy);
 	~Transport();
 
 private:
 	Transport();
 	static void StartWebview(const ProxyData &proxy);
-	static void FinishWebview(uint64 generation);
+	[[nodiscard]] std::unique_ptr<WebviewCarrier> createWebview(
+		const ProxyData &proxy,
+		uint64 generation);
+	void finishWebview(uint64 generation);
 	void webviewStarting(uint64 generation);
 	void webviewReady(uint64 generation);
 	void webviewPayload(uint64 generation, QByteArray payload);
@@ -75,6 +84,8 @@ private:
 
 	class Private;
 	const std::unique_ptr<Private> _private;
+	const bool _checking = false;
+	std::unique_ptr<WebviewCarrier> _checkWebview;
 	std::atomic<int64> _pendingBytes = 0;
 	std::atomic<int> _pendingItems = 0;
 

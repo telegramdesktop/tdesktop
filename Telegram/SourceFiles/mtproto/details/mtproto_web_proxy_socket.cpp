@@ -14,12 +14,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace MTP::details {
 
 WebProxySocket::WebProxySocket(
-		not_null<QThread*> thread,
-		const ProxyData &proxy)
+	not_null<QThread*> thread,
+	WebProxy::Transport *transport)
 : AbstractSocket(thread)
 , _streamId(WebProxy::Transport::NextStreamId())
-, _transport(WebProxy::Transport::Instance()) {
-	Expects(proxy.type == ProxyData::Type::Web);
+, _transport(transport) {
 }
 
 WebProxySocket::~WebProxySocket() {

@@ -45,6 +45,7 @@ namespace {
 
 constexpr auto kParallelChecks = 4;
 constexpr auto kProbeTimeout = crl::time(5000);
+constexpr auto kWebProbeTimeout = crl::time(12000);
 constexpr auto kAutomationKey = std::string_view("automation.enabled");
 constexpr auto kUndoDuration = crl::time(8000);
 constexpr auto kThemeFileSizeLimit = 5 * 1024 * 1024;
@@ -440,7 +441,9 @@ void ProxyChecks::startNext(rpl::lifetime &slot) {
 				startNext(slot);
 			}
 		},
-		kProbeTimeout);
+		(_proxies[index].type == MTP::ProxyData::Type::Web)
+			? kWebProbeTimeout
+			: kProbeTimeout);
 }
 
 void ProxyChecks::finish() {

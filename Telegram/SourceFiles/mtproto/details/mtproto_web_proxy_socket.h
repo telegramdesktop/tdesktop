@@ -8,7 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "mtproto/details/mtproto_abstract_socket.h"
-#include "mtproto/mtproto_proxy_data.h"
 
 #include <QtCore/QByteArray>
 
@@ -22,7 +21,7 @@ class WebProxySocket final : public AbstractSocket {
 public:
 	WebProxySocket(
 		not_null<QThread*> thread,
-		const ProxyData &proxy);
+		WebProxy::Transport *transport);
 	~WebProxySocket();
 
 	void connectToHost(const QString &address, int port) override;

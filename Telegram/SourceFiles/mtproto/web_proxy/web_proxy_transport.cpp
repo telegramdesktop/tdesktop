@@ -939,6 +939,10 @@ void Transport::Private::webviewFailed(uint64 generation) {
 	if (!candidate && !active) {
 		return;
 	}
+	if (_owner->_checking) {
+		deactivate();
+		return;
+	}
 	if (candidate) {
 		_webviewCandidateGeneration = 0;
 	}
@@ -1008,7 +1012,7 @@ bool Transport::Private::processRelayFrame(const Frame &frame) {
 			if (_webviewGeneration) {
 				const auto generation = _webviewGeneration;
 				webviewFailed(generation);
-				_owner->FinishWebview(generation);
+				_owner->finishWebview(generation);
 			} else {
 				loseBrowser(true);
 			}
@@ -1519,7 +1523,7 @@ void Transport::Private::protocolError() {
 		const auto generation = _webviewGeneration;
 		closeAllStreams(true);
 		webviewFailed(generation);
-		_owner->FinishWebview(generation);
+		_owner->finishWebview(generation);
 		return;
 	}
 	closeAllStreams(true);
@@ -1542,7 +1546,9 @@ void Transport::Private::setState(State state, const QString &browser) {
 	}
 	_state = state;
 	_browser = browser;
-	PublishState(_proxy, state, browser);
+	if (!_owner->_checking) {
+		PublishState(_proxy, state, browser);
+	}
 }
 
 void Transport::Private::writeWebSocket(
@@ -1699,7 +1705,35 @@ Transport::Transport()
 : _private(std::make_unique<Private>(this)) {
 }
 
-Transport::~Transport() = default;
+Transport::Transport(const ProxyData &proxy)
+: _private(std::make_unique<Private>(this))
+, _checking(true) {
+	constexpr auto kGeneration = uint64(1);
+	_private->configure(proxy);
+	_private->webviewStarting(kGeneration);
+	_checkWebview = createWebview(proxy, kGeneration);
+}
+
+Transport::~Transport() {
+	if (_checkWebview) {
+		RetireWebview(std::move(_checkWebview));
+	}
+}
+
+Transport *Transport::ForCheck(
+		const ProxyData &proxy,
+		rpl::lifetime &lifetime) {
+	Expects(QThread::currentThread()
+		== QCoreApplication::instance()->thread());
+
+	if (CurrentState(proxy) == State::Connected) {
+		return Instance();
+	} else if (Global().webviewDisabled || !WebviewCarrier::Supported()) {
+		return nullptr;
+	}
+	const auto transport = lifetime.make_state<Transport>(proxy);
+	return transport->_checkWebview->valid() ? transport : nullptr;
+}
 
 void Transport::StartWebview(const ProxyData &proxy) {
 	Expects(QThread::currentThread() == QCoreApplication::instance()->thread());
@@ -1715,13 +1749,28 @@ void Transport::StartWebview(const ProxyData &proxy) {
 		transport->webviewFailed(generation);
 		return;
 	}
-	global.webview = std::make_unique<WebviewCarrier>(
+	global.webview = transport->createWebview(proxy, generation);
+	if (!global.webview->valid()) {
+		global.webview = nullptr;
+		global.webviewFailures = kMaxWebviewFailures;
+		global.webviewRetryDelay = kWebviewRetryMaxTimeout;
+		transport->webviewFailed(generation);
+	}
+}
+
+std::unique_ptr<WebviewCarrier> Transport::createWebview(
+		const ProxyData &proxy,
+		uint64 generation) {
+	const auto transport = QPointer<Transport>(this);
+	return std::make_unique<WebviewCarrier>(
 		proxy,
 		generation,
 		WebviewCarrier::Callbacks{
 			.ready = [=](uint64 readyGeneration) {
 				auto &global = Global();
-				if (global.webviewGeneration == readyGeneration) {
+				if (transport
+					&& !transport->_checking
+					&& global.webviewGeneration == readyGeneration) {
 					global.webviewFailures = 0;
 					global.webviewRetryDelay = kWebviewRetryMinTimeout;
 				}
@@ -1747,15 +1796,12 @@ void Transport::StartWebview(const ProxyData &proxy) {
 				}
 			},
 		});
-	if (!global.webview->valid()) {
-		global.webview = nullptr;
-		global.webviewFailures = kMaxWebviewFailures;
-		global.webviewRetryDelay = kWebviewRetryMaxTimeout;
-		transport->webviewFailed(generation);
-	}
 }
 
-void Transport::FinishWebview(uint64 generation) {
+void Transport::finishWebview(uint64 generation) {
+	if (_checking) {
+		return;
+	}
 	InvokeQueued(QCoreApplication::instance(), [=] {
 		auto &global = Global();
 		if (global.webviewGeneration != generation) {
@@ -2000,7 +2046,7 @@ void Transport::webviewWritten(uint64 generation, int bytes) {
 }
 
 void Transport::webviewFailed(uint64 generation) {
-	FinishWebview(generation);
+	finishWebview(generation);
 	InvokeQueued(this, [=] { _private->webviewFailed(generation); });
 }
 
@@ -2009,6 +2055,10 @@ void Transport::webviewUnavailable() {
 }
 
 void Transport::sendWebviewFrame(uint64 generation, QByteArray frame) {
+	if (_checking) {
+		_checkWebview->send(std::move(frame));
+		return;
+	}
 	const auto guard = QPointer<Transport>(this);
 	InvokeQueued(QCoreApplication::instance(), [=, frame = std::move(frame)]() mutable {
 		auto &global = Global();

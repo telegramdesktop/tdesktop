@@ -9,7 +9,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/invoke_queued.h"
 #include "base/timer.h"
+#include "mtproto/details/mtproto_web_proxy_socket.h"
+#include "mtproto/web_proxy/web_proxy_transport.h"
 #include "mtproto/connection_abstract.h"
+#include "mtproto/connection_tcp.h"
 #include "mtproto/facade.h"
 #include "mtproto/mtproto_dc_options.h"
 
@@ -32,6 +35,7 @@ public:
 private:
 	void finish(ProxyCheckResult result);
 
+	rpl::lifetime _web;
 	details::ConnectionPointer _v4;
 	details::ConnectionPointer _v6;
 	Fn<void(ProxyCheckResult)> _done;
@@ -55,7 +59,11 @@ void ProxyChecker::start(
 		Fn<void(ProxyCheckResult)> done,
 		crl::time timeout) {
 	_done = std::move(done);
-	if (!proxy || proxy.type == ProxyData::Type::Web) {
+	const auto web = (proxy.type == ProxyData::Type::Web);
+	const auto transport = (web && proxy)
+		? WebProxy::Transport::ForCheck(proxy, _web)
+		: nullptr;
+	if (!proxy || (web && !transport)) {
 		InvokeQueued(this, [=] { finish({}); });
 		return;
 	}
@@ -70,12 +78,15 @@ void ProxyChecker::start(
 	const auto setup = [&](
 			details::ConnectionPointer &checker,
 			const bytes::vector &secret) {
-		checker = Connection::Create(
-			mtproto,
-			connType,
-			QThread::currentThread(),
-			secret,
-			proxy);
+		using namespace details;
+		const auto thread = QThread::currentThread();
+		checker = transport
+			? ConnectionPointer::New<TcpConnection>(
+				mtproto,
+				thread,
+				proxy,
+				std::make_unique<WebProxySocket>(thread, transport))
+			: Connection::Create(mtproto, connType, thread, secret, proxy);
 		const auto raw = checker.get();
 		const auto connected = [=] {
 			_timer.cancel();
@@ -93,7 +104,7 @@ void ProxyChecker::start(
 		connect(raw, &Connection::disconnected, this, failed, queued);
 		connect(raw, &Connection::error, this, failed, queued);
 	};
-	if (proxy.type == ProxyData::Type::Mtproto) {
+	if (web || proxy.type == ProxyData::Type::Mtproto) {
 		const auto secret = proxy.secretFromMtprotoPassword();
 		setup(_v4, secret);
 		_v4->connectToServer(proxy.host, proxy.port, secret, dcId);
