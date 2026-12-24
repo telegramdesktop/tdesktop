@@ -122,7 +122,7 @@ template <bool ProxyHelp>
 			"  3  At least one proxy unavailable or timed out\n";
 		return text;
 	}
-	heading(AppName.utf16().toUtf8());
+	heading(AppName.utf8());
 	text += "\n  Telegram [options] [--] [FILE ... | URL ...]\n";
 	section("General", { Key::Help, Key::Version });
 	section(

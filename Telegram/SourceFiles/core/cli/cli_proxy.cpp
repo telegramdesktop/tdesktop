@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QTemporaryFile>
 #include <QtNetwork/QLocalSocket>
 
 #include <algorithm>
@@ -94,7 +95,12 @@ namespace {
 	&& !defined Q_OS_WINRT \
 	&& !defined OS_WIN_STORE \
 	&& !defined OS_MAC_STORE
+#ifdef Q_OS_WIN
+	auto probe = QTemporaryFile(cExeDir() + u"log_XXXXXX"_q);
+	if (probe.open()) {
+#else
 	if (QFileInfo(cExeDir()).isWritable()) {
+#endif
 		return cExeDir();
 	}
 #endif

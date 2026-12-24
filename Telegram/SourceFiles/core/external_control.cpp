@@ -328,7 +328,7 @@ using CheckState = MTP::ProxyCheckResult::State;
 	auto object = QJsonObject();
 	object.insert(u"id"_q, index);
 	object.insert(u"type"_q, ProxyTypeName(proxy.type));
-	object.insert(u"host"_q, check ? proxy.host : ProxyAddress(proxy));
+	object.insert(u"host"_q, ProxyAddress(proxy));
 	object.insert(u"port"_q, int(proxy.port));
 	const auto selected = (proxy == App().settings().proxy().selected());
 	object.insert(u"selected"_q, selected);

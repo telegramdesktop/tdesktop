@@ -78,6 +78,7 @@ void ProxyChecker::start(
 			proxy);
 		const auto raw = checker.get();
 		const auto connected = [=] {
+			_timer.cancel();
 			const auto ping = int(raw->pingTime());
 			InvokeQueued(this, [=] { finish({ State::Available, ping }); });
 		};

@@ -25,12 +25,29 @@ bool AbsolutePackagePath(const QString &path) {
 	return QDir::isAbsolutePath(path);
 }
 
-bool WriteFormattedCliOutput(CliFormatter format) {
-	auto output = GetStdHandle(STD_OUTPUT_HANDLE);
-	if (!output || output == INVALID_HANDLE_VALUE) {
+namespace {
+
+[[nodiscard]] HANDLE CliHandle(DWORD stream) {
+	auto handle = GetStdHandle(stream);
+	if (!handle || handle == INVALID_HANDLE_VALUE) {
 		AttachConsole(ATTACH_PARENT_PROCESS);
-		output = GetStdHandle(STD_OUTPUT_HANDLE);
+		handle = GetStdHandle(stream);
 	}
+	return handle;
+}
+
+[[nodiscard]] bool WriteConsoleText(HANDLE handle, const QByteArray &data) {
+	const auto text = QString::fromUtf8(data).replace(u"\n"_q, u"\r\n"_q);
+	auto written = DWORD();
+	const auto size = DWORD(text.size());
+	return WriteConsoleW(handle, text.utf16(), size, &written, nullptr)
+		&& written == size;
+}
+
+} // namespace
+
+bool WriteFormattedCliOutput(CliFormatter format) {
+	const auto output = CliHandle(STD_OUTPUT_HANDLE);
 	auto mode = DWORD();
 	auto info = CONSOLE_SCREEN_BUFFER_INFO();
 	if (!GetConsoleMode(output, &mode)
@@ -41,36 +58,22 @@ bool WriteFormattedCliOutput(CliFormatter format) {
 	const auto vt = mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
 	const auto color = qEnvironmentVariableIsEmpty("NO_COLOR")
 		&& SetConsoleMode(output, vt);
-	const auto text = QString::fromUtf8(format(columns, color))
-		.replace(u"\n"_q, u"\r\n"_q);
-	auto written = DWORD();
-	const auto size = DWORD(text.size());
-	const auto ok = WriteConsoleW(
-		output,
-		text.utf16(),
-		size,
-		&written,
-		nullptr);
+	const auto ok = WriteConsoleText(output, format(columns, color));
 	if (color && mode != vt) {
 		SetConsoleMode(output, mode);
 	}
-	return ok && written == size;
+	return ok;
 }
 
 bool WriteCliOutput(const QByteArray &text, bool error) {
 	const auto stream = error ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE;
-	auto handle = GetStdHandle(stream);
+	const auto handle = CliHandle(stream);
 	if (!handle || handle == INVALID_HANDLE_VALUE) {
-		AttachConsole(ATTACH_PARENT_PROCESS);
-		handle = GetStdHandle(stream);
-		if (!handle || handle == INVALID_HANDLE_VALUE) {
-			const auto message = QString::fromUtf8(text).toStdWString();
-			return MessageBoxW(
-				nullptr,
-				message.c_str(),
-				L"Telegram",
-				MB_OK | (error ? MB_ICONERROR : MB_ICONINFORMATION)) != 0;
-		}
+		return false;
+	}
+	auto mode = DWORD();
+	if (GetConsoleMode(handle, &mode)) {
+		return WriteConsoleText(handle, text);
 	}
 	auto written = DWORD();
 	const auto size = DWORD(text.size());

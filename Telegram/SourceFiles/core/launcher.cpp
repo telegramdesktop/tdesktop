@@ -415,7 +415,8 @@ int Launcher::exec() {
 
 	if (const auto proxy = std::get_if<Cli::Proxy>(&_launch.action)) {
 		auto argc = 1;
-		char *argv[] = { _argv[0], nullptr };
+		char empty[] = "";
+		char *argv[] = { _argc ? _argv[0] : empty, nullptr };
 		auto app = QCoreApplication(argc, argv);
 		return Cli::RunProxy(*proxy, _launch.options.workingDirectory);
 	}

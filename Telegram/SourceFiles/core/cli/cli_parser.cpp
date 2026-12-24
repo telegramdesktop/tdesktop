@@ -114,7 +114,7 @@ namespace {
 	if (verb == u"check"_q) {
 		auto result = Proxy{ u"proxy-check"_q };
 		const auto value = arguments.value(i + 1);
-		if (i + 1 < arguments.size() && !value.startsWith(u"--"_q)) {
+		if (i + 1 < arguments.size() && !value.startsWith('-')) {
 			auto ok = false;
 			const auto id = value.toInt(&ok);
 			if (value != u"all"_q
@@ -218,8 +218,7 @@ ParseResult ParseArguments(const QStringList &arguments) {
 		if (!option
 			&& !attached
 			&& following
-			&& name.size() > 1
-			&& name[1] != u'-') {
+			&& (name.startsWith(u"-NS") || name.startsWith(u"-Apple"))) {
 			++i;
 			continue;
 		}
@@ -305,10 +304,13 @@ ParseResult ParseArguments(const QStringList &arguments) {
 		if (options.autoStart || options.startInTray) {
 			return ParseError{ Error::BackgroundConflict };
 		} else if (action == Key::Proxy) {
-			if (has(Key::DataKey) || has(Key::Separator)) {
-				return ParseError{ Error::Conflict };
-			}
 			std::get<Proxy>(result.action).json = has(Key::Json);
+			seen.reset(int(Key::Proxy));
+			seen.reset(int(Key::WorkDir));
+			seen.reset(int(Key::Json));
+			if (seen.any()) {
+				return ParseError{ Error::InvalidProxy };
+			}
 		} else if (action == Key::Quit) {
 			result.action = Quit();
 		} else if (action == Key::Cleanup) {
