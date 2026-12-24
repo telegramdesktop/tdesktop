@@ -2989,7 +2989,9 @@ void ChatWidget::edit(
 	if (sending.text.isEmpty()
 		&& (webpage.removed
 			|| webpage.url.isEmpty()
-			|| !webpage.manual)
+			|| !webpage.manual
+			|| (!item->originalText().text.isEmpty()
+				&& webpage.url == Data::WebPageDraft::FromItem(item).url))
 		&& !hasMediaWithCaption) {
 		if (item->computeSuggestionActions() == SuggestionActions::None) {
 			controller()->show(Box<DeleteMessagesBox>(item));
