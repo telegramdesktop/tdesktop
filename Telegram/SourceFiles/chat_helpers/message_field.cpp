@@ -59,9 +59,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QMimeData>
 #include <QtCore/QStack>
+#include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QTextBlock>
-#include <QtGui/QClipboard>
 #include <QtWidgets/QApplication>
 
 namespace {
