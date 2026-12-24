@@ -470,12 +470,15 @@ rpl::producer<> ShortcutMessages::updates(BusinessShortcutId shortcutId) {
 Data::MessagesSlice ShortcutMessages::list(BusinessShortcutId shortcutId) {
 	auto result = Data::MessagesSlice();
 	const auto i = _data.find(shortcutId);
-	if (i == end(_data)) {
-		const auto i = _requests.find(shortcutId);
-		if (i == end(_requests)) {
-			return result;
+	if (i == end(_data) || i->second.items.empty()) {
+		const auto j = _requests.find(shortcutId);
+		const auto requested = (j != end(_requests));
+		if (requested || i != end(_data)) {
+			result.skippedAfter = result.skippedBefore = 0;
 		}
-		result.fullCount = result.skippedAfter = result.skippedBefore = 0;
+		if (shortcutId < 0 || (requested && !j->second.requestId)) {
+			result.fullCount = 0; // Unknown until the server answers.
+		}
 		return result;
 	}
 	const auto &list = i->second.items;
