@@ -743,6 +743,8 @@ PRIVATE
     platform/platform_cli.h
     core/click_handler_types.cpp
     core/click_handler_types.h
+    core/control/external_control.cpp
+    core/control/external_control.h
     core/core_cloud_password.cpp
     core/core_cloud_password.h
     core/core_screenshot_protection.cpp
@@ -772,8 +774,6 @@ PRIVATE
     core/deep_links/deep_links_settings.cpp
     core/deep_links/deep_links_settings.h
     core/deep_links/deep_links_types.h
-    core/external_control.cpp
-    core/external_control.h
     core/file_utilities.cpp
     core/file_utilities.h
     core/launcher.cpp

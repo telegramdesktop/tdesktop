@@ -10,7 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/basic_types.h"
 #include "core/cli/cli_ipc.h"
 #include "core/cli/cli_output.h"
-#include "core/external_control.h"
+#include "core/control/external_control.h"
 #include "platform/platform_cli.h"
 #include "platform/platform_specific.h"
 
