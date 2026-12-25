@@ -19,56 +19,38 @@ PiePartData PiePartsPercentage(
 		bool round) {
 	auto result = PiePartData();
 	result.parts.reserve(sums.size());
-	auto stackedPercentage = 0.;
-
-	auto sumPercDiffs = 0.;
-	auto maxPercDiff = 0.;
-	auto minPercDiff = 0.;
-	auto maxPercDiffIndex = int(-1);
-	auto minPercDiffIndex = int(-1);
-	auto roundedPercentagesSum = 0.;
-
-	result.pieHasSinglePart = false;
-	constexpr auto kPerChar = '%';
-	for (auto k = 0; k < sums.size(); k++) {
-		const auto rawPercentage = totalSum ? (sums[k] / totalSum) : 0.;
-		const auto rounded = round
-			? (0.01 * std::round(rawPercentage * 100.))
-			: rawPercentage;
-		roundedPercentagesSum += rounded;
-		const auto diff = rawPercentage - rounded;
-		sumPercDiffs += diff;
-		const auto diffAbs = std::abs(diff);
-		if (maxPercDiff < diffAbs) {
-			maxPercDiff = diffAbs;
-			maxPercDiffIndex = k;
+	auto percentages = std::vector<int>(sums.size());
+	if (totalSum > 0.) {
+		auto remaining = 100;
+		auto remainders = std::vector<std::pair<float64, int>>();
+		remainders.reserve(sums.size());
+		for (auto i = 0; i != sums.size(); ++i) {
+			const auto exact = sums[i] * 100. / totalSum;
+			const auto whole = int(exact);
+			percentages[i] = whole;
+			remaining -= whole;
+			remainders.emplace_back(whole - exact, i);
 		}
-		if (minPercDiff < diffAbs) {
-			minPercDiff = diffAbs;
-			minPercDiffIndex = k;
+		ranges::sort(remainders);
+		for (auto i = 0; i < remaining; ++i) {
+			++percentages[remainders[i].second];
 		}
-
-		stackedPercentage += rounded;
-		result.parts.push_back({
-			rounded,
-			stackedPercentage * 360. - 180.,
-			QString::number(int(rounded * 100)) + kPerChar,
-		});
-		result.pieHasSinglePart |= (rounded == 1.);
 	}
-	if (round) {
-		const auto index = (roundedPercentagesSum > 1.)
-			? maxPercDiffIndex
-			: minPercDiffIndex;
-		if (index >= 0) {
-			result.parts[index].roundedPercentage += sumPercDiffs;
-			result.parts[index].percentageText = QString::number(
-				int(result.parts[index].roundedPercentage * 100)) + kPerChar;
-			const auto angleShrink = (sumPercDiffs) * 360.;
-			for (auto &part : result.parts) {
-				part.stackedAngle += angleShrink;
-			}
-		}
+
+	auto stackedPercentage = 0.;
+	for (auto i = 0; i != sums.size(); ++i) {
+		const auto fraction = round
+			? percentages[i] / 100.
+			: totalSum > 0.
+			? sums[i] / totalSum
+			: 0.;
+		stackedPercentage += fraction;
+		result.parts.push_back({
+			fraction,
+			stackedPercentage * 360. - 180.,
+			QString::number(percentages[i]) + '%',
+		});
+		result.pieHasSinglePart |= (fraction == 1.);
 	}
 	return result;
 }
@@ -85,7 +67,7 @@ PiePartData PiePartsPercentageByIndices(
 		for (auto i = xIndices.min; i <= xIndices.max; i++) {
 			const auto index = int(base::SafeRound(i));
 			Assert(index >= 0 && index < line.y.size());
-			sum += line.y[i];
+			sum += std::max(line.y[index], ChartValue(0));
 		}
 		if (linesFilter) {
 			sum *= linesFilter->alpha(line.id);
