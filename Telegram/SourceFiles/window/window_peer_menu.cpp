@@ -2882,9 +2882,16 @@ object_ptr<Ui::BoxContent> PrepareChooseRecipientBox(
 			} else if (forum || monoforum || community) {
 				ChooseRecipientBoxController::rowClicked(row);
 			} else {
-				delegate()->peerListSetRowChecked(row, !row->checked());
-				_selectionChanges.fire({});
+				const auto checked = !row->checked();
+				delegate()->peerListSetRowChecked(row, checked);
+				if (checked) {
+					_selectionChanges.fire({});
+				}
 			}
+		}
+
+		void itemDeselectedHook(not_null<PeerData*> peer) override final {
+			_selectionChanges.fire({});
 		}
 
 		base::unique_qptr<Ui::PopupMenu> rowContextMenu(
@@ -2913,9 +2920,6 @@ object_ptr<Ui::BoxContent> PrepareChooseRecipientBox(
 
 		[[nodiscard]] rpl::producer<> selectionChanges() const {
 			return _selectionChanges.events_starting_with({});
-		}
-		[[nodiscard]] bool hasSelected() const {
-			return delegate()->peerListSelectedRowsCount() > 0;
 		}
 
 		[[nodiscard]] rpl::producer<Chosen> singleChosen() const {
@@ -2982,16 +2986,21 @@ object_ptr<Ui::BoxContent> PrepareChooseRecipientBox(
 			}
 			state->starsToSend = perMessage;
 		};
+		if (selectable) {
+			session->changes().peerUpdates(
+				Data::PeerUpdate::Flag::StarsPerMessage
+			) | rpl::on_next(state->refreshStarsToSend, box->lifetime());
+		}
 		box->lifetime().add([=] {
 			state->submit = nullptr;
 			state->refreshStarsToSend = nullptr;
 		});
 		raw->selectionChanges(
 		) | rpl::on_next([=] {
+			state->submitLifetime.destroy();
 			box->clearButtons();
 			state->refreshStarsToSend();
-			const auto shown = raw->hasSelected();
-			if (shown) {
+			if (box->peerListSelectedRowsCount() > 0) {
 				const auto weak = base::make_weak(box);
 				state->submit = [=](Api::SendOptions options) {
 					state->submitLifetime.destroy();
@@ -3254,8 +3263,11 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 			} else if (!count || forum || monoforum || community) {
 				ChooseRecipientBoxController::rowClicked(row);
 			} else if (count) {
-				delegate()->peerListSetRowChecked(row, !row->checked());
-				_selectionChanges.fire({});
+				const auto checked = !row->checked();
+				delegate()->peerListSetRowChecked(row, checked);
+				if (checked) {
+					_selectionChanges.fire({});
+				}
 				refreshSuggestionChecked();
 			}
 		}
@@ -3265,6 +3277,10 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 				setSuggestionChecked(false);
 			}
 			return false;
+		}
+
+		void itemDeselectedHook(not_null<PeerData*> peer) override final {
+			_selectionChanges.fire({});
 		}
 
 		base::unique_qptr<Ui::PopupMenu> rowContextMenu(
@@ -3579,6 +3595,7 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 	const auto weak = base::make_weak(state->box);
 	const auto field = comment->entity();
 	state->submit = [=](Api::SendOptions options) {
+		state->submitLifetime.destroy();
 		const auto peers = state->box->collectSelectedRows();
 		auto comment = field->getTextWithAppliedMarkdown();
 		const auto checkPaid = [=] {
@@ -3637,7 +3654,7 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 		};
 		auto forwardOptions = HistoryView::Controls::NormalizeForwardOptions(
 			session,
-			itemsList,
+			owner->idsToItems(msgIds),
 			state->box->forwardOptionsData());
 		send(
 			ranges::views::all(
@@ -3741,6 +3758,9 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 		state->starsToSend = perMessage
 			* countMessages(field->getTextWithAppliedMarkdown());
 	};
+	session->changes().peerUpdates(
+		Data::PeerUpdate::Flag::StarsPerMessage
+	) | rpl::on_next(state->refreshStarsToSend, state->box->lifetime());
 
 	comment->hide(anim::type::instant);
 	comment->toggleOn(state->controller->selectionChanges(
@@ -3788,11 +3808,10 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 
 	state->controller->selectionChanges(
 	) | rpl::on_next([=] {
-		const auto shown = state->controller->hasSelected();
-
+		state->submitLifetime.destroy();
 		state->box->clearButtons();
 		state->refreshStarsToSend();
-		if (shown) {
+		if (state->controller->hasSelected()) {
 			const auto send = state->box->addButton(
 				tr::lng_send_button(),
 				[=] {

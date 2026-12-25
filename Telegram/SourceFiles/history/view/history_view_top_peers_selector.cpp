@@ -18,6 +18,7 @@
 #include "dialogs/dialogs_main_list.h"
 #include "dialogs/dialogs_row.h"
 #include "history/history.h"
+#include "history/history_item_helpers.h"
 #include "info/profile/info_profile_values.h"
 #include "lang/lang_keys.h"
 #include "main/session/session_show.h"
@@ -87,6 +88,55 @@ constexpr auto kMaxPeers = 5;
 	return result;
 }
 
+void ForwardToPeer(
+		std::shared_ptr<Main::SessionShow> show,
+		FullMsgId fullId,
+		not_null<PeerData*> peer,
+		int starsApproved) {
+	if (!show->valid()) {
+		return;
+	}
+	const auto session = &show->session();
+	const auto item = session->data().message(fullId);
+	if (!item) {
+		return;
+	}
+	const auto items = session->data().idsToItems(
+		session->data().itemOrItsGroup(item));
+	const auto options = Api::SendOptions{ .starsApproved = starsApproved };
+	const auto payment = std::make_shared<SendPaymentHelper>();
+	const auto withPaymentApproved = crl::guard(session, [=](int approved) {
+		payment->clear();
+		ForwardToPeer(show, fullId, peer, approved);
+	});
+	const auto checked = payment->check(
+		show,
+		peer,
+		options,
+		int(items.size()),
+		withPaymentApproved);
+	if (!checked) {
+		return;
+	}
+	const auto single = (items.size() == 1);
+	session->api().forwardMessages(
+		Data::ResolvedForwardDraft{ .items = items },
+		Api::SendAction(session->data().history(peer), options),
+		[=] {
+			using namespace ChatHelpers;
+			auto text = rpl::variable<TextWithEntities>(
+				ForwardedMessagePhrase({
+					.toCount = 1,
+					.singleMessage = single,
+					.to1 = peer,
+				})).current();
+			show->showToast({
+				.text = std::move(text),
+				.filter = ForwardedToSavedMessagesFilter(session),
+			});
+		});
+}
+
 } // namespace
 
 void ShowTopPeersSelector(
@@ -103,30 +153,6 @@ void ShowTopPeersSelector(
 			? Ui::MakeSavedMessagesThumbnail()
 			: Ui::MakeUserpicThumbnail(peer));
 	}
-
-	const auto send = [=](not_null<PeerData*> peer) {
-		if (const auto item = session->data().message(fullId)) {
-			const auto items = session->data().idsToItems(
-				session->data().itemOrItsGroup(item));
-			const auto single = (items.size() == 1);
-			session->api().forwardMessages(
-				Data::ResolvedForwardDraft{ .items = items },
-				Api::SendAction(session->data().history(peer)),
-				[=] {
-					using namespace ChatHelpers;
-					auto text = rpl::variable<TextWithEntities>(
-						ForwardedMessagePhrase({
-							.toCount = 1,
-							.singleMessage = single,
-							.to1 = peer,
-						})).current();
-					show->showToast({
-						.text = std::move(text),
-						.filter = ForwardedToSavedMessagesFilter(session),
-					});
-				});
-		}
-	};
 
 	const auto contentWidth = peers.size() * st::topPeersSelectorUserpicSize
 		+ (peers.size() - 1) * st::topPeersSelectorUserpicGap;
@@ -184,7 +210,7 @@ void ShowTopPeersSelector(
 		if (state->finishing) {
 			return;
 		}
-		send(peers[index]);
+		ForwardToPeer(show, fullId, peers[index], 0);
 		hideAll();
 	});
 	userpicsWidget->hoveredItemValue(

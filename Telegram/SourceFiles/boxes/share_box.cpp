@@ -322,6 +322,7 @@ void ShareBox::prepareCommentField() {
 		} else if (_inner->selected().empty()) {
 			setCloseByOutsideClick(true);
 		}
+		computeStarsCount();
 	}, field->lifetime());
 
 	Ui::SendPendingMoveResizeEvents(_comment);
@@ -466,6 +467,12 @@ void ShareBox::prepare() {
 			setCloseByOutsideClick(true);
 		}
 	});
+
+	_descriptor.session->changes().peerUpdates(
+		Data::PeerUpdate::Flag::StarsPerMessage
+	) | rpl::on_next([=] {
+		computeStarsCount();
+	}, lifetime());
 
 	Ui::Emoji::SuggestionsController::Init(
 		getDelegate()->outerContainer(),
@@ -910,6 +917,8 @@ void ShareBox::copyLink() const {
 }
 
 void ShareBox::selectedChanged() {
+	_submitLifetime.destroy();
+
 	auto hasSelected = _inner->hasSelected();
 	if (_hasSelected != hasSelected) {
 		_hasSelected = hasSelected;
