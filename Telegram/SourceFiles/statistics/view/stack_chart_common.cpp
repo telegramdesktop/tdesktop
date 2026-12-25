@@ -18,11 +18,15 @@ LeftStartAndStep ComputeLeftStartAndStep(
 		const Limits &xPercentageLimits,
 		const QRect &rect,
 		float64 xIndexStart) {
+	const auto count = chartData.xPercentage.size();
+	if (count < 2 || xPercentageLimits.min == xPercentageLimits.max) {
+		return { float64(rect.x()), float64(rect.width()) };
+	}
 	const auto fullWidth = rect.width()
 		/ (xPercentageLimits.max - xPercentageLimits.min);
 	const auto offset = fullWidth * xPercentageLimits.min;
-	const auto p = (chartData.xPercentage.size() < 2)
-		? 1.
+	const auto p = (count == 2)
+		? fullWidth / 2.
 		: chartData.xPercentage[1] * fullWidth;
 	const auto w = chartData.xPercentage[1] * (fullWidth - p);
 	const auto leftStart = rect.x()

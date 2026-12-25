@@ -36,7 +36,7 @@ namespace {
 constexpr auto kHeightLimitsUpdateTimeout = crl::time(320);
 
 inline float64 InterpolationRatio(float64 from, float64 to, float64 result) {
-	return (result - from) / (to - from);
+	return (from == to) ? 0.5 : (result - from) / (to - from);
 };
 
 void FillLineColorsByKey(Data::StatisticalChart &chartData) {

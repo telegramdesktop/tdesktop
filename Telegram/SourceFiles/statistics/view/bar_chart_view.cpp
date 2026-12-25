@@ -27,21 +27,25 @@ BarChartView::BarChartView(bool isStack)
 BarChartView::~BarChartView() = default;
 
 void BarChartView::paint(QPainter &p, const PaintContext &c) {
-	constexpr auto kOffset = float64(2);
-	_lastPaintedXIndices = {
-		float64(std::max(0., c.xIndices.min - kOffset)),
-		float64(std::min(
-			float64(c.chartData.xPercentage.size() - 1),
-			c.xIndices.max + kOffset)),
-	};
-
+	if (!c.footer) {
+		const auto limits = c.xPercentageLimits;
+		const auto offset = (limits.min == limits.max) ? 0. : 2.;
+		_lastPaintedXIndices = {
+			std::max(0., c.xIndices.min - offset),
+			std::min(
+				float64(c.chartData.xPercentage.size() - 1),
+				c.xIndices.max + offset),
+		};
+	}
 	BarChartView::paintChartAndSelected(p, c);
 }
 
 void BarChartView::paintChartAndSelected(
 		QPainter &p,
 		const PaintContext &c) {
-	const auto &[localStart, localEnd] = _lastPaintedXIndices;
+	const auto &[localStart, localEnd] = c.footer
+		? c.xIndices
+		: _lastPaintedXIndices;
 	const auto &[leftStart, w] = ComputeLeftStartAndStep(
 		c.chartData,
 		c.xPercentageLimits,
@@ -228,15 +232,19 @@ int BarChartView::findXIndexByPosition(
 		rect,
 		localStart);
 
-	for (auto i = 0; i < chartData.lines.size(); i++) {
-		for (auto x = localStart; x <= localEnd; x++) {
-			const auto left = leftStart + (x - localStart) * w;
-			if ((xPos >= left) && (xPos < (left + w))) {
-				return _lastSelectedXIndex = x;
-			}
-		}
+	if (w <= 0.) {
+		return _lastSelectedXIndex = -1;
 	}
-	return _lastSelectedXIndex = -1;
+	auto offset = std::floor((xPos - leftStart) / w);
+	if (xPos < leftStart + offset * w) {
+		--offset;
+	} else if (xPos >= leftStart + (offset + 1.) * w) {
+		++offset;
+	}
+	const auto index = localStart + offset;
+	return _lastSelectedXIndex = (index >= localStart && index <= localEnd)
+		? int(index)
+		: -1;
 }
 
 AbstractChartView::HeightLimits BarChartView::heightLimits(
