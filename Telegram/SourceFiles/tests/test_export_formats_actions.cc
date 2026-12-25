@@ -1881,6 +1881,65 @@ template <typename Type, typename Value, typename Expected>
 	};
 }
 
+[[nodiscard]] std::vector<ActionRow> TopicEditActionRows() {
+	using Flag = MTPDmessageActionTopicEdit::Flag;
+	return {
+		{
+			.id = 81,
+			.name = "topicEditTitleOnly",
+			.type = mtpc_messageActionTopicEdit,
+			.action = [] {
+				return MTP_messageActionTopicEdit(
+					MTP_flags(Flag::f_title),
+					MTP_string("Renamed"),
+					MTPlong(),
+					MTP_boolFalse(),
+					MTP_boolFalse());
+			},
+			.alternative = Alternative<ActionTopicEdit>(),
+			.json = R"("id": 81, "date": "2023-12-31T04:21:00",
+				"date_unixtime": "1703985660", "action": "topic_edit",
+				"new_title": "Renamed")",
+			.html = "Alice Example changed topic title to &laquo;Renamed&raquo;",
+		},
+		{
+			.id = 82,
+			.name = "topicEditIconReset",
+			.type = mtpc_messageActionTopicEdit,
+			.action = [] {
+				return MTP_messageActionTopicEdit(
+					MTP_flags(Flag::f_icon_emoji_id),
+					MTPstring(),
+					MTP_long(0),
+					MTP_boolFalse(),
+					MTP_boolFalse());
+			},
+			.alternative = Alternative<ActionTopicEdit>(),
+			.json = R"("id": 82, "date": "2023-12-31T04:22:00",
+				"date_unixtime": "1703985720", "action": "topic_edit",
+				"new_icon_emoji_id": 0)",
+			.html = "Alice Example changed topic icon to &laquo;0&raquo;",
+		},
+		{
+			.id = 83,
+			.name = "topicEditClosedOnly",
+			.type = mtpc_messageActionTopicEdit,
+			.action = [] {
+				return MTP_messageActionTopicEdit(
+					MTP_flags(Flag::f_closed),
+					MTPstring(),
+					MTPlong(),
+					MTP_boolTrue(),
+					MTP_boolFalse());
+			},
+			.alternative = Alternative<ActionTopicEdit>(),
+			.json = R"("id": 83, "date": "2023-12-31T04:23:00",
+				"date_unixtime": "1703985780", "action": "topic_edit")",
+			.html = "Alice Example changed topic",
+		},
+	};
+}
+
 } // namespace
 
 MTPPhoto PhotoFixture(
@@ -1929,6 +1988,7 @@ std::vector<ActionRow> ActionRows() {
 		&WalletActionRows,
 		&GiftOfferActionRows,
 		&BotInviteActionRows,
+		&TopicEditActionRows,
 	};
 	auto result = std::vector<ActionRow>();
 	for (const auto family : families) {
@@ -2016,9 +2076,9 @@ QString CheckActionInventory(const Outputs &) {
 		ExpectNames(u"writer-only rows"_q, writerOnly, {
 			u"phoneNumberRequest"_q,
 		}),
-		ExpectNumber(u"TL fixtures"_q, fixtures, 79),
+		ExpectNumber(u"TL fixtures"_q, fixtures, 82),
 		ExpectNumber(u"TL constructors"_q, int(constructors.size()), 73),
-		ExpectNumber(u"parsed TL fixtures"_q, int(slice.wire.size()), 79),
+		ExpectNumber(u"parsed TL fixtures"_q, int(slice.wire.size()), 82),
 		ExpectNumber(u"direct fixtures"_q, int(slice.direct.size()), 1),
 		ExpectNumber(u"null fallbacks"_q, nulls, 6),
 		ExpectNumber(
