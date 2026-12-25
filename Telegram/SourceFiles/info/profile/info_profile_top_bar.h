@@ -356,6 +356,7 @@ private:
 	QRect _lastUserpicRect;
 
 	base::unique_qptr<Ui::AbstractButton> _userpicButton;
+	Fn<void()> _refreshUserpicInteraction;
 
 	Ui::PeerUserpicView _userpicView;
 	InMemoryKey _userpicUniqueKey;

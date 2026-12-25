@@ -1592,13 +1592,16 @@ Fn<void()> TopBar::setupUserpicButton(
 		return false;
 	};
 
-	const auto invalidate = [=] {
-		_userpicUniqueKey = InMemoryKey();
+	_refreshUserpicInteraction = [=] {
 		const auto hasLeftButton = _peer->userpicPhotoId() || _hasStories;
 		_userpicButton->setAttribute(
 			Qt::WA_TransparentForMouseEvents,
 			!hasLeftButton && !hasMenu());
 		_userpicButton->setPointerCursor(hasLeftButton);
+	};
+	const auto invalidate = [=] {
+		_userpicUniqueKey = InMemoryKey();
+		_refreshUserpicInteraction();
 		updateVideoUserpic();
 		_peer->session().downloaderTaskFinished(
 		) | rpl::filter([=] {
@@ -3981,6 +3984,7 @@ void TopBar::updateStoryOutline(std::optional<QColor> edgeColor) {
 		|| _hasLiveStories != hasLiveStories) {
 		_hasStories = hasActiveStories;
 		_hasLiveStories = hasLiveStories;
+		_refreshUserpicInteraction();
 		update();
 	}
 
