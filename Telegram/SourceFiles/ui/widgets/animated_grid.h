@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Ui {
 
 class ScrollArea;
+struct GridCellMotion;
 
 class AnimatedGrid : public RpWidget {
 public:
@@ -21,13 +22,18 @@ public:
 	void transformParentCell(
 		QPainter &p,
 		not_null<QWidget*> grid,
-		QRect cell) const;
+		QRect cell);
+	[[nodiscard]] QPoint parentCellPoint(
+		not_null<QWidget*> grid,
+		QRect cell,
+		QPoint point) const;
 	void updateSelection();
 
 protected:
 	AnimatedGrid(QWidget *parent, bool list, int top, Fn<void()> closing);
 	void prepareOpen(Fn<QPoint()> globalAnchor, Fn<void()> updateParent);
 	void animate(bool opening);
+	void finishOpen();
 	void closeGrid();
 	void layoutCells();
 	[[nodiscard]] QRect cellRect(int index) const;
@@ -50,7 +56,12 @@ protected:
 	bool _closing = false;
 
 private:
+	void applyProgress(float64 progress);
 	[[nodiscard]] float64 motionProgress() const;
+	[[nodiscard]] GridCellMotion parentMotion(
+		not_null<QWidget*> grid,
+		QRect cell) const;
+	[[nodiscard]] std::pair<int, int> cellsInside(QRect clip) const;
 	bool eventFilter(QObject *object, QEvent *event) override;
 	[[nodiscard]] int indexAt(QPoint point) const;
 	void paintCells(QPainter &p, QRect clip);
@@ -62,6 +73,7 @@ private:
 	Fn<QPoint()> _globalAnchor;
 	Fn<void()> _updateParent;
 	float64 _progress = 0.;
+	float64 _paintedParentProgress = 0.;
 	float64 _returnFrom = 0.;
 	QPoint _anchor;
 	Animations::Simple _animation;

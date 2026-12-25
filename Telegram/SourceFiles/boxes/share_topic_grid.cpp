@@ -312,6 +312,7 @@ void ShareTopicGrid::openForum(not_null<PeerData*> peer, QPoint anchor) {
 	if (_nestedGrid) {
 		_nestedGrid->finishClose();
 	}
+	finishOpen();
 	_nested = Ui::CreateChild<ShareTopicGrid>(
 		this,
 		peer,
