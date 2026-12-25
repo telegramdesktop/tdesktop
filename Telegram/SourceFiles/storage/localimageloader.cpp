@@ -1084,13 +1084,8 @@ void FileLoadTask::process(ProcessArgs &&args) {
 			// WHY: a soundless source sent as a video gets a silent track
 			// added, so the server still has to be told it has no sound.
 			const auto silent = gif || !video->hasAudio;
-			// A GIF is sent as an animated mp4, so re-encode anything else.
-			const auto convertForGif = gif
-				&& (filemime != u"video/mp4"_q);
-			const auto convert = (!Core::IsMimeSentAsVideo(filemime)
-					|| convertForGif)
-				&& !video->isWebmSticker
-				&& (filesize < Media::Encode::MaxTranscodeSourceSize());
+			const auto convert = !video->isWebmSticker
+				&& Editor::VideoNeedsConversion(filemime, filesize, gif);
 			if (args.allowVideoTranscode
 				&& !_forceFile
 				&& !video->thumbnail.isNull()
@@ -1099,7 +1094,8 @@ void FileLoadTask::process(ProcessArgs &&args) {
 						video->modifications,
 						video->thumbnail.size(),
 						video->duration,
-						video->hasAudio))) {
+						video->hasAudio,
+						filesize))) {
 				auto source = Editor::ComposeVideoSource(
 					_filepath,
 					video->modifications,

@@ -105,7 +105,8 @@ void EditMessageVideo(
 					info.modifications,
 					dimensions,
 					duration,
-					true)) {
+					true,
+					list->files.front().size)) {
 				done(std::move(*list));
 			}
 		};

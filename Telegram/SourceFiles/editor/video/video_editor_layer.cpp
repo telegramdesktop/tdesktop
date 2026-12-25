@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "chat_helpers/compose/compose_show.h"
 #include "core/file_utilities.h"
-#include "core/mime_type.h"
 #include "data/data_session.h"
 #include "editor/video/video_editor.h"
 #include "editor/editor_layer_widget.h"
@@ -251,9 +250,9 @@ void OpenWithPreparedVideoFile(
 		return;
 	}
 	// Anything the server would not take as a video is re-encoded anyway.
-	const auto transcodeAlways = !Core::IsMimeSentAsVideo(
-		file->information->filemime)
-		&& (file->size < Media::Encode::MaxTranscodeSourceSize());
+	const auto &mime = file->information->filemime;
+	const auto convertVideo = VideoNeedsConversion(mime, sourceSize, false);
+	const auto convertGif = VideoNeedsConversion(mime, sourceSize, true);
 	const auto dimensions = video->thumbnail.size();
 	if (!AcceptableDimensions(dimensions)) {
 		doneCallback(false);
@@ -346,7 +345,8 @@ void OpenWithPreparedVideoFile(
 			.data = VideoEditorData{
 				.allowQuality = true,
 				.allowGif = allowGif,
-				.transcodeAlways = transcodeAlways,
+				.transcodeAlways = convertVideo,
+				.transcodeForGif = convertGif,
 			},
 			.initial = video->modifications,
 		});

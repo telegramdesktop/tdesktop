@@ -190,7 +190,8 @@ struct State final {
 			modifications,
 			video->thumbnail.size(),
 			video->duration,
-			video->hasAudio);
+			video->hasAudio,
+			state->list.files.front().size);
 }
 
 [[nodiscard]] not_null<State*> AddGifWidget(

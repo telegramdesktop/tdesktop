@@ -292,9 +292,12 @@ bool PreparedFile::sendsVideoAsGif() const {
 	const auto video = information
 		? std::get_if<PreparedFileInformation::Video>(&information->media)
 		: nullptr;
-	// A source without audio already is a GIF and grouping it has always been
-	// allowed, so only a video turned into one has to leave the album.
-	return video && video->hasAudio && video->modifications.gif;
+	// Only a video turned into a GIF has to leave the album.
+	return video
+		&& video->modifications.gif
+		&& !Editor::DefaultVideoAsGif(
+			video->hasAudio,
+			path.isEmpty() ? content.size() : size);
 }
 
 int64 PreparedFile::memoryUsage() const {

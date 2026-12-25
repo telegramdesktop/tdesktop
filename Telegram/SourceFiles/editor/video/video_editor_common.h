@@ -12,6 +12,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Editor {
 
+inline constexpr auto kMaxGifSize = 10 * 1024 * 1024;
+
+[[nodiscard]] constexpr bool DefaultVideoAsGif(bool hasAudio, int64 size) {
+	return !hasAudio && (size <= kMaxGifSize);
+}
+
 struct VideoModifications {
 	PhotoModifications geometry;
 	crl::time from = 0;
@@ -40,6 +46,7 @@ struct VideoEditorData {
 	bool webmSticker = false;
 	// Set when the file is re-encoded even with no modifications at all.
 	bool transcodeAlways = false;
+	bool transcodeForGif = false;
 };
 
 [[nodiscard]] QSize EditedFrameSize(
@@ -48,11 +55,17 @@ struct VideoEditorData {
 
 [[nodiscard]] crl::time CutTill(crl::time till, crl::time duration);
 
+[[nodiscard]] bool VideoNeedsConversion(
+	const QString &mime,
+	int64 size,
+	bool gif);
+
 [[nodiscard]] bool VideoEdited(
 	const VideoModifications &modifications,
 	QSize dimensions,
 	crl::time duration,
-	bool hasAudio);
+	bool hasAudio,
+	int64 sourceSize);
 
 [[nodiscard]] Media::Encode::VideoSource ComposeVideoSource(
 	const QString &path,

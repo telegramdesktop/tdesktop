@@ -179,7 +179,9 @@ inline constexpr auto kRoundVideoTimescale = 90'000;
 
 void SetupRoundVideoEncoder(not_null<AVCodecContext*> encoder);
 
-[[nodiscard]] SourceInfo ProbeSource(const QString &path);
+[[nodiscard]] SourceInfo ProbeSource(
+	const QString &path,
+	const QByteArray &bytes = {});
 
 [[nodiscard]] bool IsFaststartMp4(const QString &path);
 

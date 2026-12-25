@@ -1861,6 +1861,36 @@ struct GeometryPlan {
 	return image;
 }
 
+[[nodiscard]] FormatPointer OpenVideoInput(
+		const QString &path,
+		const QByteArray &bytes,
+		ReadFileWrap &fileWrap,
+		ReadBytesWrap &bytesWrap,
+		FormatSettings settings = {}) {
+	if (!bytes.isEmpty()) {
+		bytesWrap = ReadBytesWrap{
+			.size = int64(bytes.size()),
+			.data = reinterpret_cast<const uchar*>(bytes.constData()),
+		};
+		return MakeFormatPointer(
+			&bytesWrap,
+			&ReadBytesWrap::Read,
+			nullptr,
+			&ReadBytesWrap::Seek,
+			settings);
+	}
+	fileWrap.file.setFileName(path);
+	if (!fileWrap.file.open(QIODevice::ReadOnly)) {
+		return {};
+	}
+	return MakeFormatPointer(
+		&fileWrap,
+		&ReadFileWrap::Read,
+		nullptr,
+		&ReadFileWrap::Seek,
+		settings);
+}
+
 } // namespace
 
 int64 MaxTranscodeSourceSize() {
@@ -1883,22 +1913,15 @@ QSize DownscaledSize(QSize original, int targetShorterSide) {
 		std::max(EvenDown(int(base::SafeRound(height * scale))), 2));
 }
 
-SourceInfo ProbeSource(const QString &path) {
+SourceInfo ProbeSource(const QString &path, const QByteArray &bytes) {
 	auto result = SourceInfo();
-	result.fileSize = QFileInfo(path).size();
+	result.fileSize = bytes.isEmpty() ? QFileInfo(path).size() : bytes.size();
 	if (result.fileSize <= 0) {
 		return result;
 	}
-	auto wrap = ReadFileWrap();
-	wrap.file.setFileName(path);
-	if (!wrap.file.open(QIODevice::ReadOnly)) {
-		return result;
-	}
-	auto input = MakeFormatPointer(
-		&wrap,
-		&ReadFileWrap::Read,
-		nullptr,
-		&ReadFileWrap::Seek);
+	auto fileWrap = ReadFileWrap();
+	auto bytesWrap = ReadBytesWrap();
+	auto input = OpenVideoInput(path, bytes, fileWrap, bytesWrap);
 	if (!input) {
 		return result;
 	} else if (AvErrorWrap(avformat_find_stream_info(input.get(), nullptr))) {
@@ -2163,31 +2186,14 @@ struct TranscodeAttempt {
 		return {};
 	}
 
-	auto inBytesWrap = ReadBytesWrap{
-		.size = int64(source.bytes.size()),
-		.data = reinterpret_cast<const uchar*>(source.bytes.constData()),
-	};
+	auto inBytesWrap = ReadBytesWrap();
 	auto inFileWrap = ReadFileWrap();
-	auto input = FormatPointer();
-	if (!source.bytes.isEmpty()) {
-		input = MakeFormatPointer(
-			&inBytesWrap,
-			&ReadBytesWrap::Read,
-			nullptr,
-			&ReadBytesWrap::Seek,
-			{ .ignoreEditList = readPlan.ignoreEditList });
-	} else {
-		inFileWrap.file.setFileName(source.path);
-		if (!inFileWrap.file.open(QIODevice::ReadOnly)) {
-			return {};
-		}
-		input = MakeFormatPointer(
-			&inFileWrap,
-			&ReadFileWrap::Read,
-			nullptr,
-			&ReadFileWrap::Seek,
-			{ .ignoreEditList = readPlan.ignoreEditList });
-	}
+	auto input = OpenVideoInput(
+		source.path,
+		source.bytes,
+		inFileWrap,
+		inBytesWrap,
+		{ .ignoreEditList = readPlan.ignoreEditList });
 	if (!input) {
 		return {};
 	}
