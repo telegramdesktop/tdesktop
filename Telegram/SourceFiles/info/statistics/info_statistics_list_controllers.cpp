@@ -1244,6 +1244,7 @@ private:
 
 	rpl::variable<bool> _allLoaded = false;
 	rpl::variable<int> _loadedCount = 0;
+	rpl::variable<bool> _loadFailed = false;
 	bool _requesting = false;
 
 };
@@ -1308,8 +1309,15 @@ bool CreditsController::skipRequest() const {
 void CreditsController::requestNext(int limit) {
 	_requesting = true;
 	const auto done = [=](const Data::CreditsStatusSlice &s) {
+		_loadFailed = !s.allLoaded
+			&& s.list.empty()
+			&& s.subscriptions.empty()
+			&& s.token.isEmpty()
+			&& s.tokenSubscriptions.isEmpty();
 		_requesting = false;
-		applySlice(s);
+		if (!_loadFailed.current()) {
+			applySlice(s);
+		}
 	};
 	if (_subscription) {
 		return _api.requestSubscriptions(_apiToken, done);
@@ -1325,6 +1333,7 @@ void CreditsController::prepare() {
 void CreditsController::loadMoreRows() {
 	if (_subscription
 		|| skipRequest()
+		|| _loadFailed.current()
 		|| _loadedCount.current() >= kCreditsAutoLoadThreshold) {
 		return;
 	}
@@ -1410,9 +1419,10 @@ rpl::producer<bool> CreditsController::showMoreShownValue() const {
 	}
 	return rpl::combine(
 		_allLoaded.value(),
-		_loadedCount.value()
-	) | rpl::map([](bool allLoaded, int count) {
-		return !allLoaded && (count >= kCreditsAutoLoadThreshold);
+		_loadedCount.value(),
+		_loadFailed.value()
+	) | rpl::map([](bool allLoaded, int count, bool failed) {
+		return !allLoaded && (failed || count >= kCreditsAutoLoadThreshold);
 	});
 }
 
