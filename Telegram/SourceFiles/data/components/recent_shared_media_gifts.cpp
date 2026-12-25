@@ -75,6 +75,15 @@ void RecentSharedMediaGifts::request(
 		}
 	}
 
+	const auto finish = [=] {
+		auto &entry = _recent[peer->id];
+		entry.requestId = 0;
+		const auto pending = base::take(entry.pendingCallbacks);
+		done(filterGifts(entry.gifts, onlyPinnedToTop));
+		for (const auto &callback : pending) {
+			callback();
+		}
+	};
 	_recent[peer->id].requestId = peer->session().api().request(
 		MTPpayments_GetSavedStarGifts(
 			MTP_flags(0),
@@ -89,7 +98,6 @@ void RecentSharedMediaGifts::request(
 		owner->processChats(data.vchats());
 		auto &entry = _recent[peer->id];
 		entry.lastRequestTime = crl::now();
-		entry.requestId = 0;
 		entry.gifts.clear();
 
 		for (const auto &gift : data.vgifts().v) {
@@ -98,12 +106,8 @@ void RecentSharedMediaGifts::request(
 			}
 		}
 
-		done(filterGifts(entry.gifts, onlyPinnedToTop));
-		for (const auto &callback : entry.pendingCallbacks) {
-			callback();
-		}
-		entry.pendingCallbacks.clear();
-	}).send();
+		finish();
+	}).fail(finish).send();
 }
 
 void RecentSharedMediaGifts::clearLastRequestTime(
