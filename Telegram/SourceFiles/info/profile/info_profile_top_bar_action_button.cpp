@@ -48,6 +48,7 @@ TopBarActionButton::TopBarActionButton(
 : RippleButton(parent, st::universalRippleAnimation)
 , _text(text) {
 	setupLottie(lottieName);
+	_lottie->animate([=] { update(); }, 0, _lottie->framesCount() - 1);
 }
 
 TopBarActionButton::TopBarActionButton(
@@ -67,7 +68,6 @@ void TopBarActionButton::setupLottie(const QString &lottieName) {
 		.color = _lottieColor,
 		.sizeOverride = Size(st::infoProfileTopBarActionButtonLottieSize),
 	});
-	_lottie->animate([=] { update(); }, 0, _lottie->framesCount() - 1);
 }
 
 void TopBarActionButton::convertToToggle(
@@ -88,9 +88,14 @@ void TopBarActionButton::toggle(bool state) {
 	if (!_isToggle || _toggleState == state) {
 		return;
 	}
+	const auto initial = !_toggleState.has_value();
 	_toggleState = state;
-	const auto &lottie = _toggleState ? _onLottie : _offLottie;
-	setupLottie(lottie);
+	_icon = state ? _onIcon : _offIcon;
+	if (initial) {
+		update();
+		return;
+	}
+	setupLottie(state ? _onLottie : _offLottie);
 	_lottie->animate([=] {
 		if (_lottie->frameIndex() == _lottie->framesCount() - 1) {
 			// The icon still uses itself after this callback.
@@ -103,7 +108,6 @@ void TopBarActionButton::toggle(bool state) {
 
 void TopBarActionButton::finishAnimating() {
 	if (_lottie) {
-		_icon = _toggleState ? _onIcon : _offIcon;
 		_lottie.reset();
 		update();
 	}

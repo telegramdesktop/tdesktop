@@ -1247,8 +1247,6 @@ void TopBar::setupActions(not_null<Window::SessionController*> controller) {
 			notifications->setText(text);
 			notifications->setAccessibleName(text);
 		}, notifications->lifetime());
-		notifications->finishAnimating();
-
 		notifications->setAcceptBoth();
 		notifications->clicks(
 		) | rpl::filter([](Qt::MouseButton button) {
