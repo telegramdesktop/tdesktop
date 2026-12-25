@@ -12,16 +12,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/send_story_row.h"
 #include "boxes/story_privacy_box.h"
 #include "chat_helpers/compose/compose_show.h"
+#include "core/version.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
 #include "data/data_stories.h"
 #include "data/data_story.h"
+#include "data/data_user.h"
 #include "info/stories/info_stories_albums.h"
 #include "lang/lang_keys.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "menu/menu_checked_action.h"
 #include "settings/settings_common.h"
+#include "storage/serialize_peer.h"
 #include "storage/storage_account.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
@@ -142,7 +145,8 @@ struct State {
 		&& SamePeers(a.never.peers, b.never.peers);
 }
 
-constexpr auto kPrivacyPref = "stories.privacy";
+constexpr auto kPrivacyPref = "stories.privacy_peers";
+constexpr auto kPrivacyLegacyPref = "stories.privacy";
 constexpr auto kPrivacyMaxPeers = 1000;
 
 [[nodiscard]] QByteArray SerializeStoryPrivacy(
@@ -150,11 +154,12 @@ constexpr auto kPrivacyMaxPeers = 1000;
 	auto bytes = QByteArray();
 	auto stream = QDataStream(&bytes, QIODevice::WriteOnly);
 	stream.setVersion(QDataStream::Qt_5_1);
+	stream << qint32(AppVersion);
 	stream << qint32(static_cast<int>(rule.option));
 	const auto write = [&](const std::vector<not_null<PeerData*>> &list) {
 		stream << quint32(list.size());
 		for (const auto &peer : list) {
-			stream << quint64(peer->id.value);
+			Serialize::writePeer(stream, peer);
 		}
 	};
 	write(rule.always.peers);
@@ -164,10 +169,15 @@ constexpr auto kPrivacyMaxPeers = 1000;
 
 [[nodiscard]] std::optional<Api::UserPrivacy::Rule> DeserializeStoryPrivacy(
 		not_null<Main::Session*> session,
-		const QByteArray &bytes) {
+		const QByteArray &bytes,
+		bool legacy) {
 	auto stream = QDataStream(bytes);
 	stream.setVersion(QDataStream::Qt_5_1);
+	auto appVersion = qint32(0);
 	auto value = qint32(0);
+	if (!legacy) {
+		stream >> appVersion;
+	}
 	stream >> value;
 	if (stream.status() != QDataStream::Ok
 		|| value < 0
@@ -184,14 +194,22 @@ constexpr auto kPrivacyMaxPeers = 1000;
 		auto list = std::vector<not_null<PeerData*>>();
 		list.reserve(count);
 		for (auto i = 0; i != count; ++i) {
-			auto raw = quint64(0);
-			stream >> raw;
-			if (stream.status() != QDataStream::Ok) {
-				return {};
+			const auto peer = [&]() -> PeerData* {
+				if (!legacy) {
+					return Serialize::readPeer(session, appVersion, stream);
+				}
+				auto raw = quint64(0);
+				stream >> raw;
+				const auto id = PeerId(raw);
+				return id ? session->data().peer(id).get() : nullptr;
+			}();
+			const auto user = peer ? peer->asUser() : nullptr;
+			if (!peer
+				|| (stream.status() != QDataStream::Ok)
+				|| (user && !user->isSelf() && !user->accessHash())) {
+				return {}; // the server skips users without an access hash
 			}
-			if (const auto id = PeerId(raw)) {
-				list.push_back(session->data().peer(id));
-			}
+			list.push_back(peer);
 		}
 		return list;
 	};
@@ -220,13 +238,17 @@ void SaveStoryPrivacy(
 
 [[nodiscard]] Api::UserPrivacy::Rule RestoreStoryPrivacy(
 		not_null<Main::Session*> session) {
-	if (const auto data = session->local().readPref<QByteArray>(kPrivacyPref);
-			!data.isEmpty()) {
-		if (const auto rule = DeserializeStoryPrivacy(session, data)) {
-			return *rule;
-		}
+	auto &local = session->local();
+	const auto saved = local.readPref<QByteArray>(kPrivacyPref);
+	const auto legacy = saved.isEmpty();
+	const auto data = legacy
+		? local.readPref<QByteArray>(kPrivacyLegacyPref)
+		: saved;
+	if (data.isEmpty()) {
+		return Api::UserPrivacy::Rule();
 	}
-	return Api::UserPrivacy::Rule();
+	return DeserializeStoryPrivacy(session, data, legacy).value_or(
+		Api::UserPrivacy::Rule{ .option = Option::Nobody });
 }
 
 [[nodiscard]] QString ExcludedText(
