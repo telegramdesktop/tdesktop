@@ -44,10 +44,8 @@ separator counts, the parent and `parentIsReceiver`, and a
 hidden, `activePopupWidget()` as self / other / none, geometry, actions,
 `PopupMenuReady`, application state, active window, focus window), with the
 receiver, the menu and its parent held as `QPointer<QWidget>` and everything
-else recorded by value. No event-loop turn runs inside the call, though on
-Windows `PopupMenu::showPrepared`'s synchronous repaint can drain
-`crl::on_main` work there. A menu that exists but is hidden or empty is
-reported, not refused; the refusals are `receiver-gone`, `no-menu` (with
+else recorded by value. No event-loop turn runs inside the call. A menu that
+exists but is hidden or empty is reported, not refused; the refusals are `receiver-gone`, `no-menu` (with
 `reshown` counting a kept menu shown again) and `several-menus` (naming every
 candidate). The reading keeps its pre-event snapshot (`before`, one
 `ContextMenuSnapshotEntry` per menu alive then), which
@@ -266,8 +264,10 @@ accepted it. In every passing launch that recorded the manager it was still
 progress 0; Run G1's 71 ms delay alone did not paint. Why `_scheduled` was
 clear in a failing launch is not established. Nothing in it is lock-specific -
 a slow or loaded host only widens the step - and it is time-based animation
-doing its job, not a product defect. `OpenContextMenu`'s Windows delivery
-caveat above is the same synchronous repaint.
+doing its job, not a product defect. Since
+`2026/12/25/keep-a-menu-that-its-first-repaint-deletes-from-crashing` the
+synchronous repaint goes straight to the widget, so it steps no animation and
+runs no `crl::on_main` work.
 
 ## Accessible custom rows
 

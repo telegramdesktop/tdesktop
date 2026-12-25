@@ -248,11 +248,8 @@ void AppendPopupMenuCaptureSelfTest(not_null<Runner*> runner);
 // reading inside the settle action right after sendEvent returns, before
 // any postponed call runs, and the after-settle reading right after Settle
 // drained them. No event-loop turn runs in between: no processEvents, no
-// nested loop. One Windows caveat: PopupMenu::showPrepared calls
-// ForceFullRepaintSync, which sends a synchronous QEvent::UpdateRequest,
-// and Core::Sandbox::notify drains the crl::on_main queue on every
-// UpdateRequest, so crl::on_main work may run inside the delivery. Qt
-// posted events and timers cannot.
+// nested loop, so no crl::on_main work, posted event or timer can run
+// inside the delivery.
 //
 // What is read. "New" means not alive in the snapshot; the snapshot holds
 // QPointers, so a menu destroyed and another allocated at its address
