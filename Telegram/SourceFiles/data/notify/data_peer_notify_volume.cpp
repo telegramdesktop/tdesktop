@@ -42,22 +42,26 @@ Data::VolumeController DefaultRingtonesVolumeController(
 
 Data::VolumeController ThreadRingtonesVolumeController(
 		not_null<Data::Thread*> thread) {
+	const auto weak = base::make_weak(thread);
 	return Data::VolumeController{
 		.volume = [=]() -> ushort {
-			const auto volume = thread->session().settings().ringtoneVolume(
-				thread->peer()->id,
-				thread->topicRootId(),
-				thread->monoforumPeerId());
+			const auto strong = weak.get();
+			const auto volume = strong
+				? strong->session().settings().ringtoneVolume(
+					strong->peer()->id,
+					strong->topicRootId(),
+					strong->monoforumPeerId())
+				: ushort(0);
 			return volume ? volume : 100;
 		},
-		.saveVolume = [=](ushort volume) {
+		.saveVolume = crl::guard(weak, [=](ushort volume) {
 			thread->session().settings().setRingtoneVolume(
 				thread->peer()->id,
 				thread->topicRootId(),
 				thread->monoforumPeerId(),
 				volume);
 			thread->session().saveSettingsDelayed();
-		}};
+		})};
 }
 
 } // namespace Data
