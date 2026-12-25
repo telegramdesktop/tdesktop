@@ -96,41 +96,6 @@ Item Row(Line line) {
 	return Arrange(std::move(line), Qt::Horizontal);
 }
 
-Item Column(Line line) {
-	return Arrange(std::move(line), Qt::Vertical);
-}
-
-Item Stack(std::vector<Item> children) {
-	auto minimum = QSize(0, 0);
-	for (const auto &child : children) {
-		minimum = minimum.expandedTo(child.minimum);
-	}
-	return {
-		.minimum = minimum,
-		.place = [children = std::move(children)](QRect rect, bool visible) {
-			for (const auto &child : children) {
-				if (!child.place) {
-					continue;
-				}
-				auto size = child.minimum;
-				if (child.expand.testFlag(Qt::Horizontal)) {
-					size.setWidth(rect.width());
-				}
-				if (child.expand.testFlag(Qt::Vertical)) {
-					size.setHeight(rect.height());
-				}
-				child.place(
-					QRect(
-						rect.x() + (rect.width() - size.width()) / 2,
-						rect.y() + (rect.height() - size.height()) / 2,
-						size.width(),
-						size.height()),
-					visible);
-			}
-		},
-	};
-}
-
 Item Padding(QMargins padding, Item child) {
 	child.minimum = child.minimum.grownBy(padding);
 	if (child.place) {
@@ -146,10 +111,6 @@ Item Padding(QMargins padding, Item child) {
 Item Flexible(Item child, Qt::Orientations expand) {
 	child.expand = expand;
 	return child;
-}
-
-Item Spacer() {
-	return Flexible({});
 }
 
 Item CenterWhenNarrow(Item child) {

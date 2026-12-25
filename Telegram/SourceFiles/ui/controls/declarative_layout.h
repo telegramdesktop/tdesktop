@@ -29,13 +29,10 @@ struct Line {
 };
 
 [[nodiscard]] Item Row(Line line);
-[[nodiscard]] Item Column(Line line);
-[[nodiscard]] Item Stack(std::vector<Item> children);
 [[nodiscard]] Item Padding(QMargins padding, Item child);
 [[nodiscard]] Item Flexible(
 	Item child,
 	Qt::Orientations expand = Qt::Horizontal | Qt::Vertical);
-[[nodiscard]] Item Spacer();
 [[nodiscard]] Item CenterWhenNarrow(Item child);
 
 } // namespace Ui::Declarative

@@ -88,17 +88,6 @@ Item View::number(Number args) {
 	});
 }
 
-Item View::text(Text args) {
-	return painted({
-		.minimum = { args.font->width(args.value), args.font->height },
-		.paint = [args = std::move(args)](QPainter &p, QSize size) {
-			p.setFont(args.font);
-			p.setPen(args.fg);
-			DrawTextLeft(p, 0, 0, size.width(), args.value);
-		},
-	});
-}
-
 Item View::painted(Painted args) {
 	const auto content = lifetime().make_state<Painted>(std::move(args));
 	return {
