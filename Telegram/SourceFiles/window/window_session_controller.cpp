@@ -41,8 +41,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_premium.h"
 #include "api/api_transcribes.h"
 #include "apiwrap.h"
-#include "base/options.h"
 #include "base/platform/base_platform_info.h"
+#include "base/options.h"
 #include "base/unixtime.h"
 #include "boxes/star_gift_craft_box.h"
 #include "calls/group/calls_group_call.h"
@@ -88,8 +88,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_thread.h"
 #include "data/data_user.h"
 #include "data/data_web_page.h"
-#include "dialogs/dialogs_news_section.h"
 #include "dialogs/ui/chat_search_in.h"
+#include "dialogs/dialogs_news_section.h"
 #include "history/view/history_view_chat_section.h"
 #include "history/view/history_view_scheduled_section.h"
 #include "history/view/history_view_subsection_tabs.h"
@@ -108,6 +108,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/cloud_password/settings_cloud_password_email_confirm.h"
 #include "settings/cloud_password/settings_cloud_password_input.h"
 #include "settings/cloud_password/settings_cloud_password_start.h"
+#include "settings/sections/settings_credits.h"
 #include "settings/sections/settings_main.h"
 #include "settings/sections/settings_premium.h"
 #include "settings/sections/settings_privacy_security.h"
@@ -4507,6 +4508,13 @@ auto SessionController::restoreSubsectionTabsFor(
 void SessionController::dropSubsectionTabs() {
 	_savedSubsectionTabsLifetime.destroy();
 	base::take(_savedSubsectionTabs);
+}
+
+void SessionController::showStarsTopUp() {
+	if (!_buyStars) {
+		_buyStars = std::make_unique<Settings::BuyStarsHandler>();
+	}
+	_buyStars->handler(uiShow())();
 }
 
 void SessionController::showStarGiftAuction(const QString &slug) {

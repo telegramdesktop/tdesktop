@@ -103,6 +103,7 @@ class CachedIconFactory;
 } // namespace HistoryView::Reactions
 
 namespace Settings {
+class BuyStarsHandler;
 struct HighlightArgs;
 } // namespace Settings
 
@@ -782,6 +783,7 @@ public:
 		-> std::unique_ptr<HistoryView::SubsectionTabs>;
 	void dropSubsectionTabs();
 
+	void showStarsTopUp();
 	void showStarGiftAuction(const QString &slug);
 	void showStarGiftAuction(uint64 giftId);
 
@@ -963,6 +965,7 @@ private:
 	std::unique_ptr<HistoryView::SubsectionTabs> _savedSubsectionTabs;
 	rpl::lifetime _savedSubsectionTabsLifetime;
 
+	std::unique_ptr<Settings::BuyStarsHandler> _buyStars;
 	rpl::lifetime _starGiftAuctionLifetime;
 	rpl::lifetime _showCloudPasswordLifetime;
 

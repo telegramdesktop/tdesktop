@@ -121,6 +121,14 @@ Result ShowSavedMessages(const Context &ctx) {
 	return Result::Handled;
 }
 
+Result ShowStarsTopUp(const Context &ctx) {
+	if (!ctx.controller) {
+		return Result::NeedsAuth;
+	}
+	ctx.controller->showStarsTopUp();
+	return Result::Handled;
+}
+
 Result ShowFaq(const Context &ctx) {
 	::Settings::OpenFaq(
 		ctx.controller ? base::make_weak(ctx.controller) : nullptr);
@@ -1626,17 +1634,12 @@ void RegisterSettingsHandlers(Router &router) {
 		.action = SettingsSection{ ::Settings::CreditsId() },
 	});
 
-	router.add(u"settings"_q, {
-		.path = u"stars/top-up"_q,
-		.action = CodeBlock{ [](const Context &ctx) {
-			if (!ctx.controller) {
-				return Result::NeedsAuth;
-			}
-			static auto handler = ::Settings::BuyStarsHandler();
-			handler.handler(ctx.controller->uiShow())();
-			return Result::Handled;
-		}},
-	});
+	router.add(
+		u"settings"_q,
+		{
+			.path = u"stars/top-up"_q,
+			.action = CodeBlock{ ShowStarsTopUp },
+		});
 
 	router.add(u"settings"_q, {
 		.path = u"stars/stats"_q,
