@@ -2686,12 +2686,14 @@ void PeerListContent::visibleTopBottomUpdated(
 }
 
 void PeerListContent::setSelected(Selected selected) {
-	updateRow(_selected.index);
 	if (_selected == selected) {
 		return;
 	}
-	const auto was = getRow(_selected.index);
-	_selected = selected;
+	const auto previous = std::exchange(_selected, selected);
+	const auto was = getRow(previous.index);
+	if (previous.index != selected.index) {
+		updateRow(previous.index);
+	}
 	updateRow(_selected.index);
 	setCursor(_selected.element ? style::cur_pointer : style::cur_default);
 
@@ -2708,11 +2710,14 @@ void PeerListContent::setSelected(Selected selected) {
 }
 
 void PeerListContent::setContexted(Selected contexted) {
-	updateRow(_contexted.index);
-	if (_contexted != contexted) {
-		_contexted = contexted;
-		updateRow(_contexted.index);
+	if (_contexted == contexted) {
+		return;
 	}
+	const auto previous = std::exchange(_contexted, contexted);
+	if (previous.index != contexted.index) {
+		updateRow(previous.index);
+	}
+	updateRow(_contexted.index);
 }
 
 void PeerListContent::restoreSelection() {
