@@ -98,6 +98,24 @@ constexpr auto kPasswordPeriod = 15 * TimeId(60);
 			MTP_string(information.shippingAddress.postcode)));
 }
 
+[[nodiscard]] Ui::RequestedInformation OnlyRequested(
+		Ui::RequestedInformation information,
+		const Ui::Invoice &invoice) {
+	if (!invoice.isNameRequested) {
+		information.name = QString();
+	}
+	if (!invoice.isPhoneRequested) {
+		information.phone = QString();
+	}
+	if (!invoice.isEmailRequested) {
+		information.email = QString();
+	}
+	if (!invoice.isShippingAddressRequested) {
+		information.shippingAddress = Ui::Address();
+	}
+	return information;
+}
+
 [[nodiscard]] QString CardTitle(const Stripe::Card &card) {
 	// Like server stores saved_credentials title.
 	return Stripe::CardBrandToString(card.brand()).toLower()
@@ -1027,10 +1045,12 @@ void Form::validateInformation(const Ui::RequestedInformation &information) {
 
 	showProgress();
 	using Flag = MTPpayments_ValidateRequestedInfo::Flag;
+	const auto save = information.save
+		&& (information != _savedInformation);
 	_validateRequestId = _api.request(MTPpayments_ValidateRequestedInfo(
-		MTP_flags(information.save ? Flag::f_save : Flag(0)),
+		MTP_flags(save ? Flag::f_save : Flag(0)),
 		inputInvoice(),
-		Serialize(information)
+		Serialize(OnlyRequested(information, _invoice))
 	)).done([=](const MTPpayments_ValidatedRequestedInfo &result) {
 		hideProgress();
 		_validateRequestId = 0;

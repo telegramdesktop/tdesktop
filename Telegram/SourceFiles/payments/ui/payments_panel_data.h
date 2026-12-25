@@ -63,6 +63,12 @@ struct Invoice {
 	[[nodiscard]] bool valid() const {
 		return !currency.isEmpty() && (!prices.empty() || tipsMax);
 	}
+	[[nodiscard]] bool requestsInformation() const {
+		return isNameRequested
+			|| isPhoneRequested
+			|| isEmailRequested
+			|| isShippingAddressRequested;
+	}
 	[[nodiscard]] explicit operator bool() const {
 		return valid();
 	}

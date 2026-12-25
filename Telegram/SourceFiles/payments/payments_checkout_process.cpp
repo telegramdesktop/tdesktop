@@ -689,10 +689,7 @@ void CheckoutProcess::panelSubmit() {
 		chooseShippingOption();
 	} else if (_submitState != SubmitState::Validated
 		&& options.list.empty()
-		&& (invoice.isShippingAddressRequested
-			|| invoice.isNameRequested
-			|| invoice.isEmailRequested
-			|| invoice.isPhoneRequested)) {
+		&& invoice.requestsInformation()) {
 		_submitState = SubmitState::Validating;
 		_form->validateInformation(_form->information());
 	} else if (!method.newCredentials
@@ -1005,6 +1002,7 @@ void CheckoutProcess::performInitialSilentValidation() {
 	// bot as a shipping query, so validation must wait for the user's Pay.
 	if (invoice.receipt
 		|| invoice.isFlexible
+		|| !invoice.requestsInformation()
 		|| (invoice.isNameRequested && saved.name.isEmpty())
 		|| (invoice.isEmailRequested && saved.email.isEmpty())
 		|| (invoice.isPhoneRequested && saved.phone.isEmpty())
