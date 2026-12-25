@@ -763,17 +763,20 @@ void SaveTheme(
 
 	using Data::CloudTheme;
 
-	const auto save = [=](const CloudTheme &fields) {
+	const auto session = &window->account().session();
+	const auto save = crl::guard(window, [=](const CloudTheme &fields) {
 		unlock();
-		window->show(Box(SaveThemeBox, window, fields, palette));
-	};
+		if (window->maybeSession() == session) {
+			window->show(Box(SaveThemeBox, window, fields, palette));
+		}
+	});
 	if (cloud.id) {
-		window->account().session().api().request(MTPaccount_GetTheme(
+		session->api().request(MTPaccount_GetTheme(
 			MTP_string(Data::CloudThemes::Format()),
 			MTP_inputTheme(MTP_long(cloud.id), MTP_long(cloud.accessHash))
 		)).done([=](const MTPTheme &result) {
 			result.match([&](const MTPDtheme &data) {
-				save(CloudTheme::Parse(&window->account().session(), data));
+				save(CloudTheme::Parse(session, data));
 			});
 		}).fail([=] {
 			save(CloudTheme());

@@ -1633,6 +1633,7 @@ void Filler::addToggleNoForwards() {
 	const auto controller = _controller;
 	const auto peer = _peer;
 	const auto toggleNoForwards = [=](bool enabled) {
+		const auto show = controller->uiShow();
 		using Flag = MTPmessages_ToggleNoForwards::Flag;
 		peer->session().api().request(MTPmessages_ToggleNoForwards(
 			MTP_flags(Flag()),
@@ -1648,7 +1649,7 @@ void Filler::addToggleNoForwards() {
 			}
 		}).fail([=](const MTP::Error &error) {
 			if (error.type() != u"CHAT_NOT_MODIFIED"_q) {
-				controller->showToast(error.type());
+				show->showToast(error.type());
 			}
 		}).send();
 	};
@@ -2281,7 +2282,7 @@ void Filler::addSetPersonalChannel() {
 void PeerMenuExportChat(
 		not_null<Window::SessionController*> controller,
 		not_null<PeerData*> peer) {
-	base::call_delayed(st::defaultPopupMenu.showDuration, [=] {
+	base::call_delayed(st::defaultPopupMenu.showDuration, controller, [=] {
 		Core::App().exportManager().start(peer);
 	});
 }

@@ -466,13 +466,13 @@ void AddPollOptionWidget::triggerSubmit() {
 		_itemId,
 		fullText,
 		media,
-		[=] { _submittedEvents.fire({}); },
-		[=](QString error) {
+		crl::guard(this, [=] { _submittedEvents.fire({}); }),
+		crl::guard(this, [=](QString error) {
 			_field->setEnabled(true);
 			Ui::Toast::Show(
 				parentWidget(),
 				mapErrorToText(error));
-		});
+		}));
 }
 
 QString AddPollOptionWidget::mapErrorToText(const QString &error) {

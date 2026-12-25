@@ -3188,7 +3188,7 @@ void ComposeControls::init() {
 		const auto suggest = SuggestOptions();
 		const auto webpage = _preview->draft();
 
-		const auto done = [=](
+		const auto done = crl::guard(_wrap.get(), [=](
 				FullReplyTo replyTo,
 				Data::WebPageDraft webpage,
 				Data::ForwardDraft forward) {
@@ -3205,7 +3205,7 @@ void ComposeControls::init() {
 			}
 			_preview->apply(webpage);
 			_field->setFocus();
-		};
+		});
 		const auto replyToId = reply.messageId;
 		const auto highlight = crl::guard(_wrap.get(), [=](FullReplyTo to) {
 			_jumpToItemRequests.fire_copy(to);
