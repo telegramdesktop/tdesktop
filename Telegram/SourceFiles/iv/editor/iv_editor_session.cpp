@@ -63,6 +63,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/iv_rich_message_serializer.h"
 #include "iv/iv_rich_page.h"
 #include "lang/lang_keys.h"
+#include "main/session/send_as_peers.h"
 #include "main/main_account.h"
 #include "main/main_app_config.h"
 #include "main/main_domain.h"
@@ -1127,6 +1128,12 @@ private:
 		if (_state->articleEmpty()) {
 			showEmptySubmittedPageToast();
 			return false;
+		}
+		if (_composeAction && !welcomeTemplatesCompose()) {
+			auto &sendAs = _session->sendAsPeers();
+			_submitOptions.sendAs = sendAs.shouldChoose({ _peer })
+				? sendAs.resolveChosen(_peer).get()
+				: nullptr;
 		}
 		if (showDetachedScheduleBox()) {
 			return false;
