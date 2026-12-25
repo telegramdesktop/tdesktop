@@ -296,7 +296,7 @@ private:
 	void checkFavedLimit(
 		StickersSet &set,
 		std::shared_ptr<ChatHelpers::Show> show);
-	void addSavedGif(
+	bool addSavedGif(
 		std::shared_ptr<ChatHelpers::Show> show,
 		not_null<DocumentData*> document,
 		bool showLimitToast,

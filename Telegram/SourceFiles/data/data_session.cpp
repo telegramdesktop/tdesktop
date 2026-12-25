@@ -619,6 +619,7 @@ void Session::clear() {
 	_messageByRandomId.clear();
 	_sentMessagesData.clear();
 	_locallySentMessageIds.clear();
+	_silentSavedGifEvictions.clear();
 	cSetRecentStickers(RecentStickerPack());
 	HistoryView::Element::ClearGlobal();
 	_contactsNoChatsList.clear();
@@ -3523,6 +3524,7 @@ void Session::unregisterMessage(not_null<HistoryItem*> item) {
 	const auto peerId = item->history()->peer->id;
 	const auto itemId = item->id;
 	_locallySentMessageIds.remove(item->fullId());
+	takeSilentSavedGifEviction(item->fullId());
 	_itemRemoved.fire_copy(item);
 	session().changes().messageUpdated(
 		item,
@@ -3692,6 +3694,32 @@ void Session::registerLocallySentMessage(FullMsgId itemId) {
 
 bool Session::takeLocallySentMessage(FullMsgId itemId) {
 	return itemId ? _locallySentMessageIds.remove(itemId) : false;
+}
+
+void Session::registerSilentSavedGifEviction(FullMsgId itemId) {
+	if (!itemId) {
+		return;
+	}
+	if (ranges::contains(_silentSavedGifEvictions, itemId)) {
+		return;
+	}
+	constexpr auto kMaxSilentSavedGifEvictions = 64;
+	if (_silentSavedGifEvictions.size() >= kMaxSilentSavedGifEvictions) {
+		_silentSavedGifEvictions.erase(_silentSavedGifEvictions.begin());
+	}
+	_silentSavedGifEvictions.push_back(itemId);
+}
+
+bool Session::takeSilentSavedGifEviction(FullMsgId itemId) {
+	if (!itemId) {
+		return false;
+	}
+	const auto i = ranges::find(_silentSavedGifEvictions, itemId);
+	if (i == end(_silentSavedGifEvictions)) {
+		return false;
+	}
+	_silentSavedGifEvictions.erase(i);
+	return true;
 }
 
 HistoryItem *Session::addNewMessage(

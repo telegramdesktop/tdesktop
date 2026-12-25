@@ -268,6 +268,7 @@ private:
 	void readVisibleSets();
 
 	void updateControlsGeometry();
+	void layoutArchivedNotice(int targetWidth);
 	void rebuildAppendSet(not_null<StickersSet*> set);
 	[[nodiscard]] Cover fillSetCover(not_null<StickersSet*> set) const;
 	[[nodiscard]] int fillSetCount(not_null<StickersSet*> set) const;
@@ -663,7 +664,9 @@ void StickersBox::prepare() {
 	if (_archived.widget() && _section != Section::Archived) {
 		_archived.widget()->hide();
 	}
-	if (_attached.widget() && _section != Section::Attached) {
+	if (_attached.widget()
+		&& _section != Section::Attached
+		&& _section != Section::ArchivedNotice) {
 		_attached.widget()->hide();
 	}
 
@@ -1474,26 +1477,34 @@ void StickersBox::Inner::setArchivedNotice(const QString &text) {
 	updateControlsGeometry();
 }
 
+void StickersBox::Inner::layoutArchivedNotice(int targetWidth) {
+	if (!_archivedNoticeLabel || targetWidth <= 0) {
+		return;
+	}
+	const auto left = st::boxPadding.left();
+	const auto available = targetWidth - left - st::boxPadding.right();
+	if (available <= 0) {
+		return;
+	}
+	_archivedNoticeLabel->resizeToWidth(available);
+	_archivedNoticeLabel->moveToLeft(left, 0);
+	auto top = _archivedNoticeLabel->height()
+		+ st::boxPadding.bottom()
+		+ st::boxLittleSkip;
+	if (_archivedNoticeDivider) {
+		_archivedNoticeDivider->setGeometryToLeft(
+			0,
+			top,
+			targetWidth,
+			_archivedNoticeDivider->height());
+		top += _archivedNoticeDivider->height() + st::boxLittleSkip;
+	}
+	_itemsTop = top;
+}
+
 void StickersBox::Inner::updateControlsGeometry() {
 	if (_archivedNoticeLabel) {
-		const auto left = st::boxPadding.left();
-		const auto available = width() - left - st::boxPadding.right();
-		if (available > 0) {
-			_archivedNoticeLabel->resizeToWidth(available);
-			_archivedNoticeLabel->moveToLeft(left, 0);
-			auto top = _archivedNoticeLabel->height()
-				+ st::boxPadding.bottom()
-				+ st::boxLittleSkip;
-			if (_archivedNoticeDivider) {
-				_archivedNoticeDivider->setGeometryToLeft(
-					0,
-					top,
-					width(),
-					_archivedNoticeDivider->height());
-				top += _archivedNoticeDivider->height() + st::boxLittleSkip;
-			}
-			_itemsTop = top;
-		}
+		layoutArchivedNotice(width());
 		return;
 	}
 	if (!_megagroupSet) {
@@ -2672,26 +2683,7 @@ void StickersBox::Inner::setMegagroupSelectedSet(
 
 void StickersBox::Inner::updateSize(int newWidth) {
 	const auto targetWidth = newWidth ? newWidth : width();
-	if (_archivedNoticeLabel && targetWidth > 0) {
-		const auto left = st::boxPadding.left();
-		const auto available = targetWidth - left - st::boxPadding.right();
-		if (available > 0) {
-			_archivedNoticeLabel->resizeToWidth(available);
-			_archivedNoticeLabel->moveToLeft(left, 0);
-			auto top = _archivedNoticeLabel->height()
-				+ st::boxPadding.bottom()
-				+ st::boxLittleSkip;
-			if (_archivedNoticeDivider) {
-				_archivedNoticeDivider->setGeometryToLeft(
-					0,
-					top,
-					targetWidth,
-					_archivedNoticeDivider->height());
-				top += _archivedNoticeDivider->height() + st::boxLittleSkip;
-			}
-			_itemsTop = top;
-		}
-	}
+	layoutArchivedNotice(targetWidth);
 	const auto naturalHeight = _itemsTop
 		+ int(_rows.size()) * _rowHeight
 		+ st::membersMarginBottom;

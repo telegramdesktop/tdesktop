@@ -139,6 +139,26 @@ void MaybeShowLimitToast(
 	}
 }
 
+void ShowSavedGifLimitToast(
+		std::shared_ptr<ChatHelpers::Show> show,
+		not_null<Main::Session*> session,
+		PeerData *forPeer) {
+	show = ResolveShowNoActivate(std::move(show), session, forPeer);
+	if (!show) {
+		return;
+	}
+	const auto limits = Data::PremiumLimits(session);
+	const auto canIncrease = !session->user()->isPremium()
+		&& session->premiumPossible()
+		&& (limits.gifsCurrent() < limits.gifsPremium());
+	MaybeShowLimitToast(
+		std::move(show),
+		session,
+		SavedGifsToast(limits, canIncrease),
+		canIncrease,
+		LimitsPremiumRef("saved_gifs"));
+}
+
 void RemoveFromSet(
 		StickersSets &sets,
 		not_null<DocumentData*> document,
@@ -473,14 +493,14 @@ void Stickers::addSavedGif(
 	addSavedGif(std::move(show), document, true, nullptr);
 }
 
-void Stickers::addSavedGif(
+bool Stickers::addSavedGif(
 		std::shared_ptr<ChatHelpers::Show> show,
 		not_null<DocumentData*> document,
 		bool showLimitToast,
 		PeerData *forPeer) {
 	const auto index = _savedGifs.indexOf(document);
 	if (!index) {
-		return;
+		return false;
 	}
 	if (index > 0) {
 		_savedGifs.remove(index);
@@ -488,21 +508,11 @@ void Stickers::addSavedGif(
 	_savedGifs.push_front(document);
 	const auto session = &document->session();
 	const auto limits = Data::PremiumLimits(session);
-	if (_savedGifs.size() > limits.gifsCurrent()) {
+	const auto evicted = (_savedGifs.size() > limits.gifsCurrent());
+	if (evicted) {
 		_savedGifs.pop_back();
 		if (showLimitToast) {
-			show = ResolveShowNoActivate(std::move(show), session, forPeer);
-			if (show) {
-				const auto canIncrease = !session->user()->isPremium()
-					&& session->premiumPossible()
-					&& (limits.gifsCurrent() < limits.gifsPremium());
-				MaybeShowLimitToast(
-					std::move(show),
-					session,
-					SavedGifsToast(limits, canIncrease),
-					canIncrease,
-					LimitsPremiumRef("saved_gifs"));
-			}
+			ShowSavedGifLimitToast(std::move(show), session, forPeer);
 		}
 	}
 	session->local().writeSavedGifs();
@@ -510,6 +520,7 @@ void Stickers::addSavedGif(
 	notifySavedGifsUpdated();
 	setLastSavedGifsUpdate(0);
 	session->api().updateSavedGifs();
+	return evicted;
 }
 
 void Stickers::checkSavedGif(
@@ -523,11 +534,22 @@ void Stickers::checkSavedGif(
 	if (const auto media = item->media()) {
 		if (const auto document = media->document()) {
 			if (document->isGifv()) {
-				addSavedGif(
+				if (showLimitToast
+					&& _owner->takeSilentSavedGifEviction(item->fullId())) {
+					ShowSavedGifLimitToast(
+						nullptr,
+						&session(),
+						item->history()->peer);
+					return;
+				}
+				const auto evicted = addSavedGif(
 					nullptr,
 					document,
 					showLimitToast,
 					item->history()->peer);
+				if (evicted && !showLimitToast && item->out()) {
+					_owner->registerSilentSavedGifEviction(item->fullId());
+				}
 			}
 		}
 	}
@@ -619,11 +641,6 @@ void Stickers::applyArchivedResult(
 			show->showBox(
 				Box<StickersBox>(show, archived, type),
 				Ui::LayerOption::KeepOther);
-		} else {
-			Ui::Toast::Show(Ui::Toast::Config{
-				.text = { tr::lng_stickers_packs_archived(tr::now) },
-				.st = &st::stickersToast,
-			});
 		}
 	}
 }
@@ -891,6 +908,7 @@ void Stickers::undoInstallLocally(uint64 setId) {
 	const auto set = it->second.get();
 	set->flags &= ~SetFlag::Installed;
 	set->installDate = TimeId(0);
+	_archivedCounts.remove(set->type());
 
 	auto &order = setsOrderRef();
 	int currentIndex = order.indexOf(setId);
@@ -1896,6 +1914,9 @@ not_null<StickersSet*> Stickers::feedSet(const MTPStickerSet &info) {
 	set->setThumbnail(thumbnail, thumbnailType);
 	set->thumbnailDocumentId = data.vthumb_document_id().value_or_empty();
 	auto changedFlags = (oldFlags ^ set->flags);
+	if ((oldFlags & SetFlag::Archived) && !(set->flags & SetFlag::Archived)) {
+		adjustArchivedCount(set->type(), -1);
+	}
 	if ((changedFlags & SetFlag::Archived)
 		&& set->type() != StickersType::Emoji) {
 		const auto isMasks = (set->type() == StickersType::Masks);

@@ -653,6 +653,8 @@ public:
 	[[nodiscard]] SentData messageSentData(uint64 randomId) const;
 	void registerLocallySentMessage(FullMsgId itemId);
 	bool takeLocallySentMessage(FullMsgId itemId);
+	void registerSilentSavedGifEviction(FullMsgId itemId);
+	bool takeSilentSavedGifEviction(FullMsgId itemId);
 
 	void photoLoadSettingsChanged();
 	void documentLoadSettingsChanged();
@@ -1295,6 +1297,7 @@ private:
 	base::flat_map<uint64, FullMsgId> _messageByRandomId;
 	base::flat_map<uint64, SentData> _sentMessagesData;
 	base::flat_set<FullMsgId> _locallySentMessageIds;
+	std::vector<FullMsgId> _silentSavedGifEvictions;
 
 	std::unordered_map<
 		PhotoId,
