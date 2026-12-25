@@ -3041,7 +3041,8 @@ void ComposeControls::hidePanelsAnimated() {
 		_autocomplete->hideAnimated();
 	}
 	if (_tabbedPanel) {
-		_tabbedPanel->hideAnimated();
+		_tabbedPanel->hideAnimated(
+			ChatHelpers::TabbedPanel::HideOption::IgnoreShow);
 	}
 	if (_attachBotsMenu) {
 		_attachBotsMenu->hideAnimated();
