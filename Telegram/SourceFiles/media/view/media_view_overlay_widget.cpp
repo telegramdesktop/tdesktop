@@ -4285,6 +4285,10 @@ void OverlayWidget::validateUserPhotos() {
 	if (const auto key = userPhotosKey()) {
 		Assert(_user != nullptr);
 
+		if (!_userPhotos) {
+			// The list could have been changed from another device.
+			_user->session().api().peerPhoto().requestUserPhotos(_user, 0);
+		}
 		_userPhotos = std::make_unique<UserPhotos>(*key);
 		UserPhotosReversedViewer(
 			&_user->session(),

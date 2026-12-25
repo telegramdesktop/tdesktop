@@ -63,6 +63,32 @@ void UserPhotos::List::addSlice(
 	sendUpdate();
 }
 
+void UserPhotos::List::setNewest(
+		std::vector<PhotoId> &&photoIds,
+		int count) {
+	auto updated = std::deque<PhotoId>();
+	if (!photoIds.empty() && count > int(photoIds.size())) {
+		// Keep already loaded photos that are older than this page.
+		const auto oldest = ranges::find(_photoIds, photoIds.back());
+		if (oldest != _photoIds.end()) {
+			updated.assign(_photoIds.begin(), oldest);
+			if (_backPhotoId) {
+				const auto back = ranges::find(updated, _backPhotoId);
+				if (back != updated.end()) {
+					updated.erase(back);
+				}
+			}
+		}
+	}
+	updated.insert(updated.end(), photoIds.rbegin(), photoIds.rend());
+	_photoIds = std::move(updated);
+	_count = photoIds.empty()
+		? 0
+		: std::max(count, int(_photoIds.size()));
+	attachBack();
+	sendUpdate();
+}
+
 void UserPhotos::List::removeOne(PhotoId photoId) {
 	auto position = ranges::find(_photoIds, photoId);
 	if (position == _photoIds.end()) {
@@ -183,6 +209,13 @@ void UserPhotos::add(UserPhotosAddNew &&query) {
 void UserPhotos::add(UserPhotosAddSlice &&query) {
 	auto userIt = enforceLists(query.userId);
 	userIt->second.addSlice(
+		std::move(query.photoIds),
+		query.count);
+}
+
+void UserPhotos::add(UserPhotosSetNewest &&query) {
+	auto userIt = enforceLists(query.userId);
+	userIt->second.setNewest(
 		std::move(query.photoIds),
 		query.count);
 }

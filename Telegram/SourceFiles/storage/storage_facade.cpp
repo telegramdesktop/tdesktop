@@ -33,6 +33,7 @@ public:
 	void add(UserPhotosSetBack &&query);
 	void add(UserPhotosAddNew &&query);
 	void add(UserPhotosAddSlice &&query);
+	void add(UserPhotosSetNewest &&query);
 	void remove(UserPhotosRemoveOne &&query);
 	void remove(UserPhotosRemoveAfter &&query);
 	void replace(UserPhotosReplace &&query);
@@ -115,6 +116,10 @@ void Facade::Impl::add(UserPhotosAddNew &&query) {
 
 void Facade::Impl::add(UserPhotosAddSlice &&query) {
 	return _userPhotos.add(std::move(query));
+}
+
+void Facade::Impl::add(UserPhotosSetNewest &&query) {
+	_userPhotos.add(std::move(query));
 }
 
 void Facade::Impl::remove(UserPhotosRemoveOne &&query) {
@@ -210,6 +215,10 @@ void Facade::add(UserPhotosAddNew &&query) {
 
 void Facade::add(UserPhotosAddSlice &&query) {
 	return _impl->add(std::move(query));
+}
+
+void Facade::add(UserPhotosSetNewest &&query) {
+	_impl->add(std::move(query));
 }
 
 void Facade::remove(UserPhotosRemoveOne &&query) {
