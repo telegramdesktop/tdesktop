@@ -519,7 +519,7 @@ void Stories::saveCloseFriends(
 
 auto Stories::blocklistValue()
 -> rpl::producer<std::vector<not_null<PeerData*>>> {
-	if (!_blocklistLoaded && !_blocklistRequestId) {
+	if (!_blocklistRequestId && !_blocklistSaveRequests) {
 		reloadBlocklist();
 	}
 	return _blocklistChanges.events_starting_with({}) | rpl::map([=] {
@@ -544,10 +544,13 @@ void Stories::requestBlocklist(int offset) {
 	)).done([=](const MTPcontacts_Blocked &result) {
 		_blocklistRequestId = 0;
 		auto &owner = _session->data();
-		auto list = offset
-			? _blocklist
-			: std::vector<not_null<PeerData*>>();
+		auto &list = _blocklistLoading;
+		if (!offset) {
+			list.clear();
+		}
+		auto loaded = offset;
 		const auto append = [&](const auto &data) {
+			loaded += int(data.vblocked().v.size());
 			owner.processUsers(data.vusers());
 			owner.processChats(data.vchats());
 			for (const auto &blocked : data.vblocked().v) {
@@ -560,54 +563,61 @@ void Stories::requestBlocklist(int offset) {
 		};
 		result.match([&](const MTPDcontacts_blocked &data) {
 			append(data);
-			_blocklistCount = int(list.size());
 			_blocklistFull = true;
 		}, [&](const MTPDcontacts_blockedSlice &data) {
 			append(data);
-			_blocklistCount = std::max(data.vcount().v, int(list.size()));
-			_blocklistFull = (int(list.size()) >= _blocklistCount)
+			_blocklistFull = (loaded >= data.vcount().v)
 				|| data.vblocked().v.isEmpty();
 		});
-		_blocklist = std::move(list);
-		_blocklistLoaded = true;
-		_blocklistChanges.fire({});
-		if (!_blocklistFull) {
-			requestBlocklist(int(_blocklist.size()));
+		if (_blocklistFull) {
+			_blocklist = base::take(list);
+			_blocklistChanges.fire({});
+		} else {
+			requestBlocklist(loaded);
 		}
 	}).fail([=] {
 		_blocklistRequestId = 0;
-		_blocklistLoaded = (offset > 0);
 		_blocklistFull = true;
-		_blocklistChanges.fire({});
 	}).send();
 }
 
 void Stories::saveBlocklist(
-		std::vector<not_null<PeerData*>> peers,
-		Fn<void()> done) {
-	using Flag = MTPcontacts_SetBlocked::Flag;
-	auto ids = QVector<MTPInputPeer>();
-	ids.reserve(peers.size());
-	for (const auto &peer : peers) {
-		ids.push_back(peer->input());
-	}
-	const auto limit = std::max(int(_blocklist.size()), int(peers.size()));
-	_blocklist = std::move(peers);
-	_blocklistCount = int(_blocklist.size());
-	_blocklistFull = true;
-	_blocklistLoaded = true;
-	_blocklistChanges.fire({});
-	_api.request(MTPcontacts_SetBlocked(
-		MTP_flags(Flag::f_my_stories_from),
-		MTP_vector<MTPInputPeer>(ids),
-		MTP_int(limit)
-	)).done([=] {
-		if (done) {
-			done();
+		const std::vector<not_null<PeerData*>> &was,
+		const std::vector<not_null<PeerData*>> &now) {
+	const auto finish = [=] {
+		if (!--_blocklistSaveRequests) {
+			reloadBlocklist();
 		}
-	}).fail([=] {
-		reloadBlocklist();
-	}).send();
+	};
+	for (const auto &peer : now) {
+		if (!ranges::contains(was, peer)) {
+			if (!ranges::contains(_blocklist, peer)) {
+				_blocklist.push_back(peer);
+			}
+			++_blocklistSaveRequests;
+			_api.request(MTPcontacts_Block(
+				MTP_flags(MTPcontacts_Block::Flag::f_my_stories_from),
+				MTPint(), // until_date
+				peer->input()
+			)).done(finish).fail(finish).send();
+		}
+	}
+	for (const auto &peer : was) {
+		if (!ranges::contains(now, peer)) {
+			_blocklist.erase(
+				ranges::remove(_blocklist, peer),
+				end(_blocklist));
+			++_blocklistSaveRequests;
+			_api.request(MTPcontacts_Unblock(
+				MTP_flags(MTPcontacts_Unblock::Flag::f_my_stories_from),
+				peer->input()
+			)).done(finish).fail(finish).send();
+		}
+	}
+	if (_blocklistSaveRequests) {
+		_api.request(base::take(_blocklistRequestId)).cancel();
+		_blocklistChanges.fire({});
+	}
 }
 
 const std::vector<StoryUpload> &Stories::uploads() const {

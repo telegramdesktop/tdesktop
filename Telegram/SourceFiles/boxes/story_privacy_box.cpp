@@ -137,11 +137,11 @@ void ShowStoryBlocklistBox(
 	show->showBox(ChooseStoryPeersBox({
 		.session = session,
 		.title = tr::lng_story_blocklist_title(),
-		.selected = std::move(current),
+		.selected = current,
 		.style = style,
 		.done = [=](std::vector<not_null<PeerData*>> peers) {
 			if (const auto session = weak.get()) {
-				session->api().stories().saveBlocklist(std::move(peers));
+				session->api().stories().saveBlocklist(current, peers);
 			}
 		},
 	}));
