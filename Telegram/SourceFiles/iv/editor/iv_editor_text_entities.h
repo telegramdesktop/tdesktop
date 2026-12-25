@@ -21,7 +21,6 @@ struct TextRange {
 };
 
 inline constexpr auto kMaxRichTextNodeLength = 16000;
-inline constexpr auto kMaxCommittedFieldLength = 256 * 1024;
 
 [[nodiscard]] bool RangeInsideText(
 	const QString &text,
@@ -32,7 +31,7 @@ inline constexpr auto kMaxCommittedFieldLength = 256 * 1024;
 	const TextWithTags &textWithTags,
 	const QString &tag);
 [[nodiscard]] std::vector<TextWithEntities> SplitFieldText(
-	TextWithEntities text);
+	const TextWithEntities &text);
 [[nodiscard]] bool SplitTextSpan(
 	const TextWithEntities &text,
 	int from,

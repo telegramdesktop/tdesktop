@@ -593,6 +593,8 @@ PRIVATE
     ui/controls/round_video_recorder_data.h
     ui/controls/round_video_recorder.cpp
     ui/controls/round_video_recorder.h
+    ui/controls/rhi_overlay.cpp
+    ui/controls/rhi_overlay.h
     ui/controls/send_as_button.cpp
     ui/controls/send_as_button.h
     ui/controls/send_button.cpp
@@ -711,9 +713,6 @@ PRIVATE
     ui/text/text_lottie_custom_emoji.h
     ui/text/text_options.cpp
     ui/text/text_options.h
-
-    ui/image/svg_preview.cpp
-    ui/image/svg_preview.h
 
     ui/widgets/fields/special_fields.cpp
     ui/widgets/fields/special_fields.h

@@ -343,6 +343,24 @@ def command_check(args):
             else:
                 tree.files[path] = sources.git(
                     tree.repo, 'show', f':{path}').decode('utf-8', 'replace')
+
+        def overlaid(path):
+            return sources.wanted(path) and not path.startswith(sources.LIB_PREFIX)
+
+        listing = sources.git(
+            tree.repo, 'ls-files', '--stage', '-z', '--', 'Telegram')
+        blobs = []
+        for record in listing.decode('utf-8', 'surrogateescape').split('\0')[:-1]:
+            metadata, path = record.split('\t', 1)
+            if overlaid(path):
+                _, oid, stage = metadata.split()
+                if stage == '0':
+                    blobs.append((path, oid))
+                else:
+                    sources.git(tree.repo, 'show', f':{path}')
+        for path in [path for path in tree.files if overlaid(path)]:
+            del tree.files[path]
+        tree.files.update(sources.read_blobs(tree.repo, blobs))
     errors, warnings = review.check(tree, args.base, args.staged, args.strict)
     for title, items in (('Errors', errors), ('Warnings', warnings)):
         if items:

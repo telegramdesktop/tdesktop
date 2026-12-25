@@ -27,7 +27,6 @@ namespace {
 namespace engine = wallet_engine;
 using Phase = TonConnectRequestPhase;
 
-constexpr auto kPressGuard = crl::time(800);
 constexpr auto kWalletResolveTimeout = 20 * crl::time(1000);
 constexpr auto kDeadlineMaxDelay = 24 * 3600 * crl::time(1000);
 constexpr auto kWalletNetwork = "-239"_cs;
@@ -181,7 +180,6 @@ bool TonConnectBotRequest::showBox() {
 		.confirm = crl::guard(this, [=] { confirmPressed(); }),
 		.decline = crl::guard(this, [=] { declinePressed(); }),
 		.dismissed = crl::guard(this, [=] { dismissed(); }),
-		.pressGuard = kPressGuard,
 	});
 	_box = box.data();
 	_show->showBox(std::move(box));

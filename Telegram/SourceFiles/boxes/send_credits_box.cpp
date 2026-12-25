@@ -12,7 +12,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/ui_integration.h" // TextContext
 #include "data/components/credits.h"
 #include "data/stickers/data_custom_emoji.h"
-#include "data/data_credits.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
@@ -30,7 +29,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/credits_graphics.h"
 #include "ui/effects/premium_graphics.h"
 #include "ui/effects/premium_top_bar.h" // Ui::Premium::ColorizedSvg.
-#include "ui/image/image_prepare.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
@@ -308,8 +306,20 @@ void SendCreditsBox(
 	}
 	struct State {
 		rpl::variable<bool> confirmButtonBusy = false;
+		bool closed = false;
+		bool cancelOnClose = true;
 	};
-	const auto state = box->lifetime().make_state<State>();
+	const auto state = std::make_shared<State>();
+	box->boxClosing() | rpl::on_next([=] {
+		state->closed = true;
+		if (!state->confirmButtonBusy.current()) {
+			crl::on_main([=] {
+				if (base::take(state->cancelOnClose)) {
+					sent(Settings::SmallBalanceResult::Cancelled);
+				}
+			});
+		}
+	}, box->lifetime());
 	const auto &stBox = st::giveawayGiftCodeBox;
 	box->setStyle(stBox);
 	box->setNoContentMargin(true);
@@ -408,12 +418,16 @@ void SendCreditsBox(
 				session->api().applyUpdates(data.vupdates());
 			}, [](const MTPDpayments_paymentVerificationNeeded &data) {
 			});
+			state->cancelOnClose = false;
 			if (weak) {
 				state->confirmButtonBusy = false;
 				box->closeBox();
 			}
 			sent(Settings::SmallBalanceResult::Success);
 		}).fail([=](const MTP::Error &error) {
+			if (state->closed && base::take(state->cancelOnClose)) {
+				sent(Settings::SmallBalanceResult::Cancelled);
+			}
 			if (weak) {
 				state->confirmButtonBusy = false;
 			}
@@ -427,6 +441,7 @@ void SendCreditsBox(
 					}
 				}, error->lifetime());
 				show->showBox(std::move(error));
+			} else if (state->closed) {
 			} else if (id == u"BOT_PRECHECKOUT_TIMEOUT"_q) {
 				show->showToast(
 					tr::lng_payments_precheckout_stars_timeout(tr::now));
@@ -441,15 +456,18 @@ void SendCreditsBox(
 			Main::MakeSessionShow(box->uiShow(), session),
 			form->invoice.credits,
 			SmallBalanceSourceFromForm(form),
-			[=](Settings::SmallBalanceResult result) {
-				if (result == Settings::SmallBalanceResult::Cancelled) {
+			crl::guard(box, [=](Settings::SmallBalanceResult result) {
+				if (state->closed
+					|| result == Settings::SmallBalanceResult::Cancelled) {
+					return;
 				} else if (result == Settings::SmallBalanceResult::Success
 					|| result == Settings::SmallBalanceResult::Already) {
 					sendStars();
 				} else {
+					state->cancelOnClose = false;
 					sent(result);
 				}
-			});
+			}));
 	});
 	if (form->invoice.subscriptionPeriod) {
 		AddTerms(box, button, stBox);

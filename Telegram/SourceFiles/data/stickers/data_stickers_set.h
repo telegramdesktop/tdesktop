@@ -37,6 +37,8 @@ public:
 
 	void set(not_null<Main::Session*> session, QByteArray content);
 
+	void clear();
+
 	[[nodiscard]] Image *image() const;
 	[[nodiscard]] QByteArray content() const;
 
@@ -99,6 +101,7 @@ public:
 	void loadThumbnail();
 	[[nodiscard]] const ImageLocation &thumbnailLocation() const;
 	[[nodiscard]] Storage::Cache::Key thumbnailBigFileBaseCacheKey() const;
+	[[nodiscard]] uint64 thumbnailGeneration() const;
 	[[nodiscard]] int thumbnailByteSize() const;
 	[[nodiscard]] DocumentData *lookupThumbnailDocument() const;
 
@@ -128,6 +131,7 @@ private:
 	const not_null<Data::Session*> _owner;
 
 	CloudFile _thumbnail;
+	uint64 _thumbnailGeneration = 0;
 	std::weak_ptr<StickersSetThumbnailView> _thumbnailView;
 
 };

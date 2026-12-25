@@ -229,11 +229,17 @@ rpl::producer<crl::time> AudioTrack::playPosition() {
 			case State::Pausing:
 			case State::Resuming:
 				if (state.waitingForData) {
+					const auto guard = base::make_weak(this);
 					_waitingForData.fire({});
+					if (!guard) {
+						return;
+					}
 				}
 				_playPosition = std::clamp(
-					crl::time((state.position * 1000 + (state.frequency / 2))
-						/ state.frequency),
+					std::max(
+						_startedPosition,
+						crl::time((state.position * 1000 + (state.frequency / 2))
+							/ state.frequency)),
 					crl::time(0),
 					_stream.duration - 1);
 				return;

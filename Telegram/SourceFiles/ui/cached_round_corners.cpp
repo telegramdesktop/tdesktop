@@ -27,7 +27,12 @@ std::vector<CornersPixmaps> Corners;
 QImage CornersMaskLarge[4], CornersMaskSmall[4];
 rpl::lifetime PaletteChangedLifetime;
 
-std::array<std::array<QImage, 4>, kCachedCornerRadiusCount> CachedMasks;
+// Never destroyed: a video decoding thread may still read them at quit.
+auto &CachedMasks = *new std::array<
+	std::array<QImage, 4>,
+	kCachedCornerRadiusCount>();
+// Node-based: video decoding threads keep pointers to these masks.
+auto &CachedMasksByRadius = *new std::map<int, std::array<QImage, 4>>();
 
 [[nodiscard]] std::array<QImage, 4> PrepareCorners(int32 radius, const QBrush &brush, const style::color *shadow = nullptr) {
 	int32 r = radius * style::DevicePixelRatio(), s = st::msgShadow * style::DevicePixelRatio();
@@ -282,6 +287,16 @@ CornersPixmaps PrepareInvertedCornerPixmaps(int radius, style::color bg) {
 			CachedCornerRadiusValue(CachedCornerRadius(index)));
 	}
 	return CachedMasks[index];
+}
+
+const std::array<QImage, 4> &CachedCornersMasks(int radius) {
+	auto i = CachedMasksByRadius.find(radius);
+	if (i == end(CachedMasksByRadius)) {
+		i = CachedMasksByRadius.emplace(
+			radius,
+			Images::CornersMask(radius)).first;
+	}
+	return i->second;
 }
 
 } // namespace Ui

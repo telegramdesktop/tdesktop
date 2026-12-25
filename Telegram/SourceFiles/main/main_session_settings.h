@@ -31,6 +31,13 @@ class SessionSettings final {
 public:
 	SessionSettings();
 
+	void setAccountNotificationsMuted(bool muted) {
+		_accountNotificationsMuted = muted;
+	}
+	[[nodiscard]] bool accountNotificationsMuted() const {
+		return _accountNotificationsMuted;
+	}
+
 	[[nodiscard]] QByteArray serialize() const;
 	void addFromSerialized(const QByteArray &serialized, int writerVersion);
 
@@ -232,6 +239,7 @@ private:
 	bool _dialogsFiltersEnabled = false;
 	int _photoEditorHintShowsCount = 0;
 	int _disableSharingBoxShowsCount = 0;
+	bool _accountNotificationsMuted = false;
 	int _stashHintShowsCount = 0;
 	std::vector<TimeId> _mutePeriods;
 	TimeId _lastNonPremiumLimitDownload = 0;

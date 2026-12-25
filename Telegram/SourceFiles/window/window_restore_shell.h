@@ -20,7 +20,9 @@ namespace Window {
 
 class RestoreShell final {
 public:
-	RestoreShell(const QString &title, Core::WindowPosition position);
+	RestoreShell(
+		rpl::producer<QString> title,
+		Core::WindowPosition position);
 	~RestoreShell();
 
 	void showUnavailable();

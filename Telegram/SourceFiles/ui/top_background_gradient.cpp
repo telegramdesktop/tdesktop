@@ -16,7 +16,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_star_gift.h"
 #include "main/main_session.h"
 #include "ui/image/image_prepare.h"
-#include "ui/text/custom_emoji_helper.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
 

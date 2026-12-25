@@ -49,7 +49,7 @@ constexpr auto kRecordInterval = crl::time(100);
 
 // How far past the visible area's edge an off placement scrolls, in
 // logical px, so the views stay within the two pages the lists keep loaded
-// (kUnloadHeavyPartsPages in history_inner_widget.cpp), as the conformance
+// (kUnloadHeavyPartsPages in data_session.cpp), as the conformance
 // runner's kOffscreenMargin does.
 constexpr auto kOffMargin = 8;
 

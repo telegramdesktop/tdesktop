@@ -17,7 +17,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/info_controller.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/rp_widget.h"
@@ -26,6 +25,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_info.h"
 #include "styles/style_layers.h"
+
+#include <QtCore/QCoreApplication>
 
 namespace Info::Community {
 
@@ -191,6 +192,13 @@ Widget::Widget(
 		) | rpl::on_next([=](int h) {
 			setScrollTopSkip(h);
 		}, _pinnedToTop->lifetime());
+
+		_inner->events(
+		) | rpl::filter([](not_null<QEvent*> e) {
+			return (e->type() == QEvent::Wheel);
+		}) | rpl::on_next([=](not_null<QEvent*> e) {
+			QCoreApplication::sendEvent(scroll()->widget(), e);
+		}, _inner->lifetime());
 	}
 
 	if (_pinnedToTop

@@ -189,7 +189,9 @@ std::shared_ptr<QMimeData> ShareMimeMediaData(
 		not_null<const QMimeData*> original) {
 	auto result = std::make_shared<QMimeData>();
 	if (original->hasFormat(u"application/x-td-forward"_q)) {
-		result->setData(u"application/x-td-forward"_q, "1");
+		result->setData(
+			u"application/x-td-forward"_q,
+			original->data(u"application/x-td-forward"_q));
 	}
 	if (original->hasImage()) {
 		result->setImageData(original->imageData());
@@ -254,8 +256,9 @@ bool CanSendFiles(not_null<const QMimeData*> data) {
 }
 
 QString FileExtension(const QString &filepath) {
+	// The Windows shell sees no extension where one has a space in it.
 	const auto reversed = ranges::views::reverse(filepath);
-	const auto last = ranges::find_first_of(reversed, ".\\/");
+	const auto last = ranges::find_first_of(reversed, ". \\/");
 	if (last == reversed.end() || *last != '.') {
 		return QString();
 	}

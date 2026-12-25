@@ -78,7 +78,7 @@ jobs:
           ./$REPO_NAME/Telegram/build/prepare/mac.sh silent
 
       - name: Free up some disk space.
-        run: bash "$REPO_NAME/Telegram/build/prune_libraries.sh" Libraries local -name '*.a' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -name 'macos_toolchain.json' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/libexec/*' -o -path '*/bin/*' -o -path './local/*'
+        run: bash "$REPO_NAME/Telegram/build/libraries_prune.sh" Libraries local -name '*.a' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -name 'macos_toolchain.json' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/libexec/*' -o -path '*/bin/*' -o -path './local/*'
 
       - name: Save Libraries cache.
         if: steps.cache-libs.outputs.cache-hit != 'true'
@@ -124,7 +124,7 @@ jobs:
           ls -la Telegram-app-rel.zip
 
       - name: Upload the app.
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: telegram-app-rel
           path: ${{ env.REPO_NAME }}/out/Release/Telegram-app-rel.zip
@@ -140,7 +140,7 @@ jobs:
 
       - name: Upload gate log.
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: macos-gate-log
           path: gate.log

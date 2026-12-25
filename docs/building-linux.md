@@ -10,7 +10,7 @@ You will require **api_id** and **api_hash** to access the Telegram API servers.
 
 ### Clone source code and prepare libraries
 
-Install [poetry](https://python-poetry.org), go to ***BuildPath*** and run
+Install Python 3 and Jinja2 (the `python3-jinja2` package on Debian and Ubuntu), go to ***BuildPath*** and run
 
     git clone --recursive https://github.com/telegramdesktop/tdesktop.git
     ./tdesktop/Telegram/build/prepare/linux.sh

@@ -16,7 +16,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/radial_animation.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
-#include "ui/wrap/fade_wrap.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/emoji_config.h"
 #include "ui/painter.h"
@@ -565,6 +564,17 @@ void LoadAndSwitchTo(not_null<Main::Session*> session, int id) {
 		GetDownloadLocation(id),
 		internal::SetDataPath(id),
 		GetDownloadSize(id)));
+}
+
+QString SetName(int id) {
+	const auto i = ranges::find(kSets, id, &Set::id);
+	return (i != std::end(kSets)) ? i->name : QString();
+}
+
+rpl::producer<QString> CurrentSetValue() {
+	return rpl::single() | rpl::then(Updated()) | rpl::map([] {
+		return SetName(CurrentSetId());
+	}) | rpl::distinct_until_changed();
 }
 
 } // namespace Emoji

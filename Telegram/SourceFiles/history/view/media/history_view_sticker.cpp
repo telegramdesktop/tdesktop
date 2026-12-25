@@ -30,7 +30,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/path_shift_gradient.h"
 #include "ui/image/image.h"
 #include "ui/text/custom_emoji_instance.h"
-#include "ui/emoji_config.h"
 #include "ui/power_saving.h"
 #include "window/window_session_controller.h"
 

@@ -15,7 +15,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "data/data_user.h"
-#include "main/main_session.h"
 #include "ui/controls/emoji_button.h"
 #include "ui/layers/generic_box.h"
 #include "ui/widgets/fields/input_field.h"

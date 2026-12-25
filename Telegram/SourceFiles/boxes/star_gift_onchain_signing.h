@@ -51,6 +51,7 @@ struct OnchainSigningDescriptor {
 	OnchainSigningOrder order = OnchainSigningOrder::SamePress;
 	OnchainSigningRoute route = OnchainSigningRoute::Money;
 	OnchainSigningWait wait = OnchainSigningWait::Estimate;
+	bool keepOpen = false;
 	Fn<bool()> current;
 	Fn<bool(OnchainSigningCheck)> usable;
 	Fn<bool()> signable;
@@ -149,6 +150,7 @@ private:
 	const OnchainSigningOrder _order = OnchainSigningOrder::SamePress;
 	const OnchainSigningRoute _route = OnchainSigningRoute::Money;
 	const OnchainSigningWait _wait = OnchainSigningWait::Estimate;
+	const bool _keepOpen = false;
 	const Fn<bool()> _current;
 	const Fn<bool(OnchainSigningCheck)> _usable;
 	const Fn<bool()> _signable;

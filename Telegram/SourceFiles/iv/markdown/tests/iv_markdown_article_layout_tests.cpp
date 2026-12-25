@@ -116,6 +116,7 @@ constexpr auto kNumberFields = std::array{
 	return {
 		.articleWidth = width,
 		.useArticleBands = true,
+		.editMode = content.editMode,
 		.rtl = ContentRtl(content),
 	};
 }
@@ -577,6 +578,53 @@ void ExpectRecount(
 	return std::nullopt;
 }
 #pragma clang diagnostic pop
+
+[[nodiscard]] QString HeadingSoftBreak() {
+	auto expect = Expect();
+	auto heading = HeadingBlock(u"Title\n"_q);
+	heading.headingLevel = 1;
+	auto run = LayoutFresh(
+		expect,
+		u"heading soft break"_q,
+		MakePage({
+			std::move(heading),
+			ParagraphBlock(u"1. Following paragraph\n\n"_q),
+		}),
+		600);
+	if (run && run->blocks.size() == 2) {
+		const auto line = TextLineHeight(st::defaultMarkdown.body);
+		const auto height = 2 * TextLineHeight(st::defaultMarkdown.heading1);
+		const auto top = height + st::defaultMarkdown.blockSkips.paragraph;
+		expect.number(
+			u"displayed heading height"_q,
+			run->blocks.front().textRect.height(),
+			height);
+		expect.number(
+			u"displayed paragraph top"_q,
+			run->blocks.back().outer.y(),
+			top);
+		expect.number(
+			u"displayed paragraph height"_q,
+			run->blocks.back().textRect.height(),
+			line);
+		run->content.editMode = true;
+		const auto retained = LayoutRetained(*run, 600);
+		expect.flag(u"editable recount"_q, retained, true);
+		if (retained) {
+			expect.number(
+				u"editable paragraph top"_q,
+				run->blocks.back().outer.y(),
+				top);
+			expect.number(
+				u"editable paragraph height"_q,
+				run->blocks.back().textRect.height(),
+				3 * line);
+		}
+	} else {
+		expect.flag(u"two blocks"_q, false, true);
+	}
+	return expect.result();
+}
 
 [[nodiscard]] QString ParagraphGeometry() {
 	const auto expected = QStringList{
@@ -1413,6 +1461,7 @@ void ExpectFreshAndRetained(
 std::vector<Check> LayoutChecks() {
 	return {
 		{ u"layout.paragraph"_q, ParagraphGeometry },
+		{ u"layout.heading-soft-break"_q, HeadingSoftBreak },
 		{ u"layout.flow-wide"_q, FlowWide },
 		{ u"layout.flow-narrow"_q, FlowNarrow },
 		{ u"layout.flow-minimum"_q, FlowMinimum },

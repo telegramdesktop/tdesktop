@@ -129,6 +129,8 @@ bool DegradeEditModeInlineButtons(TextWithEntities &text);
 bool DegradeEditModeButtons(
 	std::vector<RichPage::Block> &blocks);
 
+void SplitLongParagraphs(RichPage &page, const RichMessageLimits &limits);
+
 [[nodiscard]] bool CanEditRichPage(const RichPage &page);
 
 [[nodiscard]] bool CanEditRichPage(

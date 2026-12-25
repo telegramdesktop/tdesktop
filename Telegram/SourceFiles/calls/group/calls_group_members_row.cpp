@@ -15,9 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/ripple_animation.h"
 #include "ui/paint/arcs.h"
 #include "ui/paint/blobs.h"
-#include "ui/text/text_options.h"
 #include "ui/painter.h"
-#include "webrtc/webrtc_video_track.h"
 
 #include "styles/style_calls.h"
 

@@ -22,7 +22,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_account.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
-#include "storage/storage_shared_media.h"
 #include "ui/text/format_song_document_name.h"
 #include "ui/ui_utility.h"
 

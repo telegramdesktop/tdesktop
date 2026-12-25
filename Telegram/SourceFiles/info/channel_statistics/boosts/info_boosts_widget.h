@@ -17,7 +17,7 @@ class InnerWidget;
 class Memento final : public ContentMemento {
 public:
 	Memento(not_null<Controller*> controller);
-	Memento(not_null<PeerData*> peer, bool storyBoostsRequired = false);
+	Memento(not_null<PeerData*> peer);
 	~Memento();
 
 	object_ptr<ContentWidget> createWidget(
@@ -31,11 +31,9 @@ public:
 
 	void setState(SavedState states);
 	[[nodiscard]] SavedState state();
-	[[nodiscard]] bool takeStoryBoostsRequired();
 
 private:
 	SavedState _state;
-	bool _storyBoostsRequired = false;
 
 };
 
@@ -62,7 +60,6 @@ private:
 	std::shared_ptr<ContentMemento> doCreateMemento() override;
 
 	const not_null<InnerWidget*> _inner;
-	bool _storyBoostsRequired = false;
 
 };
 
@@ -70,8 +67,5 @@ private:
 [[nodiscard]] std::shared_ptr<Info::Memento> Make(
 	not_null<PeerData*> peer,
 	Data::BoostStatus status);
-[[nodiscard]] std::shared_ptr<Info::Memento> MakeForStory(
-	not_null<PeerData*> peer,
-	Data::BoostStatus status = {});
 
 } // namespace Info::Boosts

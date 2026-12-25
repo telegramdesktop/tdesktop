@@ -46,6 +46,8 @@ struct VideoEditorData {
 	QSize dimensions,
 	const PhotoModifications &geometry);
 
+[[nodiscard]] crl::time CutTill(crl::time till, crl::time duration);
+
 [[nodiscard]] bool VideoEdited(
 	const VideoModifications &modifications,
 	QSize dimensions,

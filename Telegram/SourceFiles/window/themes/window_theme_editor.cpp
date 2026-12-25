@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/call_delayed.h"
 #include "base/parse_helper.h"
-#include "base/zlib_help.h"
 #include "boxes/abstract_box.h"
 #include "core/application.h"
 #include "core/file_utilities.h"
@@ -20,9 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 #include "ui/image/image_prepare.h"
 #include "ui/style/style_palette_colorizer.h"
-#include "ui/toast/toast.h"
 #include "ui/widgets/buttons.h"
-#include "ui/widgets/color_editor.h"
 #include "ui/widgets/dropdown_menu.h"
 #include "ui/widgets/multi_select.h"
 #include "ui/widgets/scroll_area.h"

@@ -339,7 +339,7 @@ CheckoutProcess::CheckoutProcess(
 
 	Core::App().screenshotProtection().addContentReason(
 		_panel->widget(),
-		_screenshotProtection.value(),
+		_panel->screenshotProtectionValue(),
 		_panel->lifetime());
 
 	_panel->savedMethodChosen(
@@ -815,7 +815,6 @@ void CheckoutProcess::panelEditPhone() {
 }
 
 void CheckoutProcess::showForm() {
-	_screenshotProtection = !_form->invoice().isTest;
 	_panel->showForm(
 		_form->invoice(),
 		_form->information(),

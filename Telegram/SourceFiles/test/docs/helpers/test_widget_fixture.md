@@ -427,7 +427,8 @@ packs, the fixture and the seams they use need no change for it.
   Telegram has no `-widgethelper` entry on any platform; its
   helper, where it has one, is the separate `TelegramWidgetHelper` (**The
   shared helper** and **The Windows helper** below), whose Release build
-  contains no probe and accepts only its channel token. On Linux
+  contains no probe and accepts only its channel token, alone or followed
+  by `highlight`. On Linux
   `Telegram -widgethelper 3` starts an ordinary Telegram, which takes both
   arguments as start URLs and answers no channel, and on Windows
   `Telegram.exe -widgethelper <handle>` started an ordinary client that
@@ -1256,13 +1257,16 @@ packs, the fixture and the seams they use need no change for it.
   header and before Telegram. The C++ helper before it linked only
   libSystem and libc++; the Rust one has not been built on a Mac yet
   (twidget's `rust/PLAN.md`, stages H3 and H5).
-  Only a Debug probe value adds arguments after the `3`: the mode, the
-  client's working directory and Application Support path, as
+  Besides the lone `highlight` of a code-highlighting launch, which a
+  Debug helper's `Run()` (`_other/widget_helper.cpp`) takes before the
+  probe hook, only a Debug probe value adds arguments after the `3`: the
+  mode, the client's working directory and Application Support path, as
   [test_widget_helper_probe](test_widget_helper_probe.md) describes; the
   probe `dlopen`s its frameworks only after its listing, and its serving
   variant takes that listing while the helper renders. A Release
-  `TelegramWidgetHelper` accepts only the token: with any other argument
-  it prints `Widget helper: unexpected arguments` and exits 1, and with
+  `TelegramWidgetHelper` accepts the token alone or followed by
+  `highlight`: with anything else it prints `Widget helper: unexpected
+  arguments` and exits 1, and with
   another token, a descriptor 3 that is no socket or a failed `chdir` it
   prints `Widget helper: the channel could not be adopted` and exits 1,
   both before it reads the channel. Its build string is the number in
@@ -1636,7 +1640,8 @@ packs, the fixture and the seams they use need no change for it.
   (`mallopt(M_ARENA_MAX, 1)`) and makes the preparation of **The Linux
   lockdown** below; it makes no `chdir`. A
   Release helper refuses as on macOS: `Widget helper: unexpected
-  arguments` for any argument after the token, `Widget helper: the
+  arguments` for any argument after the token but a lone `highlight`,
+  `Widget helper: the
   channel could not be adopted` for another token or a descriptor 3 that
   is no socket. The
   Windows helper is below. It has no harness, log or account data:
@@ -1687,7 +1692,14 @@ packs, the fixture and the seams they use need no change for it.
   requires each slice's `runtime` flag and its entitlements equal to
   the file's, types included, and writes them as `kEntitlements`), and
   `TelegramWidgetHelper_bundle` copies the bundle's `Info.plist`,
-  executable and `CodeResources` into the app. An edit of the plist
+  executable and `CodeResources` into the app. A second service,
+  `Contents/XPCServices/TelegramCodeHighlighter.xpc`, serves `highlight`
+  launches: the same executable and entitlements, its `Info.plist` the
+  first's with the identifier `<main bundle id>.CodeHighlighter`, signed
+  ad hoc the same way from the built service and pinned as
+  `kBuiltHighlighterDigests`; it is staged, signed and checked wherever
+  the first is, and `sign_mac.py` refuses a Store bundle holding only one
+  of the two. An edit of the plist
   template or the entitlements relinks, re-signs and re-pins it. It links
   only libSystem and libc++. `sign_mac.py` leaves it as built for an ad
   hoc identity, since its build signature is the pin, and for a
@@ -1726,9 +1738,11 @@ packs, the fixture and the seams they use need no change for it.
   Telegram's `Launch()` (`platform/mac/widget_helper_store_mac.mm`) names
   the service after its own `[[NSBundle mainBundle] bundleIdentifier]`
   plus `.WidgetHelper`, so a copy re-identified for a test reaches its
-  own service. It builds the requirement as on direct download, before
-  it creates the channel or the connection: a certificate-signed client
-  checks each present arm64 and x86_64 slice of its
+  own service; for the lone argument `highlight` it takes
+  `.CodeHighlighter`, `TelegramCodeHighlighter.xpc` and
+  `kBuiltHighlighterDigests` instead. It builds the requirement as on
+  direct download, before it creates the channel or the connection: a
+  certificate-signed client checks each present arm64 and x86_64 slice of its
   `Contents/XPCServices/TelegramWidgetHelper.xpc` statically against
   `identifier "<main bundle id>.WidgetHelper" and certificate leaf =
   H"<SHA-1 of the client's own leaf>"`, compares the slice's signed

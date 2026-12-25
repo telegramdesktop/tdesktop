@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/weak_ptr.h"
+
 class UserData;
 
 namespace Ui {
@@ -19,7 +21,7 @@ struct CloudPasswordResult;
 
 class PasscodeBox;
 
-class ChannelOwnershipTransfer {
+class ChannelOwnershipTransfer final : public base::has_weak_ptr {
 public:
 	ChannelOwnershipTransfer(
 		not_null<PeerData*> peer,

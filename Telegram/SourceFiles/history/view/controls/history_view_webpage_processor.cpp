@@ -17,6 +17,28 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 
 namespace HistoryView::Controls {
+namespace {
+
+using CloudLink = Data::WebPageDraft::CloudLink;
+
+[[nodiscard]] QString CloudLinkCandidate(
+		const QStringList &links,
+		int first,
+		const QString &url) {
+	const auto later = links.mid(first + 1);
+	if (later.contains(url)) {
+		return url;
+	}
+	for (const auto &scheme : { u"https://"_q, u"http://"_q }) {
+		if (url.startsWith(scheme, Qt::CaseInsensitive)
+			&& later.contains(url.mid(scheme.size()))) {
+			return url.mid(scheme.size());
+		}
+	}
+	return (links.size() == 2 && !first) ? links[1] : QString();
+}
+
+} // namespace
 
 WebPageText TitleAndDescriptionFromWebPage(not_null<WebPageData*> d) {
 	QString resultTitle, resultDescription;
@@ -210,14 +232,22 @@ WebpageProcessor::WebpageProcessor(
 	) | rpl::filter([=](not_null<WebPageData*> page) {
 		return (_data == page.get());
 	}) | rpl::on_next([=] {
-		_draft.id = _data->id;
-		_draft.url = _data->url;
-		updateFromData();
+		if (_draft.cloudLink == CloudLink::None) {
+			_draft.id = _data->id;
+			_draft.url = _data->url;
+			updateFromData();
+		} else {
+			_links = QStringList();
+			checkPreview();
+		}
 	}, _lifetime);
 
 	_parser.list().changes(
 	) | rpl::on_next([=](QStringList &&parsed) {
 		_parsedLinks = std::move(parsed);
+		if (_draft.cloudLink != CloudLink::None) {
+			_draft = {};
+		}
 		checkPreview();
 	}, _lifetime);
 
@@ -228,7 +258,7 @@ WebpageProcessor::WebpageProcessor(
 			return;
 		}
 		_data = _resolver->lookup(link).value_or(nullptr);
-		if (_data) {
+		if (_data && _draft.cloudLink == CloudLink::None) {
 			_draft.id = _data->id;
 			_draft.url = _data->url;
 			updateFromData();
@@ -244,6 +274,13 @@ rpl::producer<> WebpageProcessor::repaintRequests() const {
 }
 
 Data::WebPageDraft WebpageProcessor::draft() const {
+	return _draft;
+}
+
+Data::WebPageDraft WebpageProcessor::draftForSend() {
+	if (_draft.cloudLink == CloudLink::Selected) {
+		checkNow(false);
+	}
 	return _draft;
 }
 
@@ -278,26 +315,76 @@ void WebpageProcessor::apply(Data::WebPageDraft draft, bool reparse) {
 		updateFromData();
 	} else if (draft.manual && !draft.url.isEmpty()) {
 		_draft = draft;
+		_draft.cloudLink = CloudLink::None;
 		_parsedLinks = QStringList();
 		_links = QStringList();
 		_link = _draft.url;
 		const auto page = draft.id
 			? _history->owner().webpage(draft.id).get()
-			: nullptr;
-		if (page && page->url == draft.url) {
+			: (ShowWebPagePreview(_data) && _data->url == draft.url)
+			? _data
+			: _resolver->lookup(draft.url).value_or(nullptr);
+		if (page
+			&& (!draft.id
+				|| page->url == draft.url
+				|| page->pendingTill > 0
+				|| _resolver->lookup(draft.url).value_or(nullptr) == page)) {
 			_data = page;
+			_draft.id = page->id;
+			if (page->pendingTill <= 0) {
+				_draft.url = page->url;
+			}
 			if (const auto link = _resolver->find(page); !link.isEmpty()) {
 				_link = link;
 			}
 			updateFromData();
 		} else {
+			_data = nullptr;
+			updateFromData();
 			_resolver->request(_link);
 			return;
 		}
 	} else if (!draft.manual && !_draft.manual) {
+		if (_draft.cloudLink != CloudLink::None) {
+			_links = QStringList();
+		}
 		_draft = draft;
+		if (_draft.cloudLink == CloudLink::Selected) {
+			_draft.cloudLink = CloudLink::Pending;
+			_draft.id = 0;
+		}
+		if (_draft.cloudLink != CloudLink::None && _parsedLinks.size() < 2) {
+			_draft = {};
+		}
 		checkNow(reparse);
 	}
+	if (_link != was) {
+		_resolver->cancel(was);
+	}
+}
+
+void WebpageProcessor::dropManual() {
+	_draft = {};
+	_parsedLinks = _parser.list().current();
+}
+
+void WebpageProcessor::replaceManual(Data::WebPageDraft draft) {
+	const auto page = draft.id
+		? _history->owner().webpage(draft.id).get()
+		: nullptr;
+	if (!page || page->url != draft.url) {
+		dropManual();
+		apply(draft);
+		return;
+	}
+	const auto was = _link;
+	const auto link = _resolver->find(page);
+	_draft = draft;
+	_parsedLinks = _parser.list().current();
+	_links = _parsedLinks;
+	_link = link.isEmpty() ? draft.url : link;
+	_data = page;
+	updateFromData();
 	if (_link != was) {
 		_resolver->cancel(was);
 	}
@@ -376,6 +463,7 @@ void WebpageProcessor::checkPreview() {
 
 	auto page = (WebPageData*)nullptr;
 	auto chosen = QString();
+	auto first = 0;
 	for (const auto &link : _links) {
 		const auto value = _resolver->lookup(link);
 		if (!value) {
@@ -386,15 +474,39 @@ void WebpageProcessor::checkPreview() {
 			page = *value;
 			break;
 		}
+		++first;
+	}
+	if (_draft.cloudLink != CloudLink::None
+		&& (chosen.isEmpty() || (page && page->pendingTill <= 0))) {
+		const auto later = (page && page->url != _draft.url)
+			? CloudLinkCandidate(_links, first, _draft.url)
+			: QString();
+		const auto value = later.isEmpty()
+			? std::optional<WebPageData*>(nullptr)
+			: _resolver->lookup(later);
+		const auto found = value.value_or(nullptr);
+		const auto ready = found && (found->pendingTill <= 0);
+		if (!value || (found && (!ready || found->url == _draft.url))) {
+			chosen = later;
+			page = found;
+			if (ready || later == _draft.url) {
+				_draft.cloudLink = CloudLink::Selected;
+			}
+		} else {
+			_draft.cloudLink = CloudLink::None;
+		}
 	}
 	if (_link != chosen) {
 		_resolver->cancel(_link);
 		_link = chosen;
-		if (!page && !_link.isEmpty()) {
-			_resolver->request(_link);
-		}
 	}
-	if (page) {
+	if (!page && !_link.isEmpty()) {
+		_resolver->request(_link);
+	}
+	if (_draft.cloudLink != CloudLink::None
+		&& (!page || page->pendingTill > 0)) {
+		_data = page;
+	} else if (page) {
 		_data = page;
 		_draft.id = _data->id;
 		_draft.url = _data->url;

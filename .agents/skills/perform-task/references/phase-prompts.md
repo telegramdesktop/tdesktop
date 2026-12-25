@@ -560,9 +560,9 @@ Rules:
 - Only fix task-owned validation failures. Do not refactor or improve code beyond what is needed for a passing check.
 - Follow AGENTS.md conventions.
 - If the build fails with C1041, LNK1104, "cannot open output file", a similar
-  access-denied lock, or a PCH commit or heap failure (C3859, C1076, C1060),
-  follow the shared bounded recovery contract. Do not edit source to work
-  around an environment failure.
+  access-denied lock, or a PCH commit, heap or linker memory failure (C3859,
+  C1076, C1060, LNK1102), follow the shared bounded recovery contract. Do
+  not edit source to work around an environment failure.
 - You are not alone in the codebase. Respect existing changes and do not revert unrelated work.
 
 When finished, report the build result and which files, if any, you changed.

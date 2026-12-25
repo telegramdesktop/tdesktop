@@ -25,7 +25,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_account.h" // Account::sessionValue.
 #include "main/main_domain.h"
 #include "main/main_session.h"
-#include "main/main_session_settings.h"
 #include "mainwidget.h" // session->content()->windowShown().
 #include "platform/platform_specific.h"
 #include "platform/platform_window_title.h"
@@ -637,7 +636,7 @@ void MainWindow::handleStateChanged(Qt::WindowState state) {
 
 void MainWindow::handleActiveChanged(bool active) {
 	checkActivation();
-	if (active) {
+	if (active && isActiveWindow()) {
 		Core::App().windowActivated(&controller());
 	}
 	if (const auto controller = sessionController()) {
@@ -675,9 +674,11 @@ void MainWindow::activate() {
 	bool wasHidden = !isVisible();
 	setWindowState(windowState() & ~Qt::WindowMinimized);
 	setVisible(true);
-	Platform::ActivateThisProcess();
-	raise();
-	activateWindow();
+	if (!testAttribute(Qt::WA_DontShowOnScreen)) {
+		Platform::ActivateThisProcess();
+		raise();
+		activateWindow();
+	}
 	controller().updateIsActiveFocus();
 	if (wasHidden) {
 		if (const auto session = sessionController()) {

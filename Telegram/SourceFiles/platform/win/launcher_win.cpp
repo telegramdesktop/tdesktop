@@ -18,10 +18,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <windows.h>
 #include <shellapi.h>
-#include <VersionHelpers.h>
 
 #include <crtdbg.h>
-#include <cstdlib>
 
 namespace Platform {
 namespace {

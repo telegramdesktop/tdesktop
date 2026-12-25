@@ -92,3 +92,37 @@ selection, control and canary requirements.
 For publication-identity or launch-log coverage checks, read the separate
 [publication and coverage contract](helpers/test_publication_identity_scan.md).
 Those claims do not certify fixture secrecy.
+
+## Ending a Test session in process
+
+Every checkout that copied the golden folder shares the Test account's key,
+so one authorization reset logs all of them out until the owner signs in
+again by hand. Ending the session in process is the known way to cause one:
+with the session gone and the keys kept, the account's window shows the
+intro, whose QR step sends `auth.exportLoginToken` on the still-authorized
+key; the Test server answers `AUTH_RESTART` and resets the key's
+authorization, every later request gets `401 AUTH_KEY_UNREGISTERED`, and the
+client logs out and writes `userId: 0`. That happened on 2026-12-07.
+
+- End a session only through `Test::EndSessionKeepingKeys()`
+  ([test_session_end](helpers/test_session_end.md)). It refuses unless the
+  hold on the account's MTP instance took its control request with no MTP
+  send in progress (after that refusal a scenario tries again from a later
+  stage). Once it succeeds, until the process exits, that instance writes
+  nothing on its keys, not even a request queued before the end, its saved
+  authorization is never rewritten, and the account's primary window never
+  constructs the intro.
+  Never log out, reset or destroy keys, call an `auth.*` method or end a
+  session any other way.
+- Touch only Test DCs the account already has a key for: a request to
+  another DC creates a key there and is answered `401` until the
+  authorization is imported, which the stop rule below counts.
+- Prove it on the server. The launch after a session-ending run must show,
+  in its first Test-DC answers, no `401`, `AUTH_KEY_UNREGISTERED` or
+  `AUTH_RESTART`, and its read-only self lookup (`users.getUsers` of
+  `inputUserSelf` on the main DC) must return the session's own user id. A
+  locally readable session or matching key files prove nothing.
+- Stop rule: any `AUTH_RESTART`, `AUTH_KEY_UNREGISTERED`, `userId: 0` or
+  `401` in any run's logs, quit included, stops the work at once. No further
+  launch on that account, not even a probe, and no recovery attempt: report
+  it so the owner can restore the account.

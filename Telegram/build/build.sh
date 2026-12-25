@@ -426,6 +426,9 @@ if [ "$BuildTarget" == "mac" ] || [ "$BuildTarget" == "macstore" ]; then
       if [ ! -f "$ReleasePath/$BundleName/Contents/XPCServices/TelegramWidgetHelper.xpc/Contents/MacOS/TelegramWidgetHelper" ]; then
         Error "TelegramWidgetHelper.xpc not found!"
       fi
+      if [ ! -f "$ReleasePath/$BundleName/Contents/XPCServices/TelegramCodeHighlighter.xpc/Contents/MacOS/TelegramWidgetHelper" ]; then
+        Error "TelegramCodeHighlighter.xpc not found!"
+      fi
     fi
 
     if [ "$MacArch" == "" ]; then

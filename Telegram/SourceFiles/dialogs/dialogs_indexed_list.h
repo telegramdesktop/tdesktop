@@ -13,6 +13,11 @@ namespace Dialogs {
 
 struct RowsByLetter;
 class Row;
+class Entry;
+
+[[nodiscard]] bool MatchesNameWords(
+	not_null<Entry*> entry,
+	const QStringList &words);
 
 class IndexedList {
 public:

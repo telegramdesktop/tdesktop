@@ -8,13 +8,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_members_controllers.h"
 
 #include "boxes/peers/edit_participants_box.h"
-#include "data/data_chat.h"
 #include "data/data_user.h"
-#include "info/profile/info_profile_values.h"
 #include "lang/lang_keys.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/painter.h"
-#include "ui/unread_badge.h"
 
 #include "styles/style_boxes.h"
 #include "styles/style_info.h"

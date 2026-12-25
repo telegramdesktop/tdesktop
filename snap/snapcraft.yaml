@@ -48,7 +48,7 @@ parts:
       - CARGO_PROFILE_RELEASE_LTO: 'off'
       - CARGO_PROFILE_RELEASE_PANIC: unwind
     build-packages:
-      - libboost-regex-dev
+      - libboost-dev
       - libheif-dev
       - libjxl-dev
       - liblz4-dev
@@ -167,7 +167,7 @@ parts:
   patches:
     source: https://github.com/desktop-app/patches.git
     source-depth: 1
-    source-commit: 4f7bfe7f831859ab0d7e5955fda39acece29d783
+    source-commit: cd9c2782daac50d674a02c696dae4d257a1ea4b2
     plugin: nil
     override-pull: |
       craftctl default
@@ -213,7 +213,7 @@ parts:
   ffmpeg:
     source: https://github.com/FFmpeg/FFmpeg.git
     source-depth: 1
-    source-commit: b591b1fc0f69af869a2462963b96ef8aeeb456b6
+    source-commit: ffe6cbcbb34c2e352d18ca16b998e4887354a418
     plugin: autotools
     build-packages:
       - nasm
@@ -230,6 +230,7 @@ parts:
       - --disable-network
       - --disable-autodetect
       - --disable-everything
+      - --disable-iamf
       - --extra-libs=-lm
       - --enable-libdav1d
       - --enable-libopenh264
@@ -423,6 +424,12 @@ parts:
   opus:
     source: https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
     source-checksum: sha256/6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
+    after: [patches]
+    override-pull: |
+      craftctl default
+      for patch in "$CRAFT_STAGE"/patches/opus/*.patch; do
+        patch -d "$CRAFT_PART_SRC" -p1 < "$patch"
+      done
     plugin: autotools
     build-environment:
       - CFLAGS: ${CFLAGS:+$CFLAGS }-O2 -DUSE_WEIGHTS_FILE
@@ -589,7 +596,7 @@ parts:
       git init .
       git remote add origin https://github.com/dkaraush/tinyasr.git
       git sparse-checkout set --cone include src
-      git fetch --depth=1 --filter=blob:none origin e034289132667fa8e87dd8d474a4dc59d447b2dc
+      git fetch --depth=1 --filter=blob:none origin bd8e59900de75a18ce1dc0041d6afb703a53c117
       git checkout FETCH_HEAD
     prime: [-./*]
 
@@ -619,7 +626,7 @@ parts:
   webrtc:
     source: https://github.com/desktop-app/tg_owt.git
     source-depth: 1
-    source-commit: 3c0cd50d09e268004a9b83702692760da415e3e4
+    source-commit: b0f60203a4348eb4062346a18276170a499f9234
     plugin: cmake
     build-environment:
       - CXXFLAGS: ${CXXFLAGS:+$CXXFLAGS }-include /usr/include/c++/$(c++ -dumpversion)/math.h
@@ -634,6 +641,7 @@ parts:
       - -DCMAKE_INSTALL_PREFIX=/usr
     prime: [-./*]
     after:
+      - dav1d
       - ffmpeg
       - mozjpeg
       - opus

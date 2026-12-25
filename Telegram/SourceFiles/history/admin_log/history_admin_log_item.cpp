@@ -213,6 +213,23 @@ MTPMessage PrepareLogMessage(const MTPMessage &message, TimeId newDate) {
 	});
 }
 
+[[nodiscard]] std::vector<Data::UnavailableReason> ExtractRestrictions(
+		const MTPMessage *message) {
+	return (message && message->type() == mtpc_message)
+		? Data::UnavailableReason::Extract(
+			message->c_message().vrestriction_reason())
+		: std::vector<Data::UnavailableReason>();
+}
+
+[[nodiscard]] bool Restricted(
+		not_null<HistoryItem*> item,
+		const std::vector<Data::UnavailableReason> &reasons) {
+	return !reasons.empty()
+		&& !Data::UnavailableReason::Compute(
+			&item->history()->session(),
+			reasons).isEmpty();
+}
+
 bool MediaCanHaveCaption(const MTPMessage &message) {
 	if (message.type() != mtpc_message) {
 		return false;
@@ -787,7 +804,9 @@ OwnedItem::OwnedItem(
 
 OwnedItem::OwnedItem(OwnedItem &&other)
 : _data(base::take(other._data))
-, _view(base::take(other._view)) {
+, _view(base::take(other._view))
+, _restrictions(base::take(other._restrictions))
+, _previousRestrictions(base::take(other._previousRestrictions)) {
 }
 
 OwnedItem &OwnedItem::operator=(OwnedItem &&other) {
@@ -799,6 +818,8 @@ OwnedItem &OwnedItem::operator=(OwnedItem &&other) {
 		const auto old = base::take(_data);
 		_data = base::take(other._data);
 		_view = base::take(other._view);
+		_restrictions = base::take(other._restrictions);
+		_previousRestrictions = base::take(other._previousRestrictions);
 		if (old) {
 			old->destroy();
 		}
@@ -820,6 +841,21 @@ void OwnedItem::refreshView(
 
 void OwnedItem::clearView() {
 	_view = nullptr;
+}
+
+void OwnedItem::setRestrictions(
+		std::vector<Data::UnavailableReason> reasons,
+		std::vector<Data::UnavailableReason> previousReasons) {
+	_restrictions = std::move(reasons);
+	_previousRestrictions = std::move(previousReasons);
+}
+
+bool OwnedItem::restricted() const {
+	return Restricted(_data, _restrictions);
+}
+
+bool OwnedItem::previousRestricted() const {
+	return Restricted(_data, _previousRestrictions);
 }
 
 void GenerateItems(
@@ -898,8 +934,14 @@ void GenerateItems(
 	const auto addPart = [&](
 			not_null<HistoryItem*> item,
 			TimeId sentDate = 0,
-			MsgId realId = MsgId()) {
-		return callback(OwnedItem(delegate, item), sentDate, realId);
+			MsgId realId = MsgId(),
+			const MTPMessage *source = nullptr,
+			const MTPMessage *previous = nullptr) {
+		auto owned = OwnedItem(delegate, item);
+		owned.setRestrictions(
+			ExtractRestrictions(source),
+			ExtractRestrictions(previous));
+		return callback(std::move(owned), sentDate, realId);
 	};
 
 	const auto fromName = from->name();
@@ -1070,7 +1112,8 @@ void GenerateItems(
 					PrepareLogMessage(action.vmessage(), date),
 					MessageFlag::AdminLogEntry),
 				ExtractSentDate(action.vmessage()),
-				realId);
+				realId,
+				&action.vmessage());
 		}, [&](const auto &) {
 			const auto text = tr::lng_admin_log_unpinned_message(
 				tr::now,
@@ -1161,7 +1204,12 @@ void GenerateItems(
 			oldValue,
 			prevPhoto,
 			prevDocument);
-		addPart(body, sentDate, realId);
+		addPart(
+			body,
+			sentDate,
+			realId,
+			&action.vnew_message(),
+			&action.vprev_message());
 	};
 
 	const auto createDeleteMessage = [&](const LogDelete &action) {
@@ -1179,7 +1227,8 @@ void GenerateItems(
 				PrepareLogMessage(action.vmessage(), date),
 				MessageFlag::AdminLogEntry),
 			ExtractSentDate(action.vmessage()),
-			realId);
+			realId,
+			&action.vmessage());
 	};
 
 	const auto createParticipantJoin = [&](const LogJoin&) {
@@ -1357,7 +1406,8 @@ void GenerateItems(
 				PrepareLogMessage(action.vmessage(), date),
 				MessageFlag::AdminLogEntry),
 			ExtractSentDate(action.vmessage()),
-			realId);
+			realId,
+			&action.vmessage());
 	};
 
 	const auto createChangeLinkedChat = [&](const LogDiscussion &action) {
@@ -1738,7 +1788,8 @@ void GenerateItems(
 				PrepareLogMessage(data.vmessage(), date),
 				MessageFlag::AdminLogEntry),
 			ExtractSentDate(data.vmessage()),
-			realId);
+			realId,
+			&data.vmessage());
 	};
 
 	const auto createChangeAvailableReactions = [&](

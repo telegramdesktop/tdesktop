@@ -13,18 +13,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/star_gift_cover_box.h"
 #include "boxes/star_gift_craft_box.h"
 #include "chat_helpers/compose/compose_show.h"
-#include "chat_helpers/stickers_lottie.h"
 #include "data/data_credits.h"
-#include "data/data_document.h"
-#include "data/data_document_media.h"
 #include "data/data_session.h"
-#include "history/view/media/history_view_sticker_player.h"
 #include "info/peer_gifts/info_peer_gifts_common.h"
 #include "lang/lang_keys.h"
 #include "lang/lang_tag.h"
-#include "lottie/lottie_common.h"
 #include "lottie/lottie_icon.h"
-#include "main/main_session.h"
 #include "settings/settings_credits_graphics.h"
 #include "ui/boxes/boost_box.h"
 #include "ui/boxes/confirm_box.h"
@@ -472,7 +466,7 @@ void FailureAnimationCheck(
 	}
 	const auto elapsed = (now - state->animationStartTime);
 	const auto left = (state->animationDuration * Slowing()) - elapsed;
-	if (left <= 0 || left > kFailureFadeDuration * Slowing()) {
+	if (left > kFailureFadeDuration * Slowing()) {
 		return;
 	}
 	animation->started = true;
@@ -491,7 +485,7 @@ void FailureAnimationCheck(
 			cover.shown = true;
 			cover.shownAnimation.start([=] {
 				canvas->update();
-			}, 0., 1., left);
+			}, 0., 1., std::max(left / Slowing(), crl::time(1)));
 			break;
 		}
 	}
@@ -1395,7 +1389,9 @@ void SetupCraftProgressTitle(
 		auto p = QPainter(iconWidget);
 		p.setOpacity(opacity->current());
 		icon->paint(p, 0, 0);
-		if (!icon->animating() && icon->frameIndex() > 0) {
+		if (!anim::Disabled()
+			&& !icon->animating()
+			&& icon->frameIndex() > 0) {
 			startAnimation();
 		}
 	}, iconWidget->lifetime());
@@ -1794,6 +1790,9 @@ void StartCraftAnimation(
 				1.,
 				0.,
 				kLoadingFadeOutDuration);
+			state->loadingShownAnimation.setFinishedCallback([=] {
+				state->loadingAnimation->stop(anim::type::instant);
+			});
 		}
 		StartGiftFlight(state, raw, 0);
 	};
@@ -1898,15 +1897,11 @@ void StartCraftAnimation(
 
 					box->setStyle(st::giftBox);
 
-					auto craftAnotherCallback = crl::guard(box, [=] {
-						retryWithNewGift([=] { box->closeBox(); });
-					});
-
 					const auto entry = EntryForUpgradedGift(
 						*state->craftResult,
 						0,
 						nullptr,
-						craftAnotherCallback);
+						crl::guard(box, state->retryWithNewGift));
 					Settings::GenericCreditsEntryBody(box, show, entry);
 					container->resizeToWidth(st::boxWideWidth);
 
@@ -1931,6 +1926,9 @@ void StartCraftAnimation(
 					raw->show();
 				}
 			}
+		}
+		if (state->currentPhaseFinished && state->failureShown.current()) {
+			return false;
 		}
 		if (success && success->finished) {
 			state->continuousAnimation.stop();

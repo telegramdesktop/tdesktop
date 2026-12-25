@@ -397,7 +397,16 @@ def literal(line):
         for byte in line) + '"'
 
 
-def header(digests, identifier, entitlements):
+def table(name, digests):
+    lines = ['inline constexpr BuiltDigest ' + name + '[] = {']
+    for arch, digest, *bounds in digests:
+        values = ['"' + arch + '"', '"' + digest + '"']
+        values += [hex(bound) for bound in bounds]
+        lines.append('\t{ ' + ', '.join(values) + ' },')
+    return lines + ['};', '']
+
+
+def header(digests, identifier, entitlements, highlighter=None):
     lines = [
         '// This file was generated from the widget helper target,',
         '// see Telegram/cmake/widget_helper_identity.py.',
@@ -431,14 +440,10 @@ def header(digests, identifier, entitlements):
         ]
         lines[-1] += ';'
         lines.append('')
-    lines.append('inline constexpr BuiltDigest kBuiltDigests[] = {')
-    for arch, digest, *bounds in digests:
-        values = ['"' + arch + '"', '"' + digest + '"']
-        values += [hex(bound) for bound in bounds]
-        lines.append('\t{ ' + ', '.join(values) + ' },')
+    lines += table('kBuiltDigests', digests)
+    if highlighter is not None:
+        lines += table('kBuiltHighlighterDigests', highlighter)
     lines += [
-        '};',
-        '',
         '} // namespace Platform::WidgetHelper::details',
         '',
     ]
@@ -463,8 +468,15 @@ def main():
     parser.add_argument('--output', type=pathlib.Path, required=True)
     parser.add_argument('--identifier')
     parser.add_argument('--entitlements', type=pathlib.Path)
+    parser.add_argument('--highlighter', type=pathlib.Path)
+    parser.add_argument('--highlighter-identifier')
     args = parser.parse_args()
+    if args.highlighter is not None and (
+            args.kind != 'cdhash' or args.highlighter_identifier is None):
+        parser.error(
+            '--highlighter needs --kind cdhash and --highlighter-identifier')
     expected = None
+    highlighter = None
     if args.kind == 'authenticode':
         if args.identifier is not None:
             parser.error('--identifier does not apply to --kind authenticode')
@@ -478,7 +490,19 @@ def main():
             args.identifier,
             expected,
             args.entitlements)
-    write(args.output, header(digests, args.identifier, expected))
+        if args.highlighter is not None:
+            try:
+                highlighter = cdhashes(
+                    args.highlighter,
+                    args.highlighter_identifier,
+                    expected,
+                    args.entitlements)
+            except RuntimeError as error:
+                raise RuntimeError(
+                    str(args.highlighter) + ': ' + str(error)) from None
+    write(
+        args.output,
+        header(digests, args.identifier, expected, highlighter))
 
 
 if __name__ == '__main__':

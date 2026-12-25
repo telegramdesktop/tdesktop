@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/openssl_help.h"
 #include "base/unixtime.h"
 #include "base/platform/base_platform_info.h"
+#include "test/test_l10n_seams.h"
 
 #include <ksandbox.h>
 #include <zlib.h>
@@ -34,6 +35,8 @@ constexpr auto kIntSize = static_cast<int>(sizeof(mtpPrime));
 constexpr auto kWaitForBetterTimeout = crl::time(2000);
 constexpr auto kMinConnectedTimeout = crl::time(1000);
 constexpr auto kMaxConnectedTimeout = crl::time(8000);
+constexpr auto kOutageRetryInterval = crl::time(4000);
+constexpr auto kCheckConnectionTimeout = crl::time(1000);
 constexpr auto kMinReceiveTimeout = crl::time(4000);
 constexpr auto kMaxReceiveTimeout = crl::time(64000);
 constexpr auto kMarkConnectionOldTimeout = crl::time(192000);
@@ -45,6 +48,7 @@ constexpr auto kBindKeyAdditionalExpiresTimeout = TimeId(30);
 constexpr auto kKeyOldEnoughForDestroy = 60 * crl::time(1000);
 constexpr auto kSentContainerLives = 600 * crl::time(1000);
 constexpr auto kFastRequestDuration = crl::time(500);
+constexpr auto kMaxServerTimeLag = TimeId(300);
 
 // If we can't connect for this time we will ask _instance to update config.
 constexpr auto kRequestConfigTimeout = 8 * crl::time(1000);
@@ -149,6 +153,21 @@ void WrapInvokeAfter(
 	return different;
 }
 
+[[nodiscard]] bool IsDelayedAnswer(
+		mtpMsgId requestMsgId,
+		TimeId serverTime) {
+	const auto lag = int64(base::unixtime::now()) - serverTime;
+	if (lag <= kMaxServerTimeLag) {
+		return false;
+	}
+	// Message ids count the sleep, unlike crl::now().
+	const auto idTime = int64(base::unixtime::mtproto_msg_id() >> 32);
+	const auto waitStart = std::max(
+		int64(requestMsgId >> 32),
+		int64(serverTime));
+	return (lag <= idTime - waitStart + kMaxServerTimeLag);
+}
+
 void WakeKeyWaiters(not_null<Instance*> instance, ShiftedDcId shiftedDcId) {
 	const auto bareDcId = BareDcId(shiftedDcId);
 	const auto dcId = isTemporaryDcId(bareDcId)
@@ -182,7 +201,7 @@ SessionPrivate::SessionPrivate(
 , _state(DisconnectedState)
 , _retryTimer(thread, [=] { retryByTimer(); })
 , _oldConnectionTimer(thread, [=] { markConnectionOld(); })
-, _waitForConnectedTimer(thread, [=] { waitConnectedFailed(); })
+, _waitForConnectedTimer(thread, [=] { confirmBestConnection(); })
 , _waitForReceivedTimer(thread, [=] { waitReceivedFailed(); })
 , _waitForBetterTimer(thread, [=] { waitBetterFailed(); })
 , _waitForReceived(kMinReceiveTimeout)
@@ -235,8 +254,12 @@ void SessionPrivate::appendTestConnection(
 		priority
 	});
 	const auto weak = _testConnections.back().data.get();
+	weak->setCheckForKeyCreation(_keyCreator && !_keyCreator->readyToBind());
 	connect(weak, &AbstractConnection::error, [=](int errorCode) {
 		onError(weak, errorCode);
+	});
+	connect(weak, &AbstractConnection::floodReceived, [=] {
+		_transportFlood = true;
 	});
 	connect(weak, &AbstractConnection::receivedSome, [=] {
 		onReceivedSome();
@@ -373,6 +396,8 @@ void SessionPrivate::destroyAllConnections() {
 	_waitForReceivedTimer.cancel();
 	_waitForConnectedTimer.cancel();
 	_testConnections.clear();
+
+	QWriteLocker lock(&_stateMutex);
 	_connection = nullptr;
 }
 
@@ -381,7 +406,7 @@ void SessionPrivate::cdnConfigChanged() {
 }
 
 void SessionPrivate::dcOptionsChanged() {
-	_retryTimeout = 1;
+	resetRetryTimeout();
 	connectToServer(true);
 }
 
@@ -389,7 +414,7 @@ int32 SessionPrivate::getState() const {
 	QReadLocker lock(&_stateMutex);
 	int32 result = _state;
 	if (_state < 0) {
-		if (_retryTimer.isActive()) {
+		if (_retryWillFinish) {
 			result = int32(crl::now() - _retryWillFinish);
 			if (result >= 0) {
 				result = -1;
@@ -423,9 +448,8 @@ bool SessionPrivate::setState(int state, int ifState) {
 	}
 	_state = state;
 	if (state < 0) {
-		_retryTimeout = -state;
-		_retryTimer.callOnce(_retryTimeout);
-		_retryWillFinish = crl::now() + _retryTimeout;
+		_retryTimer.callOnce(-state);
+		_retryWillFinish = crl::now() - state;
 	}
 	lock.unlock();
 
@@ -603,6 +627,10 @@ MTPVector<MTPJSONObjectValue> SessionPrivate::prepareInitParams() {
 }
 
 void SessionPrivate::tryToSend() {
+	const auto sending = Test::SendingScope(_instance);
+	if (sending.held()) {
+		return;
+	}
 	DEBUG_LOG(("MTP Info: tryToSend for dc %1.").arg(_shiftedDcId));
 	if (!_connection) {
 		DEBUG_LOG(("MTP Info: not yet connected in dc %1.").arg(_shiftedDcId));
@@ -1036,6 +1064,7 @@ void SessionPrivate::tryToSend() {
 }
 
 void SessionPrivate::retryByTimer() {
+	cancelRetryTimer();
 	if (_retryTimeout < 3) {
 		++_retryTimeout;
 	} else if (_retryTimeout == 3) {
@@ -1046,9 +1075,20 @@ void SessionPrivate::retryByTimer() {
 	connectToServer();
 }
 
-void SessionPrivate::restartNow(uint64 reInitGeneration) {
-	_retryTimeout = 1;
+void SessionPrivate::resetRetryTimeout() {
+	_retryTimeout = 1; // reset restart() timer
+	_transportFlood = false;
+}
+
+void SessionPrivate::cancelRetryTimer() {
+	QWriteLocker lock(&_stateMutex);
 	_retryTimer.cancel();
+	_retryWillFinish = 0;
+}
+
+void SessionPrivate::restartNow(uint64 reInitGeneration) {
+	resetRetryTimeout();
+	cancelRetryTimer();
 	restart();
 	_reInitGeneration = reInitGeneration;
 }
@@ -1058,6 +1098,7 @@ void SessionPrivate::connectToServer(bool afterConfig) {
 		return;
 	}
 
+	_attemptStartedAt = 0;
 	destroyAllConnections();
 
 	if (realDcTypeChanged() && _keyCreator) {
@@ -1146,7 +1187,7 @@ void SessionPrivate::connectToServer(bool afterConfig) {
 		});
 	}
 
-	_retryTimer.cancel();
+	cancelRetryTimer();
 	_waitForConnectedTimer.cancel();
 
 	setState(ConnectingState);
@@ -1155,12 +1196,15 @@ void SessionPrivate::connectToServer(bool afterConfig) {
 	_pingId = _pingMsgId = _pingIdToSend = _pingSendAt = 0;
 	_pingSender.cancel();
 
+	accumulate_max(_waitForConnected, _instance->connectTimeoutHint(bareDc));
+	_attemptStartedAt = crl::now();
 	_waitForConnectedTimer.callOnce(_waitForConnected);
 }
 
 void SessionPrivate::restart() {
 	DEBUG_LOG(("MTP Info: restarting Connection"));
 
+	const auto started = base::take(_attemptStartedAt);
 	_waitForReceivedTimer.cancel();
 	_waitForConnectedTimer.cancel();
 
@@ -1173,9 +1217,13 @@ void SessionPrivate::restart() {
 		return;
 	}
 
-	DEBUG_LOG(("MTP Info: restart timeout: %1ms").arg(_retryTimeout));
+	const auto elapsed = started ? (crl::now() - started) : crl::time(0);
+	const auto wait = (_transportFlood || _retryTimeout <= kOutageRetryInterval)
+		? crl::time(_retryTimeout)
+		: std::max(kOutageRetryInterval - elapsed, crl::time(1));
+	DEBUG_LOG(("MTP Info: restart timeout: %1ms").arg(wait));
 
-	setState(-_retryTimeout);
+	setState(-int(wait));
 }
 
 void SessionPrivate::onSentSome(uint64 size, bool behindUnanswered) {
@@ -1261,6 +1309,31 @@ void SessionPrivate::sendPingForce() {
 	}
 }
 
+void SessionPrivate::checkConnection() {
+	if (!_connection
+		|| !_keyId
+		|| _keyCreator
+		|| getState() != ConnectedState) {
+		return;
+	}
+	const auto budget = std::max(
+		kCheckConnectionTimeout,
+		2 * _connection->pingTime());
+	if (!_pingId || !_waitForReceivedTimer.isActive()) {
+		if (!_pingIdToSend) {
+			_pingIdToSend = base::RandomValue<mtpPingId>();
+		}
+		tryToSend();
+	}
+	if (_pingId
+		&& _waitForReceivedTimer.remainingTime() > budget
+		&& _firstSentAt < 0
+		&& _allowFastCheckAt <= crl::now()
+		&& !haveSentBytes()) {
+		_waitForReceivedTimer.callOnce(budget);
+	}
+}
+
 void SessionPrivate::waitReceivedFailed() {
 	Expects(_options != nullptr);
 
@@ -1270,6 +1343,7 @@ void SessionPrivate::waitReceivedFailed() {
 			_waitForReceived * 2,
 			kMaxReceiveTimeout);
 	}
+	_allowFastCheckAt = crl::now() + kPingSendAfter;
 	doDisconnect();
 	if (_retryTimer.isActive()) {
 		return;
@@ -1415,10 +1489,12 @@ void SessionPrivate::handleReceived() {
 		}
 
 		const auto clientTime = base::unixtime::now();
-		const auto badTime = (serverTime > clientTime + 60)
-			|| (serverTime + 300 < clientTime);
+		const auto lag = int64(clientTime) - serverTime;
+		const auto badTime = (lag < -60) || (lag > kMaxServerTimeLag);
 		if (badTime) {
 			DEBUG_LOG(("MTP Info: bad server time from msg_id: %1, my time: %2").arg(serverTime).arg(clientTime));
+		} else if (serverTime > clientTime) {
+			base::unixtime::update(serverTime);
 		}
 
 		bool wasConnected = (getState() == ConnectedState);
@@ -1489,7 +1565,7 @@ void SessionPrivate::handleReceived() {
 			}
 			return restart();
 		}
-		_retryTimeout = 1; // reset restart() timer
+		resetRetryTimeout();
 
 		_startedConnectingAt = crl::time(0);
 
@@ -1626,7 +1702,9 @@ SessionPrivate::HandleResult SessionPrivate::handleOneReceived(
 			if (!requestsFixTimeSalt(ids, info)) {
 				return HandleResult::Ignored;
 			}
-		} else {
+		} else if (msgId == info.outerMsgId
+			|| (int64(base::unixtime::now()) - info.serverTime
+				<= kMaxServerTimeLag)) {
 			correctUnixtimeByFastRequest(ids, info.serverTime);
 		}
 		requestsAcked(ids);
@@ -1754,8 +1832,10 @@ SessionPrivate::HandleResult SessionPrivate::handleOneReceived(
 
 		_sessionSalt = data.vnew_server_salt().v;
 
-		// Don't force time update here.
-		base::unixtime::update(info.serverTime);
+		if (!IsDelayedAnswer(resendId, info.serverTime)) {
+			// Don't force time update here.
+			base::unixtime::update(info.serverTime);
+		}
 
 		if (_bindMsgId) {
 			LOG(("Message Info: bad_server_salt received while binding temp key, restarting."));
@@ -1768,7 +1848,7 @@ SessionPrivate::HandleResult SessionPrivate::handleOneReceived(
 
 		info.badTime = false;
 
-		DEBUG_LOG(("Message Info: unixtime updated, now %1, server_salt updated, now %2, resending...").arg(info.serverTime).arg(info.serverSalt));
+		DEBUG_LOG(("Message Info: server time %1, server_salt updated, now %2, resending...").arg(info.serverTime).arg(info.serverSalt));
 		resend(resendId);
 	} return HandleResult::Success;
 
@@ -1794,9 +1874,11 @@ SessionPrivate::HandleResult SessionPrivate::handleOneReceived(
 			if (info.serverSalt) {
 				_sessionSalt = info.serverSalt; // requestsFixTimeSalt with no lookup
 			}
-			correctUnixtimeWithBadLocal(info.serverTime);
+			if (!IsDelayedAnswer(reqMsgId, info.serverTime)) {
+				correctUnixtimeWithBadLocal(info.serverTime);
 
-			DEBUG_LOG(("Message Info: unixtime updated from mtpc_msgs_state_info, now %1").arg(info.serverTime));
+				DEBUG_LOG(("Message Info: unixtime updated from mtpc_msgs_state_info, now %1").arg(info.serverTime));
+			}
 
 			info.badTime = false;
 		}
@@ -2144,6 +2226,10 @@ SessionPrivate::HandleResult SessionPrivate::handleBindResponse(
 		}
 		_sessionData->queueNeedToResumeAndSend();
 		return HandleResult::Success;
+	case DcKeyBindState::BadTemporaryKey:
+		LOG(("MTP Info: Temporary key %1 expiration rejected, recreating."
+			).arg(_encryptionKey->keyId()));
+		return HandleResult::DestroyTemporaryKey;
 	case DcKeyBindState::DefinitelyDestroyed:
 		if (destroyOldEnoughPersistentKey()) {
 			return HandleResult::DestroyTemporaryKey;
@@ -2237,7 +2323,9 @@ bool SessionPrivate::requestsFixTimeSalt(const QVector<MTPlong> &ids, const Oute
 			if (info.serverSalt) {
 				_sessionSalt = info.serverSalt;
 			}
-			correctUnixtimeWithBadLocal(info.serverTime);
+			if (!IsDelayedAnswer(id.v, info.serverTime)) {
+				correctUnixtimeWithBadLocal(info.serverTime);
+			}
 			return true;
 		}
 	}
@@ -2475,8 +2563,19 @@ void SessionPrivate::onConnected(
 		return restart();
 	}
 
-	_waitForConnected = kMinConnectedTimeout;
-	_waitForConnectedTimer.cancel();
+	auto learned = crl::time(0);
+	if (const auto started = base::take(_attemptStartedAt)) {
+		const auto ms = crl::now() - started;
+		const auto enough = ms + ms / 4;
+		learned = kMinConnectedTimeout;
+		while (learned < enough && learned < kMaxConnectedTimeout) {
+			learned *= 2;
+		}
+		_instance->setConnectTimeoutHint(BareDcId(_shiftedDcId), learned);
+		DEBUG_LOG(("MTP Info: connected in %1ms, timeout hint: %2ms"
+			).arg(ms
+			).arg(learned));
+	}
 
 	const auto i = ranges::find(
 		_testConnections,
@@ -2494,10 +2593,7 @@ void SessionPrivate::onConnected(
 		_waitForBetterTimer.callOnce(kWaitForBetterTimeout);
 	} else {
 		DEBUG_LOG(("MTP Info: connection through IPv4 succeed."));
-		_waitForBetterTimer.cancel();
-		_connection = std::move(i->data);
-		_testConnections.clear();
-		checkAuthKey();
+		useTestConnection(*i, learned);
 	}
 }
 
@@ -2514,9 +2610,6 @@ void SessionPrivate::onDisconnected(
 }
 
 void SessionPrivate::confirmBestConnection() {
-	if (_waitForBetterTimer.isActive()) {
-		return;
-	}
 	const auto i = ranges::max_element(
 		_testConnections,
 		std::less<>(),
@@ -2525,16 +2618,18 @@ void SessionPrivate::confirmBestConnection() {
 		});
 	Assert(i != end(_testConnections));
 	if (!i->data->isConnected()) {
+		if (!_waitForConnectedTimer.isActive()) {
+			waitConnectedFailed();
+		}
+		return;
+	} else if (_waitForBetterTimer.isActive()) {
 		return;
 	}
 
 	DEBUG_LOG(("MTP Info: can't connect through better, using %1."
 		).arg(i->data->tag()));
 
-	_connection = std::move(i->data);
-	_testConnections.clear();
-
-	checkAuthKey();
+	useTestConnection(*i, 0);
 }
 
 void SessionPrivate::removeTestConnection(
@@ -2547,7 +2642,19 @@ void SessionPrivate::removeTestConnection(
 		end(_testConnections));
 }
 
-void SessionPrivate::checkAuthKey() {
+void SessionPrivate::useTestConnection(
+		TestConnection &test,
+		crl::time learned) {
+	_waitForBetterTimer.cancel();
+	_waitForConnectedTimer.cancel();
+	_waitForConnected = learned
+		? learned
+		: _instance->connectTimeoutHint(BareDcId(_shiftedDcId));
+	QWriteLocker lock(&_stateMutex);
+	_connection = std::move(test.data);
+	lock.unlock();
+	_testConnections.clear();
+
 	if (_keyId) {
 		authKeyChecked();
 	} else if (_instance->isKeysDestroyer()) {
@@ -2759,6 +2866,7 @@ void SessionPrivate::onError(
 		qint32 errorCode) {
 	if (errorCode == -429) {
 		LOG(("Protocol Error: -429 flood code returned!"));
+		_transportFlood = true;
 	} else if (errorCode == -444) {
 		LOG(("Protocol Error: -444 bad dc_id code returned!"));
 		const auto &proxy = _options->proxy;

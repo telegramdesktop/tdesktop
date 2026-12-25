@@ -27,7 +27,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/tabs/info_profile_tabs_host.h"
 #include "info/profile/info_profile_actions.h"
 #include "info/profile/info_profile_bot_media_previews.h"
-#include "info/profile/info_profile_icon.h"
 #include "info/profile/info_profile_members.h"
 #include "info/profile/info_profile_shared_media_classic.h"
 #include "info/profile/info_profile_top_bar.h"
@@ -41,16 +40,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/text/custom_emoji_helper.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/checkbox.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/scroll_area.h"
-#include "ui/widgets/shadow.h"
-#include "ui/wrap/fade_wrap.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/new_badges.h"
-#include "ui/painter.h"
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
 
@@ -253,14 +247,20 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 			addSplit(Type::Photo);
 			addSplit(Type::Video);
 		};
+		const auto giftsAfterFiles = _peer->isBroadcast();
+		const auto addGiftsTab = [&] {
+			if (!_topic && !_savedMessages && !_sublist) {
+				tabs.push_back(MakeGiftsTabDescriptor(_peer));
+			}
+		};
 		if (_savedMessages) {
 			tabs.push_back(MakeChatsTabDescriptor());
 		}
 		if (!_topic && !_savedMessages) {
 			tabs.push_back(MakeStoriesTabDescriptor(tabsPeer));
 		}
-		if (!_topic && !_savedMessages && !_sublist) {
-			tabs.push_back(MakeGiftsTabDescriptor(_peer));
+		if (!giftsAfterFiles) {
+			addGiftsTab();
 		}
 		if ((_peer->isChat() || _peer->isMegagroup())
 			&& !_peer->isMonoforum()
@@ -275,6 +275,9 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 			tabs.push_back(MakeSavedTabDescriptor(tabsPeer));
 		}
 		addTab(Storage::SharedMediaType::File);
+		if (giftsAfterFiles) {
+			addGiftsTab();
+		}
 		addTab(Storage::SharedMediaType::Link);
 		addTab(Storage::SharedMediaType::MusicFile);
 		tabs.push_back(MakePollsTabDescriptor(

@@ -98,7 +98,8 @@ public:
 		QString emoji,
 		Data::StickersType type = Data::StickersType::Stickers,
 		crl::time videoDuration = 0,
-		QString newSetTitle = {});
+		QString newSetTitle = {},
+		QString mimeType = {});
 	~StickerUpload();
 
 	void start(
@@ -124,6 +125,7 @@ private:
 	QSize _dimensions;
 	QString _emoji;
 	Data::StickersType _type = Data::StickersType::Stickers;
+	QString _mimeType;
 	crl::time _videoDuration = 0;
 	MTP::Sender _api;
 	rpl::lifetime _uploadLifetime;

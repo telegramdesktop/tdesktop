@@ -26,12 +26,14 @@ struct LoadedModels {
 	std::shared_ptr<const TinylidModel> languageIdentifier;
 	std::vector<QString> codes;
 	LoadError error = LoadError::None;
+	bool paragraphs = false;
 };
 
 [[nodiscard]] int32 LibraryVersion();
 [[nodiscard]] LoadedModels LoadRecognizer(
 	const QByteArray &model,
-	const QByteArray &vad);
+	const QByteArray &vad,
+	const QByteArray &paragraphs);
 [[nodiscard]] LoadedModels LoadLanguageIdentifier(const QByteArray &model);
 [[nodiscard]] std::vector<QString> LanguageLabels(const TinylidModel *model);
 [[nodiscard]] std::vector<float> IdentifyLanguage(

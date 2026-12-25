@@ -229,6 +229,22 @@
       }
     },
     {
+      "id": "function.parameter-lines",
+      "scope": "Multiline function parameter lists with multiple parameters that intersect added lines.",
+      "exceptions": "Lambda parameter lists and malformed syntax.",
+      "diagnostic": "Report the first parameter sharing a line with the opening parenthesis or the previous parameter.",
+      "fix": "No automatic edit.",
+      "implementations": {
+        "python": {
+          "match": "Put each parameter of a multiline function signature on its own line\\.",
+          "inputs": "Tree-sitter nodes, physical lines, and added lines from the Git diff.",
+          "modes": [
+            "staged"
+          ]
+        }
+      }
+    },
+    {
       "id": "lambda.sole-parameter",
       "scope": "A lambda with a sole parameter split from its capture.",
       "exceptions": "Overlong joins, comments, and unsupported or preprocessed parameter syntax.",
@@ -1056,6 +1072,19 @@
         "python": [
           {
             "rule": "call.argument-lines",
+            "fix": false,
+            "line": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "packed-function-parameters",
+      "before": "fixtures/packed-function-parameters/before.cpp",
+      "expect": {
+        "python": [
+          {
+            "rule": "function.parameter-lines",
             "fix": false,
             "line": 2
           }

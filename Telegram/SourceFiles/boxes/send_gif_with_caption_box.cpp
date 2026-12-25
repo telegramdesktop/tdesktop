@@ -35,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_message.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "media/clip/media_clip_reader.h"
@@ -668,6 +669,11 @@ void SendGifWithCaptionBox(
 			auto &file = edited.files.front();
 			file.spoiler = state->hasSpoiler;
 			file.caption = t;
+			if (peer->isChat() || peer->isMegagroup()) {
+				o.groupEphemeralFileCommand = IsEphemeralCommandFileCaption(
+					peer->owner().history(peer),
+					file.caption);
+			}
 		} else {
 			o.mediaSpoiler = state->hasSpoiler;
 		}

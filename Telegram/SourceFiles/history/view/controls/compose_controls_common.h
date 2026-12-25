@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "api/api_common.h"
+#include "base/weak_ptr.h"
 #include "ui/text/text_entity.h"
 
 namespace Api {
@@ -31,6 +32,8 @@ class Element;
 
 namespace HistoryView::Controls {
 
+class ListenWrap;
+
 extern const char kOptionMacCmdReplyImmediately[];
 
 struct MessageToEdit {
@@ -49,6 +52,7 @@ struct VoiceToSend {
 	bool video = false;
 	std::shared_ptr<::Media::Encode::VideoSource> videoSource;
 	Fn<bool()> outdated;
+	base::weak_ptr<ListenWrap> preview;
 };
 struct SendActionUpdate {
 	Api::SendProgressType type = Api::SendProgressType();

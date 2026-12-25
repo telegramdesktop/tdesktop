@@ -155,13 +155,45 @@ def missing_home(home):
     return None
 
 
+def unelevated_sandbox(home):
+    home = home or os.environ.get('CODEX_HOME') or os.path.expanduser('~/.codex')
+    try:
+        import tomllib
+        with open(os.path.join(home, 'config.toml'), 'rb') as config:
+            windows = tomllib.load(config).get('windows')
+    except (ImportError, OSError, ValueError):
+        return False
+    return isinstance(windows, dict) and windows.get('sandbox') == 'unelevated'
+
+
+def too_many_logons(home):
+    # The elevated sandbox leaves a logon session per command until restart.
+    if not WINDOWS or unelevated_sandbox(home):
+        return None
+    import ctypes
+    library = ctypes.WinDLL('secur32')
+    count, sessions = ctypes.c_ulong(), ctypes.c_void_p()
+    if library.LsaEnumerateLogonSessions(
+            ctypes.byref(count), ctypes.byref(sessions)):
+        return None
+    library.LsaFreeReturnBuffer(sessions)
+    limit = setting('LOGON_SESSIONS', 10000)
+    if count.value <= limit:
+        return None
+    return ('Windows holds %d logon sessions (limit %d), so Codex sandbox '
+        'commands start slowly, one at a time, and leaves stall; the user '
+        'restarts Windows to clear them' % (count.value, limit))
+
+
 def codex_environment(home):
     environment = dict(os.environ)
     if home:
         environment['CODEX_HOME'] = home
     if WINDOWS:
-        environment['PATH'] = without_app_aliases(
-            environment.get('PATH', ''), environment.get('LOCALAPPDATA'))
+        local_app_data = environment.get('LOCALAPPDATA')
+        environment['PATH'] = with_codex_tools(
+            without_app_aliases(environment.get('PATH', ''), local_app_data),
+            local_app_data)
     return environment
 
 
@@ -173,6 +205,16 @@ def without_app_aliases(path, local_app_data):
         os.path.join(local_app_data, 'Microsoft', 'WindowsApps'))
     return os.pathsep.join(entry for entry in path.split(os.pathsep)
         if os.path.normcase(os.path.normpath(entry or '.')) != aliases)
+
+
+def with_codex_tools(path, local_app_data):
+    # The Codex app keeps rg.exe here, off the PATH of a leaf's commands.
+    if not local_app_data:
+        return path
+    tools = os.path.join(local_app_data, 'OpenAI', 'Codex', 'bin')
+    if not os.path.isfile(os.path.join(tools, 'rg.exe')):
+        return path
+    return path + os.pathsep + tools
 
 
 def paths(run_dir, name):
@@ -738,10 +780,10 @@ def command_check(args):
         }))
         return 1
     home = codex_home(args.home)
-    missing = missing_home(home)
-    if missing:
+    reason = missing_home(home) or too_many_logons(home)
+    if reason:
         print(json.dumps({
-            'ok': False, 'codex': binary, 'home': home, 'reason': missing}))
+            'ok': False, 'codex': binary, 'home': home, 'reason': reason}))
         return 1
     environment = codex_environment(home)
     flags = subprocess.CREATE_NO_WINDOW if WINDOWS else 0
@@ -1231,6 +1273,7 @@ def describe(run_dir, name, state, activity, show_last):
 
 
 def command_wait(args):
+    sys.stdout.reconfigure(errors='replace')
     run_dir = os.path.abspath(args.run_dir)
     if not os.path.isdir(run_dir):
         fail('run directory does not exist: ' + run_dir)

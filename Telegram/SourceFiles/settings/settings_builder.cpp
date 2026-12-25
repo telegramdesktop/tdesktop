@@ -253,7 +253,7 @@ std::vector<SearchEntry> SearchRegistry::collectAll(
 			});
 		}
 	}
-	for (const auto builder : _indexers) {
+	for (const auto &builder : _indexers) {
 		auto entries = builder->index(session);
 		result.insert(result.end(), entries.begin(), entries.end());
 	}

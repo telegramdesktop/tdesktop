@@ -128,21 +128,28 @@ std::vector<GroupMediaLayout> Layouter::layout() const {
 	}
 
 	using namespace rpl::mappers;
-	if (_count >= 5 || ranges::find_if(_ratios, _1 > 2) != _ratios.end()) {
+	const auto complex = [&] {
 		return ComplexLayouter(
 			_ratios,
 			_averageRatio,
 			_maxWidth,
 			_minWidth,
 			_spacing).layout();
+	};
+	if (_count >= 5 || ranges::find_if(_ratios, _1 > 2) != _ratios.end()) {
+		return complex();
 	}
 
-	if (_count == 2) {
-		return layoutTwo();
-	} else if (_count == 3) {
-		return layoutThree();
-	}
-	return layoutFour();
+	auto result = (_count == 2)
+		? layoutTwo()
+		: (_count == 3)
+		? layoutThree()
+		: layoutFour();
+	const auto degenerate = ranges::any_of(
+		result,
+		&QRect::isEmpty,
+		&GroupMediaLayout::geometry);
+	return degenerate ? complex() : result;
 }
 
 std::vector<GroupMediaLayout> Layouter::layoutTwo() const {
@@ -182,7 +189,9 @@ std::vector<GroupMediaLayout> Layouter::layoutOne() const {
 	Expects(_count == 1);
 
 	const auto width = _maxWidth;
-	const auto height = (_sizes[0].height() * width) / _sizes[0].width();
+	const auto height = std::max(
+		(_sizes[0].height() * width) / _sizes[0].width(),
+		1);
 
 	return {
 		{
@@ -587,7 +596,11 @@ QRect ScaleGroupMediaGeometry(
 	const auto right = scale(rect.right() + 1 + rightSkip) - scale(rightSkip);
 	const auto bottom = scale(rect.bottom() + 1 + bottomSkip)
 		- scale(bottomSkip);
-	return QRect(left, top, right - left, bottom - top);
+	return QRect(
+		left,
+		top,
+		std::max(right - left, 1),
+		std::max(bottom - top, 1));
 }
 
 RectParts GetCornersFromSides(RectParts sides) {

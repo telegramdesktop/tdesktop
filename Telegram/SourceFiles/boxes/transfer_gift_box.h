@@ -25,6 +25,10 @@ struct UniqueGift;
 class SavedStarGiftId;
 } // namespace Data
 
+namespace Gram {
+struct NftItem;
+} // namespace Gram
+
 namespace MTP {
 class Error;
 } // namespace MTP
@@ -131,6 +135,9 @@ void ShowGiftMovedToast(
 	TextWithEntities text,
 	Fn<void()> view);
 [[nodiscard]] TextWithEntities WalletCollectiblesPath();
+[[nodiscard]] bool ListedGift(
+	const Gram::NftItem &item,
+	const std::shared_ptr<Data::UniqueGift> &gift);
 
 struct GiftPasswordStep {
 	Fn<void(

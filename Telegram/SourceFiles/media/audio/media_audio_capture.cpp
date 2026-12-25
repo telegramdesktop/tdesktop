@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <al.h>
 #include <alc.h>
 
+#include <numbers>
 #include <numeric>
 
 namespace Media {
@@ -24,10 +25,21 @@ namespace Capture {
 namespace {
 
 constexpr auto kCaptureFrequency = Player::kDefaultFrequency;
-constexpr auto kCaptureSkipDuration = crl::time(400);
-constexpr auto kCaptureFadeInDuration = crl::time(300);
 constexpr auto kCaptureBufferSlice = 256 * 1024;
 constexpr auto kCaptureUpdateDelta = crl::time(100);
+constexpr auto kStartHighPassFrequency = 60.;
+constexpr auto kStartHighPassQ = 1. / std::numbers::sqrt2;
+constexpr auto kStartRampSamples = kCaptureFrequency * 20 / 1000;
+constexpr auto kStartFilterSamples = kCaptureFrequency * 250 / 1000;
+constexpr auto kStartBlendSamples = kCaptureFrequency * 20 / 1000;
+
+struct StartCorrection {
+	bool primed = false;
+	float64 input1 = 0.;
+	float64 input2 = 0.;
+	float64 output1 = 0.;
+	float64 output2 = 0.;
+};
 
 auto CaptureInstance = (Instance*)nullptr;
 
@@ -77,6 +89,51 @@ bool ErrorHappened(ALCdevice *device) {
 		}
 	}
 	return waveform;
+}
+
+void CorrectStart(
+		StartCorrection &state,
+		int position,
+		gsl::span<int16> samples) {
+	const auto count = std::min(
+		int(samples.size()),
+		kStartFilterSamples + kStartBlendSamples - position);
+	if (count <= 0) {
+		return;
+	}
+	const auto w = 2. * std::numbers::pi * kStartHighPassFrequency
+		/ kCaptureFrequency;
+	const auto cosine = std::cos(w);
+	const auto alpha = std::sin(w) / (2. * kStartHighPassQ);
+	const auto a0 = 1. + alpha;
+	const auto b0 = (1. + cosine) / (2. * a0);
+	const auto a1 = -2. * cosine / a0;
+	const auto a2 = (1. - alpha) / a0;
+	for (auto i = 0; i != count; ++i) {
+		auto &sample = samples[i];
+		const auto index = position + i;
+		const auto input = float64(sample);
+		if (!state.primed) {
+			if (!sample) {
+				continue;
+			}
+			state.primed = true;
+			state.input1 = state.input2 = input;
+		}
+		const auto output = b0 * (input - 2. * state.input1 + state.input2)
+			- a1 * state.output1
+			- a2 * state.output2;
+		state.input2 = std::exchange(state.input1, input);
+		state.output2 = std::exchange(state.output1, output);
+		const auto gain = std::min(index, kStartRampSamples)
+			/ float64(kStartRampSamples);
+		const auto blend = std::max(index - kStartFilterSamples, 0)
+			/ float64(kStartBlendSamples);
+		sample = int16(std::clamp(
+			base::SafeRound(gain * (output + blend * (input - output))),
+			float64(std::numeric_limits<int16>::min()),
+			float64(std::numeric_limits<int16>::max())));
+	}
 }
 
 } // namespace
@@ -240,6 +297,7 @@ struct Instance::Inner::Private {
 
 	int32 lastUpdate = 0;
 	uint16 levelMax = 0;
+	StartCorrection startCorrection;
 
 	QByteArray data;
 	int32 dataPos = 0;
@@ -511,6 +569,7 @@ void Instance::Inner::freeFFmpeg() {
 
 	d->lastUpdate = 0;
 	d->levelMax = 0;
+	d->startCorrection = StartCorrection();
 
 	d->dataPos = 0;
 	d->data.clear();
@@ -577,11 +636,10 @@ void Instance::Inner::stop(Fn<void(Result&&)> callback) {
 	_tap = nullptr;
 
 	// Write what is left
-	if (needResult && !_captured.isEmpty()) {
-		auto fadeSamples = kCaptureFadeInDuration * kCaptureFrequency / 1000;
+	if (needResult && !_externalProcessing) {
 		auto capturedSamples = static_cast<int>(_captured.size() / sizeof(short));
 		// fail() in the last process() took _error, _captured is unusable.
-		if (!_error || (_captured.size() % sizeof(short)) || (d->fullSamples + capturedSamples < kCaptureFrequency) || (capturedSamples < fadeSamples)) {
+		if (!_error || (_captured.size() % sizeof(short)) || (d->fullSamples + capturedSamples < kCaptureFrequency)) {
 			d->fullSamples = 0;
 			d->dataPos = 0;
 			d->data.clear();
@@ -589,11 +647,6 @@ void Instance::Inner::stop(Fn<void(Result&&)> callback) {
 			d->waveformPeak = 0;
 			d->waveform.clear();
 		} else {
-			float64 coef = 1. / fadeSamples, fadedFrom = 0;
-			for (short *ptr = ((short*)_captured.data()) + capturedSamples, *end = ptr - fadeSamples; ptr != end; ++fadedFrom) {
-				--ptr;
-				*ptr = int(base::SafeRound(fadedFrom * coef * *ptr));
-			}
 			if (capturedSamples % d->srcSamples) {
 				int32 s = _captured.size();
 				_captured.resize(s + (d->srcSamples - (capturedSamples % d->srcSamples)) * sizeof(short));
@@ -697,26 +750,21 @@ void Instance::Inner::process() {
 				reinterpret_cast<const int16*>(_captured.constData() + s),
 				samples));
 		}
+		qint32 samplesFull = d->fullSamples + _captured.size() / sizeof(short);
+		const auto fresh = reinterpret_cast<int16*>(_captured.data() + s);
+		CorrectStart(
+			d->startCorrection,
+			samplesFull - samples,
+			gsl::make_span(fresh, samples));
 
 		// Count new recording level and update view
-		auto skipSamples = kCaptureSkipDuration * kCaptureFrequency / 1000;
-		auto fadeSamples = kCaptureFadeInDuration * kCaptureFrequency / 1000;
-		auto levelindex = d->fullSamples + static_cast<int>(s / sizeof(short));
-		for (auto ptr = (const short*)(_captured.constData() + s), end = (const short*)(_captured.constData() + news); ptr < end; ++ptr, ++levelindex) {
-			if (levelindex > skipSamples) {
-				uint16 value = std::abs(int(*ptr));
-				if (levelindex < skipSamples + fadeSamples) {
-					const auto faded = value
-						* float64(levelindex - skipSamples)
-						/ fadeSamples;
-					value = int(base::SafeRound(faded));
-				}
-				if (d->levelMax < value) {
-					d->levelMax = value;
-				}
+		for (auto ptr = (const short*)(_captured.constData() + s), end = (const short*)(_captured.constData() + news); ptr < end; ++ptr) {
+			const auto value = uint16(std::abs(int(*ptr)));
+			if (d->levelMax < value) {
+				d->levelMax = value;
 			}
 		}
-		qint32 samplesFull = d->fullSamples + _captured.size() / sizeof(short), samplesSinceUpdate = samplesFull - d->lastUpdate;
+		const auto samplesSinceUpdate = samplesFull - d->lastUpdate;
 		if (samplesSinceUpdate > kCaptureUpdateDelta * kCaptureFrequency / 1000) {
 			_updated(Update{ .samples = samplesFull, .level = d->levelMax });
 			d->lastUpdate = samplesFull;
@@ -724,7 +772,7 @@ void Instance::Inner::process() {
 		}
 		// Write frames
 		int32 framesize = d->srcSamples * d->channels * sizeof(short), encoded = 0;
-		while (uint32(_captured.size()) >= encoded + framesize + fadeSamples * sizeof(short)) {
+		while (_captured.size() >= encoded + framesize) {
 			if (!processFrame(encoded, framesize)) {
 				return;
 			}
@@ -759,25 +807,6 @@ bool Instance::Inner::processFrame(int32 offset, int32 framesize) {
 	auto srcSamplesData = &srcSamplesDataChannel;
 
 	//	memcpy(d->srcSamplesData[0], _captured.constData() + offset, framesize);
-	auto skipSamples = static_cast<int>(kCaptureSkipDuration * kCaptureFrequency / 1000);
-	auto fadeSamples = static_cast<int>(kCaptureFadeInDuration * kCaptureFrequency / 1000);
-	if (d->fullSamples < skipSamples + fadeSamples) {
-		int32 fadedCnt = std::min(
-			samplesCnt,
-			skipSamples + fadeSamples - d->fullSamples);
-		float64 coef = 1. / fadeSamples, fadedFrom = d->fullSamples - skipSamples;
-		short *ptr = srcSamplesDataChannel, *zeroEnd = ptr
-			+ std::min(
-				samplesCnt,
-				std::max(0, skipSamples - d->fullSamples)), *end = ptr
-			+ fadedCnt;
-		for (; ptr != zeroEnd; ++ptr, ++fadedFrom) {
-			*ptr = 0;
-		}
-		for (; ptr != end; ++ptr, ++fadedFrom) {
-			*ptr = int(base::SafeRound(fadedFrom * coef * *ptr));
-		}
-	}
 
 	d->waveform.reserve(d->waveform.size() + (samplesCnt / d->waveformEach) + 1);
 	for (short *ptr = srcSamplesDataChannel, *end = ptr + samplesCnt; ptr != end; ++ptr) {

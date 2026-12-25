@@ -11,7 +11,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/audio/media_audio.h" // for SupportsSpeedControl()
 #include "media/streaming/media_streaming_audio_track.h"
 #include "media/streaming/media_streaming_file.h"
-#include "media/streaming/media_streaming_loader.h"
 #include "media/streaming/media_streaming_video_track.h"
 #include "media/media_common.h"
 
@@ -22,6 +21,7 @@ namespace {
 constexpr auto kBufferFor = 3 * crl::time(1000);
 constexpr auto kLoadInAdvanceForRemote = 32 * crl::time(1000);
 constexpr auto kLoadInAdvanceForLocal = 5 * crl::time(1000);
+constexpr auto kMaxPendingVideoBatches = 2;
 constexpr auto kMsFrequency = 1000; // 1000 ms per second.
 
 // If we played for 3 seconds and got stuck it looks like we're loading
@@ -159,7 +159,11 @@ void Player::trackReceivedTill(
 	} else if (state.duration != kTimeUnknown) {
 		if (state.receivedTill < position) {
 			state.receivedTill = position;
+			const auto guard = base::make_weak(&_sessionGuard);
 			trackSendReceivedTill(track, state);
+			if (!guard) {
+				return;
+			}
 		}
 	} else {
 		state.receivedTill = position;
@@ -185,7 +189,8 @@ void Player::trackPlayedTill(
 			: position;
 		_updates.fire({ PlaybackUpdate<Track>{ value } });
 	}
-	if (_pauseReading
+	if (guard
+		&& _pauseReading
 		&& (!bothReceivedEnough(loadInAdvanceFor()) || receivedTillEnd())) {
 		_pauseReading = false;
 		_file->wake();
@@ -214,8 +219,11 @@ void Player::trackSendReceivedTill(
 void Player::audioReceivedTill(crl::time position) {
 	Expects(_audio != nullptr);
 
+	const auto guard = base::make_weak(&_sessionGuard);
 	trackReceivedTill(*_audio, _information.audio.state, position);
-	checkResumeFromWaitingForData();
+	if (guard) {
+		checkResumeFromWaitingForData();
+	}
 }
 
 void Player::audioPlayedTill(crl::time position) {
@@ -227,8 +235,11 @@ void Player::audioPlayedTill(crl::time position) {
 void Player::videoReceivedTill(crl::time position) {
 	Expects(_video != nullptr);
 
+	const auto guard = base::make_weak(&_sessionGuard);
 	trackReceivedTill(*_video, _information.video.state, position);
-	checkResumeFromWaitingForData();
+	if (guard) {
+		checkResumeFromWaitingForData();
+	}
 }
 
 void Player::videoPlayedTill(crl::time position) {
@@ -400,8 +411,20 @@ bool Player::fileProcessPackets(
 					_video->streamTimeBase()),
 				crl::time(0),
 				computeVideoDuration() - 1);
-			crl::on_main(&_sessionGuard, [=] {
+			const auto loop = _options.loop
+				&& (_options.frameSeek == FrameSeek::None);
+			if (loop) {
+				++_pendingVideoBatches;
+			}
+			const auto guard = base::make_weak(&_sessionGuard);
+			crl::on_main(guard, [=] {
 				videoReceivedTill(till);
+				if (loop && guard) {
+					const auto pending = _pendingVideoBatches.fetch_sub(1);
+					if (pending == kMaxPendingVideoBatches) {
+						_file->wake();
+					}
+				}
 			});
 			_video->process(base::take(list));
 		} else {
@@ -449,7 +472,9 @@ bool Player::fileReadMore() {
 		_readTillEnd = false;
 		return true;
 	}
-	return !_readTillEnd && !_pauseReading;
+	return !_readTillEnd
+		&& !_pauseReading
+		&& _pendingVideoBatches < kMaxPendingVideoBatches;
 }
 
 void Player::streamReady(Information &&information) {
@@ -760,9 +785,14 @@ void Player::start() {
 	rpl::merge(
 		_audio ? _audio->waitingForData() : nullptr,
 		_video ? _video->waitingForData() : nullptr
-	) | rpl::filter([=] {
-		return !bothReceivedEnough(kBufferFor);
-	}) | rpl::on_next([=] {
+	) | rpl::on_next([=] {
+		if (_options.loop && _video && _pauseReading) {
+			_pauseReading = false; // Short loops may need the drain packet.
+			_file->wake();
+		}
+		if (bothReceivedEnough(kBufferFor)) {
+			return;
+		}
 		_pausedByWaitingForData = true;
 		updatePausedState();
 		_updates.fire({ WaitingForData{ true } });
@@ -840,6 +870,7 @@ void Player::stop(bool stillActive) {
 	_audioFinished = false;
 	_videoFinished = false;
 	_pauseReading = false;
+	_pendingVideoBatches = 0;
 	_readTillEnd = false;
 	_loopingShift = 0;
 	_durationByPackets = 0;

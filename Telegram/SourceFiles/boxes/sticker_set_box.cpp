@@ -1233,22 +1233,10 @@ void StickerSetBox::Inner::applySet(const TLStickerSet &set) {
 		_setThumbnailDocumentId
 			= setData.vthumb_document_id().value_or_empty();
 		_amSetCreator = setData.is_creator();
-		_setThumbnail = [&] {
-			if (const auto thumbs = setData.vthumbs()) {
-				for (const auto &thumb : thumbs->v) {
-					const auto result = Images::FromPhotoSize(
-						_session,
-						setData,
-						thumb);
-					if (result.location.valid()) {
-						_setThumbnailType
-							= Data::ThumbnailTypeFromPhotoSize(thumb);
-						return result;
-					}
-				}
-			}
-			return ImageWithLocation();
-		}();
+		_setThumbnail = Data::PickStickersSetThumbnail(
+			_session,
+			setData,
+			_setThumbnailType);
 		const auto &sets = owner->stickers().sets();
 		const auto it = sets.find(_setId);
 		if (it != sets.cend()) {
@@ -1758,8 +1746,16 @@ void StickerSetBox::Inner::contextMenuEvent(QContextMenuEvent *e) {
 	if (amSetCreator()) {
 		const auto emoji = (setType() == Data::StickersType::Emoji);
 		const auto &element = _elements[index];
+		const auto animatedBytes = (element.webm && element.documentMedia)
+			? element.documentMedia->bytes()
+			: QByteArray();
+		const auto useBytes = !animatedBytes.isEmpty();
+		const auto lottieBytes = (element.lottie && element.documentMedia)
+			? element.documentMedia->bytes()
+			: QByteArray();
+		const auto useTgs = !lottieBytes.isEmpty();
 		auto frame = QImage();
-		if (!emoji) {
+		if (!emoji && !useBytes && !useTgs) {
 			if (element.lottie && element.lottie->ready()) {
 				frame = element.lottie->frame();
 			} else if (element.webm && element.webm->started()) {
@@ -1769,21 +1765,26 @@ void StickerSetBox::Inner::contextMenuEvent(QContextMenuEvent *e) {
 				frame = element.webm->current(
 					{ .frame = size, .keepAlpha = true },
 					crl::now());
-			} else if (const auto image
-					= element.documentMedia->getStickerSmall()) {
-				frame = image->original();
+			} else if (element.documentMedia
+				&& element.documentMedia->getStickerSmall()) {
+				frame = element.documentMedia->getStickerSmall()->original();
 			}
 		}
 		_menu->addAction(
 			tr::lng_sticker_cover_use(tr::now),
 			[=] {
 				if (emoji) {
-					_cover.selectEmoji(chosenDocument->id);
+					_cover.selectDocument(chosenDocument->id);
+				} else if (useBytes) {
+					_cover.useAnimated(animatedBytes);
+				} else if (useTgs) {
+					_cover.useTgs(lottieBytes, QSize(100, 100));
 				} else {
 					_cover.useImage(frame);
 				}
 			},
-			&st::menuIconPhoto)->setEnabled(emoji || !frame.isNull());
+			&st::menuIconPhoto)->setEnabled(
+				emoji || useBytes || useTgs || !frame.isNull());
 	}
 	if (setType() == Data::StickersType::Emoji) {
 		EmojiStatusMenu::AddSetAsStatusAction(

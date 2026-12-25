@@ -27,7 +27,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_common.h"
 #include "storage/storage_domain.h"
 #include "ui/boxes/confirm_box.h"
-#include "ui/layers/generic_box.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/fields/password_input.h"
 #include "ui/widgets/buttons.h"

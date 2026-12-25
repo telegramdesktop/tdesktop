@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "api/api_common.h"
+#include "base/weak_ptr.h"
 
 namespace ChatHelpers {
 class Show;
@@ -77,6 +78,8 @@ struct StarsTonPriceArgs {
 	not_null<Ui::VerticalLayout*> container,
 	StarsTonPriceArgs &&args);
 
+class SuggestOptionsBar;
+
 struct SuggestPriceBoxArgs {
 	not_null<PeerData*> peer;
 	bool updating = false;
@@ -84,6 +87,7 @@ struct SuggestPriceBoxArgs {
 	SuggestOptions value;
 	SuggestMode mode = SuggestMode::New;
 	QString giftName;
+	base::weak_ptr<SuggestOptionsBar> bar;
 };
 void ChooseSuggestPriceBox(
 	not_null<Ui::GenericBox*> box,
@@ -100,7 +104,7 @@ void ChooseSuggestPriceBox(
 	not_null<Main::Session*> session,
 	CreditsAmount price);
 
-class SuggestOptionsBar final {
+class SuggestOptionsBar final : public base::has_weak_ptr {
 public:
 	SuggestOptionsBar(
 		std::shared_ptr<ChatHelpers::Show> show,

@@ -18,7 +18,9 @@ public:
 
 	void chooseImage();
 	void useImage(const QImage &image);
-	void selectEmoji(DocumentId id);
+	void selectDocument(DocumentId id);
+	void useAnimated(const QByteArray &bytes);
+	void useTgs(const QByteArray &bytes, QSize dimensions);
 
 private:
 	void save(const MTPInputDocument &thumb, std::optional<DocumentId> emoji);

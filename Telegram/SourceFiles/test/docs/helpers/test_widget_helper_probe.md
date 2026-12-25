@@ -49,8 +49,9 @@ Callers: the probe has two halves. In Telegram the `_DEBUG` block of
 `Platform::WidgetHelper::Launch()`. On macOS, Linux and Windows the Debug
 `Run()` of `TelegramWidgetHelper` (`_other/widget_helper.cpp`), which
 `main()` calls with argv and the Mac App Store service with its channel
-message's arguments, gives its `serve` call
-`Test::WidgetHelperProbeLockdown()` around the real lockdown. That hook,
+message's arguments, first takes a lone `highlight` after the token as its
+code-highlighting mode, which the hook never sees, then gives its `serve`
+call `Test::WidgetHelperProbeLockdown()` around the real lockdown. That hook,
 in `test/test_widget_helper_probe_lockdown.cpp`, is the same on all
 three: with nothing after the token it runs the lockdown alone, it
 refuses any mode but `probe` and `probe-unsandboxed` with the platform's
@@ -59,9 +60,10 @@ refuses any mode but `probe` and `probe-unsandboxed` with the platform's
 its own `test/test_widget_helper_probe_lockdown_<platform>.cpp`. Release
 builds of Telegram, harness ones included, return no arguments. A Release
 `TelegramWidgetHelper` contains no probe (the target never defines
-`TDESKTOP_RELEASE_TEST_HARNESS`), accepts only its token, refuses any other
-argument with `Widget helper: unexpected arguments` before it adopts the
-channel and always gives `serve` the real lockdown. A disposable overlay
+`TDESKTOP_RELEASE_TEST_HARNESS`), accepts its token alone or followed by
+`highlight`, refuses anything else with `Widget helper: unexpected
+arguments` before it adopts the channel and always gives `serve` the real
+lockdown. A disposable overlay
 supplies the positive-control fixtures itself (see
 [Minimal use](#minimal-use)).
 
@@ -128,7 +130,8 @@ For the widget fixture's remote-engine switch, lifecycle and logs, read the
   on both spawn paths, and on Windows the system directory the client
   creates it in. `application-support` is
   `QStandardPaths::GenericDataLocation`. A Debug helper with nothing after
-  the token runs the lockdown alone and serves. Any other mode refuses with
+  the token, or only `highlight`, runs the lockdown alone and serves.
+  Any other mode refuses with
   `unknown widget helper mode "<mode>"`. On macOS a malformed port, a
   seventh argument other than `connect-control`, any later argument, a
   target included, and an empty `service:` name are defects in the
@@ -260,7 +263,10 @@ entitlements, in Debug as in Release, and started by
 launchd, not by Telegram: its parent process is launchd, its `HOME` its
 own container `~/Library/Containers/<main bundle id>.WidgetHelper/Data`
 ([Remote engines](test_widget_fixture.md#remote-engines), **The Mac App
-Store service**). The probe is the same hook; what differs:
+Store service**). A `highlight` launch goes to the second service
+`Contents/XPCServices/TelegramCodeHighlighter.xpc` instead (identifier
+`<main bundle id>.CodeHighlighter`, the same executable and entitlements).
+The probe is the same hook; what differs:
 
 - **Reaching the service.** A Debug `TDESKTOP_WIDGET_ENGINES=probe` or
   `probe-unsandboxed`, or an overlay's direct
@@ -284,8 +290,8 @@ Store service**). The probe is the same hook; what differs:
   terminal its full rows come from a run whose stderr is a file, while the
   summary over the channel stays whole
   ([Readings and refusals](#readings-and-refusals)). A Release service
-  refuses any argument with `Widget helper: unexpected arguments`; a
-  Release Telegram sends none.
+  refuses any argument but a lone `highlight` with `Widget helper:
+  unexpected arguments`; a Release Telegram sends no probe arguments.
 - **Parent and descriptors.** "The parent" of `begin`'s `ppid=`, of the
   parent attempts and of the channel check is the channel's peer,
   Telegram: a `parent: pid <pid>, the channel's peer (LOCAL_PEERPID of fd
@@ -629,7 +635,7 @@ and **What the Windows lowering leaves**), and its runs under
 [Verification](#verification) and in that page's
 [Verification](test_widget_fixture.md#verification). The Release
 `TelegramWidgetHelper.exe` has no probe: it refuses any argument after its
-token with `Widget helper: unexpected arguments`.
+token but a lone `highlight` with `Widget helper: unexpected arguments`.
 
 ### Windows arguments
 
@@ -1070,7 +1076,7 @@ no fixture. It calls nothing of the helper's Linux sources but the
 is `Platform::WidgetHelper::LockDownHelper()` in
 `widget_lockdown_linux.cpp`. It runs on serve's thread while the helper is
 still single-threaded. The Release `TelegramWidgetHelper` has no probe: it
-refuses any argument after its token with
+refuses any argument after its token but a lone `highlight` with
 `Widget helper: unexpected arguments`. Every line is one `write` to
 descriptor 2, prefixed `Widget helper probe: `. On both spawn paths that
 descriptor is a duplicate of the client's stderr when that is not a

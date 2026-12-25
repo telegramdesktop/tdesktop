@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "test/test_launch_fuse.h"
 
+#include <QtGui/QDesktopServices>
+
 #ifdef Q_OS_UNIX
 #include <sys/stat.h>
 #include <unistd.h>
@@ -21,6 +23,16 @@ void UnsafeOpenUrl(const QString &url) {
 		return;
 	}
 	Unfused::UnsafeOpenUrl(url);
+}
+
+void UnsafeOpenExternalAppUrl(const QUrl &url) {
+	if (!::File::IsExternalAppUrlAllowed(url)
+		|| Test::BlockLaunch(
+			u"UnsafeOpenExternalAppUrl"_q,
+			url.toString(QUrl::FullyEncoded))) {
+		return;
+	}
+	QDesktopServices::openUrl(url);
 }
 
 void UnsafeOpenEmailLink(const QString &email) {

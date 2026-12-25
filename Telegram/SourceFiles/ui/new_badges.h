@@ -29,7 +29,6 @@ namespace Ui::NewBadge {
 	not_null<Ui::RpWidget*> parent,
 	rpl::producer<QString> text);
 
-void AddToRight(not_null<Ui::RpWidget*> parent);
 void AddAfterLabel(
 	not_null<Ui::RpWidget*> parent,
 	not_null<Ui::RpWidget*> label);

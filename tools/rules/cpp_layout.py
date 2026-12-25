@@ -19,6 +19,7 @@ CPP = closing_parenthesis.CPP
 ARG_CHAIN_MESSAGE = "Align multiline QString .arg links, one per line."
 CALL_MESSAGE = ("Put each argument of the multiline call on its own line"
     " after the opening parenthesis.")
+PARAMETER_MESSAGE = "Put each parameter of a multiline function signature on its own line."
 CLOSE_ARGUMENT_MESSAGE = "Keep the closing parenthesis with the final argument."
 LAMBDA_PARAMETER_MESSAGE = "Keep the sole lambda parameter on the same line as the capture."
 LAMBDA_BODY_MESSAGE = "Keep the short lambda body on one line."
@@ -155,12 +156,16 @@ def call_layout_error(node, source, line_starts, line_at):
             or inline_final_lambda(
                 arguments, opening_line, source, line_starts, line_at)):
         return None
+    return packed_item_error(arguments, opening_line, line_at, CALL_MESSAGE)
+
+
+def packed_item_error(items, opening_line, line_at, message):
     previous_line = opening_line
-    for argument in arguments:
-        argument_line = line_at(argument.start_byte)
-        if argument_line <= previous_line:
-            return argument_line, CALL_MESSAGE
-        previous_line = line_at(argument.end_byte - 1)
+    for item in items:
+        line = line_at(item.start_byte)
+        if line <= previous_line:
+            return line, message
+        previous_line = line_at(item.end_byte - 1)
     return None
 
 
@@ -865,6 +870,42 @@ def qt_style_name(node):
     return name.text if name else None
 
 
+def widget_method_receiver(call, name):
+    if call.type != "call_expression":
+        return None
+    function = call.child_by_field_name("function")
+    args = call.child_by_field_name("arguments")
+    if args is None or any(not child.is_extra for child in args.named_children):
+        return None
+    if function.type == "identifier" and function.text == name:
+        return b"this"
+    if function.type != "field_expression":
+        return None
+    if function.child_by_field_name("field").text == name:
+        return function.child_by_field_name("argument").text
+    return None
+
+
+def simple_widget_paint(node):
+    receiver = widget_method_receiver(node.child_by_field_name("left"), b"paintRequest")
+    stage = node.child_by_field_name("right")
+    if receiver is None or stage.type != "call_expression":
+        return None
+    if stage.child_by_field_name("function").text != b"rpl::on_next":
+        return None
+    args = [child for child in stage.child_by_field_name("arguments").named_children
+        if not child.is_extra]
+    if len(args) != 2 or args[0].type != "lambda_expression":
+        return None
+    if widget_method_receiver(args[1], b"lifetime") != receiver:
+        return None
+    declarator = args[0].child_by_field_name("declarator")
+    parameters = declarator.child_by_field_name("parameters") if declarator else None
+    if parameters and any(not child.is_extra for child in parameters.named_children):
+        return None
+    return args[0].child_by_field_name("body")
+
+
 def bitwise_or(node):
     return (node.type == "binary_expression"
         and node.child_by_field_name("operator").type == "|")
@@ -1075,6 +1116,11 @@ def layout_errors(source, added_lines, path="", deletion_lines=()):
             if alias:
                 yield line_at(node.start_byte), f"Use style::{alias} instead of the Qt spelling."
         if application and bitwise_or(node):
+            body = simple_widget_paint(node)
+            if body is not None:
+                first, last = line_at(node.start_byte), line_at(body.start_byte)
+                if any(line in added_set for line in range(first, last + 1)):
+                    yield first, "Use paintOn with QPainter & for a widget-owned paint handler without event arguments."
             parent = node.parent
             while parent.type == "parenthesized_expression":
                 parent = parent.parent
@@ -1121,6 +1167,16 @@ def layout_errors(source, added_lines, path="", deletion_lines=()):
             error = None if compact else call_layout_error(node, source, line_starts, line_at)
             if error is not None:
                 yield error
+        elif (node.type == "parameter_list"
+                and node.parent.type == "function_declarator"
+                and not node.has_error
+                and line_at(node.start_byte) != line_at(node.end_byte - 1)):
+            parameters = [child for child in node.named_children if not child.is_extra]
+            if len(parameters) > 1:
+                error = packed_item_error(
+                    parameters, line_at(node.start_byte), line_at, PARAMETER_MESSAGE)
+                if error is not None:
+                    yield error
         elif node.type in ("init_declarator", "assignment_expression"):
             error = assignment_layout_error(node, source, added_lines, line_at)
             if error is not None:

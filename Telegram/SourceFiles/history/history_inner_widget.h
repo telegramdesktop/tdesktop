@@ -147,7 +147,9 @@ public:
 	QAccessible::Role accessibilityChildSubItemRole() const override;
 	QString accessibilityChildSubItemName(
 		int row, int column) const override;
-	QString accessibilityChildSubItemValue(
+	QString accessibilityChildSubItemDescription(
+		int row, int column) const override;
+	QString accessibilityChildSubItemIdentifier(
 		int row, int column) const override;
 	bool accessibilityChildSupportsActions(int index) const override;
 	quintptr accessibilityChildIdentity(int index) const override;
@@ -341,6 +343,8 @@ private:
 	void applyAccessibilityFocus(int index, bool announceAlways);
 	[[nodiscard]] auto computeActiveColumns(int row) const
 		-> const std::vector<HistoryView::MessageSubItem> &;
+	[[nodiscard]] auto accessibilitySubItemAt(int row, int column) const
+		-> std::optional<HistoryView::MessageSubItem>;
 
 	void onTouchSelect();
 	void onTouchScrollTimer();
@@ -614,7 +618,6 @@ private:
 	std::shared_ptr<Ui::ChatTheme> _theme;
 
 	History *_migrated = nullptr;
-	HistoryView::ElementDelegate *_migratedElementDelegate = nullptr;
 	int _contentWidth = 0;
 	int _historyMarginTop = 0;
 	int _historyMarginBottom = 0;

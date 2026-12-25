@@ -939,7 +939,8 @@ void Reply::paint(
 					: nullptr;
 				const auto media = message ? message->media() : nullptr;
 				const auto messagePoll = media ? media->poll() : nullptr;
-				const auto pollAnswer = messagePoll
+				const auto pollAnswer = (messagePoll
+						&& !data->fields().pollOption.isEmpty())
 					? messagePoll->answerByOption(
 						data->fields().pollOption)
 					: nullptr;

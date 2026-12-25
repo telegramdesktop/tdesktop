@@ -26,6 +26,9 @@ struct ExtractRequest {
 	std::vector<crl::time> positions;
 	QSize box;
 	bool cover = false;
+	crl::time till = 0;
+	crl::time keptTill = 0;
+	crl::time *taken = nullptr;
 };
 
 using ExtractCallback = Fn<bool(int index, QImage &&frame)>;
@@ -40,6 +43,9 @@ void ExtractFrames(
 	const QString &path,
 	const QByteArray &content,
 	crl::time position,
-	QSize box = QSize());
+	QSize box = QSize(),
+	crl::time keptTill = 0,
+	crl::time *taken = nullptr,
+	crl::time till = 0);
 
 } // namespace Media::Video

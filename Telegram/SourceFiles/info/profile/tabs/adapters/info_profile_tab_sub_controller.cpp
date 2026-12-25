@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/tabs/adapters/info_profile_tab_sub_controller.h"
 
-#include "main/main_session.h"
 
 namespace Info::Profile {
 

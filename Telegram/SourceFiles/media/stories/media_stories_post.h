@@ -73,7 +73,8 @@ void ChooseStoryMedia(
 	StoryEditorSetup setup,
 	StoryEditorDone done,
 	Fn<void()> selected = nullptr,
-	Fn<bool()> valid = nullptr);
+	Fn<bool()> valid = nullptr,
+	QString filter = {});
 
 void EditStoryMedia(
 	not_null<Window::SessionController*> controller,
@@ -98,7 +99,8 @@ struct WebAppStoryShare {
 void PostStory(
 	not_null<Window::SessionController*> controller,
 	not_null<PeerData*> peer,
-	CanSendStoryErrorContext ctx = {});
+	CanSendStoryErrorContext ctx = {},
+	QString filter = {});
 void PostStoryFromWebApp(
 	not_null<Window::SessionController*> controller,
 	WebAppStoryShare args);
@@ -107,6 +109,9 @@ void PostStoryWithFile(
 	not_null<PeerData*> peer,
 	const QString &path,
 	StoryEditorSetup setup = {});
+[[nodiscard]] bool CanDropStoryMedia(
+	not_null<PeerData*> peer,
+	not_null<const QMimeData*> data);
 void PostStoryWithMimeData(
 	not_null<Window::SessionController*> controller,
 	not_null<PeerData*> peer,

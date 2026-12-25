@@ -121,19 +121,23 @@ struct TextOffsetsMap {
 	return result;
 }
 
-[[nodiscard]] std::optional<InlineTextObjectButtonData> InlineLinkButtonFor(
+[[nodiscard]] std::optional<InlineTextObjectButtonData> InlineButtonFor(
 		const EntityInText &entity) {
 	if (entity.type() != EntityType::CustomEmoji) {
 		return std::nullopt;
 	}
-	const auto parsed = ParseInlineTextObjectEntity(entity.data());
+	auto parsed = ParseInlineTextObjectEntity(entity.data());
 	if (!parsed) {
 		return std::nullopt;
 	}
 	const auto button = std::get_if<InlineTextObjectButtonData>(&parsed->data);
-	return (button && button->link)
-		? std::make_optional(*button)
-		: std::nullopt;
+	return button ? std::make_optional(std::move(*button)) : std::nullopt;
+}
+
+[[nodiscard]] std::optional<InlineTextObjectButtonData> InlineLinkButtonFor(
+		const EntityInText &entity) {
+	auto button = InlineButtonFor(entity);
+	return (button && button->link) ? std::move(button) : std::nullopt;
 }
 
 void ReplaceInlineObjectText(
@@ -657,6 +661,19 @@ std::vector<InlineLinkButtonSpan> ExpandInlineLinkButtons(
 		}
 	}
 	return result;
+}
+
+void ExpandInlineButtons(TextWithEntities *text) {
+	auto &entities = text->entities;
+	for (auto i = entities.begin(); i != entities.end();) {
+		const auto button = InlineButtonFor(*i);
+		if (!button) {
+			++i;
+			continue;
+		}
+		ReplaceInlineObjectText(text, *i, button->label.text);
+		i = ExpandInlineObjectEntities(text, i, button->label.entities);
+	}
 }
 
 TextWithEntities NormalizeRichButtonLabel(

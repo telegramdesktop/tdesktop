@@ -67,7 +67,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/path_shift_gradient.h"
 #include "ui/effects/reaction_fly_animation.h"
 #include "ui/text/text_utilities.h"
-#include "ui/toast/toast.h"
 #include "ui/arc_angles.h"
 #include "ui/item_text_options.h"
 #include "ui/painter.h"
@@ -3959,29 +3958,45 @@ TextSelection FindSearchQueryHighlight(
 		QStringView lower) {
 	const auto inside = text.toLower();
 	const auto find = [&](QStringView part) {
-		auto skip = 0;
-		if (const auto from = inside.indexOf(part, skip); from >= 0) {
+		for (auto from = inside.indexOf(part); from >= 0
+			; from = inside.indexOf(part, from + 1)) {
 			if (!from || !inside[from - 1].isLetterOrNumber()) {
 				return int(from);
 			}
-			skip = from + 1;
 		}
 		return -1;
+	};
+	const auto selection = [&](int from, int till) {
+		if (inside.size() == text.size()) {
+			return TextSelection{ uint16(from), uint16(till) };
+		}
+		// toLower() makes U+0130 two units long, map back to the text.
+		auto original = 0;
+		auto lowered = 0;
+		const auto endpoint = [&](int offset) {
+			while (lowered < offset) {
+				lowered += (text[original++].unicode() == 0x130) ? 2 : 1;
+			}
+			return original;
+		};
+		const auto start = endpoint(from);
+		const auto end = endpoint(till);
+		return TextSelection{ uint16(start), uint16(end) };
 	};
 	if (const auto from = find(lower); from >= 0) {
 		const auto till = from + lower.size();
 		if (till >= inside.size()
 			|| !(inside.begin() + till)->isLetterOrNumber()) {
-			return { uint16(from), uint16(till) };
+			return selection(from, till);
 		}
 	}
 	const auto tillEndOfWord = [&](int from) {
 		for (auto till = from + 1; till != inside.size(); ++till) {
 			if (!inside[till].isLetterOrNumber()) {
-				return TextSelection{ uint16(from), uint16(till) };
+				return selection(from, till);
 			}
 		}
-		return TextSelection{ uint16(from), uint16(inside.size()) };
+		return selection(from, inside.size());
 	};
 	const auto words = Ui::Text::Words(lower);
 	for (const auto &word : words) {

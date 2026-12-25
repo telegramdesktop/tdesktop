@@ -12,7 +12,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "ui/rp_widget.h"
-#include "ui/ui_utility.h"
 #include "wallet/wallet_amount_painter.h"
 
 namespace Wallet {

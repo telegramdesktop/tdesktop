@@ -18,9 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/layers/generic_box.h"
 #include "ui/layers/show.h"
 #include "ui/widgets/fields/password_input.h"
-#include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
-#include "ui/wrap/vertical_layout.h"
 #include "webauthn/cable.h"
 #include "window/window_controller.h"
 

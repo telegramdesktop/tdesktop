@@ -373,6 +373,8 @@ EntryKind KindOf(const QString &key) {
 		return EntryKind::LanguageIdentifier;
 	} else if (key == u"silero-vad"_q) {
 		return EntryKind::Vad;
+	} else if (key == u"tinypar"_q) {
+		return EntryKind::Paragraphs;
 	}
 	return EntryKind::Recognizer;
 }
@@ -422,9 +424,11 @@ ModelList BuildModelList(
 	result.languageIdentifier = PickSpecial(
 		result.entries,
 		EntryKind::LanguageIdentifier);
+	const auto paragraphs = PickSpecial(result.entries, EntryKind::Paragraphs);
 	for (auto i = 0; i != int(result.entries.size()); ++i) {
 		result.entries[i].superseded = (i != result.vad)
 			&& (i != result.languageIdentifier)
+			&& (i != paragraphs)
 			&& !ranges::contains(candidates, i, &Candidate::entry);
 	}
 	result.models.reserve(candidates.size());

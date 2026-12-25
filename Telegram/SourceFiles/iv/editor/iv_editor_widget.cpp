@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/qt/qt_common_adapters.h"
 #include "base/event_filter.h"
+#include "base/qt_signal_producer.h"
 #include "base/qthelp_url.h"
 #include "base/random.h"
 #include "base/weak_qptr.h"
@@ -103,6 +104,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QTextLayout>
 #include <QtGui/QTouchEvent>
 #include <QtGui/QWheelEvent>
+#include <QtGui/QWindow>
 #include <QtGui/QTextCursor>
 #include <QtGui/QTextDocument>
 #include <QtWidgets/QApplication>
@@ -172,15 +174,11 @@ using PreparedSelectionKind = Markdown::PreparedEditSelectionKind;
 [[nodiscard]] const std::vector<RichPage::Block> *BlockContainer(
 	const RichPage &page,
 	const StateBlockContainerPath &path);
-[[nodiscard]] const RichPage::Block *BlockFromPath(
-	const RichPage &page,
-	const StateBlockPath &path);
 [[nodiscard]] const RichPage::RichText *RichTextFromPath(
 	const RichPage &page,
 	const StateLeafPath &path);
 struct CommittedFieldSelectionCapture {
 	StateLeafPath leaf;
-	TextWithEntities text;
 	int anchorOffset = 0;
 	int cursorOffset = 0;
 };
@@ -203,71 +201,6 @@ void RemoveBlockLevelEntities(TextWithEntities *text) {
 	}
 }
 
-struct SplitCommittedFieldOffset {
-	int chunkIndex = -1;
-	int localOffset = 0;
-};
-
-[[nodiscard]] SplitCommittedFieldOffset SplitCommittedFieldOffsetAt(
-		const std::vector<TextWithEntities> &chunks,
-		int offset) {
-	auto consumed = 0;
-	for (auto i = 0, count = int(chunks.size()); i != count; ++i) {
-		const auto size = int(chunks[i].text.size());
-		if ((offset <= consumed + size) || (i + 1 == count)) {
-			return {
-				.chunkIndex = i,
-				.localOffset = std::clamp(offset - consumed, 0, size),
-			};
-		}
-		consumed += size;
-	}
-	return {};
-}
-
-[[nodiscard]] std::optional<StateLeafPath> SplitCommittedFieldLeafAt(
-		const RichPage &page,
-		const CommittedFieldSelectionCapture &capture,
-		int chunkIndex) {
-	if (chunkIndex < 0) {
-		return std::nullopt;
-	}
-	if (capture.leaf.kind == StateLeafKind::BlockText) {
-		const auto block = BlockFromPath(page, capture.leaf.block);
-		if (!block) {
-			return std::nullopt;
-		} else if (block->kind == RichPage::BlockKind::Paragraph) {
-			return StateLeafPath{
-				.kind = StateLeafKind::BlockText,
-				.block = {
-					.container = capture.leaf.block.container,
-					.index = capture.leaf.block.index + chunkIndex,
-				},
-			};
-		} else if (block->kind == RichPage::BlockKind::Quote
-			&& !block->pullquote) {
-			return StateLeafPath{
-				.kind = StateLeafKind::BlockText,
-				.block = {
-					.container = BlockChildrenContainer(capture.leaf.block),
-					.index = chunkIndex,
-				},
-			};
-		}
-	} else if (capture.leaf.kind == StateLeafKind::ListItemText) {
-		return StateLeafPath{
-			.kind = StateLeafKind::BlockText,
-			.block = {
-				.container = ListItemChildrenContainer(
-					capture.leaf.block,
-					capture.leaf.listItemIndex),
-				.index = chunkIndex,
-			},
-		};
-	}
-	return std::nullopt;
-}
-
 [[nodiscard]] auto CaptureCommittedFieldSelection(
 		const Ui::InputField &field,
 		const State &state,
@@ -288,7 +221,6 @@ struct SplitCommittedFieldOffset {
 	const auto length = int(text.text.size());
 	return std::make_optional(CommittedFieldSelectionCapture{
 		.leaf = *leaf,
-		.text = text,
 		.anchorOffset = std::clamp(
 			(widget.*richOffset)(text, cursor.anchor()),
 			0,
@@ -304,57 +236,23 @@ struct SplitCommittedFieldOffset {
 MapCommittedFieldSelectionAfterCommit(
 		const State &state,
 		const CommittedFieldSelectionCapture &capture) {
-	const auto fallback = [&](int anchor, int cursor)
-			-> std::optional<CommittedFieldSelectionRestore> {
-		const auto ordinal = state.activeTextOrdinal();
+	auto ordinal = state.textOrdinalForLeafPath(capture.leaf);
+	auto length = 0;
+	if (ordinal >= 0) {
+		const auto rich = RichTextFromPath(state.richPage(), capture.leaf);
+		length = rich ? int(rich->text.text.size()) : 0;
+	} else {
+		ordinal = state.activeTextOrdinal();
 		if (ordinal < 0 || ordinal >= state.textNodeCount()) {
 			return std::nullopt;
 		}
-		const auto length = state.activeTextLength();
-		return CommittedFieldSelectionRestore{
-			.ordinal = ordinal,
-			.anchorOffset = std::clamp(anchor, 0, length),
-			.cursorOffset = std::clamp(cursor, 0, length),
-		};
+		length = state.activeTextLength();
+	}
+	return CommittedFieldSelectionRestore{
+		.ordinal = ordinal,
+		.anchorOffset = std::clamp(capture.anchorOffset, 0, length),
+		.cursorOffset = std::clamp(capture.cursorOffset, 0, length),
 	};
-	const auto fullLength = int(capture.text.text.size());
-	const auto anchorOffset = std::clamp(capture.anchorOffset, 0, fullLength);
-	const auto cursorOffset = std::clamp(capture.cursorOffset, 0, fullLength);
-	auto chunks = SplitFieldText(capture.text);
-	if (chunks.size() <= 1) {
-		const auto ordinal = state.textOrdinalForLeafPath(capture.leaf);
-		if (ordinal >= 0) {
-			const auto rich = RichTextFromPath(state.richPage(), capture.leaf);
-			const auto length = rich ? int(rich->text.text.size()) : 0;
-			return CommittedFieldSelectionRestore{
-				.ordinal = ordinal,
-				.anchorOffset = std::clamp(anchorOffset, 0, length),
-				.cursorOffset = std::clamp(cursorOffset, 0, length),
-			};
-		}
-		return fallback(anchorOffset, cursorOffset);
-	}
-	const auto anchor = SplitCommittedFieldOffsetAt(chunks, anchorOffset);
-	const auto cursor = SplitCommittedFieldOffsetAt(chunks, cursorOffset);
-	if (anchor.chunkIndex >= 0
-		&& (anchor.chunkIndex == cursor.chunkIndex)) {
-		if (const auto leaf = SplitCommittedFieldLeafAt(
-				state.richPage(),
-				capture,
-				cursor.chunkIndex)) {
-			const auto ordinal = state.textOrdinalForLeafPath(*leaf);
-			const auto rich = RichTextFromPath(state.richPage(), *leaf);
-			if (ordinal >= 0 && rich) {
-				const auto length = int(rich->text.text.size());
-				return CommittedFieldSelectionRestore{
-					.ordinal = ordinal,
-					.anchorOffset = std::clamp(anchor.localOffset, 0, length),
-					.cursorOffset = std::clamp(cursor.localOffset, 0, length),
-				};
-			}
-		}
-	}
-	return fallback(anchorOffset, cursorOffset);
 }
 
 [[nodiscard]] const QString *ToolbarActionTag(ToolbarFormatAction action) {
@@ -701,11 +599,15 @@ struct InlineFieldTrimResult {
 	auto from = 0;
 	auto till = int(text.text.size());
 	if (trimLeft) {
-		while (from < till && text.text[from].isSpace()) {
+		while (from < till
+			&& text.text[from].isSpace()
+			&& text.text[from] != QChar::LineFeed) {
 			++from;
 		}
 	}
-	while (till > from && text.text[till - 1].isSpace()) {
+	while (till > from
+		&& text.text[till - 1].isSpace()
+		&& text.text[till - 1] != QChar::LineFeed) {
 		--till;
 	}
 	if (from == 0 && till == text.text.size()) {
@@ -1012,6 +914,33 @@ using PreparedMutationKind = State::PreparedMutationKind;
 	return hit.customTooltip;
 }
 
+class ApplicationEventFilter final : public QObject {
+public:
+	using Callback = Fn<base::EventFilterResult(
+		not_null<QObject*> object,
+		not_null<QEvent*> e)>;
+
+	ApplicationEventFilter(not_null<QObject*> parent, Callback callback);
+
+private:
+	bool eventFilter(QObject *object, QEvent *e) override;
+
+	Callback _callback;
+
+};
+
+ApplicationEventFilter::ApplicationEventFilter(
+	not_null<QObject*> parent,
+	Callback callback)
+: QObject(parent)
+, _callback(std::move(callback)) {
+	qApp->installEventFilter(this);
+}
+
+bool ApplicationEventFilter::eventFilter(QObject *object, QEvent *e) {
+	return (_callback(object, e) == base::EventFilterResult::Cancel);
+}
+
 } // namespace
 
 Widget::Widget(
@@ -1128,7 +1057,19 @@ Widget::Widget(
 	_history.push_back(captureHistoryEntry());
 	_historyIndex = 0;
 
-	base::install_event_filter(this, qApp, [=](not_null<QEvent*> e) {
+	Ui::CreateChild<ApplicationEventFilter>(this, [=](
+			not_null<QObject*> object,
+			not_null<QEvent*> e) {
+		// A key for another window can arrive before its focus change.
+		if (e->type() == QEvent::KeyPress && keyboardGrabber() == this) {
+			const auto target = qobject_cast<QWindow*>(object.get());
+			if (target
+				&& target->isTopLevel()
+				&& (target->type() != Qt::Popup)
+				&& (target != window()->windowHandle())) {
+				releaseKeyboard();
+			}
+		}
 		if (e->type() != QEvent::ShortcutOverride) {
 			return base::EventFilterResult::Continue;
 		}
@@ -1141,7 +1082,7 @@ Widget::Widget(
 			return base::EventFilterResult::Continue;
 		} else if ((event->modifiers() & Qt::ControlModifier)
 			&& (event->key() == Qt::Key_F)
-			&& !searchBlockedByLayer()) {
+			&& !isLayerShown()) {
 			event->accept();
 			toggleSearch();
 			return base::EventFilterResult::Cancel;
@@ -1152,12 +1093,27 @@ Widget::Widget(
 		}
 		return base::EventFilterResult::Continue;
 	});
+
+	base::qt_signal_producer(
+		qApp,
+		&QGuiApplication::focusWindowChanged
+	) | rpl::on_next([=] {
+		updateKeyboardGrab();
+	}, lifetime());
+
+	if (const auto editorWindow = dynamic_cast<Window*>(window())) {
+		editorWindow->layerShownValue() | rpl::on_next([=](bool shown) {
+			_layerStackActive = shown;
+			if (!shown && hasKeyboardBlockSelection()) {
+				setFocus();
+			}
+			updateKeyboardGrab();
+		}, lifetime());
+	}
 }
 
 Widget::~Widget() {
-	if (_keyboardStructuralSelectionActive) {
-		releaseKeyboard();
-	}
+	releaseKeyboard();
 	if (_article) {
 		_article->setTextRepaintCallbacks(nullptr, nullptr);
 		_article->setMediaBlockHost(nullptr);
@@ -1225,11 +1181,15 @@ bool Widget::replayImeIntoField(QInputMethodEvent *e) {
 }
 
 ApplyResult Widget::commitInlineField() {
-	const auto result = applyFieldTextToState();
+	const auto result = applyFieldTextToState(*_state);
 	if (result == ApplyResult::Changed) {
 		_preparedContentStaleAfterCommit = true;
+		_fieldEdit.unrecordedCommit |= _fieldEdit.pending;
 	}
 	if (result != ApplyResult::Failed) {
+		if (inlineFieldHasPendingEdit()) {
+			_fieldEdit.pending = false;
+		}
 		return result;
 	}
 	revertInlineFieldToState();
@@ -1239,8 +1199,13 @@ ApplyResult Widget::commitInlineField() {
 
 ApplyResult Widget::commitInlineFieldForClose() {
 	const auto result = recordMutationTransaction([&] {
-		return applyFieldTextToState();
-	});
+		const auto applied = applyFieldTextToState(*_state);
+		if (inlineFieldHasPendingEdit() && (applied != ApplyResult::Failed)) {
+			_fieldEdit.pending = false;
+			_fieldEdit.unrecordedCommit |= (applied == ApplyResult::Changed);
+		}
+		return applied;
+	}, AutosaveEventType::FieldCommit);
 	if (result == ApplyResult::Failed) {
 		showLastLimitToast();
 	} else if (result == ApplyResult::Changed) {
@@ -1264,7 +1229,7 @@ void Widget::hideInlineFieldAndRefresh() {
 		hideInlineField();
 		clearInlineFieldEditSession();
 		return committed;
-	});
+	}, AutosaveEventType::FieldCommit);
 	refreshAfterInlineFieldCommit(committed);
 }
 
@@ -1288,7 +1253,7 @@ bool Widget::commitAndActivateTextOrdinal(
 				clearInlineFieldEditSession();
 			}
 			return committed;
-		});
+		}, AutosaveEventType::FieldCommit);
 		if (committed == ApplyResult::Failed) {
 			endArticleRelayoutDeferral();
 			return false;
@@ -2251,17 +2216,15 @@ void Widget::confirmImportedLocalMedia(BlocksImportResult &&imported) {
 	const auto shared = std::make_shared<BlocksImportResult>(
 		std::move(imported));
 	const auto weak = QPointer<Widget>(this);
-	if (_keyboardStructuralSelectionActive) {
-		releaseKeyboard();
-	}
 	_show->showBox(Box(ConfirmImportedMediaBox, paths, [=](bool confirmed) {
 		if (!weak) {
 			return;
-		} else if (weak->_keyboardStructuralSelectionActive) {
-			weak->grabKeyboard();
 		}
 		if (confirmed) {
 			weak->resolveImportedLocalMedia(std::move(*shared));
+		}
+		if (weak && weak->hasKeyboardBlockSelection()) {
+			weak->setFocus();
 		}
 	}));
 }
@@ -3090,7 +3053,7 @@ bool Widget::handleUndoRedoShortcutOverride(QKeyEvent *e) {
 	} else if (e == QKeySequence::Redo) {
 		redo = true;
 	}
-	if (!redo || searchBlockedByLayer()) {
+	if (!redo || isLayerShown()) {
 		return false;
 	}
 	const auto focused = QApplication::focusWidget();
@@ -3183,8 +3146,12 @@ bool Widget::performFieldUndoRedo(bool redo) {
 		|| _field->isRedoAvailable();
 	const auto after = _field->getTextWithTags();
 	if (after != before) {
+		_fieldEdit.pending = true;
 		clearFieldUndoRedoNoopState();
 		notifyToolbarStateChanged();
+		_autosaveEvents.fire({
+			.type = AutosaveEventType::TextIdle,
+		});
 		return true;
 	}
 	if (redo) {
@@ -3228,6 +3195,7 @@ void Widget::performUndoRedo(bool redo, bool allowFieldLocal) {
 		_restoringHistoryRedo = wasRestoringHistoryRedo;
 	});
 	restoreHistoryEntry(_history[_historyIndex]);
+	_fieldEdit.unrecordedCommit = false;
 	_fieldUndoAvailable = !_field->isHidden()
 		? _field->isUndoAvailable()
 		: false;
@@ -3236,9 +3204,7 @@ void Widget::performUndoRedo(bool redo, bool allowFieldLocal) {
 		: false;
 	clearFieldUndoRedoNoopState();
 	notifyToolbarStateChanged();
-	_autosaveEvents.fire({
-		.type = AutosaveEventType::StructuralMutation,
-	});
+	_autosaveEvents.fire({ .type = AutosaveEventType::HistoryRestore });
 }
 
 void Widget::notifyToolbarStateChanged() {
@@ -3629,6 +3595,14 @@ void Widget::editButtonFromToolbar() {
 	auto request = ButtonEditRequest();
 	request.allowSeparateLine
 		= _state->activeSurfaceAllowsSeparateLineFormula();
+	if (hasFieldTextSpanSelection()) {
+		const auto cursor = _field->textCursor();
+		auto selected = _field->getTextWithTagsPart(
+			cursor.selectionStart(),
+			cursor.selectionEnd());
+		request.data.label = Markdown::NormalizeRichButtonLabel(
+			ConvertEditorTagsToRichText(std::move(selected)));
+	}
 	showButtonEditBox(std::move(request));
 }
 
@@ -6711,7 +6685,7 @@ void Widget::setupInlineField() {
 			&& !_inlineFieldExternalInteractionActive) {
 			const auto committed = recordMutationTransaction([=] {
 				return commitInlineField();
-			});
+			}, AutosaveEventType::FieldCommit);
 			if (committed == ApplyResult::Changed) {
 				refreshAfterInlineFieldCommit(committed);
 			}
@@ -6738,6 +6712,7 @@ void Widget::setupInlineField() {
 			if (!_restoringHistory && !_performingUndoRedo && !_settingField) {
 				refreshInlineFieldTextEmptyOverride();
 				clearFieldUndoRedoNoopState();
+				_fieldEdit.pending = true;
 				_autosaveEvents.fire({
 					.type = AutosaveEventType::TextIdle,
 				});
@@ -6993,6 +6968,7 @@ void Widget::setInlineFieldFromActiveState(int selectionFrom, int selectionTo) {
 	const auto finishWithRetainedField = [&] {
 		_fieldLeaf = activeLeaf;
 		_settingField = false;
+		_fieldEdit.pending |= base::take(_fieldEdit.unrecordedCommit);
 		_fieldUndoAvailable = _field->isUndoAvailable();
 		_fieldRedoAvailable = _field->isRedoAvailable();
 	};
@@ -7067,6 +7043,8 @@ void Widget::setInlineFieldFromActiveState(int selectionFrom, int selectionTo) {
 	_field->setTextCursor(cursor);
 	_fieldLeaf = _state->activeLeafPath();
 	_settingField = false;
+	_fieldEdit.pending = false;
+	_fieldEdit.unrecordedCommit &= !resetFieldHistory;
 	_fieldUndoAvailable = _field->isUndoAvailable();
 	_fieldRedoAvailable = _field->isRedoAvailable();
 	clearFieldUndoRedoNoopState();
@@ -7154,7 +7132,9 @@ void Widget::activateTextOrdinal(
 		revealActiveInlineField();
 	}
 	_field->raise();
-	_field->setFocusFast();
+	if (!_restoringHistory || !isLayerShown()) {
+		_field->setFocusFast();
+	}
 	notifyToolbarStateChanged();
 }
 
@@ -7668,22 +7648,22 @@ void Widget::rememberInlineFieldTrim(
 		const QString &full,
 		int left,
 		int length) {
-	_fieldTrimmedLeft = full.mid(0, left);
-	_fieldTrimmedRight = full.mid(left + length);
-	_fieldTrimmedLeaf = _state->activeLeafPath();
+	_fieldEdit.trimLeft = full.mid(0, left);
+	_fieldEdit.trimRight = full.mid(left + length);
+	_fieldEdit.trimLeaf = _state->activeLeafPath();
 }
 
 QString Widget::inlineFieldTrimmedLeft() const {
 	const auto active = _state->activeLeafPath();
-	return (_fieldTrimmedLeaf && active && (*_fieldTrimmedLeaf == *active))
-		? _fieldTrimmedLeft
+	return (_fieldEdit.trimLeaf && active && (*_fieldEdit.trimLeaf == *active))
+		? _fieldEdit.trimLeft
 		: QString();
 }
 
 QString Widget::inlineFieldTrimmedRight() const {
 	const auto active = _state->activeLeafPath();
-	return (_fieldTrimmedLeaf && active && (*_fieldTrimmedLeaf == *active))
-		? _fieldTrimmedRight
+	return (_fieldEdit.trimLeaf && active && (*_fieldEdit.trimLeaf == *active))
+		? _fieldEdit.trimRight
 		: QString();
 }
 
@@ -7705,15 +7685,19 @@ int Widget::richOffsetForFieldOffset(
 		int(text.text.size()));
 }
 
-ApplyResult Widget::applyFieldTextToState() {
+bool Widget::inlineFieldHasPendingEdit() const {
+	return !_settingField && !_field->isHidden() && _fieldEdit.pending;
+}
+
+ApplyResult Widget::applyFieldTextToState(State &target) const {
 	if (_settingField || _field->isHidden()) {
 		return ApplyResult::Unchanged;
 	}
 	const auto left = inlineFieldTrimmedLeft();
 	const auto right = inlineFieldTrimmedRight();
-	if (_state->activeFieldMode() == State::FieldMode::Raw) {
+	if (target.activeFieldMode() == State::FieldMode::Raw) {
 		const auto raw = _field->getLastText();
-		return _state->applyActiveRawText(raw.isEmpty()
+		return target.applyActiveRawText(raw.isEmpty()
 			? raw
 			: (left + raw + right));
 	}
@@ -7721,7 +7705,7 @@ ApplyResult Widget::applyFieldTextToState() {
 		_field->getTextWithAppliedMarkdown(),
 		left,
 		right);
-	return _state->applyActiveText(ConvertEditorTagsToRichText(text));
+	return target.applyActiveText(ConvertEditorTagsToRichText(text));
 }
 
 ApplyResult Widget::applyMathEditResult(
@@ -8755,7 +8739,7 @@ bool Widget::handleSubmitShortcut(QKeyEvent *e) {
 		& ~(Qt::KeypadModifier | Qt::GroupSwitchModifier);
 	if (modifiers != Qt::ControlModifier
 		|| !_submit
-		|| searchBlockedByLayer()) {
+		|| isLayerShown()) {
 		return false;
 	}
 	e->accept();
@@ -9800,7 +9784,8 @@ void Widget::finishMutationTransaction(
 		const HistoryEntry &before,
 		bool changed,
 		int beforeHistoryIndex,
-		uint64 beforeRetainToken) {
+		uint64 beforeRetainToken,
+		AutosaveEventType autosave) {
 	// Some transactions commit and bail out without refreshing the article.
 	if (_preparedContentStaleAfterCommit) {
 		refreshPreparedContent();
@@ -9824,6 +9809,7 @@ void Widget::finishMutationTransaction(
 	truncateHistoryRedo();
 	_history.push_back(after);
 	_historyIndex = int(_history.size()) - 1;
+	_fieldEdit.unrecordedCommit = false;
 	moveRetainedLeafFields(
 		beforeHistoryIndex,
 		_historyIndex,
@@ -9832,9 +9818,7 @@ void Widget::finishMutationTransaction(
 	if (snapshotChanged
 		&& (_state->lastPreparedMutationKind()
 			!= PreparedMutationKind::LeafOnly)) {
-		_autosaveEvents.fire({
-			.type = AutosaveEventType::StructuralMutation,
-		});
+		_autosaveEvents.fire({ .type = autosave });
 	}
 }
 
@@ -9872,6 +9856,7 @@ void Widget::retainActiveLeafField(
 		.leaf = leaf,
 		.mode = _fieldMode,
 		.styleKey = _activeFieldStyleKey,
+		.edit = base::take(_fieldEdit),
 	};
 	retained.field = std::move(_field);
 	retained.suggestions = _fieldSuggestions;
@@ -9908,6 +9893,7 @@ base::unique_qptr<Ui::InputField> Widget::reviveRetainedLeafField(
 			&& (*_retainedLeafFields[i].styleKey == styleKey)) {
 			auto result = std::move(_retainedLeafFields[i].field);
 			_fieldSuggestions = _retainedLeafFields[i].suggestions;
+			_fieldEdit = std::move(_retainedLeafFields[i].edit);
 			_retainedLeafFields.erase(_retainedLeafFields.begin() + i);
 			return result;
 		}
@@ -9991,6 +9977,7 @@ void Widget::moveRetainedLeafFields(
 		if ((retained.historyIndex == fromHistoryIndex)
 			&& (retained.retainToken > afterRetainToken)) {
 			retained.historyIndex = toHistoryIndex;
+			retained.edit.unrecordedCommit = false;
 		}
 	}
 }
@@ -10095,6 +10082,22 @@ void Widget::syncInlineFieldGeometry(int width) {
 	refreshInlineFieldMaxLineWidthOverride();
 }
 
+void Widget::updateKeyboardGrab() {
+	const auto handle = window()->windowHandle();
+	const auto grab = hasKeyboardBlockSelection()
+		&& !_layerStackActive
+		&& isEnabled()
+		&& handle
+		&& (handle == QGuiApplication::focusWindow());
+	if (grab == (keyboardGrabber() == this)) {
+		return;
+	} else if (grab) {
+		grabKeyboard();
+	} else {
+		releaseKeyboard();
+	}
+}
+
 void Widget::setStructuralSelection(
 		Markdown::PreparedEditSelection selection,
 		std::optional<BoundarySelectionOrigin> origin) {
@@ -10110,15 +10113,7 @@ void Widget::setStructuralSelection(
 	}
 	_structuralSelection = std::move(selection);
 	_boundarySelectionOrigin = std::move(origin);
-	const auto keyboardSelection = !_structuralSelection.empty()
-		&& _boundarySelectionOrigin.has_value();
-	if (keyboardSelection && !_keyboardStructuralSelectionActive) {
-		grabKeyboard();
-		_keyboardStructuralSelectionActive = true;
-	} else if (!keyboardSelection && _keyboardStructuralSelectionActive) {
-		releaseKeyboard();
-		_keyboardStructuralSelectionActive = false;
-	}
+	updateKeyboardGrab();
 	notifyToolbarStateChanged();
 }
 
@@ -10358,6 +10353,10 @@ void Widget::clearStructuralSelection() {
 
 bool Widget::hasStructuralSelection() const {
 	return !_structuralSelection.empty();
+}
+
+bool Widget::hasKeyboardBlockSelection() const {
+	return hasStructuralSelection() && _boundarySelectionOrigin.has_value();
 }
 
 void Widget::startArticleSelection(
@@ -10876,7 +10875,7 @@ Ui::ElasticScroll *Widget::selectionScrollArea() const {
 	return nullptr;
 }
 
-bool Widget::searchBlockedByLayer() const {
+bool Widget::isLayerShown() const {
 	const auto editorWindow = dynamic_cast<Window*>(window());
 	return editorWindow && editorWindow->isLayerShown();
 }

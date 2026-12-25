@@ -337,6 +337,10 @@ bool PreparedFile::hasAudioEditScene() const {
 		&& image->modifications.paint->hasSoundResult();
 }
 
+bool PreparedFile::hasSilentAnimatedEdit() const {
+	return hasAnimatedEditScene() && !hasAudioEditScene();
+}
+
 AlbumType PreparedFile::albumType(bool sendImagesAsPhotos) const {
 	switch (type) {
 	case Type::Photo:
@@ -454,7 +458,11 @@ bool PreparedList::canMoveCaption(bool sendingAlbum, bool compress) const {
 }
 
 bool PreparedList::canChangePrice(bool sendingAlbum, bool compress) const {
-	return canMoveCaption(sendingAlbum, compress);
+	const auto leavesAlbum = [](const PreparedFile &file) {
+		return file.sendsVideoAsGif() || file.hasSilentAnimatedEdit();
+	};
+	return canMoveCaption(sendingAlbum, compress)
+		&& (files.size() == 1 || ranges::none_of(files, leavesAlbum));
 }
 
 bool PreparedList::hasGroupOption(bool slowmode) const {

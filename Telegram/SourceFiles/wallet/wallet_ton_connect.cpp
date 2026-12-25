@@ -13,7 +13,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/session/session_show.h"
 #include "main/main_session.h"
 #include "ui/layers/generic_box.h"
-#include "ui/text/text_utilities.h"
 #include "ui/delayed_activation.h"
 #include "wallet/wallet_content.h"
 #include "wallet/wallet_engine.h"
@@ -184,7 +183,7 @@ public:
 		QString key);
 	~Connect();
 
-	void start();
+	void start(std::shared_ptr<Main::SessionShow> show);
 	void activate();
 
 private:
@@ -685,7 +684,8 @@ void TonConnect::closeAnswered(TonConnectSessionId id) {
 
 void TonConnect::connect(
 		not_null<Window::SessionController*> controller,
-		TonConnectLink link) {
+		TonConnectLink link,
+		std::shared_ptr<Main::SessionShow> show) {
 	Expects(link.kind == TonConnectLinkKind::Connect);
 
 	if (_stopped) {
@@ -701,7 +701,7 @@ void TonConnect::connect(
 		key,
 		std::make_unique<Connect>(this, controller, std::move(link), key)
 	).first->second.get();
-	flow->start();
+	flow->start(std::move(show));
 }
 
 TonConnectRequests &TonConnect::requests() {
@@ -1133,13 +1133,13 @@ TonConnect::Connect::~Connect() {
 	closeBox();
 }
 
-void TonConnect::Connect::start() {
+void TonConnect::Connect::start(std::shared_ptr<Main::SessionShow> show) {
 	const auto controller = _controller.get();
 	if (!controller) {
 		finish();
 		return;
 	}
-	_show = TonConnectBoxShow(controller);
+	_show = show ? std::move(show) : TonConnectBoxShow(controller);
 	auto box = Box(TonConnectBox, TonConnectBoxArgs{
 		.show = _show,
 		.state = _state.value(),

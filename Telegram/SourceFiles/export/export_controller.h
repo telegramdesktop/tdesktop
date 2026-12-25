@@ -30,6 +30,7 @@ struct PasswordCheckState {
 	bool hasPassword = false;
 	bool checked = false;
 	MTPInputPeer singlePeer = MTP_inputPeerEmpty();
+	int32 singleTopicRootId = 0;
 };
 
 struct ProcessingState {

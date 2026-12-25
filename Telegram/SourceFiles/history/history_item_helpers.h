@@ -32,6 +32,10 @@ struct SendError;
 struct SendErrorWithThread;
 } // namespace Data
 
+namespace HistoryView::Controls {
+struct VoiceToSend;
+} // namespace HistoryView::Controls
+
 namespace Main {
 class Session;
 class SessionShow;
@@ -39,6 +43,7 @@ class SessionShow;
 
 namespace Ui {
 class BoxContent;
+struct PreparedBundle;
 } // namespace Ui
 
 namespace Window {
@@ -163,6 +168,17 @@ struct ForwardRange {
 void StripEphemeralReply(
 	not_null<Main::Session*> session,
 	FullReplyTo &replyTo);
+[[nodiscard]] bool CanRetryPaidMedia(
+	not_null<Main::Session*> session,
+	const FullReplyTo &original,
+	const FullReplyTo &current);
+[[nodiscard]] bool IsEphemeralCommandFileCaption(
+	not_null<History*> history,
+	const TextWithTags &caption);
+[[nodiscard]] bool IsEphemeralCommandFile(
+	not_null<History*> history,
+	const Ui::PreparedBundle &bundle,
+	const Api::SendOptions &options);
 void ConfirmDeleteSelectedEphemeral(
 	std::shared_ptr<ChatHelpers::Show> show,
 	std::vector<not_null<HistoryItem*>> items,
@@ -234,22 +250,40 @@ public:
 		Api::SendOptions options,
 		int messagesCount,
 		Fn<void(int)> resend,
-		PaidConfirmStyles styles = {});
+		PaidConfirmStyles styles = {},
+		Fn<void(int)> resendDisplaced = nullptr);
 	[[nodiscard]] bool check(
 		std::shared_ptr<Main::SessionShow> show,
 		not_null<PeerData*> peer,
 		Api::SendOptions options,
 		int messagesCount,
 		Fn<void(int)> resend,
-		PaidConfirmStyles styles = {});
+		PaidConfirmStyles styles = {},
+		Fn<void(int)> resendDisplaced = nullptr);
 
 	void clear();
+	void clearRetry();
 
 private:
+	void resendWaiting();
+	[[nodiscard]] rpl::lifetime &displacedLifetime();
+
 	Fn<void()> _resend;
+	Fn<void()> _resendDisplaced;
 	rpl::lifetime _lifetime;
+	std::vector<Fn<void()>> _displaced;
+	std::shared_ptr<rpl::lifetime> _displacedLifetime;
 
 };
+
+[[nodiscard]] bool CanSendVoiceTo(const Api::SendAction &action, bool video);
+[[nodiscard]] Fn<void(int)> PrepareDisplacedVoiceSend(
+	not_null<SendPaymentHelper*> payment,
+	std::shared_ptr<Main::SessionShow> show,
+	const HistoryView::Controls::VoiceToSend &data,
+	const Api::SendAction &action,
+	int messagesCount,
+	PaidConfirmStyles styles = {});
 
 [[nodiscard]] Data::SendErrorWithThread GetErrorForSending(
 	const std::vector<not_null<Data::Thread*>> &threads,

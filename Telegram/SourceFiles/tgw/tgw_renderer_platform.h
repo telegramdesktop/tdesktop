@@ -109,7 +109,6 @@ public:
 	void schedule();
 	void close();
 
-	[[nodiscard]] const twlite::remote::State &reportedState() const;
 	[[nodiscard]] uint64 lastDown() const;
 	[[nodiscard]] bool accepting() const;
 	[[nodiscard]] bool waiting() const;

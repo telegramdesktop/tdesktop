@@ -30,7 +30,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_photo_media.h"
 #include "data/data_premium_limits.h"
 #include "data/data_session.h"
-#include "data/data_user.h"
 #include "editor/video/video_editor_layer.h"
 #include "editor/editor_layer_widget.h"
 #include "editor/photo_editor.h"
@@ -39,17 +38,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_drag_area.h"
 #include "history/history_item.h"
+#include "history/history_item_components.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
 #include "mainwidget.h" // controller->content() -> QWidget*
 #include "menu/menu_checked_action.h"
 #include "menu/menu_send.h"
-#include "mtproto/mtproto_config.h"
-#include "platform/platform_specific.h"
 #include "storage/localimageloader.h" // SendMediaType
 #include "storage/storage_media_prepare.h"
-#include "ui/boxes/confirm_box.h"
 #include "ui/chat/attach/attach_item_single_file_preview.h"
 #include "ui/chat/attach/attach_item_single_media_preview.h"
 #include "ui/chat/attach/attach_single_file_preview.h"
@@ -58,7 +55,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/emoji_button.h"
 #include "ui/effects/scroll_content_shadow.h"
 #include "ui/image/image.h"
-#include "ui/toast/toast.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/popup_menu.h"
@@ -298,6 +294,10 @@ void EditCaptionBox::StartMediaReplace(
 		return;
 	}
 	const auto show = [=](Ui::PreparedList &&list) mutable {
+		const auto item = session->data().message(itemId);
+		if (!item || !item->allowsEditMedia()) {
+			return;
+		}
 		controller->show(Box<EditCaptionBox>(
 			controller,
 			item,
@@ -856,16 +856,20 @@ void EditCaptionBox::renameCurrentFile() {
 	}
 	const auto &file = _preparedList.files.front();
 	const auto allowExtensionEdit = file.path.isEmpty();
-	_controller->show(Box(RenameFileBox, file.displayName, allowExtensionEdit, [=](
-			QString displayName) {
-		_preparedList.files.front().displayName = displayName;
-		if (const auto filePreview = dynamic_cast<Ui::AbstractSingleFilePreview*>(
-				_content.get())) {
-			filePreview->setDisplayName(displayName);
-		} else {
-			rebuildPreview();
-		}
-	}));
+	_controller->show(Box(
+		RenameFileBox,
+		file.displayName,
+		allowExtensionEdit,
+		crl::guard(this, [=](QString displayName) {
+			_preparedList.files.front().displayName = displayName;
+			if (const auto filePreview
+				= dynamic_cast<Ui::AbstractSingleFilePreview*>(
+					_content.get())) {
+				filePreview->setDisplayName(displayName);
+			} else {
+				rebuildPreview();
+			}
+		})));
 }
 
 void EditCaptionBox::setupPhotoEditorEventHandler() {
@@ -1296,7 +1300,7 @@ void EditCaptionBox::applyChanges() {
 	}
 }
 
-void EditCaptionBox::save() {
+void EditCaptionBox::save(int starsApproved) {
 	if (_saveRequestId) {
 		return;
 	}
@@ -1331,6 +1335,19 @@ void EditCaptionBox::save() {
 			_error = tr::lng_edit_media_album_error(tr::now);
 			update();
 			return;
+		}
+		options.starsApproved = starsApproved;
+		if (item->computeSuggestionActions()
+				== SuggestionActions::AcceptAndDecline) {
+			const auto checked = _sendPayment.check(
+				_controller,
+				item->history()->peer,
+				options,
+				1,
+				crl::guard(this, [=](int approved) { save(approved); }));
+			if (!checked) {
+				return;
+			}
 		}
 		auto action = Api::SendAction(item->history(), options);
 		action.replaceMediaOf = item->fullId().msg;

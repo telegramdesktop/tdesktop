@@ -105,10 +105,16 @@ using SendFilesConfirmed = Fn<void(
 	Api::SendOptions,
 	FullReplyTo)>;
 
+struct SendFilesComposerReply {
+	FullMsgId explicitReply;
+	FullMsgId sendReply;
+};
+
 struct SendFilesStashed {
 	Ui::PreparedList list;
 	TextWithTags caption;
 	FullReplyTo replyTo;
+	FullMsgId privateReplyId;
 };
 using SendFilesStash = Fn<void(SendFilesStashed &&)>;
 
@@ -143,8 +149,11 @@ public:
 		SendMenu::Details sendMenuDetails);
 	SendFilesBox(QWidget*, SendFilesBoxDescriptor &&descriptor);
 
-	void setConfirmedCallback(SendFilesConfirmed callback) {
+	void setConfirmedCallback(
+			SendFilesConfirmed callback,
+			bool cancelQueuedIfPrivateReplyGone = false) {
 		_confirmedCallback = std::move(callback);
+		_cancelQueuedIfPrivateReplyGone = cancelQueuedIfPrivateReplyGone;
 	}
 	void setCancelledCallback(Fn<void()> callback) {
 		_cancelledCallback = std::move(callback);
@@ -154,7 +163,13 @@ public:
 		_stashCallback = std::move(stash);
 	}
 	void setReplyTo(FullReplyTo replyTo);
+	[[nodiscard]] FullMsgId dismissedReplyId() const {
+		return _dismissedReplyId;
+	}
+	void setComposerReplyTo(Fn<SendFilesComposerReply()> replyTo);
+	void setStashedPrivateReplyId(FullMsgId id);
 	void sendWithOptions(Api::SendOptions options);
+	bool addFiles(Ui::PreparedList list);
 
 	[[nodiscard]] rpl::producer<TextWithTags> takeTextWithTagsRequests() const;
 
@@ -169,6 +184,7 @@ protected:
 	void keyPressEvent(QKeyEvent *e) override;
 	void paintEvent(QPaintEvent *e) override;
 	void resizeEvent(QResizeEvent *e) override;
+	void hideEvent(QHideEvent *e) override;
 
 private:
 	using MenuAction = SendMenu::Action;
@@ -242,6 +258,7 @@ private:
 	void changePrice();
 
 	[[nodiscard]] bool hasPrice() const;
+	[[nodiscard]] uint64 tagPrice() const;
 	[[nodiscard]] bool hasSendLargePhotosOption() const;
 	[[nodiscard]] bool canMoveCaptionInCurrentSendWay() const;
 	[[nodiscard]] bool canChangePrice() const;
@@ -278,7 +295,6 @@ private:
 		not_null<const QMimeData*> data,
 		std::optional<bool> overrideSendImagesAsPhotos = std::nullopt);
 	void applySendImagesAsPhotosOverride(const Ui::PreparedList &list);
-	bool addFiles(Ui::PreparedList list);
 	void addFile(Ui::PreparedFile &&file);
 	void pushBlock(int from, int till);
 
@@ -339,12 +355,14 @@ private:
 	Fn<bool()> _stashCheck;
 	SendFilesStash _stashCallback;
 	rpl::variable<uint64> _price = 0;
+	uint64 _priceOnHide = 0;
 	std::unique_ptr<Ui::RpWidget> _priceTag;
 	QImage _priceTagBg;
 	bool _confirmed = false;
 	bool _stashed = false;
 	bool _textTaken = false;
 	bool _invertCaption = false;
+	bool _cancelQueuedIfPrivateReplyGone = false;
 
 	const object_ptr<Ui::InputField> _caption;
 	std::unique_ptr<ChatHelpers::FieldAutocomplete> _autocomplete;
@@ -368,12 +386,18 @@ private:
 	std::unique_ptr<SendFiles::ReplyPillHeader> _replyHeader;
 	rpl::variable<int> _replyHeaderHeight = 0;
 	FullReplyTo _replyTo;
+	FullMsgId _dismissedReplyId;
+	FullMsgId _privateReplyId;
+	FullMsgId _closedPrivateReplyId;
+	Fn<SendFilesComposerReply()> _composerReplyTo;
+	bool _privateReplyHiding = false;
+	bool _privateReplyFromStash = false;
 
 	object_ptr<Ui::ScrollArea> _scroll;
 	QPointer<Ui::VerticalLayout> _inner;
 	std::deque<Block> _blocks;
 	Fn<void()> _whenReadySend;
-	bool _preparing = false;
+	std::optional<Ui::PreparedFile> _preparing;
 
 	base::unique_qptr<Ui::PopupMenu> _menu;
 

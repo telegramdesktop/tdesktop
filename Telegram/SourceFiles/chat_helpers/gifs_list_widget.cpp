@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_toggling_media.h" // Api::ToggleSavedGif
 #include "base/qt/qt_key_modifiers.h"
-#include "base/const_string.h"
 #include "boxes/stickers_box.h"
 #include "chat_helpers/stickers_list_footer.h"
 #include "core/click_handler_types.h"
@@ -27,22 +26,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "layout/layout_position.h"
 #include "main/main_session.h"
-#include "mainwindow.h"
 #include "menu/menu_send.h" // SendMenu::FillSendMenu
 #include "mtproto/mtproto_config.h"
-#include "storage/localstorage.h"
 #include "storage/storage_account.h" // Account::writeSavedGifs
 #include "ui/controls/tabbed_search.h"
-#include "ui/effects/ripple_animation.h"
-#include "ui/image/image.h"
-#include "ui/layers/generic_box.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat_helpers.h"
-#include "styles/style_menu_icons.h"
 
 #include <QtGui/QPainter>
 #include <QtWidgets/QApplication>

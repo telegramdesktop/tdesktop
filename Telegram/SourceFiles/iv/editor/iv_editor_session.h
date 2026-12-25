@@ -62,7 +62,7 @@ struct ComposeBoxOptions {
 	Scope scope = Scope::Thread;
 	std::shared_ptr<QMimeData> initialPaste;
 	SubmitPolicy submitPolicy = SubmitPolicy::Immediate;
-	Fn<void(TextWithTags)> returnText;
+	Fn<bool(TextWithTags)> returnText;
 	bool welcomeTemplates = false;
 };
 
@@ -95,7 +95,7 @@ void InsertCustomEmoji(
 	uint64 id);
 void OfferRichMessagePremiumChoice(
 	std::shared_ptr<ChatHelpers::Show> show,
-	not_null<Main::Session*> session,
+	PeerData *commandPeer,
 	const RichPage &page,
 	Fn<void()> sendWithoutFormatting,
 	bool save = false);

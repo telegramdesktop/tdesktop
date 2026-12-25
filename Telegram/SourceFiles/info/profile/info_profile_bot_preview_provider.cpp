@@ -24,7 +24,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_shared_media.h"
 
 #include "styles/style_info_profile_bot_media_previews.h"
-#include "styles/style_overview.h"
 #include "styles/style_widgets.h"
 
 #include <QtGui/QPainter>

@@ -8,7 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/info_flexible_scroll.h"
 
 #include "base/event_filter.h"
-#include "base/options.h"
 #include "ui/effects/animation_value.h"
 #include "ui/widgets/scroll_area.h"
 
@@ -19,14 +18,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Info {
 namespace {
-
-base::options::toggle ClassicProfileScroll({
-	.id = kClassicProfileScroll,
-	.name = "Use classic profile scroll processing.",
-	.description = "Reverts the profile cover scroll to the previous "
-		"(filler-based) implementation.",
-	.restartRequired = true,
-});
 
 constexpr auto kScrollStepTime = crl::time(260);
 
@@ -49,12 +40,6 @@ struct SnapAnchors {
 }
 
 } // namespace
-
-const char kClassicProfileScroll[] = "classic-profile-scroll";
-
-bool UseClassicProfileScroll() {
-	return ClassicProfileScroll.value();
-}
 
 void SetupFlexibleRegularScroll(
 		not_null<Ui::ScrollArea*> scroll,
@@ -187,27 +172,19 @@ FlexibleScrollHelper::FlexibleScrollHelper(
 	not_null<Ui::RpWidget*> pinnedToTop,
 	Fn<void(QMargins)> setPaintPadding,
 	Fn<void(rpl::producer<not_null<QEvent*>>&&)> setViewport,
-	FlexibleScrollData &data,
-	bool abortSnapOnExternalScroll)
+	FlexibleScrollData &data)
 : _scroll(scroll)
 , _inner(inner)
 , _pinnedToTop(pinnedToTop)
 , _setPaintPadding(setPaintPadding)
 , _setViewport(setViewport)
-, _data(data)
-, _abortSnapOnExternalScroll(abortSnapOnExternalScroll) {
+, _data(data) {
 	setupScrollAnimation();
 	setupScrollHandling();
 }
 
 void FlexibleScrollHelper::setupScrollAnimation() {
 	_scrollAnimation.init([=](crl::time now) {
-		if (_abortSnapOnExternalScroll
-			&& _lastScrollSeen >= 0
-			&& _scroll->scrollTop() != _lastScrollSeen) {
-			clearScrollState();
-			return;
-		}
 		const auto progress = float64(now
 			- _scrollAnimation.started()
 			- _timeOffset) / kScrollStepTime;
@@ -217,15 +194,6 @@ void FlexibleScrollHelper::setupScrollAnimation() {
 			_scrollTopTo,
 			std::clamp(eased, 0., 1.));
 		scrollToY(scrollCurrent);
-		if (_abortSnapOnExternalScroll) {
-			const auto actual = _scroll->scrollTop();
-			if (actual
-				!= std::clamp(scrollCurrent, 0, _scroll->scrollTopMax())) {
-				clearScrollState();
-				return;
-			}
-			_lastScrollSeen = actual;
-		}
 		_lastScrollApplied = scrollCurrent;
 		if (progress >= 1) {
 			clearScrollState();
@@ -340,7 +308,6 @@ void FlexibleScrollHelper::setupScrollHandling() {
 		_scrollTopFrom = top;
 		if (!animationActive) {
 			_scrollTopTo = (nextStep != -1) ? nextStep : targetTop;
-			_lastScrollSeen = -1;
 			_scrollAnimation.start();
 		} else {
 			if (_scrollTopTo > _scrollTopFrom) {
@@ -390,7 +357,6 @@ void FlexibleScrollHelper::clearScrollState() {
 	_scrollTopTo = 0;
 	_timeOffset = 0;
 	_lastScrollApplied = 0;
-	_lastScrollSeen = -1;
 }
 
 void FlexibleScrollHelper::scrollToY(int scrollCurrent) {

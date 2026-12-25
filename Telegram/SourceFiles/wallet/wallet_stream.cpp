@@ -11,7 +11,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/websocket_client.h"
-#include "mtproto/mtproto_proxy_data.h"
 #include "wallet/wallet_address.h"
 #include "wallet/wallet_api.h"
 
@@ -40,14 +39,7 @@ constexpr auto kAbsoluteExpiresThreshold = TimeId(1'000'000'000);
 } // namespace
 
 bool StreamMayConnect() {
-	const auto &proxy = Core::App().settings().proxy();
-	if (!proxy.isEnabled()) {
-		return true;
-	}
-	// Any other proxy carries MTProto only, the stream would go around it.
-	const auto type = proxy.selected().type;
-	return (type == MTP::ProxyData::Type::Socks5)
-		|| (type == MTP::ProxyData::Type::Http);
+	return !Core::App().settings().proxy().isMtprotoOnly();
 }
 
 Stream::Stream(not_null<Api*> api, Fn<void(StreamRefresh)> refresh)

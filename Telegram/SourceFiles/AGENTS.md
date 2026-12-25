@@ -28,7 +28,7 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 
 ### core — application lifetime and process-wide services
 - Paths: `SourceFiles/core/`, `SourceFiles/main.cpp`, `SourceFiles/logs*`, `SourceFiles/settings.*`, `SourceFiles/config.h`, `SourceFiles/stdafx.h`, `SourceFiles/tray*`, `SourceFiles/data/raw/`
-- `Core::Application` and startup (`Launcher`, `Sandbox`), app and proxy settings, crash reports, shortcuts, file and mime utilities, the lib_base and lib_ui integration, logging, the tray menu, geolocation and screenshot protection. It must not own link routing, self-update or any feature.
+- `Core::Application` and startup (`Launcher`, `Sandbox`), app and proxy settings, crash reports, shortcuts, file and mime utilities, the lib_base and lib_ui integration, the code-block tokenizer lib_spellcheck asks (a client of the widget helper's highlighting process), logging, the tray menu, geolocation and screenshot protection. It must not own link routing, self-update or any feature.
 
 ### core/links — links and clickable entities
 - Paths: `SourceFiles/core/deep_links/`, `SourceFiles/core/local_url_handlers*`, `SourceFiles/core/click_handler_types*`, `SourceFiles/core/phone_click_handler*`, `SourceFiles/core/bank_card_click_handler*`
@@ -140,7 +140,7 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 
 ### lib/spellcheck — spelling, language and translation interfaces
 - Paths: `lib_spellcheck/`, `lib_translate/`
-- Platform and Hunspell spellcheckers, language detection, the misspelling highlighter for lib_ui fields, and in `lib_translate/` the message-translation provider interface with the macOS Swift bridge. It also holds code-block syntax highlighting, which is not about spelling; it must not own dictionary downloads or settings UI.
+- Platform and Hunspell spellcheckers, language detection, the misspelling highlighter for lib_ui fields, and in `lib_translate/` the message-translation provider interface with the macOS Swift bridge. It also holds code-block syntax highlighting, which is not about spelling: the cache, the colours and the checks of the tokens from the tokenizer the app sets; it must not own dictionary downloads, settings UI or a tokenizing engine.
 
 ### lib/webview — embedded web views
 - Paths: `lib_webview/`
@@ -392,11 +392,11 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 
 ### platform — OS integration
 - Paths: `SourceFiles/platform/`, `SourceFiles/webauthn/`, `SourceFiles/data/data_passkey_deserialize*`, `SourceFiles/menu/menu_dock*`, `SourceFiles/_other/startup_task_win.cpp`, `SourceFiles/_other/widget_helper*`
-- Linux, macOS and Windows implementations behind `platform_*.h`: native window and title, notification backends, tray, launcher and autostart, file dialogs, overlay helpers, OCR, translation providers, wallet key protection, passkeys with caBLE and FIDO2, the Touch Bar and the Dock menu, and the Qt-free `TelegramWidgetHelper` executable under the OS sandbox: its lockdown, the Mac App Store XPC service, the detached serving thread both macOS packages start, and the thin entry that serves whole widgets through twidget's Rust serving (`_other/widget_helper_rust.cpp`). It must not hold cross-platform feature logic. Today it also holds the shared caBLE passkey protocol, ceremony and QR box in `webauthn/`, which every OS backend calls; that belongs in a passkeys feature area, which does not exist yet.
+- Linux, macOS and Windows implementations behind `platform_*.h`: native window and title, notification backends, tray, launcher and autostart, file dialogs, overlay helpers, OCR, translation providers, wallet key protection, passkeys with caBLE and FIDO2, the Touch Bar and the Dock menu, and the Qt-free `TelegramWidgetHelper` executable under the OS sandbox: its lockdown, the Mac App Store XPC services (widgets and code highlighting), the detached serving thread both macOS packages start, and the thin entry that serves whole widgets, or code highlighting in an instance started with `highlight`, through twidget's Rust serving (`_other/widget_helper_rust.cpp`). It must not hold cross-platform feature logic. Today it also holds the shared caBLE passkey protocol, ceremony and QR box in `webauthn/`, which every OS backend calls; that belongs in a passkeys feature area, which does not exist yet.
 
 ## Tooling and tests
 
 ### test — test tooling
 - Paths: `SourceFiles/test/`, `SourceFiles/tests/`
 - Start with the short `test/README.md`; helper contracts and task-specific guides live under `test/docs/`. New or changed helper documentation follows `test/docs/adding-helpers.md`.
-- The `-testagent` harness (scenario runner, evidence log, session and RPC fixtures, widget probes and pixel captures, wallet fixtures and the secrecy scan) and the standalone unit tests for the text engine and the updater. The harness is compiled in Debug and, with the `TDESKTOP_RELEASE_TEST_HARNESS` CMake option, in Release. Product code must not depend on it. Today it also exposes hooks that `core/application.cpp`, `core/file_utilities.cpp`, `core/update_checker.cpp`, `data_document.cpp`, `mtp_instance.cpp`, `platform_file_utilities.cpp`, `tgw_remote.cpp`, `tgw_runtime.cpp`, `tgw_renderer.cpp`, `tgw_renderer_work.cpp`, `_other/widget_helper.cpp` and `_other/widget_helper_renderer.cpp` call directly; those belong behind seams owned by the calling areas.
+- The `-testagent` harness (scenario runner, evidence log, session and RPC fixtures, widget probes and pixel captures, wallet fixtures and the secrecy scan) and the standalone unit tests for the text engine and the updater. The harness is compiled in Debug and, with the `TDESKTOP_RELEASE_TEST_HARNESS` CMake option, in Release. Product code must not depend on it. Today it also exposes hooks that `core/application.cpp`, `core/file_utilities.cpp`, `core/update_checker.cpp`, `data_document.cpp`, `main/main_account.cpp`, `main/main_domain.cpp`, `mainwindow.cpp`, `mtp_instance.cpp`, `platform_file_utilities.cpp`, `session_private.cpp`, `storage_account.cpp`, `tgw_remote.cpp`, `tgw_runtime.cpp`, `tgw_renderer.cpp`, `tgw_renderer_work.cpp`, `_other/widget_helper.cpp` and `_other/widget_helper_renderer.cpp` call directly; those belong behind seams owned by the calling areas.
