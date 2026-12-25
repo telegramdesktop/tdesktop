@@ -250,9 +250,9 @@ void InnerWidget::preloadArchiveCount() {
 	stories->albumIdsLoadMore(_peer->id, kArchive);
 	stories->albumIdsChanged() | rpl::filter(
 		rpl::mappers::_1 == key
-	) | rpl::take_while([=] {
-		return !stories->albumIdsCountKnown(_peer->id, kArchive);
-	}) | rpl::on_next([=] {
+	) | rpl::filter([=] {
+		return stories->albumIdsCountKnown(_peer->id, kArchive);
+	}) | rpl::take(1) | rpl::on_next([=] {
 		if (_albumsWrap) { // The archive section has no album tabs.
 			refreshAlbumsTabs();
 		}

@@ -2051,7 +2051,7 @@ void Stories::albumRename(
 		auto &albums = _albums[peer->id];
 		auto current = albums.list.current();
 		auto parsed = FromTL(_owner, result);
-		current.push_back(parsed);
+		ranges::replace(current, id, parsed, &StoryAlbum::id);
 		albums.list = std::move(current);
 		loadAlbums(peer, albums);
 		if (const auto onstack = done) {
