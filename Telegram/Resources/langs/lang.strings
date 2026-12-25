@@ -269,12 +269,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_fave_sticker_limit_more#one" = "An older sticker was replaced with this one.\nYou can {link} to {count} sticker.";
 "lng_fave_sticker_limit_more#other" = "An older sticker was replaced with this one.\nYou can {link} to {count} stickers.";
 "lng_fave_sticker_limit_link" = "increase the limit";
+"lng_fave_sticker_limit_final" = "An older sticker was replaced with this one.";
 
 "lng_saved_gif_limit_title#one" = "Limit of {count} GIF Reached";
 "lng_saved_gif_limit_title#other" = "Limit of {count} GIFs Reached";
 "lng_saved_gif_limit_more#one" = "An older GIF was replaced with this one.\nYou can {link} to {count} GIF.";
 "lng_saved_gif_limit_more#other" = "An older GIF was replaced with this one.\nYou can {link} to {count} GIFs.";
 "lng_saved_gif_limit_link" = "increase the limit";
+"lng_saved_gif_limit_final" = "An older GIF was replaced with this one.";
 
 "lng_caption_limit_title" = "Limit Reached";
 "lng_caption_limit1#one" = "Sorry, you can't use more than **{count}** character in media captions.";
@@ -4969,6 +4971,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_masks_edit_pack_button" = "Edit Masks";
 "lng_stickers_not_found" = "Sticker set not found.";
 "lng_stickers_packs_archived" = "Some of your unused stickers were archived to make room for the sets you activated.";
+"lng_stickers_archived_alert_title" = "Archived Stickers";
+"lng_stickers_archived_alert_info" = "Some of your older sticker sets have been archived. You can reactivate them in Stickers Settings.";
+"lng_masks_archived_alert_title" = "Archived Masks";
+"lng_masks_archived_alert_info" = "Some of your older mask sets have been archived. You can reactivate them in Masks Settings.";
+"lng_emoji_archived_alert_title" = "Archived Emoji";
+"lng_emoji_archived_alert_info" = "Some of your older emoji packs have been archived. You can reactivate them in Emoji Settings.";
 "lng_stickers_copied" = "Link copied to clipboard.";
 "lng_stickers_copied_emoji" = "Emoji pack link copied to clipboard.";
 "lng_stickers_default_set" = "Great Minds";

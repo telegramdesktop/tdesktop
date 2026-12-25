@@ -36,6 +36,7 @@ public:
 		Archived,
 		Attached,
 		Masks,
+		ArchivedNotice,
 	};
 
 	StickersBox(
@@ -56,6 +57,11 @@ public:
 		QWidget*,
 		std::shared_ptr<ChatHelpers::Show> show,
 		const std::vector<StickerSetIdentifier> &emojiSets);
+	StickersBox(
+		QWidget*,
+		std::shared_ptr<ChatHelpers::Show> show,
+		const Data::StickersSetsOrder &archivedSets,
+		Data::StickersType type);
 	~StickersBox();
 
 	[[nodiscard]] Main::Session &session() const;
@@ -148,6 +154,7 @@ private:
 	const Data::StickersType _attachedType = {};
 	const QVector<MTPStickerSetCovered> _attachedSets;
 	const std::vector<StickerSetIdentifier> _emojiSets;
+	const Data::StickersSetsOrder _archivedNoticeSets;
 
 	ChannelData *_megagroupSet = nullptr;
 

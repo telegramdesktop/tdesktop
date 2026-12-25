@@ -619,6 +619,8 @@ void Session::clear() {
 	base::take(_nonChannelMessages);
 	_messageByRandomId.clear();
 	_sentMessagesData.clear();
+	_locallySentMessageIds.clear();
+	_silentSavedGifEvictions.clear();
 	cSetRecentStickers(RecentStickerPack());
 	HistoryView::Element::ClearGlobal();
 	_contactsNoChatsList.clear();
@@ -3163,7 +3165,9 @@ bool Session::updateExistingMessage(const MTPDmessage &data) {
 	existing->applySentMessage(data);
 	const auto result = (existing->mainView() != nullptr);
 	if (result) {
-		stickers().checkSavedGif(existing);
+		const auto showLimitToast = takeLocallySentMessage(
+			existing->fullId());
+		stickers().checkSavedGif(existing, showLimitToast);
 	}
 	session().changes().messageUpdated(
 		existing,
@@ -3534,6 +3538,8 @@ void Session::removeDependencyMessage(not_null<HistoryItem*> item) {
 void Session::unregisterMessage(not_null<HistoryItem*> item) {
 	const auto peerId = item->history()->peer->id;
 	const auto itemId = item->id;
+	_locallySentMessageIds.remove(item->fullId());
+	takeSilentSavedGifEviction(item->fullId());
 	_itemRemoved.fire_copy(item);
 	session().changes().messageUpdated(
 		item,
@@ -3693,6 +3699,42 @@ void Session::unregisterMessageSentData(uint64 randomId) {
 Session::SentData Session::messageSentData(uint64 randomId) const {
 	const auto i = _sentMessagesData.find(randomId);
 	return (i != end(_sentMessagesData)) ? i->second : SentData();
+}
+
+void Session::registerLocallySentMessage(FullMsgId itemId) {
+	if (itemId) {
+		_locallySentMessageIds.emplace(itemId);
+	}
+}
+
+bool Session::takeLocallySentMessage(FullMsgId itemId) {
+	return itemId ? _locallySentMessageIds.remove(itemId) : false;
+}
+
+void Session::registerSilentSavedGifEviction(FullMsgId itemId) {
+	if (!itemId) {
+		return;
+	}
+	if (ranges::contains(_silentSavedGifEvictions, itemId)) {
+		return;
+	}
+	constexpr auto kMaxSilentSavedGifEvictions = 64;
+	if (_silentSavedGifEvictions.size() >= kMaxSilentSavedGifEvictions) {
+		_silentSavedGifEvictions.erase(_silentSavedGifEvictions.begin());
+	}
+	_silentSavedGifEvictions.push_back(itemId);
+}
+
+bool Session::takeSilentSavedGifEviction(FullMsgId itemId) {
+	if (!itemId) {
+		return false;
+	}
+	const auto i = ranges::find(_silentSavedGifEvictions, itemId);
+	if (i == end(_silentSavedGifEvictions)) {
+		return false;
+	}
+	_silentSavedGifEvictions.erase(i);
+	return true;
 }
 
 HistoryItem *Session::addNewMessage(

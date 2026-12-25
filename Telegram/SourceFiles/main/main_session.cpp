@@ -618,6 +618,26 @@ rpl::producer<> Session::windowAdded() const {
 	return _windowAdded.events();
 }
 
+Window::SessionController *Session::existingWindow(
+		PeerData *forPeer) const {
+	auto primary = (Window::SessionController*)nullptr;
+	for (const auto &window : _windows) {
+		if (forPeer) {
+			const auto thread = window->windowId().thread;
+			if (thread && thread->peer() == forPeer) {
+				return window;
+			}
+		}
+		if (!primary && window->isPrimary()) {
+			primary = window;
+		}
+	}
+	if (primary) {
+		return primary;
+	}
+	return _windows.empty() ? nullptr : _windows.front().get();
+}
+
 Window::SessionController *Session::tryResolveWindow(
 		PeerData *forPeer) const {
 	if (forPeer) {

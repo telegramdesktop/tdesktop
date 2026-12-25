@@ -1522,8 +1522,11 @@ void StickersListFooter::paintSetIconToCache(
 	}
 }
 
-LocalStickersManager::LocalStickersManager(not_null<Main::Session*> session)
+LocalStickersManager::LocalStickersManager(
+	not_null<Main::Session*> session,
+	std::shared_ptr<Show> show)
 : _session(session)
+, _show(std::move(show))
 , _api(&session->mtp()) {
 }
 
@@ -1566,7 +1569,8 @@ void LocalStickersManager::sendInstallRequest(
 	)).done([=](const MTPmessages_StickerSetInstallResult &result) {
 		if (result.type() == mtpc_messages_stickerSetInstallResultArchive) {
 			_session->data().stickers().applyArchivedResult(
-				result.c_messages_stickerSetInstallResultArchive());
+				result.c_messages_stickerSetInstallResultArchive(),
+				_show);
 		}
 	}).fail([=] {
 		notInstalledLocally(setId);

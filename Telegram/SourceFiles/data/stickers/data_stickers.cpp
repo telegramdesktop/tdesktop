@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unixtime.h"
 #include "boxes/abstract_box.h" // Ui::show().
 #include "boxes/premium_limits_box.h"
+#include "boxes/stickers_box.h"
 #include "chat_helpers/compose/compose_show.h"
 #include "data/stickers/data_stickers_settings.h"
 #include "data/data_document.h"
@@ -24,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
+#include "main/session/session_show.h"
 #include "mtproto/mtproto_config.h"
 #include "settings/sections/settings_premium.h"
 #include "storage/storage_account.h"
@@ -49,59 +51,112 @@ struct StickerWithDate {
 };
 
 [[nodiscard]] TextWithEntities SavedGifsToast(
-		const Data::PremiumLimits &limits) {
-	const auto defaultLimit = limits.gifsDefault();
-	const auto premiumLimit = limits.gifsPremium();
-	return tr::bold(
-		tr::lng_saved_gif_limit_title(tr::now, lt_count, defaultLimit)
-	).append('\n').append(
-		tr::lng_saved_gif_limit_more(
+		const Data::PremiumLimits &limits,
+		bool canIncrease) {
+	const auto currentLimit = limits.gifsCurrent();
+	auto result = tr::bold(
+		tr::lng_saved_gif_limit_title(tr::now, lt_count, currentLimit)
+	).append('\n');
+	if (canIncrease) {
+		result.append(tr::lng_saved_gif_limit_more(
 			tr::now,
 			lt_count,
-			premiumLimit,
+			limits.gifsPremium(),
 			lt_link,
 			tr::link(tr::lng_saved_gif_limit_link(tr::now)),
 			tr::marked));
+	} else {
+		result.append(tr::lng_saved_gif_limit_final(tr::now));
+	}
+	return result;
 }
 
 [[nodiscard]] TextWithEntities FaveStickersToast(
-		const Data::PremiumLimits &limits) {
-	const auto defaultLimit = limits.stickersFavedDefault();
-	const auto premiumLimit = limits.stickersFavedPremium();
-	return tr::bold(
-		tr::lng_fave_sticker_limit_title(tr::now, lt_count, defaultLimit)
-	).append('\n').append(
-		tr::lng_fave_sticker_limit_more(
+		const Data::PremiumLimits &limits,
+		bool canIncrease) {
+	const auto currentLimit = limits.stickersFavedCurrent();
+	auto result = tr::bold(
+		tr::lng_fave_sticker_limit_title(tr::now, lt_count, currentLimit)
+	).append('\n');
+	if (canIncrease) {
+		result.append(tr::lng_fave_sticker_limit_more(
 			tr::now,
 			lt_count,
-			premiumLimit,
+			limits.stickersFavedPremium(),
 			lt_link,
 			tr::link(tr::lng_fave_sticker_limit_link(tr::now)),
 			tr::marked));
+	} else {
+		result.append(tr::lng_fave_sticker_limit_final(tr::now));
+	}
+	return result;
 }
 
-void MaybeShowPremiumToast(
+[[nodiscard]] bool IsValidShowForSession(
+		const std::shared_ptr<ChatHelpers::Show> &show,
+		not_null<Main::Session*> session) {
+	return show && show->valid() && (&show->session() == session);
+}
+
+[[nodiscard]] std::shared_ptr<ChatHelpers::Show> ResolveShowNoActivate(
 		std::shared_ptr<ChatHelpers::Show> show,
+		not_null<Main::Session*> session,
+		PeerData *forPeer = nullptr) {
+	if (IsValidShowForSession(show, session)) {
+		return show;
+	}
+	if (const auto window = session->existingWindow(forPeer)) {
+		return window->uiShow();
+	}
+	return nullptr;
+}
+
+void MaybeShowLimitToast(
+		std::shared_ptr<ChatHelpers::Show> show,
+		not_null<Main::Session*> session,
 		TextWithEntities text,
+		bool canIncrease,
 		const QString &ref) {
+	if (!IsValidShowForSession(show, session)) {
+		return;
+	}
+	if (canIncrease) {
+		Settings::ShowPremiumPromoToast(
+			Main::MakeSessionShow(show, session),
+			[show](not_null<Main::Session*> targetSession) {
+				return IsValidShowForSession(show, targetSession)
+					? show->resolveWindow()
+					: targetSession->existingWindow();
+			},
+			std::move(text),
+			ref);
+	} else {
+		show->showToast({
+			.text = std::move(text),
+			.adaptive = true,
+			.duration = kPremiumToastDuration,
+		});
+	}
+}
+
+void ShowSavedGifLimitToast(
+		std::shared_ptr<ChatHelpers::Show> show,
+		not_null<Main::Session*> session,
+		PeerData *forPeer) {
+	show = ResolveShowNoActivate(std::move(show), session, forPeer);
 	if (!show) {
 		return;
 	}
-	const auto session = &show->session();
-	if (session->user()->isPremium()) {
-		return;
-	}
-	const auto filter = [=](const auto ...) {
-		if (const auto controller = show->resolveWindow()) {
-			Settings::ShowPremium(controller, ref);
-		}
-		return false;
-	};
-	show->showToast({
-		.text = std::move(text),
-		.filter = filter,
-		.duration = kPremiumToastDuration,
-	});
+	const auto limits = Data::PremiumLimits(session);
+	const auto canIncrease = !session->user()->isPremium()
+		&& session->premiumPossible()
+		&& (limits.gifsCurrent() < limits.gifsPremium());
+	MaybeShowLimitToast(
+		std::move(show),
+		session,
+		SavedGifsToast(limits, canIncrease),
+		canIncrease,
+		LimitsPremiumRef("saved_gifs"));
 }
 
 void RemoveFromSet(
@@ -247,6 +302,15 @@ std::optional<int> Stickers::archivedCount(StickersType type) const {
 
 void Stickers::setArchivedCount(StickersType type, int count) {
 	_archivedCounts[type] = count;
+}
+
+void Stickers::adjustArchivedCount(StickersType type, int delta) {
+	if (!delta) {
+		return;
+	}
+	if (const auto count = archivedCount(type)) {
+		setArchivedCount(type, std::max(0, *count + delta));
+	}
 }
 
 rpl::producer<StickersType> Stickers::updated() const {
@@ -426,9 +490,17 @@ void Stickers::incrementSticker(not_null<DocumentData*> document) {
 void Stickers::addSavedGif(
 		std::shared_ptr<ChatHelpers::Show> show,
 		not_null<DocumentData*> document) {
+	addSavedGif(std::move(show), document, true, nullptr);
+}
+
+bool Stickers::addSavedGif(
+		std::shared_ptr<ChatHelpers::Show> show,
+		not_null<DocumentData*> document,
+		bool showLimitToast,
+		PeerData *forPeer) {
 	const auto index = _savedGifs.indexOf(document);
 	if (!index) {
-		return;
+		return false;
 	}
 	if (index > 0) {
 		_savedGifs.remove(index);
@@ -436,21 +508,24 @@ void Stickers::addSavedGif(
 	_savedGifs.push_front(document);
 	const auto session = &document->session();
 	const auto limits = Data::PremiumLimits(session);
-	if (_savedGifs.size() > limits.gifsCurrent()) {
+	const auto evicted = (_savedGifs.size() > limits.gifsCurrent());
+	if (evicted) {
 		_savedGifs.pop_back();
-		MaybeShowPremiumToast(
-			show,
-			SavedGifsToast(limits),
-			LimitsPremiumRef("saved_gifs"));
+		if (showLimitToast) {
+			ShowSavedGifLimitToast(std::move(show), session, forPeer);
+		}
 	}
 	session->local().writeSavedGifs();
 
 	notifySavedGifsUpdated();
 	setLastSavedGifsUpdate(0);
 	session->api().updateSavedGifs();
+	return evicted;
 }
 
-void Stickers::checkSavedGif(not_null<HistoryItem*> item) {
+void Stickers::checkSavedGif(
+		not_null<HistoryItem*> item,
+		bool showLimitToast) {
 	if (item->Has<HistoryMessageForwarded>()
 		|| (!item->out()
 			&& item->history()->peer != session().user())) {
@@ -459,14 +534,30 @@ void Stickers::checkSavedGif(not_null<HistoryItem*> item) {
 	if (const auto media = item->media()) {
 		if (const auto document = media->document()) {
 			if (document->isGifv()) {
-				addSavedGif(nullptr, document);
+				if (showLimitToast
+					&& _owner->takeSilentSavedGifEviction(item->fullId())) {
+					ShowSavedGifLimitToast(
+						nullptr,
+						&session(),
+						item->history()->peer);
+					return;
+				}
+				const auto evicted = addSavedGif(
+					nullptr,
+					document,
+					showLimitToast,
+					item->history()->peer);
+				if (evicted && !showLimitToast && item->out()) {
+					_owner->registerSilentSavedGifEviction(item->fullId());
+				}
 			}
 		}
 	}
 }
 
 void Stickers::applyArchivedResult(
-		const MTPDmessages_stickerSetInstallResultArchive &d) {
+		const MTPDmessages_stickerSetInstallResultArchive &d,
+		std::shared_ptr<ChatHelpers::Show> show) {
 	const auto &v = d.vsets().v;
 	StickersSetsOrder archived;
 	archived.reserve(v.size());
@@ -475,13 +566,26 @@ void Stickers::applyArchivedResult(
 	auto masksCount = 0;
 	auto stickersCount = 0;
 	auto emojiCount = 0;
+	auto newMasksCount = 0;
+	auto newStickersCount = 0;
+	auto newEmojiCount = 0;
 	for (const auto &data : v) {
+		const auto setId = data.match([](const auto &entry) {
+			return entry.vset().data().vid().v;
+		});
+		const auto existingIt = sets().find(setId);
+		const auto wasArchived = (existingIt != sets().end())
+			&& (existingIt->second->flags & SetFlag::Archived);
 		const auto set = feedSet(data);
 		if (set->flags & SetFlag::NotLoaded) {
 			setsToRequest.insert(set->id, set->accessHash);
 		}
+		set->flags |= SetFlag::Archived;
+		archived.push_back(set->id);
 		if (set->type() == StickersType::Emoji) {
-			emojiSetsOrderRef().removeOne(set->id);
+			if (emojiSetsOrderRef().removeOne(set->id) || !wasArchived) {
+				++newEmojiCount;
+			}
 			++emojiCount;
 			continue;
 		}
@@ -492,7 +596,15 @@ void Stickers::applyArchivedResult(
 		if (index >= 0) {
 			order.removeAt(index);
 		}
-		archived.push_back(set->id);
+		if (index >= 0 || !wasArchived) {
+			(isMasks ? newMasksCount : newStickersCount)++;
+		}
+		auto &archivedOrder = isMasks
+			? archivedMaskSetsOrderRef()
+			: archivedSetsOrderRef();
+		if (!archivedOrder.contains(set->id)) {
+			archivedOrder.push_front(set->id);
+		}
 	}
 	if (!setsToRequest.isEmpty()) {
 		for (auto i = setsToRequest.cbegin(), e = setsToRequest.cend(); i != e; ++i) {
@@ -501,32 +613,35 @@ void Stickers::applyArchivedResult(
 		session().api().requestStickerSets();
 	}
 	if (stickersCount) {
+		adjustArchivedCount(StickersType::Stickers, newStickersCount);
 		session().local().writeInstalledStickers();
 		session().local().writeArchivedStickers();
+		notifyUpdated(StickersType::Stickers);
 	}
 	if (masksCount) {
+		adjustArchivedCount(StickersType::Masks, newMasksCount);
 		session().local().writeInstalledMasks();
 		session().local().writeArchivedMasks();
+		notifyUpdated(StickersType::Masks);
 	}
-
 	if (emojiCount) {
+		adjustArchivedCount(StickersType::Emoji, newEmojiCount);
 		session().local().writeInstalledCustomEmoji();
 		notifyUpdated(StickersType::Emoji);
 	}
 
-	// TODO async toast.
-	Ui::Toast::Show(Ui::Toast::Config{
-		.text = { tr::lng_stickers_packs_archived(tr::now) },
-		.st = &st::stickersToast,
-	});
-	//Ui::show(
-	//	Box<StickersBox>(archived, &session()),
-	//	Ui::LayerOption::KeepOther);
-	if (stickersCount) {
-		notifyUpdated(StickersType::Stickers);
-	}
-	if (masksCount) {
-		notifyUpdated(StickersType::Masks);
+	if (!archived.isEmpty()) {
+		show = ResolveShowNoActivate(std::move(show), &session());
+		if (show) {
+			const auto type = emojiCount
+				? StickersType::Emoji
+				: masksCount
+				? StickersType::Masks
+				: StickersType::Stickers;
+			show->showBox(
+				Box<StickersBox>(show, archived, type),
+				Ui::LayerOption::KeepOther);
+		}
 	}
 }
 
@@ -544,6 +659,7 @@ void Stickers::removeFromInstalled(
 		: archivedSetsOrderRef();
 	auto updated = false;
 	auto writeRecent = false;
+	auto newlyArchived = 0;
 	for (const auto id : ids) {
 		const auto i = sets().find(id);
 		if (i == sets().end() || i->second->type() != type) {
@@ -552,6 +668,9 @@ void Stickers::removeFromInstalled(
 		const auto set = i->second.get();
 		order.removeOne(id);
 		if (removal == Removal::Archive) {
+			if (!(set->flags & SetFlag::Archived)) {
+				++newlyArchived;
+			}
 			set->flags |= SetFlag::Archived;
 			if (!emoji) {
 				archived.removeOne(id);
@@ -570,6 +689,9 @@ void Stickers::removeFromInstalled(
 	}
 	if (!updated) {
 		return;
+	}
+	if (removal == Removal::Archive) {
+		adjustArchivedCount(type, newlyArchived);
 	}
 	if (emoji) {
 		session().local().writeInstalledCustomEmoji();
@@ -756,6 +878,9 @@ void Stickers::installLocally(uint64 setId) {
 			session().local().writeFeaturedStickers();
 		}
 	}
+	if (changedFlags & SetFlag::Archived) {
+		adjustArchivedCount(set->type(), -1);
+	}
 	if (!isEmoji && (changedFlags & SetFlag::Archived)) {
 		auto &archivedOrder = isMasks
 			? archivedMaskSetsOrderRef()
@@ -783,6 +908,7 @@ void Stickers::undoInstallLocally(uint64 setId) {
 	const auto set = it->second.get();
 	set->flags &= ~SetFlag::Installed;
 	set->installDate = TimeId(0);
+	_archivedCounts.remove(set->type());
 
 	auto &order = setsOrderRef();
 	int currentIndex = order.indexOf(setId);
@@ -833,9 +959,15 @@ void Stickers::checkFavedLimit(
 		}
 		++i;
 	}
-	MaybeShowPremiumToast(
+	const auto canIncrease = !session->user()->isPremium()
+		&& session->premiumPossible()
+		&& (limits.stickersFavedCurrent() < limits.stickersFavedPremium());
+	show = ResolveShowNoActivate(std::move(show), session);
+	MaybeShowLimitToast(
 		std::move(show),
-		FaveStickersToast(limits),
+		session,
+		FaveStickersToast(limits, canIncrease),
+		canIncrease,
 		LimitsPremiumRef("stickers_faved"));
 }
 
@@ -919,7 +1051,7 @@ void Stickers::requestSetToPushFaved(
 				}
 			}
 		}
-		setIsFaved(nullptr, document, std::move(list));
+		setIsFaved(show, document, std::move(list));
 	};
 	session().api().request(MTPmessages_GetStickerSet(
 		Data::InputStickerSet(document->sticker()->set),
@@ -1782,6 +1914,9 @@ not_null<StickersSet*> Stickers::feedSet(const MTPStickerSet &info) {
 	set->setThumbnail(thumbnail, thumbnailType);
 	set->thumbnailDocumentId = data.vthumb_document_id().value_or_empty();
 	auto changedFlags = (oldFlags ^ set->flags);
+	if ((oldFlags & SetFlag::Archived) && !(set->flags & SetFlag::Archived)) {
+		adjustArchivedCount(set->type(), -1);
+	}
 	if ((changedFlags & SetFlag::Archived)
 		&& set->type() != StickersType::Emoji) {
 		const auto isMasks = (set->type() == StickersType::Masks);

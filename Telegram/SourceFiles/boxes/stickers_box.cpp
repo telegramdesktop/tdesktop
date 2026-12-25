@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lottie/lottie_single_player.h"
 #include "main/main_session.h"
 #include "media/clip/media_clip_reader.h"
+#include "settings/sections/settings_stickers.h"
 #include "storage/storage_account.h"
 #include "ui/boxes/boost_box.h"
 #include "ui/effects/animations.h"
@@ -40,6 +41,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
 #include "ui/unread_badge_paint.h"
+#include "window/window_session_controller.h"
 
 #include "styles/style_boxes.h"
 #include "styles/style_chat_helpers.h"
@@ -116,6 +118,7 @@ public:
 	void saveGroupSet(Fn<void()> done);
 
 	void rebuild(bool masks);
+	void setArchivedNotice(const QString &text);
 	void updateSize(int newWidth = 0);
 	void updateRows(); // refresh only pack cover stickers
 	bool appendSet(not_null<StickersSet*> set);
@@ -265,6 +268,7 @@ private:
 	void readVisibleSets();
 
 	void updateControlsGeometry();
+	void layoutArchivedNotice(int targetWidth);
 	void rebuildAppendSet(not_null<StickersSet*> set);
 	[[nodiscard]] Cover fillSetCover(not_null<StickersSet*> set) const;
 	[[nodiscard]] int fillSetCount(not_null<StickersSet*> set) const;
@@ -341,6 +345,8 @@ private:
 	object_ptr<Ui::CrossButton> _megagroupSelectedRemove = { nullptr };
 	object_ptr<Ui::BoxContentDivider> _megagroupDivider = { nullptr };
 	object_ptr<Ui::FlatLabel> _megagroupSubTitle = { nullptr };
+	object_ptr<Ui::FlatLabel> _archivedNoticeLabel = { nullptr };
+	object_ptr<Ui::BoxContentDivider> _archivedNoticeDivider = { nullptr };
 	base::Timer _megagroupSetAddressChangedTimer;
 	mtpRequestId _megagroupSetRequestId = 0;
 
@@ -485,6 +491,22 @@ StickersBox::StickersBox(
 , _emojiSets(emojiSets) {
 }
 
+StickersBox::StickersBox(
+	QWidget*,
+	std::shared_ptr<ChatHelpers::Show> show,
+	const Data::StickersSetsOrder &archivedSets,
+	Data::StickersType type)
+: _show(std::move(show))
+, _session(&_show->session())
+, _api(&_session->mtp())
+, _section(Section::ArchivedNotice)
+, _isMasks(type == Data::StickersType::Masks)
+, _isEmoji(type == Data::StickersType::Emoji)
+, _attached(0, this, _show, Section::ArchivedNotice)
+, _attachedType(type)
+, _archivedNoticeSets(archivedSets) {
+}
+
 Main::Session &StickersBox::session() const {
 	return *_session;
 }
@@ -513,11 +535,19 @@ void StickersBox::showAttachedStickers() {
 			add(i->second.get());
 		}
 	}
+	for (const auto setId : _archivedNoticeSets) {
+		const auto i = stickers->sets().find(setId);
+		if (i != end(stickers->sets())) {
+			add(i->second.get());
+		}
+	}
 	if (addedSet) {
 		_attached.widget()->updateSize();
 	}
 
-	if (_section == Section::Attached && addedSet) {
+	if ((_section == Section::Attached
+			|| _section == Section::ArchivedNotice)
+		&& addedSet) {
 		session().api().requestStickerSets();
 	}
 }
@@ -596,6 +626,18 @@ void StickersBox::prepare() {
 		setTitle(_attachedType == Data::StickersType::Emoji
 			? tr::lng_custom_emoji_used_sets()
 			: tr::lng_stickers_attached_sets());
+	} else if (_section == Section::ArchivedNotice) {
+		setTitle((_attachedType == Data::StickersType::Emoji)
+			? tr::lng_emoji_archived_alert_title()
+			: (_attachedType == Data::StickersType::Masks)
+			? tr::lng_masks_archived_alert_title()
+			: tr::lng_stickers_archived_alert_title());
+		_attached.widget()->setArchivedNotice(
+			(_attachedType == Data::StickersType::Emoji)
+				? tr::lng_emoji_archived_alert_info(tr::now)
+				: (_attachedType == Data::StickersType::Masks)
+				? tr::lng_masks_archived_alert_info(tr::now)
+				: tr::lng_stickers_archived_alert_info(tr::now));
 	}
 	if (_tabs) {
 		if (archivedSetsOrder().isEmpty()) {
@@ -622,7 +664,9 @@ void StickersBox::prepare() {
 	if (_archived.widget() && _section != Section::Archived) {
 		_archived.widget()->hide();
 	}
-	if (_attached.widget() && _section != Section::Attached) {
+	if (_attached.widget()
+		&& _section != Section::Attached
+		&& _section != Section::ArchivedNotice) {
 		_attached.widget()->hide();
 	}
 
@@ -662,8 +706,10 @@ void StickersBox::prepare() {
 			archived->setLoadMoreCallback([=] { loadMoreArchived(); });
 		}
 		if (const auto attached = _attached.widget()) {
-			attached->setInstallSetCallback(installCallback);
-			attached->setLoadMoreCallback([=] { showAttachedStickers(); });
+			if (_section == Section::Attached) {
+				attached->setInstallSetCallback(installCallback);
+				attached->setLoadMoreCallback([=] { showAttachedStickers(); });
+			}
 		}
 	}
 
@@ -674,6 +720,49 @@ void StickersBox::prepare() {
 			}));
 		});
 		addButton(tr::lng_cancel(), [=] { closeBox(); });
+	} else if (_section == Section::ArchivedNotice) {
+		const auto show = _show;
+		const auto weakSession = base::make_weak(_session);
+		const auto type = _attachedType;
+		const auto validShowNow = (show
+			&& show->valid()
+			&& (&show->session() == _session.get()));
+		if ((type == Data::StickersType::Masks)
+			|| (validShowNow && show->canResolveWindow())
+			|| (_session->existingWindow() != nullptr)) {
+			addLeftButton(tr::lng_menu_settings(), [=] {
+				closeBox();
+				const auto session = weakSession.get();
+				if (!session) {
+					return;
+				}
+				const auto validShow = (show
+					&& show->valid()
+					&& (&show->session() == session))
+					? show
+					: nullptr;
+				const auto fallbackWindow = session->existingWindow();
+				if (type == Data::StickersType::Masks) {
+					const auto targetShow = validShow
+						? validShow
+						: (fallbackWindow ? fallbackWindow->uiShow() : nullptr);
+					if (targetShow) {
+						targetShow->showBox(Box<StickersBox>(
+							targetShow,
+							StickersBox::Section::Archived,
+							true));
+					}
+				} else if (const auto window = (validShow
+						&& validShow->canResolveWindow())
+					? validShow->resolveWindow()
+					: fallbackWindow) {
+					window->showSettings((type == Data::StickersType::Emoji)
+						? Settings::ArchivedEmojiPacksId()
+						: Settings::ArchivedStickersId());
+				}
+			});
+		}
+		addButton(tr::lng_close(), [=] { closeBox(); });
 	} else {
 		const auto close = (_section == Section::Attached);
 		addButton(
@@ -687,13 +776,20 @@ void StickersBox::prepare() {
 		_tab = &_masks;
 	} else if (_section == Section::Archived) {
 		_tab = &_archived;
-	} else if (_section == Section::Attached) {
+	} else if (_section == Section::Attached
+		|| _section == Section::ArchivedNotice) {
 		_tab = &_attached;
 	} else { // _section == Section::Featured
 		_tab = &_featured;
 	}
+	auto boxHeight = st::boxMaxListHeight;
+	if (_section == Section::ArchivedNotice) {
+		showAttachedStickers();
+		_attached.widget()->updateSize(st::boxWideWidth);
+		boxHeight = std::min(_attached.widget()->height(), st::boxMaxListHeight);
+	}
 	setInnerWidget(_tab->takeWidget(), topSkip());
-	setDimensions(st::boxWideWidth, st::boxMaxListHeight);
+	setDimensions(st::boxWideWidth, boxHeight);
 
 	session().data().stickers().updated(_isEmoji
 		? Data::StickersType::Emoji
@@ -704,12 +800,14 @@ void StickersBox::prepare() {
 		handleStickersUpdated();
 	}, lifetime());
 
-	if (_isEmoji) {
-		session().api().updateCustomEmoji();
-	} else if (_isMasks) {
-		session().api().updateMasks();
-	} else {
-		session().api().updateStickers();
+	if (_section != Section::ArchivedNotice) {
+		if (_isEmoji) {
+			session().api().updateCustomEmoji();
+		} else if (_isMasks) {
+			session().api().updateMasks();
+		} else {
+			session().api().updateStickers();
+		}
 	}
 
 	for (const auto &widget : { _installed.widget(), _masks.widget() }) {
@@ -968,7 +1066,7 @@ void StickersBox::installDone(
 	using Archive = MTPDmessages_stickerSetInstallResultArchive;
 	using Success = MTPDmessages_stickerSetInstallResultSuccess;
 	result.match([&](const Archive &data) {
-		session().data().stickers().applyArchivedResult(data);
+		session().data().stickers().applyArchivedResult(data, _show);
 	}, [](const Success &) {
 	});
 }
@@ -1053,7 +1151,8 @@ void StickersBox::handleStickersUpdated() {
 }
 
 void StickersBox::rebuildList(Tab *tab) {
-	if (_section == Section::Attached) {
+	if (_section == Section::Attached
+		|| _section == Section::ArchivedNotice) {
 		return;
 	}
 	if (!tab) {
@@ -1370,7 +1469,44 @@ void StickersBox::Inner::resizeEvent(QResizeEvent *e) {
 	updateControlsGeometry();
 }
 
+void StickersBox::Inner::setArchivedNotice(const QString &text) {
+	_archivedNoticeLabel.create(this, text, st::boxLabel);
+	_archivedNoticeLabel->show();
+	_archivedNoticeDivider.create(this);
+	_archivedNoticeDivider->show();
+	updateControlsGeometry();
+}
+
+void StickersBox::Inner::layoutArchivedNotice(int targetWidth) {
+	if (!_archivedNoticeLabel || targetWidth <= 0) {
+		return;
+	}
+	const auto left = st::boxPadding.left();
+	const auto available = targetWidth - left - st::boxPadding.right();
+	if (available <= 0) {
+		return;
+	}
+	_archivedNoticeLabel->resizeToWidth(available);
+	_archivedNoticeLabel->moveToLeft(left, 0);
+	auto top = _archivedNoticeLabel->height()
+		+ st::boxPadding.bottom()
+		+ st::boxLittleSkip;
+	if (_archivedNoticeDivider) {
+		_archivedNoticeDivider->setGeometryToLeft(
+			0,
+			top,
+			targetWidth,
+			_archivedNoticeDivider->height());
+		top += _archivedNoticeDivider->height() + st::boxLittleSkip;
+	}
+	_itemsTop = top;
+}
+
 void StickersBox::Inner::updateControlsGeometry() {
+	if (_archivedNoticeLabel) {
+		layoutArchivedNotice(width());
+		return;
+	}
 	if (!_megagroupSet) {
 		return;
 	}
@@ -1484,7 +1620,7 @@ void StickersBox::Inner::paintRow(
 		} else if (!_megagroupSet) {
 			paintFakeButton(p, row, index);
 		}
-	} else if (!_megagroupSet) {
+	} else if (!_megagroupSet && _section != Section::ArchivedNotice) {
 		paintFakeButton(p, row, index);
 	}
 
@@ -2022,6 +2158,7 @@ void StickersBox::Inner::updateSelected() {
 			local.setY(local.y() - _itemsTop - selectedIndex * _rowHeight);
 			const auto row = _rows[selectedIndex].get();
 			if (!_megagroupSet
+				&& (_section != Section::ArchivedNotice)
 				&& (_isInstalledTab
 					|| (_section == Section::Featured)
 					|| !row->isInstalled()
@@ -2121,7 +2258,20 @@ void StickersBox::Inner::mouseReleaseEvent(QMouseEvent *e) {
 		const auto selectedIndex = IndexOf(_selected);
 		const auto showSetByRow = [&](const Row &row) {
 			setSelected(SelectedRow());
-			_show->showBox(Box<StickerSetBox>(_show, row.set));
+			const auto validShow = (_show
+				&& _show->valid()
+				&& (&_show->session() == _session.get()))
+				? _show
+				: nullptr;
+			const auto fallbackWindow = validShow
+				? nullptr
+				: _session->existingWindow();
+			const auto targetShow = validShow
+				? validShow
+				: (fallbackWindow ? fallbackWindow->uiShow() : nullptr);
+			if (targetShow) {
+				targetShow->showBox(Box<StickerSetBox>(targetShow, row.set));
+			}
 		};
 		if (selectedIndex >= 0 && !_inDragArea) {
 			const auto row = _rows[selectedIndex].get();
@@ -2532,11 +2682,13 @@ void StickersBox::Inner::setMegagroupSelectedSet(
 }
 
 void StickersBox::Inner::updateSize(int newWidth) {
+	const auto targetWidth = newWidth ? newWidth : width();
+	layoutArchivedNotice(targetWidth);
 	const auto naturalHeight = _itemsTop
 		+ int(_rows.size()) * _rowHeight
 		+ st::membersMarginBottom;
 	resize(
-		newWidth ? newWidth : width(),
+		targetWidth,
 		std::max(_minHeight, naturalHeight));
 	updateControlsGeometry();
 	checkLoadMore();
@@ -2616,7 +2768,7 @@ int StickersBox::Inner::countMaxNameWidth(bool installedSet) const {
 		if (!_megagroupSet) {
 			nameWidth -= _undoWidth - st::stickersUndoRemove.width;
 		}
-	} else {
+	} else if (_section != Section::ArchivedNotice) {
 		nameWidth -= installedSet
 			? (_installedWidth - st::stickersTrendingInstalled.width)
 			: (_addWidth - st::stickersTrendingAdd.width);

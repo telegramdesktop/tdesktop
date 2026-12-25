@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 class HistoryItem;
 class DocumentData;
+class PeerData;
 
 namespace Main {
 class Session;
@@ -210,6 +211,7 @@ public:
 	}
 	[[nodiscard]] std::optional<int> archivedCount(StickersType type) const;
 	void setArchivedCount(StickersType type, int count);
+	void adjustArchivedCount(StickersType type, int delta);
 	[[nodiscard]] const SavedGifs &savedGifs() const {
 		return _savedGifs;
 	}
@@ -221,10 +223,13 @@ public:
 	void addSavedGif(
 		std::shared_ptr<ChatHelpers::Show> show,
 		not_null<DocumentData*> document);
-	void checkSavedGif(not_null<HistoryItem*> item);
+	void checkSavedGif(
+		not_null<HistoryItem*> item,
+		bool showLimitToast = false);
 
 	void applyArchivedResult(
-		const MTPDmessages_stickerSetInstallResultArchive &d);
+		const MTPDmessages_stickerSetInstallResultArchive &d,
+		std::shared_ptr<ChatHelpers::Show> show = nullptr);
 	enum class Removal { Uninstall, Archive };
 	void removeFromInstalled(
 		StickersType type,
@@ -291,6 +296,11 @@ private:
 	void checkFavedLimit(
 		StickersSet &set,
 		std::shared_ptr<ChatHelpers::Show> show);
+	bool addSavedGif(
+		std::shared_ptr<ChatHelpers::Show> show,
+		not_null<DocumentData*> document,
+		bool showLimitToast,
+		PeerData *forPeer);
 	void setIsFaved(
 		std::shared_ptr<ChatHelpers::Show> show,
 		not_null<DocumentData*> document,

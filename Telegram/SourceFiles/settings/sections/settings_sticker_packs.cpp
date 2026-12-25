@@ -1232,7 +1232,7 @@ void PackList::changePack(not_null<Data::StickersSet*> set, bool archive) {
 		}
 		using Archive = MTPDmessages_stickerSetInstallResultArchive;
 		result.match([&](const Archive &d) {
-			stickers.applyArchivedResult(d);
+			stickers.applyArchivedResult(d, show);
 		}, [](const MTPDmessages_stickerSetInstallResultSuccess &) {
 		});
 	}).fail([=] {

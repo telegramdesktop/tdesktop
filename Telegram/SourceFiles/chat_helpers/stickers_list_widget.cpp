@@ -281,7 +281,7 @@ StickersListWidget::StickersListWidget(
 , _features(descriptor.features)
 , _overBg(st::roundRadiusLarge, st().overBg)
 , _api(&session().mtp())
-, _localSetsManager(std::make_unique<LocalStickersManager>(&session()))
+, _localSetsManager(std::make_unique<LocalStickersManager>(&session(), _show))
 , _customRecentIds(std::move(descriptor.customRecentList))
 , _section(Section::Stickers)
 , _isMasks(_mode == Mode::Masks)

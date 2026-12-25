@@ -1279,7 +1279,9 @@ void History::applyMessageChanges(
 	if (data.type() == mtpc_messageService) {
 		applyServiceChanges(item, data.c_messageService());
 	}
-	owner().stickers().checkSavedGif(item);
+	const auto showLimitToast = owner().takeLocallySentMessage(
+		item->fullId());
+	owner().stickers().checkSavedGif(item, showLimitToast);
 	session().changes().messageUpdated(
 		item,
 		Data::MessageUpdate::Flag::NewAdded);

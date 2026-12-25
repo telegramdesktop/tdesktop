@@ -328,7 +328,9 @@ private:
 
 class LocalStickersManager final {
 public:
-	explicit LocalStickersManager(not_null<Main::Session*> session);
+	explicit LocalStickersManager(
+		not_null<Main::Session*> session,
+		std::shared_ptr<Show> show = nullptr);
 
 	void install(uint64 setId);
 	[[nodiscard]] bool isInstalledLocally(uint64 setId) const;
@@ -343,6 +345,7 @@ private:
 	void notInstalledLocally(uint64 setId);
 
 	const not_null<Main::Session*> _session;
+	const std::shared_ptr<Show> _show;
 	MTP::Sender _api;
 
 	base::flat_set<uint64> _installedLocallySets;
