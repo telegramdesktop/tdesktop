@@ -3937,6 +3937,10 @@ void ApiWrap::requestHistory(
 				messageId,
 				slice,
 				result);
+			const auto hasExactCount = result.match(
+				[](const MTPDmessages_messages &) { return true; },
+				[](const MTPDmessages_messagesNotModified &) { return false; },
+				[](const auto &data) { return !data.is_inexact(); });
 			const auto searchedRange = HistorySearchedRange(
 				result,
 				parsed.noSkipRange,
@@ -3950,7 +3954,9 @@ void ApiWrap::requestHistory(
 			history->messages().addReceivedSlice(
 				std::move(parsed.messageIds),
 				parsed.noSkipRange,
-				parsed.fullCount,
+				hasExactCount
+					? std::make_optional(parsed.fullCount)
+					: std::nullopt,
 				searchedRange);
 			finish();
 		}).fail([=](const MTP::Error &error) {
