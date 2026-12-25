@@ -27,6 +27,7 @@ enum class EntryKind : uchar {
 	Recognizer,
 	Vad,
 	LanguageIdentifier,
+	Paragraphs,
 };
 
 struct Document {

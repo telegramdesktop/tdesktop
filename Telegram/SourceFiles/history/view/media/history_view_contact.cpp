@@ -27,7 +27,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_utilities.h" // Ui::Text::Wrapped.
 #include "ui/empty_userpic.h"
 #include "ui/painter.h"
-#include "ui/power_saving.h"
 #include "ui/rect.h"
 #include "ui/vertical_list.h"
 #include "window/window_peer_menu_contact.h"

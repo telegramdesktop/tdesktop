@@ -115,7 +115,7 @@ private:
 	void stashUndecided();
 	void startStep(SavedWindow &&data);
 	[[nodiscard]] Step *stepById(int stepId) const;
-	[[nodiscard]] QString shellTitle(
+	[[nodiscard]] rpl::producer<QString> shellTitleValue(
 		const SavedWindow &data,
 		not_null<Main::Session*> session) const;
 	void createShell(not_null<Step*> step);

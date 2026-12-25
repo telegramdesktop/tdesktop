@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/platform/base_platform_file_utilities.h"
 #include "base/random.h"
-#include "core/application.h"
 #include "data/data_peer.h"
 #include "ui/empty_userpic.h"
 #include "window/main_window.h"

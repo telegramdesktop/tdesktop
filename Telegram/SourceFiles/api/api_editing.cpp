@@ -17,7 +17,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/business/data_shortcut_messages.h"
 #include "data/components/scheduled_messages.h"
 #include "data/components/welcome_messages.h"
-#include "data/data_file_origin.h"
 #include "data/data_histories.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
@@ -114,6 +113,7 @@ mtpRequestId SuggestMessage(
 		? item->savedSublist()
 		: (Data::Thread*)item->history();
 	auto action = SendAction(thread, options);
+	action.options.skipComposerCleanup = true;
 	action.replyTo = FullReplyTo{
 		.messageId = item->fullId(),
 		.monoforumPeerId = (item->history()->amMonoforumAdmin()
@@ -644,8 +644,8 @@ mtpRequestId EditTextMessage(
 					(*cover
 						? (*cover)->mtpInput()
 						: MTPInputPhoto()),
-					MTP_int(ttlSeconds),
 					MTP_int(videoTimestamp),
+					MTP_int(ttlSeconds),
 					MTPstring()); // query
 			};
 			takeFileReference = [=] {
@@ -685,20 +685,19 @@ mtpRequestId EditTextMessage(
 			const auto handleReference = [=](
 					const QString &error,
 					mtpRequestId requestId) {
+				const auto operationId = originalRequestId
+					? originalRequestId
+					: requestId;
 				if (!error.startsWith(u"FILE_REFERENCE_"_q)) {
-					fail(error, requestId);
+					fail(error, operationId);
 					return;
 				}
 				const auto retryOrFail = [=] {
 					if (takeFileReference
 						&& (takeFileReference() != usedFileReference)) {
-						repeatRequest(
-							repeatRequest,
-							originalRequestId
-								? originalRequestId
-								: requestId);
+						repeatRequest(repeatRequest, operationId);
 					} else {
-						fail(error, requestId);
+						fail(error, operationId);
 					}
 				};
 				const auto refreshOrigin = [=] {

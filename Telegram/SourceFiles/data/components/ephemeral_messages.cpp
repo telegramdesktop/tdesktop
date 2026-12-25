@@ -754,8 +754,10 @@ void EphemeralMessages::send(
 		Data::WebPageDraft webPage,
 		bool invertCaption,
 		Fn<void(bool)> finished) {
+	using CloudLink = Data::WebPageDraft::CloudLink;
 	const auto exactWebPage = !webPage.url.isEmpty() && !webPage.removed;
-	const auto manualWebPage = exactWebPage && webPage.manual;
+	const auto manualWebPage = exactWebPage
+		&& (webPage.manual || (webPage.cloudLink == CloudLink::Selected));
 	const auto invertMedia = (exactWebPage && webPage.invert)
 		|| invertCaption;
 	request(
@@ -841,7 +843,8 @@ bool EphemeralMessages::sendMedia(
 bool EphemeralMessages::sendRich(
 		not_null<HistoryItem*> item,
 		const MTPInputRichMessage &richMessage,
-		const Api::SendAction &action) {
+		const Api::SendAction &action,
+		Fn<void(const QString &error)> refused) {
 	const auto history = item->history();
 	const auto replyTo = item->replyTo();
 	const auto target = _session->data().message(replyTo.messageId);
@@ -908,7 +911,9 @@ bool EphemeralMessages::sendRich(
 			nullptr,
 			false,
 			richMessage,
-			rebuildRich);
+			rebuildRich,
+			nullptr,
+			refused);
 		return true;
 	}
 	if (!target->out()) {
@@ -929,7 +934,9 @@ bool EphemeralMessages::sendRich(
 				nullptr,
 				false,
 				richMessage,
-				rebuildRich);
+				rebuildRich,
+				nullptr,
+				refused);
 			return true;
 		}
 		reportDroppedReply();
@@ -980,10 +987,13 @@ void EphemeralMessages::request(
 		bool invertMedia,
 		std::optional<MTPInputRichMessage> richMessage,
 		Fn<std::optional<MTPInputRichMessage>()> rebuildRich,
-		Fn<void(bool)> finished) {
+		Fn<void(bool)> finished,
+		Fn<void(const QString &error)> refused) {
 	const auto session = _session;
-	const auto destroyLocal = [=] {
-		if (destroyOnResult) {
+	const auto refuseLocal = [=](const QString &error) {
+		if (refused) {
+			refused(error);
+		} else if (destroyOnResult) {
 			if (const auto local = session->data().message(destroyOnResult)) {
 				session->data().destroyMessageWithCacheCleanup(local);
 			}
@@ -1065,14 +1075,14 @@ void EphemeralMessages::request(
 						} else {
 							LOG(("API Error: "
 								"send ephemeral message - %1").arg(type));
-							destroyLocal();
+							refuseLocal(type);
 							report(false);
 						}
 					});
 				return;
 			}
 			LOG(("API Error: send ephemeral message - %1").arg(type));
-			destroyLocal();
+			refuseLocal(type);
 			report(false);
 		}).send();
 	};

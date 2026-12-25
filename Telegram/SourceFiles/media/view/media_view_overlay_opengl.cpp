@@ -10,7 +10,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/platform/base_platform_info.h"
 #include "core/crash_reports.h"
 #include "data/data_peer_values.h" // AmPremiumValue.
-#include "media/stories/media_stories_view.h"
 #include "media/streaming/media_streaming_common.h"
 #include "media/view/media_view_video_stream.h"
 #include "platform/platform_overlay_widget.h"

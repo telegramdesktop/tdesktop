@@ -698,21 +698,15 @@ bool SplitTextSpan(
 }
 
 std::vector<TextWithEntities> SplitFieldText(
-		TextWithEntities text) {
+		const TextWithEntities &text) {
 	auto result = std::vector<TextWithEntities>();
-	auto left = std::move(text);
-	auto consumed = 0;
-	while (!left.text.isEmpty() && consumed < kMaxCommittedFieldLength) {
-		auto part = TextWithEntities();
-		const auto limit = std::min(
-			kMaxRichTextNodeLength,
-			kMaxCommittedFieldLength - consumed);
-		if (!TextUtilities::CutPart(part, left, limit)
-			|| part.text.isEmpty()) {
-			break;
-		}
-		consumed += part.text.size();
-		result.push_back(std::move(part));
+	auto part = TextWithEntities();
+	auto left = text;
+	auto position = 0;
+	while (TextUtilities::CutPart(part, left, kMaxRichTextNodeLength)) {
+		const auto length = int(part.text.size());
+		result.push_back(Ui::Text::Mid(text, position, length));
+		position += length;
 	}
 	return result;
 }

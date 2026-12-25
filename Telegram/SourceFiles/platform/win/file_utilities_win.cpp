@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtWidgets/QFileDialog>
 #include <QtGui/QDesktopServices>
+#include <QtGui/QWindow>
 #include <QtCore/QSettings>
 #include <QtCore/QStandardPaths>
 
@@ -309,6 +310,12 @@ void PostprocessDownloaded(const QString &filepath) {
 		return;
 	}
 	auto wstringZoneFile = QDir::toNativeSeparators(filepath).toStdWString() + L":Zone.Identifier";
+	if (wstringZoneFile.size() >= MAX_PATH) {
+		// Qt opens files by long paths, only the stream name can be too long.
+		wstringZoneFile = wstringZoneFile.starts_with(L"\\\\")
+			? (L"\\\\?\\UNC" + wstringZoneFile.substr(1))
+			: (L"\\\\?\\" + wstringZoneFile);
+	}
 	auto f = CreateFile(wstringZoneFile.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
 	if (f == INVALID_HANDLE_VALUE) { // :(
 		return;
@@ -392,7 +399,13 @@ bool Get(
 	// that forced file icon and maybe other properties being resolved and this was
 	// a blocking operation.
 	auto helperPath = cDialogHelperPathFinal();
-	QFileDialog dialog(parent, caption, helperPath, filter);
+	// A child of parent would be deleted if that window closes in exec().
+	QFileDialog dialog(nullptr, caption, helperPath, filter);
+	if (parent) {
+		dialog.createWinId();
+		dialog.windowHandle()->setTransientParent(
+			parent->window()->windowHandle());
+	}
 
 	dialog.setModal(true);
 	if (type == Type::ReadFile || type == Type::ReadFiles) {

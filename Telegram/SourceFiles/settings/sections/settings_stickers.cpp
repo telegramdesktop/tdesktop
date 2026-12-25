@@ -144,11 +144,15 @@ public:
 	void sectionRestoreState(const std::any &state) override {
 		if (const auto id = std::any_cast<QString>(&state)) {
 			_tab = *id;
+			if (_tabs) {
+				_tabs->setActiveTab(*id, true);
+			}
 		}
 	}
 
 private:
 	rpl::variable<QString> _tab;
+	Info::Profile::TabsStrip *_tabs = nullptr;
 	rpl::variable<StickerPackSelection*> _selection = nullptr;
 
 };
@@ -167,6 +171,7 @@ StickerPage<Title, Meta>::StickerPage(
 				st::infoProfileTabsStrip),
 			st::boxRowPadding,
 			style::al_top);
+		_tabs = tabs;
 		const auto stickersId = u"stickers"_q;
 		const auto emojiId = u"emoji"_q;
 		tabs->setTabs({
@@ -206,6 +211,7 @@ StickerPage<Title, Meta>::StickerPage(
 			_tab = id;
 		}, tabs->lifetime());
 	} else {
+		Ui::AddSkip(content, st::settingsStickerTabsTopSkip);
 		this->build(content, Meta.build);
 	}
 	Ui::ResizeFitChild(this, content);
@@ -427,7 +433,7 @@ void AddCreatedLink(
 	builder.addButton({
 		.id = emoji ? u"emoji/created"_q : u"stickers/created"_q,
 		.title = tr::lng_settings_stickers_created(),
-		.icon = { &st::menuIconStickers },
+		.icon = { emoji ? &st::settingsEmojiCreated : &st::menuIconStickers },
 		.label = created
 			? (emoji ? created->emoji : created->stickers).value()
 				| rpl::map([](std::optional<int> count) {
@@ -604,13 +610,14 @@ void FillEmoji(
 		{
 			.title = tr::lng_stickers_archived_tab(),
 			.targetSection = ArchivedEmoji::Id(),
-			.icon = { &st::settingsStickersArchived },
+			.icon = { &st::settingsEmojiArchived },
 		},
 		type);
 	builder.addButton({
 		.id = u"chat/emoji-sets"_q,
 		.title = tr::lng_emoji_manage_sets(),
 		.icon = { &st::settingsStickersEmoji },
+		.label = Ui::Emoji::CurrentSetValue(),
 		.onClick = [=] {
 			controller->show(Box<Ui::Emoji::ManageSetsBox>(session));
 		},
@@ -684,7 +691,7 @@ const BuildHelper kCreatedEmoji({
 	.id = CreatedEmoji::Id(),
 	.parentId = Emoji::Id(),
 	.title = &tr::lng_settings_stickers_created,
-	.icon = &st::menuIconStickers,
+	.icon = &st::settingsEmojiCreated,
 }, [](SectionBuilder &builder) {
 	builder.addSkip();
 	AddPackCreator(builder, StickersType::Emoji);
@@ -705,7 +712,7 @@ const BuildHelper kArchivedEmoji({
 	.id = ArchivedEmoji::Id(),
 	.parentId = Emoji::Id(),
 	.title = &tr::lng_stickers_archived_tab,
-	.icon = &st::settingsStickersArchived,
+	.icon = &st::settingsEmojiArchived,
 }, [](SectionBuilder &builder) {
 	AddPacks(builder, StickersType::Emoji, StickerPacksList::Archived);
 });

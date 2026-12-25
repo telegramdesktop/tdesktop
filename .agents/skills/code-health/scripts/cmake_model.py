@@ -5,7 +5,7 @@ import re
 
 CALL = re.compile(
     r'\b(nice_target_sources|target_link_libraries|target_precompile_headers'
-    r'|add_library|add_executable)\s*\(', re.I)
+    r'|nice_target_link_libraries|add_library|add_executable)\s*\(', re.I)
 SCOPES = {'PRIVATE', 'PUBLIC', 'INTERFACE'}
 NAMESPACES = ('desktop-app::', 'tdesktop::')
 
@@ -90,11 +90,13 @@ def local_name(token):
     return token
 
 
+def cmake_path(path):
+    return path.endswith('.cmake') or path.endswith('/CMakeLists.txt')
+
+
 def build(files):
     model = CMakeModel()
-    cmake_files = sorted(
-        path for path in files
-        if path.endswith('.cmake') or path.endswith('/CMakeLists.txt'))
+    cmake_files = sorted(path for path in files if cmake_path(path))
     for path in cmake_files:
         base = base_for(path)
         for name, tokens in calls(files[path]):
@@ -106,7 +108,7 @@ def build(files):
                     model.libraries.add(target)
             elif name == 'add_executable':
                 model.executables.add(target)
-            elif name == 'target_link_libraries':
+            elif name in ('target_link_libraries', 'nice_target_link_libraries'):
                 model.links.setdefault(target, set()).update(
                     local_name(token) for token in tokens[1:]
                     if token not in SCOPES

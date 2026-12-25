@@ -80,6 +80,7 @@ private:
 	struct Ids {
 		uint64 model = 0;
 		uint64 vad = 0;
+		uint64 paragraphs = 0;
 
 		friend inline bool operator==(Ids, Ids) = default;
 	};

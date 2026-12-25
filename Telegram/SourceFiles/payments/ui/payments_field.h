@@ -99,6 +99,7 @@ public:
 	[[nodiscard]] rpl::producer<> frontBackspace() const;
 	[[nodiscard]] rpl::producer<> finished() const;
 	[[nodiscard]] rpl::producer<> submitted() const;
+	[[nodiscard]] rpl::producer<> textPossiblyChanged() const;
 
 	void activate();
 	void setFocus();

@@ -134,6 +134,7 @@ using FormatPointer = std::unique_ptr<AVFormatContext, FormatDeleter>;
 
 struct FormatSettings {
 	bool ignoreEditList = false;
+	bool seekable = true; // false: seek only reports the size
 };
 
 [[nodiscard]] FormatPointer MakeFormatPointer(

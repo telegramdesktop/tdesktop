@@ -12,27 +12,29 @@ account - local messages, local topic roots, rows of a local sublist, locally
 built users, channels or chats - and product code may then name their
 invented ids in a request: the reactions poll of a painted message, read
 marking, views. Such a request would carry a fixture id to the server. The
-fence keeps it off the network: the overlay registers each fixture message id
-and synthetic peer id before publishing the fixture and pastes one hook into
-`MTP::details::Session::sendPrepared`; under `-testagent` every request that
-names a registered id is refused before the send map and recorded with its
-method, request id and the ids it named.
+fence keeps it off the network: the overlay installs it as the request holder
+that `MTP::details::Session::sendPrepared` asks, registers each fixture
+message id and synthetic peer id before publishing the fixture, and keeps the
+fence installed until the process exits, quit included; under `-testagent`
+every request that names a registered id is refused before the send map and
+recorded with its method, request id and the ids it named.
 
 It refuses; it never answers. To end a refused request, or to answer any
 other request with a controlled reply, use
 [test_rpc_fixture](test_rpc_fixture.md). Wallet provider calls have their own
 intercept, [test_wallet_intercept](test_wallet_intercept.md), and
 notify-setting writes their own observer,
-[test_notify_override](test_notify_override.md); all three hooks coexist in
-one paste (below). A server fixture an overlay really mutates belongs to
+[test_notify_override](test_notify_override.md); all three coexist in
+`sendPrepared` (below). A server fixture an overlay really mutates belongs to
 [test_fixture_transaction](test_fixture_transaction.md). An overlay that
-registers nothing is unaffected: the pasted hook only counts its requests.
+registers nothing is unaffected: the installed fence only counts its
+requests.
 
 ## Preconditions and limits
 
-- Debug build, launched with `-testagent` (`Test::Active()`), the hook pasted,
-  main thread only. `FenceFixtureRequest` asserts the main thread; nothing
-  locks.
+- Debug build, launched with `-testagent` (`Test::Active()`), the fence
+  installed (below), main thread only. `FenceFixtureRequest` asserts the main
+  thread; nothing locks.
 - Register BEFORE the fixture is published (before `History::addNewMessage`,
   before the local peer is created), so the first product request that can
   name it is already fenced. Registrations are idempotent and last until the
@@ -71,17 +73,17 @@ registers nothing is unaffected: the pasted hook only counts its requests.
   `Unexpected` before anything is sent: requests reaching `sendPrepared` are
   complete generated serializations, so this is a harness or schema defect to
   investigate, never a request to let through or a partial match.
-- It inspects only what reaches the hook. A request an earlier hook in the
-  paste consumed (the notify observer's suppression, the wallet intercept)
-  is never inspected or counted here. `SessionPrivate`'s own resends
-  re-queue only requests already sent, which a refused one never is; every
-  `MTP::Instance::Private` resend reaches `sendPrepared` again and is
+- It inspects only what reaches it. A request an earlier hook in
+  `sendPrepared` consumed (the notify observer's suppression, the wallet
+  intercept) is never inspected or counted here. `SessionPrivate`'s own
+  resends re-queue only requests already sent, which a refused one never is;
+  every `MTP::Instance::Private` resend reaches `sendPrepared` again and is
   inspected and recorded again. The body is the bare method: the
   `invokeWithLayer`, `initConnection` and container wrappers are added later,
   at transmission, so the recorded method is the request itself (or a
   wrapper the product built, such as `invokeWithTakeout`).
 - It does not prove that no fixture id ever left the process: a request
-  formed before registration, or by a process without the paste, is not
+  formed before registration, or while the fence is not installed, is not
   fenced. The transmission audit is the post-exit MTP log (`-testagent`
   implies debug logging; `<working dir>DebugLogs/mtp_HH_MM.txt`, selected by
   quarter-hour and first-line day identity, never by file time - see
@@ -90,16 +92,31 @@ registers nothing is unaffected: the pasted hook only counts its requests.
 
 ## Minimal use
 
-The overlay's hunk in `mtproto/session.cpp`, with all three request hooks
-(omit the ones the overlay does not use, with their includes). The notify
-observer stays first so it records every formed request; the fence stays
-last, directly above the existing `DEBUG_LOG` and send-map insertion, so it
-inspects exactly the requests that would otherwise enter the send map. Never
-retained in `session.cpp`.
+Install the fence as the request holder in a setup stage that runs before
+the first registration, and never clear or replace it, not even in
+`Runner::onFinish` ([Lifetime and cleanup](#lifetime-and-cleanup) says why).
+`FenceFixtureRequest` has the holder's signature, so it needs no wrapper and
+no `session.cpp` hunk:
+
+```cpp
+Test::SetRequestHolder(&Test::FenceFixtureRequest); // until exit
+```
+
+The shipped `Test::HoldRequest()` call that runs it
+([test_l10n_seams](test_l10n_seams.md)) is the first statement of
+`MTP::details::Session::sendPrepared`, directly above its `DEBUG_LOG` and the
+send-map insertion. The notify observer and the wallet intercept, when an
+overlay uses them, are pasted above that call, so the notify observer still
+records every formed request and the fence still inspects exactly the
+requests that would otherwise enter the send map. The holder slot holds one
+function: an overlay that needs it for another holder pastes the fence after
+`Test::HoldRequest()` instead, which also lasts until exit. The overlay's
+hunk in `mtproto/session.cpp` (omit what the overlay does not use, with its
+include); never retained in `session.cpp`:
 
 ```cpp
 #ifdef _DEBUG
-#include "test/test_fixture_fence.h" // OVERLAY.
+#include "test/test_fixture_fence.h" // OVERLAY, if pasted.
 #include "test/test_notify_override.h" // OVERLAY, if used.
 #include "test/test_wallet_intercept.h" // OVERLAY, if used.
 #endif // _DEBUG
@@ -113,7 +130,12 @@ retained in `session.cpp`.
 		return;
 	}
 	// The optional wallet guard, when used, stays here.
-	if (Test::FenceFixtureRequest(_instance, request)) { // OVERLAY.
+#endif // _DEBUG
+	if (Test::HoldRequest(_instance, request)) { // Shipped: the installed fence.
+		return;
+	}
+#ifdef _DEBUG
+	if (Test::FenceFixtureRequest(_instance, request)) { // OVERLAY, if pasted.
 		return;
 	}
 #endif // _DEBUG
@@ -144,6 +166,12 @@ void SetupScenario(not_null<Runner*> runner) {
 	};
 	const auto state = std::make_shared<State>();
 	// ... session gate, chats, ScenarioChannel() bound ...
+	runner->add({
+		.name = u"setup: install the fixture fence until exit"_q,
+		.run = [] {
+			Test::SetRequestHolder(&Test::FenceFixtureRequest); // never cleared
+		},
+	});
 	runner->add({
 		.name = u"fixture: register, then place"_q,
 		.run = [=] {
@@ -264,7 +292,7 @@ A registration row is written only for a new value.
 | --- | --- | --- |
 | `clean` | at least one request inspected, none refused | PASS |
 | `refusals` | any request refused | FAIL |
-| `nothing-inspected` | no request ever reached the fence: the hook is missing (a ready session has already sent its startup requests) | FAIL, never a zero PASS and never N/A |
+| `nothing-inspected` | no request reached the fence: too little coverage to read clean, whether the fence was never installed or the connection stayed quiet after a setup-stage installation, which runs after the startup requests | FAIL, never a zero PASS and never N/A |
 
 `AppendFixtureFenceCheck(runner, what)` appends one stage whose `then` writes
 
@@ -278,6 +306,10 @@ The counts follow `HelperNumberFormat()` (`<n>p` after
 `RequestTelemetryNumbers()`); the ids in the rows stay ordinary decimals. A
 refusal is never reclassified as PASS: a run whose evidence needs a refusal
 reads the records, and its whole-run check is an expected FAIL it names.
+
+Zero inspections prove nothing about installation either way: a run that
+must show the fence installed reads a request it inspected after the setup
+stage, such as the through-quit recipe's quit-time refusal.
 
 ### What the sender of a refused request observes
 
@@ -324,6 +356,25 @@ nothing real. The overlay owns its fixtures (destroy them) and the refused
 requests (end them, or leave them to process exit). The fence sends nothing,
 writes no file and changes no account state.
 
+The installed holder must last as long: never clear or replace it, in
+`Runner::onFinish` or anywhere else. `Runner::finish()` runs every `onFinish`
+callback before `Core::Quit()`, and `Core::Application::readyToQuit()` then
+flushes every session's quit-preventing senders: `Api::ReadMetrics` (the
+view-time metrics `HistoryView::ReadMetricsTracker` still holds for a shown
+fixture, even one already removed), cloud draft saves, paid reactions and
+feed events. Any of them can name a fixture id. Two runs of
+`2026/12/08/show-the-restriction-reason-on-a-captionless-restricted-message`
+(`work/test.md`, "Fence gap at quit") cleared the holder in `onFinish`, and
+each sent one `messages.reportReadMetrics` at quit naming its seven fixture
+ids. With the holder kept, the fence refuses such a request after
+`SCENARIO_RESULT` and writes its usual refusal row. The refused request stays
+registered with its sender, so a quit-preventing sender such as
+`Api::ReadMetrics` keeps quit waiting until `Core::Application::quitDelayed()`
+exits after `kQuitPreventTimeoutMs` (1.5 s): a normal exit, not a hang.
+Transient holders of other overlays (the localization capture's) still clear
+at finish as [test_l10n_seams](test_l10n_seams.md) says; only the fence holder
+stays.
+
 ## Verification
 
 `Test::AppendFixtureFenceSelfTest(runner)`, called from a disposable
@@ -355,7 +406,7 @@ deliberate FAIL and leaves nothing to tear down. It catches a blanket refusal
 missing decision or row (the S2 and S3 positives) and a verdict that reads
 clean without inspection (S4).
 
-It does not prove the paste or the live path. The consumer
+It does not prove the installation or the live path. The consumer
 campaign: a launch without the paste runs the self-test and appends the
 public check after registering one unused value, which must FAIL exactly
 `state=nothing-inspected inspected=0`; a launch with the combined paste
@@ -379,14 +430,26 @@ unknown (`updateReactionsUnknown()`) only from about 21 s of process age
 so the scenario rendered the chat's `ChatWidget` over the fixture row
 in-process to run the product paint that polls it.
 
+Proposed for the through-quit recipe, not yet executed when it was written:
+a launch that installs the holder in setup, shows a registered local post in
+a real Test broadcast channel for longer than the read tracker's
+`kMinReportThreshold` (300 ms) so the product holds read metrics for it, and
+keeps the holder through its finish must read, after `SCENARIO_RESULT`, a
+`refused method=messages_reportReadMetrics` row naming the fixture id, no
+outgoing `Send:` naming it anywhere in the post-exit MTP log, and a normal
+exit. The before reading is the two runs named in
+[Lifetime and cleanup](#lifetime-and-cleanup).
+
 Static non-Debug shape: the header declares everything in every
 configuration and defines no inline code that calls a Debug-only definition;
-the `.cpp` defines everything under `_DEBUG`, and the only callers outside
-`test/` are the overlay hunks above, themselves under `_DEBUG`.
+the `.cpp` defines everything under `_DEBUG || TDESKTOP_RELEASE_TEST_HARNESS`.
+Outside `test/` only the pasted overlay hunks above, themselves under
+`_DEBUG`, call it; the holder route calls it from `Test::HoldRequest()`.
 
 ## Related guidance
 
-[test_rpc_fixture](test_rpc_fixture.md) (ending a refused request);
+[test_l10n_seams](test_l10n_seams.md) (the request holder that installs the
+fence); [test_rpc_fixture](test_rpc_fixture.md) (ending a refused request);
 [test_wallet_intercept](test_wallet_intercept.md) and
 [test_notify_override](test_notify_override.md) (the other `sendPrepared`
 hooks); [test_probe](test_probe.md) (marks and rows);

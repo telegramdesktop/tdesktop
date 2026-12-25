@@ -64,7 +64,6 @@ struct TonConnectRequestBoxArgs {
 	Fn<void()> confirm;
 	Fn<void()> decline;
 	Fn<void()> dismissed;
-	crl::time pressGuard = 0;
 };
 
 void TonConnectRequestBox(

@@ -57,6 +57,11 @@ constexpr auto kMaxReasonBytes = size_t(4096);
 }
 
 [[noreturn]] void Run(std::vector<std::string> arguments) {
+	const auto highlight = (arguments.size() == 2)
+		&& (arguments.back() == WidgetHelper::kHighlightMode);
+	if (highlight) {
+		arguments.pop_back();
+	}
 	if (!ArgumentsAllowed(arguments)) {
 		Exit("unexpected arguments");
 	}
@@ -67,7 +72,8 @@ constexpr auto kMaxReasonBytes = size_t(4096);
 	Exit(WidgetHelper::Serve(
 		*stream,
 		BuildString(),
-		[&] { return Lockdown(arguments); }));
+		[&] { return Lockdown(arguments); },
+		highlight));
 }
 
 } // namespace

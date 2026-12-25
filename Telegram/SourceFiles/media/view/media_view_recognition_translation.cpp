@@ -177,7 +177,7 @@ void RecognitionTranslation::batchDone(Requests::iterator i) {
 				row.text.setText(
 					st::mediaviewTextStyle,
 					texts[j],
-					{ .dir = Qt::LayoutDirectionAuto });
+					kDefaultTextOptions);
 			}
 		}
 		invalidateImage();

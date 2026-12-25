@@ -8,9 +8,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/mac/overlay_widget_mac.h"
 
 #include "base/object_ptr.h"
+#include "base/options.h"
+#include "media/player/media_player_instance.h"
+#include "platform/mac/touchbar/mac_touchbar_media_view.h"
+#include "platform/mac/touchbar_host_mac.h"
 #include "ui/platform/ui_platform_window_title.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/rp_window.h"
+#include "window/main_window.h"
+
 #include "styles/style_media_view.h"
 
 #include <QtGui/QWindow>
@@ -51,6 +57,9 @@ struct MacOverlayWidgetHelper::Data {
 	rpl::variable<float64> masterOpacity = 1.;
 	rpl::variable<bool> maximized = false;
 	rpl::event_stream<> clearStateRequests;
+	rpl::event_stream<Media::Player::TrackState> mediaTrackState;
+	rpl::event_stream<MediaTouchBarDisplay> mediaDisplay;
+	rpl::event_stream<bool> mediaFullscreen;
 	bool anyOver = false;
 	NSWindow * __weak native = nil;
 	rpl::variable<int> topNotchSkip;
@@ -215,6 +224,52 @@ rpl::producer<bool> MacOverlayWidgetHelper::controlsSideRightValue() {
 
 rpl::producer<int> MacOverlayWidgetHelper::topNotchSkipValue() {
 	return _data->topNotchSkip.value();
+}
+
+void MacOverlayWidgetHelper::setMediaTouchBarTrackState(
+		const Media::Player::TrackState &state) {
+	_data->mediaTrackState.fire_copy(state);
+}
+
+void MacOverlayWidgetHelper::setMediaTouchBarDisplay(
+		MediaTouchBarDisplay display) {
+	_data->mediaDisplay.fire_copy(display);
+}
+
+void MacOverlayWidgetHelper::setMediaTouchBarFullscreen(bool fullscreen) {
+	_data->mediaFullscreen.fire_copy(fullscreen);
+}
+
+void MacOverlayWidgetHelper::setupMediaTouchBar(
+		not_null<Ui::RpWindow*> window,
+		not_null<Media::View::PlaybackControls::Delegate*> delegate,
+		rpl::lifetime &lifetime) {
+	if (base::options::lookup<bool>(
+			Window::kOptionDisableTouchbar).value()) {
+		return;
+	}
+	TouchBar::SetupMediaViewTouchBar(
+		window->winIdValue() | rpl::map(
+			[](WId id) -> uintptr_t { return static_cast<uintptr_t>(id); }),
+		_data->mediaTrackState.events() | rpl::map(
+			[](const Media::Player::TrackState &state) {
+				return TouchBar::App::FromPlayerTrackState(state);
+			}),
+		_data->mediaDisplay.events() | rpl::map(
+			[](MediaTouchBarDisplay type) {
+				switch (type) {
+				case MediaTouchBarDisplay::Photo:
+					return TouchBar::MediaDisplay::Photo;
+				case MediaTouchBarDisplay::Video:
+					return TouchBar::MediaDisplay::Video;
+				case MediaTouchBarDisplay::None:
+					return TouchBar::MediaDisplay::None;
+				}
+				return TouchBar::MediaDisplay::None;
+			}),
+		_data->mediaFullscreen.events(),
+		TouchBar::App::MakeMediaCommands(delegate),
+		lifetime);
 }
 
 object_ptr<Ui::AbstractButton> MacOverlayWidgetHelper::create(

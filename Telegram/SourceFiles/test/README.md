@@ -83,12 +83,6 @@ Time a whole widget's paint by recording the real owner with
 [paint streams](docs/helpers/test_paint_stream.md) and replaying it in
 optimized Qt; a Debug paint timing is not a paint cost.
 
-## Helper catalog
-
-Find modules by purpose in the [helper index](docs/helpers/README.md).
-Entries marked **Self-test** validate the harness; do not add them to every
-product scenario.
-
 ## Building one reliable packed scenario
 
 Derive checks from the task and diff; use the most direct real production
@@ -113,6 +107,8 @@ declared with the launch fuse's
 which matches it exactly and prints only its label and `scheme://host`.
 A required missing fixture is a blocker; do not substitute fabricated proof,
 reset the funded wallet or discard a possibly unrewritten rotation.
+End the Test session in process only through `Test::EndSessionKeepingKeys()`
+and [its account rules](docs/account-fixtures.md#ending-a-test-session-in-process).
 
 ## Media fixtures and fixture gates
 
@@ -144,10 +140,8 @@ do not weaken an oracle to get past a refusal.
 
 ## Adding or changing a helper
 
-Follow [the documentation format](docs/adding-helpers.md): one short index
-entry, an on-demand module reference, and a precise source-header contract.
-Keep this README under 8 KiB; only universal rules and routing links belong
-here. Examples, platform caveats, self-test procedures and failure histories
-belong in the linked references. Cite symbols and files, never source line
-numbers. The full execution workflow remains in
+Follow [the documentation format](docs/adding-helpers.md): an index entry, a
+module reference and a precise header contract. Keep this README under 8 KiB;
+only universal rules and routing links belong here. Cite symbols and files,
+never source line numbers. The full execution workflow remains in
 [the test loop](../../../.agents/shared/test-loop.md).

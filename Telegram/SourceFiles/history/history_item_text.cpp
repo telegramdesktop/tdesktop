@@ -127,6 +127,10 @@ HistorySelectedTextParts AppendExtraCopyText(
 }
 
 TextForMimeData HistoryItemMainText(not_null<HistoryItem*> item) {
+	const auto unavailable = item->computeUnavailableReason();
+	if (!unavailable.isEmpty()) {
+		return TextForMimeData::Rich(tr::italic(unavailable));
+	}
 	const auto media = item->media();
 
 	auto mediaResult = media ? media->clipboardText() : TextForMimeData();
@@ -261,7 +265,9 @@ SelectedCopyAlbumCounts CountSelectedCopyAlbumMedia(
 	auto result = SelectedCopyAlbumCounts();
 	for (const auto &item : group->items) {
 		const auto media = item->media();
-		if (!media || media->webpage()) {
+		if (!media
+			|| media->webpage()
+			|| !item->computeUnavailableReason().isEmpty()) {
 			continue;
 		} else if (media->photo()) {
 			++result.photos;
@@ -396,24 +402,46 @@ TextWithEntities ReplyPreviewTextForSelectedCopy(
 	return TextWithEntities();
 }
 
-TextWithEntities LimitNonExactReplyPreview(TextWithEntities text) {
-	auto left = TextUtilities::SingleLine(text);
-	if (left.text.size() <= kSelectedCopyReplyPreviewLimit) {
-		return left;
+TextForMimeData LimitNonExactReplyPreview(TextWithEntities text) {
+	auto full = TextUtilities::SingleLine(text);
+	if (full.text.size() <= kSelectedCopyReplyPreviewLimit) {
+		return TextForMimeData::WithExpandedLinks(full);
 	}
 	auto part = TextWithEntities();
+	auto left = full;
 	if (!TextUtilities::CutPart(
 			part,
 			left,
 			kSelectedCopyReplyPreviewLimit)) {
-		return TextWithEntities();
+		return TextForMimeData();
 	}
 	TextUtilities::Trim(part);
 	TextUtilities::Trim(left);
+
+	// A piece of these would open another address or show the whole date.
+	constexpr auto kKeepWhole = std::array{
+		EntityType::Url,
+		EntityType::Email,
+		EntityType::FormattedDate,
+	};
+	const auto from = int(full.text.indexOf(part.text));
+	const auto size = int(part.text.size());
+	full.entities.erase(
+		ranges::remove_if(full.entities, [&](const EntityInText &entity) {
+			return (entity.offset() < from
+					|| entity.offset() + entity.length() > from + size)
+				&& ranges::contains(kKeepWhole, entity.type());
+		}),
+		full.entities.end());
+	auto entities = Ui::Text::Mid(full, from, size).entities;
+
 	if (!left.empty()) {
 		part.append(Ui::kQEllipsis);
 	}
-	return part;
+	// Links that only |entities| have add no address to the plain text.
+	auto result = TextForMimeData::WithExpandedLinks(part);
+	result.rich.entities = std::move(entities);
+	return result;
 }
 
 std::optional<SelectedCopyReplyContext> ReplyContextForSelectedCopy(
@@ -442,13 +470,25 @@ std::optional<SelectedCopyReplyContext> ReplyContextForSelectedCopy(
 	if (senderName.isEmpty()) {
 		return std::nullopt;
 	}
+	const auto target = reply->resolvedMessage
+		? reply->resolvedMessage.get()
+		: LookupReplyTo(item->history(), item->replyToFullId());
+	const auto restricted = target
+		&& !target->computeUnavailableReason().isEmpty();
 	const auto &displayed = fields.displayQuote();
-	const auto exact = reply->manualQuote() && !displayed.empty();
-	auto quote = exact
-		? TextUtilities::SingleLine(displayed)
-		: LimitNonExactReplyPreview(StripIconEmoji(
-			ReplyPreviewTextForSelectedCopy(replyPointer)));
-	if (exact && fields.richQuote) {
+	const auto exact = !restricted
+		&& reply->manualQuote()
+		&& !displayed.empty();
+	if (!exact) {
+		return SelectedCopyReplyContext{
+			.senderName = senderName,
+			.quote = LimitNonExactReplyPreview(StripIconEmoji(restricted
+				? target->inReplyText()
+				: ReplyPreviewTextForSelectedCopy(replyPointer))),
+		};
+	}
+	auto quote = TextUtilities::SingleLine(displayed);
+	if (fields.richQuote) {
 		quote.entities.erase(
 			ranges::remove_if(quote.entities, [](const EntityInText &entity) {
 				return (entity.type() == EntityType::CustomEmoji)
@@ -572,7 +612,7 @@ TextForMimeData HistoryItemText(not_null<HistoryItem*> item) {
 
 Iv::RichPageBlocksSlice HistoryItemRichBlocks(not_null<HistoryItem*> item) {
 	const auto page = item->richPage();
-	return page
+	return (page && item->computeUnavailableReason().isEmpty())
 		? Iv::RichPageBlocksSlice{ .blocks = page->blocks, .rtl = page->rtl }
 		: Iv::RichPageBlocksSlice();
 }
@@ -580,6 +620,15 @@ Iv::RichPageBlocksSlice HistoryItemRichBlocks(not_null<HistoryItem*> item) {
 TextForMimeData HistoryGroupText(not_null<const Data::Group*> group) {
 	Expects(!group->items.empty());
 
+	const auto allowed = [](not_null<HistoryItem*> item) {
+		return item->computeUnavailableReason().isEmpty();
+	};
+	if (ranges::none_of(group->items, allowed)) {
+		return HistoryItemText(group->items.front());
+	}
+	auto &&items = ranges::views::all(
+		group->items
+	) | ranges::views::filter(allowed);
 	const auto columnAlbum = [&] {
 		const auto item = group->items.front();
 		if (const auto media = item->media()) {
@@ -593,10 +642,10 @@ TextForMimeData HistoryGroupText(not_null<const Data::Group*> group) {
 		return !item->clipboardText().empty();
 	};
 	if (columnAlbum) {
-		const auto simple = !ranges::any_of(group->items, hasCaption);
+		const auto simple = !ranges::any_of(items, hasCaption);
 		if (!simple) {
 			auto result = TextForMimeData();
-			for (const auto &item : group->items) {
+			for (const auto &item : items) {
 				if (result.empty()) {
 					result = HistoryItemText(item);
 				} else {
@@ -607,9 +656,7 @@ TextForMimeData HistoryGroupText(not_null<const Data::Group*> group) {
 		}
 	}
 	return [&] {
-		auto &&nonempty = ranges::views::all(
-			group->items
-		) | ranges::views::filter(
+		auto &&nonempty = items | ranges::views::filter(
 			hasCaption
 		) | ranges::views::take(2);
 		auto first = nonempty.begin();
@@ -627,7 +674,7 @@ namespace {
 HistorySelectedTextParts HistoryItemTextForSelectedCopy(
 		not_null<HistoryItem*> item) {
 	const auto media = item->media();
-	if (!media) {
+	if (!media || !item->computeUnavailableReason().isEmpty()) {
 		return TextParts(HistoryItemText(item));
 	}
 	const auto mediaPointer = not_null{ media };
@@ -660,8 +707,11 @@ HistorySelectedTextParts HistoryGroupTextForSelectedCopy(
 	Expects(!group->items.empty());
 
 	auto textResult = HistoryGroupText(group);
-	auto mediaResult = TextParts(
-		SelectedCopyAlbumLabel(CountSelectedCopyAlbumMedia(group)));
+	const auto counts = CountSelectedCopyAlbumMedia(group);
+	if (!counts.photos && !counts.videos && !counts.audios && !counts.files) {
+		return TextParts(std::move(textResult));
+	}
+	auto mediaResult = TextParts(SelectedCopyAlbumLabel(counts));
 	for (const auto &item : group->items) {
 		if (const auto photo = SelectedCopyImage(item)) {
 			AddImageSlot(mediaResult, {

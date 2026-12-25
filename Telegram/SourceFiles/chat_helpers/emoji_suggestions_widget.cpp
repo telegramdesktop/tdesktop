@@ -19,12 +19,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "emoji_suggestions_helper.h"
 #include "main/main_session.h"
-#include "platform/platform_specific.h"
-#include "ui/effects/ripple_animation.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/inner_dropdown.h"
-#include "ui/widgets/shadow.h"
-#include "ui/cached_round_corners.h"
 #include "ui/emoji_config.h"
 #include "ui/round_rect.h"
 #include "ui/ui_utility.h"
@@ -958,7 +954,10 @@ SuggestionsQuery SuggestionsController::getEmojiQuery() {
 	for (auto i = length; i != 0;) {
 		if (text[--i] == ':') {
 			const auto previous = (i > 0) ? text[i - 1] : QChar(0);
-			if (i > 0 && (previous.isLetter() || previous.isDigit())) {
+			if (i > 0
+				&& (previous.isLetter()
+					|| previous.isDigit()
+					|| previous == ':')) {
 				return QString();
 			} else if (i + 1 == length || text[i + 1].isSpace()) {
 				return QString();

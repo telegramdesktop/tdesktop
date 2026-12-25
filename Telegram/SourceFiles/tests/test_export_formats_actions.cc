@@ -92,6 +92,8 @@ using OfferDeclinedFlag = MTPDmessageActionStarGiftPurchaseOfferDeclined::Flag;
 [[nodiscard]] MTPStarGift UniqueGiftFixture(BareId id, BareId giftId) {
 	return MTP_starGiftUnique(
 		MTP_flags(0),
+		MTPlong(),
+		MTPint(),
 		MTP_long(id),
 		MTP_long(giftId),
 		MTP_string("Unique Cap"),
@@ -1659,7 +1661,8 @@ template <typename Type, typename Value, typename Expected>
 					MTP_long(2500000000),
 					MTP_string("EQ-addr"),
 					MTP_string("tx-69"),
-					MTP_string("Thanks & bye"));
+					MTP_string("Thanks & bye"),
+					MTPstring());
 			},
 			.alternative = Alternative<ActionGramTransfer>(),
 			.json = R"("id": 69, "date": "2023-12-31T04:09:00",
@@ -1859,6 +1862,25 @@ template <typename Type, typename Value, typename Expected>
 	};
 }
 
+[[nodiscard]] std::vector<ActionRow> BotInviteActionRows() {
+	return {
+		{
+			.id = 80,
+			.name = "botInvite",
+			.type = mtpc_messageActionBotInvite,
+			.action = [] {
+				return MTP_messageActionBotInvite(MTP_long(kBobId));
+			},
+			.alternative = Alternative<ActionBotInvite>(),
+			.json = R"("id": 80, "date": "2023-12-31T04:20:00",
+				"date_unixtime": "1703985600", "action": "bot_invite",
+				"inviter": "Bob \"Quoted\" O'Example")",
+			.html = "Alice Example was invited by "
+				"Bob &quot;Quoted&quot; O&apos;Example",
+		},
+	};
+}
+
 } // namespace
 
 MTPPhoto PhotoFixture(
@@ -1906,6 +1928,7 @@ std::vector<ActionRow> ActionRows() {
 		&OwnershipActionRows,
 		&WalletActionRows,
 		&GiftOfferActionRows,
+		&BotInviteActionRows,
 	};
 	auto result = std::vector<ActionRow>();
 	for (const auto family : families) {
@@ -1993,19 +2016,19 @@ QString CheckActionInventory(const Outputs &) {
 		ExpectNames(u"writer-only rows"_q, writerOnly, {
 			u"phoneNumberRequest"_q,
 		}),
-		ExpectNumber(u"TL fixtures"_q, fixtures, 78),
-		ExpectNumber(u"TL constructors"_q, int(constructors.size()), 72),
-		ExpectNumber(u"parsed TL fixtures"_q, int(slice.wire.size()), 78),
+		ExpectNumber(u"TL fixtures"_q, fixtures, 79),
+		ExpectNumber(u"TL constructors"_q, int(constructors.size()), 73),
+		ExpectNumber(u"parsed TL fixtures"_q, int(slice.wire.size()), 79),
 		ExpectNumber(u"direct fixtures"_q, int(slice.direct.size()), 1),
 		ExpectNumber(u"null fallbacks"_q, nulls, 6),
 		ExpectNumber(
 			u"ServiceAction alternatives"_q,
 			qint64(std::variant_size_v<Content>),
-			63),
+			64),
 		ExpectNumber(
 			u"covered alternatives"_q,
 			int(alternatives.size()),
-			63),
+			64),
 	});
 }
 

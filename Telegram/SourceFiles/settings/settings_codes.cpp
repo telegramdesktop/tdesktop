@@ -8,7 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_codes.h"
 
 #include "api/api_updates.h"
-#include "base/qt/qt_common_adapters.h"
 #include "base/custom_app_icon.h"
 #include "base/options.h"
 #include "boxes/abstract_box.h" // Ui::show().
@@ -19,7 +18,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "history/history_item_components.h"
 #include "lang/lang_cloud_manager.h"
-#include "lang/lang_instance.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
@@ -33,7 +31,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 #include "ui/toast/toast.h"
 #include "window/themes/window_theme.h"
-#include "window/themes/window_theme_editor.h"
 #include "window/window_session_controller.h"
 
 #include <zlib.h>

@@ -21,7 +21,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/business/data_shortcut_messages.h"
 #include "data/components/recent_inline_bots.h"
 #include "data/data_chat_participant_status.h"
-#include "data/data_message_reaction_id.h"
 #include "data/data_premium_limits.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
@@ -39,7 +38,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "lang/lang_numbers_animation.h"
 #include "main/main_account.h"
-#include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "menu/menu_send.h"
 #include "settings/business/settings_quick_replies.h"
@@ -52,9 +50,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/attach/attach_send_files_way.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
-#include "ui/controls/jump_down_button.h"
-#include "ui/text/format_values.h"
-#include "ui/text/text_utilities.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/screen_reader_mode.h"
@@ -218,7 +213,7 @@ private:
 	bool sendExistingDocument(
 		not_null<DocumentData*> document,
 		Api::SendOptions options,
-		std::optional<MsgId> localId);
+		TextWithTags caption);
 	void sendExistingPhoto(not_null<PhotoData*> photo);
 	bool sendExistingPhoto(
 		not_null<PhotoData*> photo,
@@ -729,7 +724,10 @@ void ShortcutMessages::setupComposeControls() {
 	_composeControls->fileChosen(
 	) | rpl::on_next([=](ChatHelpers::FileChosen data) {
 		_controller->hideLayer(anim::type::normal);
-		sendExistingDocument(data.document, {}, std::nullopt);
+		sendExistingDocument(
+			data.document,
+			data.options,
+			std::move(data.caption));
 	}, lifetime());
 
 	_composeControls->photoChosen(
@@ -1223,7 +1221,7 @@ void ShortcutMessages::sendVoice(ComposeControls::VoiceToSend &&data) {
 		std::move(action));
 
 	_composeControls->cancelReplyMessage();
-	_composeControls->clearListenState();
+	_composeControls->clearListenState(data.preview);
 	finishSending();
 }
 
@@ -1512,15 +1510,14 @@ void ShortcutMessages::doSetInnerFocus() {
 bool ShortcutMessages::sendExistingDocument(
 		not_null<DocumentData*> document,
 		Api::SendOptions options,
-		std::optional<MsgId> localId) {
+		TextWithTags caption) {
 	if (showPremiumRequired()) {
 		return false;
 	}
 
-	Api::SendExistingDocument(
-		Api::MessageToSend(prepareSendAction(options)),
-		document,
-		localId);
+	auto message = Api::MessageToSend(prepareSendAction(options));
+	message.textWithTags = std::move(caption);
+	Api::SendExistingDocument(std::move(message), document);
 
 	_composeControls->clearFieldAfterStickerSend();
 	_composeControls->cancelReplyMessage();

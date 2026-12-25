@@ -494,6 +494,10 @@ std::optional<int> HistoryMessages::countAfter(
 	return _chat.countAfter(tillId, limit, std::move(counts));
 }
 
+bool HistoryMessages::anyOf(Fn<bool(MsgId)> check) const {
+	return _chat.anyOf(std::move(check));
+}
+
 void HistoryMessages::addExisting(MsgId messageId, MsgRange noSkipRange) {
 	_chat.addExisting(messageId, noSkipRange);
 }

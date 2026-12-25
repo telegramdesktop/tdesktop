@@ -1953,8 +1953,6 @@ using LayoutListChildCallback = std::function<std::optional<int>(
 			= context.taskMarkerRippleRuntimeFactory(*prepared.editListItem);
 	}
 	if (ordered) {
-		auto markerContext = context;
-		markerContext.rtl = false;
 		BuildOrReusePlainTextLeaf(
 			&block.marker,
 			CachedTextLeafSlot::Marker,
@@ -1962,7 +1960,7 @@ using LayoutListChildCallback = std::function<std::optional<int>(
 			st.body,
 			markerText,
 			PlainTextMinResizeWidth(st.body),
-			markerContext);
+			context);
 	}
 	const auto bottom = LayoutListItemBlockGeometry(
 		prepared,
@@ -2570,6 +2568,7 @@ int LayoutBlocks(
 			&& !next
 			&& TakesMessageSkipBlock(block);
 		blockContext.skipBlock = takesSkipBlock ? context.skipBlock : QSize();
+		blockContext.blockFollows = context.blockFollows || next;
 		if (HideEmptyQuoteAuthorBlock(block, blockContext)) {
 			blocks->push_back(HiddenQuoteAuthorBlock(block));
 			continue;
@@ -2918,6 +2917,8 @@ int LayoutBlocks(
 		if (previous && !anchorOnly) {
 			y += prepared.tight ? 0 : BlockSkip(child, st);
 		}
+		childContext.blockFollows = context.blockFollows
+			|| (!anchorOnly && NextVisibleBlock(prepared.children, i));
 		const auto childBottom = layoutChild(
 			i,
 			childActiveScrollOwner,
@@ -3883,6 +3884,7 @@ int LayoutBlocks(
 			&& !next
 			&& TakesMessageSkipBlock(preparedBlock);
 		blockContext.skipBlock = takesSkipBlock ? context.skipBlock : QSize();
+		blockContext.blockFollows = context.blockFollows || next;
 		if (HideEmptyQuoteAuthorBlock(preparedBlock, blockContext)) {
 			live = HiddenQuoteAuthorBlock(preparedBlock);
 			continue;

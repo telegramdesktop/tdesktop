@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ffmpeg/ffmpeg_bytes_io_wrap.h"
 #include "ffmpeg/ffmpeg_utility.h"
 #include "media/audio/media_audio_capture.h"
+#include "media/media_video_encode.h"
 #include "ui/controls/round_video_recorder_data.h"
 #include "ui/image/image_prepare.h"
 #include "ui/arc_angles.h"
@@ -31,11 +32,10 @@ constexpr auto kSide = 400;
 constexpr auto kUpdateEach = crl::time(100);
 constexpr auto kAudioFrequency = 48'000;
 constexpr auto kAudioBitRate = 64 * 1024;
-constexpr auto kVideoFrameRate = 30;
-constexpr auto kVideoBitRate = 1024 * 1024;
 constexpr auto kMinDuration = crl::time(200);
 constexpr auto kMaxDuration = 60 * crl::time(1000);
-constexpr auto kInitTimeout = 5 * crl::time(1000);
+constexpr auto kAudioInitTimeout = 5 * crl::time(1000);
+constexpr auto kVideoInitTimeout = 30 * crl::time(1000);
 constexpr auto kBlurredSize = 64;
 constexpr auto kMinithumbsPerSecond = 5;
 constexpr auto kMinithumbsInRow = 16;
@@ -50,6 +50,8 @@ constexpr auto kOverlayOpacity = 0.1;
 constexpr auto kOverlayOpaque = 1. - kOverlayOpacity;
 constexpr auto kOverlayUVOpaque = 128 * kOverlayOpaque;
 constexpr auto kTextOpaque = 100;
+constexpr auto kPreviewProgressSpan = arc::kFullLength / 10;
+constexpr auto kPreviewProgressTrackOpacity = 0.2;
 
 using namespace FFmpeg;
 
@@ -170,7 +172,76 @@ using PrecomputedLogo = std::array<std::array<float, kLogoSize>, kLogoSize>;
 	return precomputedLogos;
 }
 
+void PaintProgressArc(
+		QPainter &p,
+		QRect inner,
+		int stroke,
+		int from,
+		int length) {
+	auto hq = PainterHighQualityEnabler(p);
+	p.setPen(QPen(Qt::white, stroke, Qt::SolidLine, Qt::RoundCap));
+	p.setBrush(Qt::NoBrush);
+	const auto add = stroke * 3 / 2.;
+	p.drawArc(
+		QRectF(inner).marginsAdded({ add, add, add, add }),
+		from,
+		length);
+}
+
+[[nodiscard]] RoundVideoResult CutRoundVideo(
+		const RoundVideoPartial &partial) {
+	using Source = Media::Encode::VideoSource;
+	const auto &video = partial.video;
+	const auto from = partial.from;
+	const auto till = partial.till;
+	auto prefix = Media::Encode::Run({
+		.source = Source{
+			.bytes = video.content,
+			.from = from,
+			.till = till,
+			.mode = Source::Mode::RoundVideoPrefix,
+		},
+	});
+	auto minithumbs = QImage(
+		video.minithumbs.size(),
+		video.minithumbs.format());
+	if (prefix.empty() || minithumbs.isNull()) {
+		return {};
+	}
+	minithumbs.fill(Qt::transparent);
+	const auto size = video.minithumbSize;
+	const auto &times = video.minithumbTimes;
+	auto minithumbTimes = std::vector<crl::time>();
+	auto p = QPainter(&minithumbs);
+	p.setCompositionMode(QPainter::CompositionMode_Source);
+	const auto first = ranges::lower_bound(times, from);
+	const auto last = ranges::lower_bound(times, till);
+	for (auto i = first; i != last; ++i) {
+		p.drawImage(
+			RoundVideoMinithumbRect(int(minithumbTimes.size()), size),
+			video.minithumbs,
+			RoundVideoMinithumbRect(int(i - begin(times)), size));
+		minithumbTimes.push_back(*i - from);
+	}
+	p.end();
+	return {
+		.content = std::move(prefix.bytes),
+		.duration = till - from,
+		.minithumbs = std::move(minithumbs),
+		.minithumbTimes = std::move(minithumbTimes),
+		.minithumbSize = size,
+	};
+}
+
 } // namespace
+
+QRect RoundVideoMinithumbRect(int index, int size) {
+	return QRect(
+		(index % kMinithumbsInRow) * size,
+		(index / kMinithumbsInRow) * size,
+		size,
+		size);
+}
 
 class RoundVideoRecorder::Private final {
 public:
@@ -272,7 +343,7 @@ private:
 
 	crl::time _minithumbNextTimestamp = 0;
 	const int _minithumbSize = 0;
-	int _minithumbsCount = 0;
+	std::vector<crl::time> _minithumbTimes;
 	QImage _minithumbs;
 
 	crl::time _maxDuration = 0;
@@ -306,7 +377,7 @@ RoundVideoRecorder::Private::Private(
 	initCircularTextAdd();
 	initMinithumbsCanvas();
 
-	_timeoutTimer.callOnce(kInitTimeout);
+	_timeoutTimer.callOnce(kAudioInitTimeout);
 }
 
 RoundVideoRecorder::Private::~Private() {
@@ -368,10 +439,7 @@ bool RoundVideoRecorder::Private::initVideo() {
 	_videoCodec->codec_type = AVMEDIA_TYPE_VIDEO;
 	_videoCodec->width = kSide;
 	_videoCodec->height = kSide;
-	_videoCodec->time_base = AVRational{ 1, 1'000'000 }; // Microseconds.
-	_videoCodec->framerate = AVRational{ kVideoFrameRate, 1 };
-	_videoCodec->pix_fmt = AV_PIX_FMT_YUV420P;
-	_videoCodec->bit_rate = kVideoBitRate;
+	Media::Encode::SetupRoundVideoEncoder(_videoCodec.get());
 
 	auto error = AvErrorWrap(avcodec_open2(
 		_videoCodec.get(),
@@ -513,7 +581,7 @@ RoundVideoResult RoundVideoRecorder::Private::finish() {
 		.duration = base::take(_resultDuration),
 		//.waveform = {},
 		.minithumbs = base::take(_minithumbs),
-		.minithumbsCount = base::take(_minithumbsCount),
+		.minithumbTimes = base::take(_minithumbTimes),
 		.minithumbSize = _minithumbSize,
 	});
 	if (result.duration < kMinDuration) {
@@ -537,6 +605,9 @@ RoundVideoResult RoundVideoRecorder::Private::appendToPrevious(
 	auto input2 = OpenInputContext(&video.content, &_forConcat2);
 	if (!input1 || !input2) {
 		return video;
+	} else if (input2->nb_streams > input1->nb_streams) {
+		fail(Error::Encoding);
+		return {};
 	}
 
 	auto output = MakeWriteFormatPointer(
@@ -665,13 +736,13 @@ void RoundVideoRecorder::Private::restart(RoundVideoPartial partial) {
 	}
 	_previous = std::move(partial.video);
 	_minithumbs = std::move(_previous.minithumbs);
-	_minithumbsCount = _previous.minithumbsCount;
+	_minithumbTimes = std::move(_previous.minithumbTimes);
 	Assert(_minithumbSize == _previous.minithumbSize);
 	_maxDuration = kMaxDuration - _previous.duration;
 	_minithumbNextTimestamp = 0;
 	_finished = false;
 	initEncoding();
-	_timeoutTimer.callOnce(kInitTimeout);
+	_timeoutTimer.callOnce(kAudioInitTimeout);
 }
 
 void RoundVideoRecorder::Private::fail(Error error) {
@@ -730,7 +801,10 @@ void RoundVideoRecorder::Private::push(
 void RoundVideoRecorder::Private::push(const Media::Capture::Chunk &chunk) {
 	if (!_format || _finished) {
 		return;
-	} else if (!_firstAudioChunkFinished || !_firstVideoFrameTime) {
+	} else if (!_firstVideoFrameTime) {
+		if (!_firstAudioChunkFinished) {
+			_timeoutTimer.callOnce(kVideoInitTimeout);
+		}
 		_firstAudioChunkFinished = chunk.finished;
 		return;
 	}
@@ -784,20 +858,23 @@ void RoundVideoRecorder::Private::encodeVideoFrame(
 	drawLogoOnYUV420P(_videoFrame.get());
 
 	_videoFrame->pts = mcstimestamp - _videoFirstTimestamp;
-	maybeSaveMinithumb(_videoFrame.get(), frame, crop);
 	if (_videoFrame->pts >= _maxDuration * int64(1000)) {
 		notifyFinished();
 		return;
-	} else if (!writeFrame(_videoFrame, _videoCodec, _videoStream)) {
-		return;
 	}
+	maybeSaveMinithumb(_videoFrame.get(), frame, crop);
+	writeFrame(_videoFrame, _videoCodec, _videoStream);
 }
 
 void RoundVideoRecorder::Private::maybeSaveMinithumb(
 		not_null<AVFrame*> frame,
 		const QImage &original,
 		QRect crop) {
-	if (frame->pts < _minithumbNextTimestamp * 1000) {
+	const auto cell = RoundVideoMinithumbRect(
+		int(_minithumbTimes.size()),
+		_minithumbSize);
+	if (frame->pts < _minithumbNextTimestamp * 1000
+		|| !_minithumbs.rect().contains(cell)) {
 		return;
 	}
 	_minithumbNextTimestamp += crl::time(1000) / kMinithumbsPerSecond;
@@ -815,25 +892,24 @@ void RoundVideoRecorder::Private::maybeSaveMinithumb(
 		Qt::IgnoreAspectRatio,
 		Qt::SmoothTransformation);
 
-	const auto row = _minithumbsCount / kMinithumbsInRow;
-	const auto column = _minithumbsCount % kMinithumbsInRow;
 	const auto fromPerLine = cropped.bytesPerLine();
 	auto from = cropped.constBits();
 	const auto toPerLine = _minithumbs.bytesPerLine();
 	const auto toPerPixel = _minithumbs.depth() / 8;
+	const auto copy = _minithumbSize * toPerPixel;
 	auto to = _minithumbs.bits()
-		+ (row * _minithumbSize * toPerLine)
-		+ (column * _minithumbSize * toPerPixel);
+		+ (cell.y() * toPerLine)
+		+ (cell.x() * toPerPixel);
 
 	Assert(toPerPixel == perpixel);
 	for (auto y = 0; y != _minithumbSize; ++y) {
-		Assert(to + toPerLine - _minithumbs.constBits()
+		Assert(to + copy - _minithumbs.constBits()
 			<= _minithumbs.bytesPerLine() * _minithumbs.height());
-		memcpy(to, from, _minithumbSize * toPerPixel);
+		memcpy(to, from, copy);
 		from += fromPerLine;
 		to += toPerLine;
 	}
-	++_minithumbsCount;
+	_minithumbTimes.push_back(_previous.duration + frame->pts / 1000);
 }
 
 void RoundVideoRecorder::Private::initCircleMask() {
@@ -859,6 +935,9 @@ void RoundVideoRecorder::Private::initCircularTextAdd() {
 	constexpr auto kCircularTextRadius = kSide / 2 + 17;
 	constexpr auto kCircularTextStartAngle = 125;
 	constexpr auto kCircularTextEndAngle = 145;
+	constexpr auto kCircularTextPixelSize = 14;
+	auto font = QFont(st::roundVideoFont);
+	font.setPixelSize(kCircularTextPixelSize);
 	const auto image = CircularTextImage(
 		u"Telegram"_q.toUpper(),
 		kSide,
@@ -868,7 +947,7 @@ void RoundVideoRecorder::Private::initCircularTextAdd() {
 		kCircularTextEndAngle,
 		Qt::white,
 		Qt::transparent,
-		st::roundVideoFont,
+		font,
 		true);
 	_circularTextAdd.resize(kSide * kSide);
 	auto to = _circularTextAdd.data();
@@ -1078,6 +1157,10 @@ bool RoundVideoRecorder::Private::writeFrame(
 
 		pkt->stream_index = stream->index;
 		av_packet_rescale_ts(pkt, codec->time_base, stream->time_base);
+		// The last picture needs a duration to stay inside the MP4 edit list.
+		if (stream == _videoStream && !pkt->duration) {
+			pkt->duration = 1;
+		}
 
 		updateResultDuration(pkt->pts, stream->time_base);
 
@@ -1378,19 +1461,13 @@ void RoundVideoRecorder::setup() {
 			}
 			p.drawImage(inner, _framePrepared);
 
-			auto hq = PainterHighQualityEnabler(p);
-			p.setPen(QPen(
-				Qt::white,
-				_progressStroke,
-				Qt::SolidLine,
-				Qt::RoundCap));
-			p.setBrush(Qt::NoBrush);
-			const auto add = _progressStroke * 3 / 2.;
 			const auto full = arc::kFullLength;
 			const auto length = int(base::SafeRound(
 				_progressShown.current() * full));
-			p.drawArc(
-				QRectF(inner).marginsAdded({ add, add, add, add }),
+			PaintProgressArc(
+				p,
+				inner,
+				_progressStroke,
 				(full / 4) - length,
 				length);
 		}
@@ -1416,6 +1493,15 @@ void RoundVideoRecorder::setup() {
 				auto hq = PainterHighQualityEnabler(p);
 				p.drawEllipse(iconRect);
 				st::historyVideoMessageMute.paintInCenter(p, iconRect);
+			}
+			const auto span = kPreviewProgressSpan;
+			const auto from = 3 * arc::kQuarterLength - span / 2;
+			p.setOpacity(preview * kPreviewProgressTrackOpacity);
+			PaintProgressArc(p, inner, _progressStroke, from, span);
+			const auto filled = int(base::SafeRound(frame.progress * span));
+			if (filled > 0) {
+				p.setOpacity(preview);
+				PaintProgressArc(p, inner, _progressStroke, from, filled);
 			}
 		}
 	}, raw->lifetime());
@@ -1473,8 +1559,10 @@ auto RoundVideoRecorder::lookupPreviewFrame() const -> PreviewFrame {
 		? _soundedPreview->image(_side)
 		: QImage();
 	const auto silent = (_silentPreview && sounded.isNull());
+	const auto progress = sounded.isNull() ? 0. : _previewProgress();
 	return {
 		.image = silent ? _silentPreview->image(_side) : std::move(sounded),
+		.progress = progress,
 		.silent = silent,
 	};
 }
@@ -1501,11 +1589,21 @@ void RoundVideoRecorder::pause(Fn<void(RoundVideoResult)> done) {
 	_preview->update();
 }
 
+void RoundVideoRecorder::cut(
+		RoundVideoPartial partial,
+		Fn<void(RoundVideoResult)> done) {
+	_private.with([=](Private &) {
+		done(CutRoundVideo(partial));
+	});
+}
+
 void RoundVideoRecorder::showPreview(
 		std::shared_ptr<Ui::DynamicImage> silent,
-		std::shared_ptr<Ui::DynamicImage> sounded) {
+		std::shared_ptr<Ui::DynamicImage> sounded,
+		Fn<float64()> progress) {
 	_silentPreview = std::move(silent);
 	_soundedPreview = std::move(sounded);
+	_previewProgress = std::move(progress);
 	_silentPreview->subscribeToUpdates(updater());
 	_soundedPreview->subscribeToUpdates(updater());
 	_fadePreviewAnimation.start(updater(), 0., 1., kFadeDuration);
@@ -1521,6 +1619,7 @@ void RoundVideoRecorder::resume(RoundVideoPartial partial) {
 	});
 	_paused = false;
 	_cachedPreviewFrame = lookupPreviewFrame();
+	_previewProgress = nullptr;
 	if (const auto preview = base::take(_silentPreview)) {
 		preview->subscribeToUpdates(nullptr);
 	}

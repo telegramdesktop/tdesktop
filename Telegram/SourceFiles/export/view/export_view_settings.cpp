@@ -21,10 +21,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/fade_wrap.h"
 #include "ui/layers/generic_box.h"
-#include "ui/text/text_utilities.h"
 #include "ui/boxes/calendar_box.h"
 #include "ui/boxes/choose_time.h"
-#include "platform/platform_specific.h"
 #include "core/application.h"
 #include "core/file_utilities.h"
 #include "base/unixtime.h"
@@ -197,6 +195,7 @@ void SettingsWidget::setupFullExportOptions(
 		container,
 		tr::lng_export_option_public_channels(tr::now),
 		Type::PublicChannels);
+	addLimitsLabel(container);
 }
 
 void SettingsWidget::setupMediaOptions(
@@ -424,17 +423,15 @@ void SettingsWidget::addLimitsLabel(
 		std::move(fromLink),
 		lt_till,
 		std::move(tillLink),
-		tr::marked
-	) | rpl::after_next([=] {
-		container->resizeToWidth(container->width());
-	});
+		tr::marked);
 
 	const auto label = container->add(
 		object_ptr<Ui::FlatLabel>(
 			container,
 			std::move(datesText),
 			st::boxLabel),
-		st::exportLimitsPadding);
+		st::exportLimitsPadding,
+		style::al_justify);
 
 	const auto removeTime = [](TimeId dateTime) {
 		return base::unixtime::serialize(

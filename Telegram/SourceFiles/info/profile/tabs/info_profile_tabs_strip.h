@@ -41,7 +41,7 @@ public:
 
 	void setTextContext(Ui::Text::MarkedContext context);
 	void setTabs(std::vector<StripTab> tabs);
-	void setActiveTab(const QString &id);
+	void setActiveTab(const QString &id, bool instant = false);
 	void trackVerticalScroll(rpl::producer<> scrolls);
 
 	[[nodiscard]] rpl::producer<QString> activated() const;
@@ -69,7 +69,7 @@ private:
 	void invalidate();
 
 	void setSelected(int index);
-	void setActive(int index);
+	void setActive(int index, bool instant = false);
 	void scrollToTab(int index);
 	void scrollTo(float64 value);
 	void addRipple(int index, QPoint position);

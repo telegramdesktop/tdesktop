@@ -17,9 +17,11 @@ struct GeoPointLocation;
 #include "core/utils.h"
 #include "data/data_location.h"
 #include <QtCore/QDateTime>
+#include <QtCore/QLocale>
 #include <QtCore/QTimeZone>
 #include <QtCore/QRegularExpression>
 #include <QtGui/QImageReader>
+#include <range/v3/algorithm/contains.hpp>
 #include <range/v3/algorithm/max_element.hpp>
 #include <range/v3/view/all.hpp>
 #include <range/v3/view/transform.hpp>
@@ -1911,9 +1913,19 @@ StoriesSlice ParseStoriesSlice(
 	return result;
 }
 
-bool IsSvgFormat(const QByteArray &format) {
-	const auto lower = format.toLower();
-	return (lower == "svg") || (lower == "svgz");
+bool IsSupportedFormat(const QByteArray &format) {
+	static const auto kFormats = std::array{
+		"jpeg"_q,
+		"webp"_q,
+		"png"_q,
+		"gif"_q,
+		"bmp"_q,
+		"avif"_q,
+		"heif"_q,
+		"jxl"_q,
+		"qoi"_q,
+	};
+	return ranges::contains(kFormats, format.toLower());
 }
 
 std::pair<QString, QSize> WriteImageThumb(
@@ -1928,7 +1940,7 @@ std::pair<QString, QSize> WriteImageThumb(
 	}
 	const auto path = basePath + largePath;
 	QImageReader reader(path);
-	if (!reader.canRead() || IsSvgFormat(reader.format())) {
+	if (!reader.canRead() || !IsSupportedFormat(reader.format())) {
 		return {};
 	}
 	const auto size = reader.size();
@@ -3571,11 +3583,19 @@ Utf8String FormatDateTime(
 		return Utf8String();
 	}
 	const auto value = QDateTime::fromSecsSinceEpoch(date);
-	const auto timeZoneOffset = hasTimeZone
-		? separator + value.timeZone().displayName(
+	auto timeZoneOffset = QString();
+	if (hasTimeZone) {
+		// A repeated local time can have two offsets with the same DST flag.
+		const auto wallAsUtc = QDateTime(
+			value.date(),
+			value.time(),
+			QTimeZone::utc());
+		const auto offset = int(wallAsUtc.toSecsSinceEpoch() - date);
+		timeZoneOffset = separator + QTimeZone(offset).displayName(
 			QTimeZone::StandardTime,
-			QTimeZone::OffsetName)
-		: QString();
+			QTimeZone::OffsetName,
+			QLocale::c());
+	}
 	return (QString("%1") + dateSeparator + "%2" + dateSeparator + "%3"
 		+ separator + "%4" + timeSeparator + "%5" + timeSeparator + "%6"
 		+ "%7"

@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/send_story_box.h"
 #include "boxes/story_drafts_box.h"
 #include "chat_helpers/compose/compose_show.h"
+#include "core/application.h"
 #include "core/file_utilities.h"
 #include "core/mime_type.h"
 #include "data/data_channel.h"
@@ -34,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "editor/scene/scene_item_video.h"
 #include "editor/editor_enhance.h"
 #include "editor/editor_layer_widget.h"
+#include "editor/editor_message_media.h"
 #include "editor/editor_message_source.h"
 #include "editor/editor_story_areas.h"
 #include "editor/photo_editor.h"
@@ -56,17 +58,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/image/image.h"
 #include "ui/layers/generic_box.h"
-#include "ui/text/text_utilities.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_boxes.h"
-#include "styles/style_layers.h"
+#include "styles/style_media_view.h"
 
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
-#include "styles/style_media_view.h"
+#include <QtCore/QMimeData>
 
 namespace Media::Stories {
 namespace {
@@ -1206,6 +1207,7 @@ void OpenWebAppStoryDownload(
 			return;
 		}
 		release();
+		Core::App().guardEnter();
 		controller->window().activate();
 		PostStoryWithFile(
 			controller,
@@ -1230,7 +1232,8 @@ void ChooseStoryMedia(
 		StoryEditorSetup setup,
 		StoryEditorDone done,
 		Fn<void()> selected,
-		Fn<bool()> valid) {
+		Fn<bool()> valid,
+		QString filter) {
 	const auto parent = controller->widget();
 	const auto premium = controller->session().premium();
 	const auto callback = [=](FileDialog::OpenResult &&result) {
@@ -1259,7 +1262,7 @@ void ChooseStoryMedia(
 	FileDialog::GetOpenPath(
 		parent.get(),
 		tr::lng_story_choose_media(tr::now),
-		FileDialog::PhotoVideoFilesFilter(),
+		filter.isEmpty() ? FileDialog::PhotoVideoFilesFilter() : filter,
 		crl::guard(controller, callback));
 }
 
@@ -1314,13 +1317,14 @@ bool CanEditStoryPrivacy(not_null<Data::Story*> story) {
 void PostStory(
 		not_null<Window::SessionController*> controller,
 		not_null<PeerData*> peer,
-		CanSendStoryErrorContext ctx) {
+		CanSendStoryErrorContext ctx,
+		QString filter) {
 	const auto session = &controller->session();
 	if (ctx.setLoading) {
 		ctx.setLoading(true);
 	}
-	session->api().stories().checkCanSend(peer, crl::guard(controller, [=
-		, ctx = std::move(ctx)](Api::CanSendStory result) mutable {
+	const auto done = [=, ctx = std::move(ctx)](
+			Api::CanSendStory result) mutable {
 		if (!result.allowed()) {
 			ShowCanSendStoryError(controller, peer, result, std::move(ctx));
 			return;
@@ -1334,7 +1338,9 @@ void PostStory(
 				peer,
 				StoryEditorSetup{ .peer = peer->id },
 				ShowSendBoxWhenEdited(controller, peer, 0),
-				std::move(selected));
+				std::move(selected),
+				nullptr,
+				filter);
 		});
 		if (HasDraftsForPeer(controller, peer)) {
 			ShowStoryDraftsBox(controller, {
@@ -1344,7 +1350,8 @@ void PostStory(
 		} else {
 			start(nullptr);
 		}
-	}));
+	};
+	session->api().stories().checkCanSend(peer, crl::guard(controller, done));
 }
 
 void PostStoryWithFile(
@@ -1386,6 +1393,20 @@ void PostStoryFromWebApp(
 	}));
 }
 
+bool CanDropStoryMedia(
+		not_null<PeerData*> peer,
+		not_null<const QMimeData*> data) {
+	if (data->hasFormat(u"application/x-td-forward"_q)) {
+		const auto ids = peer->owner().mimeForwardIds(data);
+		const auto item = (ids.size() == 1)
+			? peer->owner().message(ids.front())
+			: nullptr;
+		return item && Editor::CanImportMessageMedia(item, true, true);
+	}
+	return Storage::IsAcceptableStoryDragState(
+		Storage::ComputeMimeDataState(data));
+}
+
 void PostStoryWithMimeData(
 		not_null<Window::SessionController*> controller,
 		not_null<PeerData*> peer,
@@ -1393,6 +1414,64 @@ void PostStoryWithMimeData(
 	const auto session = &controller->session();
 	const auto setup = StoryEditorSetup{ .peer = peer->id };
 	const auto done = ShowSendBoxWhenEdited(controller, peer, 0);
+	if (data->hasFormat(u"application/x-td-forward"_q)) {
+		const auto ids = session->data().takeMimeForwardIds(data);
+		if (ids.size() != 1) {
+			return;
+		}
+		const auto id = ids.front();
+		const auto open = [=](Storage::PhotoEditorMedia &&media) {
+			if (!media) {
+				controller->showToast(
+					tr::lng_edit_media_invalid_file(tr::now));
+				return;
+			}
+			auto settings = setup;
+			settings.storyAudio = std::move(media.audio);
+			settings.storyAudioSelected = !settings.storyAudio.empty();
+			const auto video = media.video();
+			auto image = (video || settings.storyAudioSelected)
+				? EmptyStoryCanvas()
+				: std::move(media.image);
+			auto object = Editor::StoryVideoObject{
+				.path = std::move(media.videoPath),
+				.content = std::move(media.videoContent),
+				.thumbnail = std::move(media.image),
+				.duration = media.videoDuration,
+				.hasAudio = media.videoHasAudio,
+				.till = (media.videoDuration > Api::kStoryVideoMaxDuration)
+					? Api::kStoryVideoMaxDuration
+					: 0,
+			};
+			OpenStoryPhotoEditor(
+				controller,
+				std::move(image),
+				{},
+				settings,
+				std::move(object),
+				{},
+				{},
+				done);
+		};
+		const auto checked = [=](Api::CanSendStory result) {
+			if (!result.allowed()) {
+				ShowCanSendStoryError(controller, peer, result);
+				return;
+			}
+			const auto item = session->data().message(id);
+			if (!item || !Editor::CanImportMessageMedia(item, true, true)) {
+				return;
+			}
+			Editor::ReadMessageMedia(
+				item,
+				controller->lifetime(),
+				crl::guard(controller, open));
+		};
+		session->api().stories().checkCanSend(
+			peer,
+			crl::guard(controller, checked));
+		return;
+	}
 	if (data->hasImage()) {
 		const auto read = Core::ReadMimeImage(data);
 		auto bytes = read.content;
@@ -1770,47 +1849,35 @@ void EditStoryMedia(
 		WaitForStoryMedia(controller, ready, failed, open);
 	};
 	const auto video = [&](not_null<DocumentData*> document) {
-		const auto media = document->createMediaView();
-		document->save(origin, QString());
-		const auto ready = [=] {
-			return media->loaded();
-		};
-		const auto failed = [=] {
-			return (valid && !valid())
-				|| (document->status == FileDownloadFailed);
-		};
-		const auto open = [=] {
+		const auto open = [=](Storage::PhotoEditorMedia &&media) {
 			if (valid && !valid()) {
 				return;
+			} else if (!media.video()) {
+				controller->showToast(
+					tr::lng_edit_media_invalid_file(tr::now));
+				return;
 			}
-			const auto path = document->filepath();
-			const auto content = path.isEmpty()
-				? media->bytes()
-				: QByteArray();
-			const auto probed = Storage::ReadPhotoEditorMedia(path, content);
 			OpenStoryPhotoEditor(
 				controller,
 				EmptyStoryCanvas(),
-				Editor::PhotoModifications(),
+				{},
 				setup,
 				{
-					.path = path,
-					.content = content,
-					.thumbnail = StoryVideoThumbnail(
-						path,
-						content,
-						probed,
-						document->dimensions),
-					.duration = (probed.videoDuration
-						? probed.videoDuration
-						: document->duration()),
-					.hasAudio = probed.videoHasAudio,
+					.path = std::move(media.videoPath),
+					.content = std::move(media.videoContent),
+					.thumbnail = std::move(media.image),
+					.duration = media.videoDuration,
+					.hasAudio = media.videoHasAudio,
 				},
 				{},
 				{},
 				done);
 		};
-		WaitForStoryMedia(controller, ready, failed, open);
+		Editor::ReadDocumentMedia(
+			document,
+			origin,
+			controller->lifetime(),
+			crl::guard(controller, open));
 	};
 	v::match(media, photo, video);
 }
@@ -1949,7 +2016,8 @@ void ShowCanSendStoryError(
 				ctx.openBoosts();
 			} else {
 				controller->showSection(
-					Info::Boosts::MakeForStory(peer));
+					Info::Boosts::Make(peer),
+					Window::SectionShow().withStoryBoostsRequired());
 			}
 		} else {
 			stopLoading();

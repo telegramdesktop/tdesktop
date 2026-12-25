@@ -36,6 +36,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Test {
 namespace {
 
+constexpr auto kWaitTick = crl::time(8);
+
 // The probe's own record: how many times the manager called it, and the
 // |now| of its last call.
 struct Probe {
@@ -53,7 +55,13 @@ struct Probe {
 	return parts.isEmpty() ? u"none"_q : parts.join(u',');
 }
 
-// One requested time: gate, wait, drain, tick, prove, bound, gate, render.
+void TickManager() {
+	SettlePostponedCalls();
+	Core::App().animationManager().update();
+}
+
+// One requested time: gate, wait ticking, drain, tick, prove, bound, gate,
+// render.
 void TakeFrame(
 		const ClockedRequest &request,
 		const ClockedRun &run,
@@ -69,12 +77,14 @@ void TakeFrame(
 	const auto waitFrom = crl::now();
 	while (crl::now() < deadline) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		if (crl::now() >= probe.now + kWaitTick) {
+			TickManager();
+		}
 	}
 	frame->waited = crl::now() - waitFrom;
 
-	SettlePostponedCalls();
 	const auto beforeTick = probe.calls;
-	Core::App().animationManager().update();
+	TickManager();
 	frame->probeTicks = probe.calls - beforeTick;
 	if (!frame->probeTicks) {
 		frame->refusal = ClockedNoTickText(
@@ -158,6 +168,7 @@ ClockedRun RunClockedFrames(const ClockedRequest &request) {
 			request.action();
 		}
 	});
+	TickManager();
 	result.actionFinished = crl::now();
 
 	const auto count = int(request.elapsed.size());

@@ -8,7 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_local_storage.h"
 
 #include "base/call_delayed.h"
-#include "base/random.h"
 #include "data/data_session.h"
 #include "lang/lang_keys.h"
 #include "lottie/lottie_icon.h"
@@ -2112,6 +2111,7 @@ void LocalStorage::applyLimits() {
 	updateBig.totalTimeLimit = _timeLimit;
 	_session->local().updateCacheSettings(update, updateBig);
 	_session->data().cache().updateSettings(update);
+	_session->data().cacheBigFile().updateSettings(updateBig);
 }
 
 Type LocalStorageId() {

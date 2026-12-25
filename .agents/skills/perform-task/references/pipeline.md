@@ -1317,7 +1317,10 @@ outage and hard-stop instead of pretending completion.
 
 When `Discovered: present`, preserve complete task blocks in `result.md`. The
 `continue` scheduler must route them through the same independent-testability
-planner into new unclaimed dated tasks before selecting more shared work.
+planner into new unclaimed dated tasks before selecting more shared work. What
+may become a task depends on the generation, so say in each block how a user
+reaches the problem, whether what happens now could be called desired behavior
+in any sense, and what the smallest fix would add.
 
 `Unverified:` records what this run **could not** prove, never what it merely did
 not get to. Before writing a non-`none` value, ask whether this checkout could
@@ -1401,11 +1404,13 @@ delays finishing the work actually in hand.
 - Source lineage has a strict timing boundary. Before Phase 1, a missing
   approved prerequisite is a clean pre-phase routing stop: do not publish
   `blocked`, edit source, or create a backport/cherry-pick/rebase/merge task.
-  The scheduler may switch to a compatible existing branch and resume. If the
+  The scheduler brings the existing commits to the project branch, or switches
+  a legacy task to a compatible existing branch, and resumes. If the
   missing prerequisite is first established after Phase 1 completed, restore
   owned and disposable changes, publish a clean task-local `blocked` boundary
-  naming the missing source task and branch evidence, and let `continue` run
-  non-dependent batch work. Never perform branch integration inside the task.
+  naming the missing source task and branch evidence, and let `continue` bring
+  the commits in and retry, or run non-dependent batch work. Never perform
+  branch integration inside a started task.
 - A stopped disposable phase may be retried once under the host completion
   and recovery contract, after confirming no old writers remain. Never fresh
   retry the performer within the same attempt. An interruption leaves local

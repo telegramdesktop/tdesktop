@@ -16,26 +16,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_session.h"
-#include "dialogs/ui/dialogs_layout.h"
 #include "export/export_manager.h"
-#include "history/history.h"
 #include "history/history_drag_area.h"
 #include "inline_bots/bot_attach_web_view.h" // AttachWebView::cancel.
 #include "intro/intro_widget.h"
 #include "lang/lang_cloud_manager.h"
-#include "lang/lang_instance.h"
 #include "main/main_account.h" // Account::sessionValue.
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
 #include "settings/settings_intro.h"
-#include "storage/localstorage.h"
 #include "storage/storage_account.h"
-#include "ui/boxes/confirm_box.h"
+#include "test/test_agent.h"
+#include "test/test_session_end.h"
 #include "ui/effects/layer_backdrop.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/popup_menu.h"
-#include "ui/widgets/shadow.h"
 #include "ui/widgets/tooltip.h"
 #include "ui/emoji_config.h"
 #include "ui/ui_utility.h"
@@ -86,6 +80,7 @@ const char kOptionAutoScrollInactiveChat[]
 
 MainWindow::MainWindow(not_null<Window::Controller*> controller)
 : Platform::MainWindow(controller) {
+	Test::PrepareWindow(this);
 	resize(st::windowDefaultWidth, st::windowDefaultHeight);
 
 	setLocale(QLocale(QLocale::English, QLocale::UnitedStates));
@@ -286,6 +281,9 @@ void MainWindow::setupIntro(
 		Intro::EnterPoint point,
 		Main::Account *accountBeforeIntro,
 		QPixmap oldContentCache) {
+	if (Test::BlockIntroAfterSessionEnd(this)) {
+		return;
+	}
 	auto animated = (_main || _passcodeLock || _setupEmailLock);
 
 	destroyLayer();
@@ -321,6 +319,7 @@ void MainWindow::setupIntro(
 
 void MainWindow::setupMain(
 		MsgId singlePeerShowAtMsgId,
+		const MessageHighlightId &highlight,
 		QPixmap oldContentCache) {
 	Expects(account().sessionExists());
 
@@ -344,9 +343,9 @@ void MainWindow::setupMain(
 	_main = std::move(created);
 	updateControlsGeometry();
 	Ui::SendPendingMoveResizeEvents(_main);
-	_main->controller()->showByInitialId(
-		Window::SectionShow::Way::ClearStack,
-		singlePeerShowAtMsgId);
+	auto params = Window::SectionShow(Window::SectionShow::Way::ClearStack);
+	params.highlight = highlight;
+	_main->controller()->showByInitialId(params, singlePeerShowAtMsgId);
 	if (_passcodeLock || _setupEmailLock) {
 		_main->hide();
 	} else {

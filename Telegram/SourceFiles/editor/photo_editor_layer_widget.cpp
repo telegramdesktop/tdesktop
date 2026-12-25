@@ -30,7 +30,8 @@ void OpenWithPreparedFile(
 		int sideLimit,
 		QSize exactSize,
 		bool composeAnimated,
-		bool composeSound) {
+		bool composeSound,
+		Fn<not_null<Ui::PreparedFile*>()> lookupFile) {
 	using ImageInfo = Ui::PreparedFileInformation::Image;
 	const auto image = std::get_if<ImageInfo>(&file->information->media);
 	if (!image) {
@@ -48,8 +49,9 @@ void OpenWithPreparedFile(
 	sideLimit = sideLimit ? sideLimit : PhotoSideLimit(true);
 	const auto accepted = std::make_shared<bool>();
 	// The editor layer outlives a closed box, which owns *file.
-	auto callback = crl::guard(parent, [=](
+	auto callback = crl::guard(parent, [=, initialFile = file](
 			const PhotoModifications &mods) {
+		const auto file = lookupFile ? lookupFile() : initialFile;
 		*accepted = true;
 		image->modifications = mods;
 		Storage::UpdateImageDetails(*file, previewWidth, sideLimit);

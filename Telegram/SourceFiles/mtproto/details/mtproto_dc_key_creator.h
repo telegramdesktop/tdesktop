@@ -63,8 +63,10 @@ private:
 	};
 	struct Data {
 		Data()
-		: new_nonce(*(MTPint256*)((uchar*)new_nonce_buf.data()))
-		, auth_key_aux_hash(*(MTPlong*)((uchar*)new_nonce_buf.data() + 33)) {
+		: new_nonce(*(MTPint256*)((uchar*)new_nonce_buf.data())) {
+		}
+		[[nodiscard]] bytes::span authKeyAuxHash() {
+			return bytes::make_span(new_nonce_buf).subspan(33, 8);
 		}
 		MTPint128 nonce, server_nonce;
 
@@ -72,7 +74,6 @@ private:
 		bytes::array<41> new_nonce_buf{};
 
 		MTPint256 &new_nonce;
-		MTPlong &auth_key_aux_hash;
 
 		MTPlong retry_id;
 
@@ -109,9 +110,9 @@ private:
 	void answered();
 	void handleAnswer(gsl::span<const mtpPrime> answer);
 	void pqSend(not_null<Attempt*> attempt, TimeId expiresIn);
-	void pqAnswered(
+	[[nodiscard]] std::optional<DcKeyError> pqAnswered(
 		not_null<Attempt*> attempt,
-		const MTPresPQ &data);
+		const MTPresPQ &answer);
 	void dhParamsAnswered(
 		not_null<Attempt*> attempt,
 		const MTPserver_DH_Params &data);

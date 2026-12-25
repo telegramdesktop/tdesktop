@@ -29,7 +29,7 @@ void SetButtonTwoLabels(
 		textFg);
 }
 
-void SetButtonTwoLabels(
+not_null<Ui::FlatLabel*> SetButtonTwoLabels(
 		not_null<Ui::RpWidget*> button,
 		int singleLineTextTop,
 		rpl::producer<TextWithEntities> title,
@@ -86,6 +86,7 @@ void SetButtonTwoLabels(
 	}, buttonTitle->lifetime());
 	buttonTitle->setAttribute(Qt::WA_TransparentForMouseEvents);
 	buttonSubtitle->setAttribute(Qt::WA_TransparentForMouseEvents);
+	return buttonTitle;
 }
 
 } // namespace Ui

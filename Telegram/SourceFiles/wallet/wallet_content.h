@@ -110,7 +110,6 @@ struct WalletCardArgs {
 
 struct TransferCardArgs {
 	int64 totalNano = 0;
-	std::optional<int64> netNano; // replaces the shown -totalNano when set
 	QString destination;
 	int recipients = 0;
 	Fn<void()> info;

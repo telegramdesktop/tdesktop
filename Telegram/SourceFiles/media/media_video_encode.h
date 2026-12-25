@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "media/media_video_canvas.h"
 
+struct AVCodecContext;
+
 namespace Media::Encode {
 
 struct AnimatedEntity {
@@ -69,6 +71,8 @@ struct VideoSource {
 	enum class Mode {
 		Mp4,
 		WebmSticker,
+		RoundVideoPrefix,
+		RoundVideoSend,
 	};
 
 	QString path;
@@ -167,6 +171,8 @@ struct TranscodeResult {
 [[nodiscard]] TranscodeResult TranscodeVideo(
 	const VideoSource &source,
 	Fn<bool(float64)> progress = nullptr);
+
+void SetupRoundVideoEncoder(not_null<AVCodecContext*> encoder);
 
 [[nodiscard]] SourceInfo ProbeSource(const QString &path);
 

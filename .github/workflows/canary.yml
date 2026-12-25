@@ -649,7 +649,7 @@ jobs:
 
       - name: Azure login for update signing.
         if: needs.version.outputs.publish == 'true'
-        uses: azure/login@7ddb5af1ef8758cf1353cf3b42f940aee27ba21c # v3.0.2
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -706,7 +706,7 @@ jobs:
           mv $UPDATE artifact/update/
           mv $PORTABLE artifact/portable/
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         name: Upload the update.
         with:
           name: canary-win64
@@ -716,7 +716,7 @@ jobs:
       # The portable is its own artifact so its link can be handed to a
       # user in an issue; on the private lane it is transport to the
       # publish job only.
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         name: Upload the portable.
         with:
           name: canary-win64-portable
@@ -930,7 +930,7 @@ jobs:
           cp ../../../MACOS_TOOLCHAIN.txt macos-toolchain.txt
           tar -cf transport/mac-${{ matrix.arch }}.tar Telegram.app Packer macos-toolchain.txt
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         name: Upload the half.
         with:
           name: canary-mac-build-${{ matrix.arch }}
@@ -1106,7 +1106,7 @@ jobs:
 
       - name: Azure login for update signing.
         if: needs.version.outputs.publish == 'true'
-        uses: azure/login@7ddb5af1ef8758cf1353cf3b42f940aee27ba21c # v3.0.2
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -1169,14 +1169,14 @@ jobs:
           mv td-update-mac-*-$BASE$CANARY_SUFFIX* artifact/update/
           mv $PORTABLE artifact/portable/
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         name: Upload the updates.
         with:
           name: canary-mac
           path: ${{ env.REPO_NAME }}/out/Release/artifact/update/
           retention-days: 7
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         name: Upload the portable.
         with:
           name: canary-mac-portable
@@ -1241,9 +1241,6 @@ jobs:
 
       - name: First set up.
         run: |
-          # The template only needs Jinja2: the distro package replaces
-          # the curl-piped poetry installer linux.yml uses, so no code
-          # from an unpinned URL runs in a job that later signs.
           sudo apt update
           sudo apt install -y python3-jinja2
           cd Telegram/build/docker/centos_env
@@ -1381,7 +1378,7 @@ jobs:
 
       - name: Azure login for update signing.
         if: needs.version.outputs.publish == 'true'
-        uses: azure/login@7ddb5af1ef8758cf1353cf3b42f940aee27ba21c # v3.0.2
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -1428,14 +1425,14 @@ jobs:
           mv $UPDATE artifact/update/
           mv $PORTABLE artifact/portable/
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         name: Upload the update.
         with:
           name: canary-linux
           path: out/Release/artifact/update/
           retention-days: 7
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         name: Upload the portable.
         with:
           name: canary-linux-portable

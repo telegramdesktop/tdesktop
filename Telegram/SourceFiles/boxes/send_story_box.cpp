@@ -16,7 +16,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_stories.h"
 #include "data/data_story.h"
-#include "data/data_user.h"
 #include "info/stories/info_stories_albums.h"
 #include "lang/lang_keys.h"
 #include "main/main_app_config.h"

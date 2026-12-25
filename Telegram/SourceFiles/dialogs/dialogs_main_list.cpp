@@ -11,7 +11,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_chat_filters.h"
 #include "data/data_session.h"
 #include "history/history.h"
-#include "history/history_unread_things.h"
 #include "main/main_session.h"
 
 namespace Dialogs {
@@ -143,7 +142,8 @@ void MainList::unreadEntryChanged(
 		&& !state.chats
 		&& !state.marks
 		&& !state.mentions
-		&& !state.reactions) {
+		&& !state.reactions
+		&& !state.polls) {
 		return;
 	}
 	const auto updateCloudUnread = _cloudUnreadState.known && state.known;

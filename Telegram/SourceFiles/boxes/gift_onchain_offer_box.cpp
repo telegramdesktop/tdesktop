@@ -25,7 +25,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_helpers.h"
 #include "info/channel_statistics/boosts/giveaway/boost_badge.h"
 #include "info/peer_gifts/info_peer_gifts_common.h"
-#include "lang/lang_keys.h"
 #include "lang/lang_tag.h"
 #include "main/main_session.h"
 #include "ui/boxes/confirm_box.h"

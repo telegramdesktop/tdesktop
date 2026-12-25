@@ -300,9 +300,13 @@ QImage Extractor::take(crl::time position) {
 		|| (position < _decodedPosition);
 	const auto tooFarAhead = !behind
 		&& (position - _decodedPosition > kForwardDecodeWindow);
+	const auto keptTill = (_request.keptTill != SourceDuration(_source))
+		? _request.keptTill
+		: 0;
 	if (behind || tooFarAhead) {
-		seekTo(position);
+		seekTo(keptTill ? std::min(position, keptTill - 1) : position);
 	}
+	auto retried = false;
 	auto has = false;
 	while (true) {
 		if (!receiveInto(_frame.get())) {
@@ -311,6 +315,15 @@ QImage Extractor::take(crl::time position) {
 		const auto at = FramePosition(_frame.get(), timeBase);
 		if (at >= 0) {
 			_decodedPosition = at;
+		}
+		if (keptTill && at < 0) {
+			continue;
+		} else if (keptTill && at >= keptTill) {
+			if (has || std::exchange(retried, true)) {
+				break;
+			}
+			seekTo(position - kForwardDecodeWindow);
+			continue;
 		}
 		av_frame_unref(_kept.get());
 		av_frame_ref(_kept.get(), _frame.get());
@@ -323,13 +336,22 @@ QImage Extractor::take(crl::time position) {
 	const auto seeked = (behind || tooFarAhead);
 	if ((!has && seeked) || !FrameHasData(_kept.get())) {
 		return {};
+	} else if (_request.till > 0) {
+		const auto at = FramePosition(_kept.get(), timeBase);
+		if (at < position || at >= _request.till) {
+			return {};
+		}
 	}
-	return ConvertFrame(
+	auto result = ConvertFrame(
 		_kept.get(),
 		_source.rotation,
 		_request.box,
 		_request.cover,
 		_scale);
+	if (_request.taken && !result.isNull()) {
+		*_request.taken = FramePosition(_kept.get(), timeBase);
+	}
+	return result;
 }
 
 } // namespace
@@ -379,11 +401,17 @@ QImage ExtractFrame(
 		const QString &path,
 		const QByteArray &content,
 		crl::time position,
-		QSize box) {
+		QSize box,
+		crl::time keptTill,
+		crl::time *taken,
+		crl::time till) {
 	auto result = QImage();
 	ExtractFrames(path, content, {
 		.positions = { position },
 		.box = box,
+		.till = till,
+		.keptTill = keptTill,
+		.taken = taken,
 	}, [&](int index, QImage &&frame) {
 		result = std::move(frame);
 		return false;

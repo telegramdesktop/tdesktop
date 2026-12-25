@@ -38,17 +38,17 @@ the existing validation/review contract. Likewise, unexpected complexity in a
 ## Review models
 
 On a Codex model, every review and assessment leaf runs on a pinned model in
-every round, at its selected effort. The **reuse**, **structure** and
-**performance** lens reviewers run on `gpt-6.2-sol`. Every other review and
-assessment leaf runs on `gpt-6.2-astra`: the plan assessment, the general
-reviewer and synthesis, the lifetime and security lenses, named specialists,
-focused re-reviews, the requirement checks, and the convergence,
-campaign-cap and evidence assessments. All other phases keep the configured
-model. Over 727 reviewed tasks those three lenses rarely found an accepted
-issue no other reviewer raised, and none of those was a crash, lifetime or
-security defect; lifetime and security did catch such defects alone. When a
-pinned model is unavailable, run the leaf on the configured model and record
-that in the phase result `NOTES:`.
+every round. The **reuse**, **structure** and **performance** lens reviewers
+run on `gpt-6.2-sol` at their selected effort. Every other review and
+assessment leaf runs on `gpt-6.3-astra`, always at `xhigh`: the plan
+assessment, the general reviewer and synthesis, the lifetime and security
+lenses, named specialists, focused re-reviews, the requirement checks, and the
+convergence, campaign-cap and evidence assessments. All other phases keep the
+configured model. Over 727 reviewed tasks those three lenses rarely found an
+accepted issue no other reviewer raised, and none of those was a crash,
+lifetime or security defect; lifetime and security did catch such defects
+alone. When a pinned model is unavailable, run the leaf on the configured
+model and record that in the phase result `NOTES:`.
 
 A harness task (perform-task pipeline, "Harness tasks") changes code no user
 runs, so on a Codex model all of its review and assessment leaves run on

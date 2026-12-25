@@ -2016,7 +2016,9 @@ void WindowHost::Impl::setupWindow(ShowWindowDescriptor &&descriptor) {
 	_bottom->raise();
 	window->show();
 	editor->activateInitialNodeAtEnd();
-	_initialPage = _state->richPage();
+	if (!descriptor.changed) {
+		_initialPage = _state->richPage();
+	}
 }
 
 void WindowHost::Impl::setupBottomAiStar(
@@ -2446,13 +2448,10 @@ bool WindowHost::Impl::showDiscardConfirmation() {
 }
 
 bool WindowHost::Impl::confirmCancel() {
-	if (!articleChanged()) {
-		if (_changedCancelled && !articleEmptyForDiscard()) {
-			return _changedCancelled();
-		}
-		return !_cancelled || _cancelled();
-	} else if (_changedCancelled) {
+	if (_changedCancelled) {
 		return _changedCancelled();
+	} else if (!articleChanged()) {
+		return !_cancelled || _cancelled();
 	}
 	return showCloseConfirmation()
 		? false

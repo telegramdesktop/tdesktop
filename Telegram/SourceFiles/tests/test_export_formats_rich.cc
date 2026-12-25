@@ -84,6 +84,7 @@ struct KindRow {
 
 [[nodiscard]] MTPPageBlock QuoteBlock() {
 	return MTP_pageBlockBlockquoteBlocks(
+		MTP_flags(0),
 		MTP_vector<MTPPageBlock>({
 			MTP_pageBlockParagraph(WirePlain("Quote opens.")),
 			MTP_pageBlockParagraph(

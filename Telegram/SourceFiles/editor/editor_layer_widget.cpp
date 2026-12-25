@@ -82,11 +82,14 @@ void LayerWidget::forwardKeyEvent(not_null<QKeyEvent*> e) {
 		e->accept();
 		return;
 	}
+	const auto weak = base::make_weak(this);
 	_forwardingKeyEvent = true;
 	_keyEventIgnored = false;
 	QGuiApplication::sendEvent(_content.get(), e);
-	_forwardingKeyEvent = false;
-	e->setAccepted(!_keyEventIgnored);
+	if (weak) {
+		_forwardingKeyEvent = false;
+		e->setAccepted(!_keyEventIgnored);
+	}
 }
 
 int LayerWidget::resizeGetHeight(int newWidth) {

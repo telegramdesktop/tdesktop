@@ -11,6 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_proxy_data.h"
 #include "window/window_separate_id.h"
 
+class QKeyEvent;
+
 class History;
 
 namespace base {
@@ -53,9 +55,6 @@ namespace Ui {
 namespace Animations {
 class Manager;
 } // namespace Animations
-namespace Emoji {
-class UniversalImages;
-} // namespace Emoji
 class BoxContent;
 } // namespace Ui
 
@@ -95,7 +94,7 @@ class DownloadManager;
 } // namespace Data
 
 namespace Stickers {
-class EmojiImageLoader;
+class EmojiImages;
 } // namespace Stickers
 
 namespace Export {
@@ -186,7 +185,8 @@ public:
 		Window::SeparateId id) const;
 	not_null<Window::Controller*> ensureSeparateWindowFor(
 		Window::SeparateId id,
-		MsgId showAtMsgId = 0);
+		MsgId showAtMsgId = 0,
+		const MessageHighlightId &highlight = {});
 	[[nodiscard]] Window::Controller *windowFor( // Doesn't auto-switch.
 		Window::SeparateId id) const;
 	[[nodiscard]] Window::Controller *windowForShowingHistory(
@@ -290,10 +290,7 @@ public:
 	[[nodiscard]] ChatHelpers::EmojiKeywords &emojiKeywords() {
 		return *_emojiKeywords;
 	}
-	[[nodiscard]] auto emojiImageLoader() const
-	-> const crl::object_on_queue<Stickers::EmojiImageLoader> & {
-		return _emojiImageLoader;
-	}
+	[[nodiscard]] Stickers::EmojiImages &emojiImages();
 	[[nodiscard]] Speech::Catalog &speechCatalog() const {
 		return *_speechCatalog;
 	}
@@ -362,6 +359,7 @@ public:
 	void handleAppDeactivated();
 	[[nodiscard]] rpl::producer<bool> appDeactivatedValue() const;
 	[[nodiscard]] rpl::producer<> inAppKeyPressed() const;
+	void guardEnter();
 
 	void materializeLocalDrafts();
 	[[nodiscard]] rpl::producer<> materializeLocalDraftsRequests() const;
@@ -388,14 +386,12 @@ private:
 	friend bool IsAppLaunched();
 	friend Application &App();
 
+	bool skipGuardedEnter(not_null<QKeyEvent*> e);
+	void enterGuardFocusChanged();
 	void autoRegisterUrlScheme();
-	void clearEmojiSourceImages();
-	[[nodiscard]] auto prepareEmojiSourceImages()
-		-> std::shared_ptr<Ui::Emoji::UniversalImages>;
 	void startLocalStorage();
 	void startShortcuts();
 	void startDomain();
-	void startEmojiImageLoader();
 	void startSystemDarkModeViewer();
 	void startMediaView();
 	void startTray();
@@ -446,8 +442,6 @@ private:
 
 	const std::unique_ptr<Storage::Databases> _databases;
 	const std::unique_ptr<Ui::Animations::Manager> _animationsManager;
-	crl::object_on_queue<Stickers::EmojiImageLoader> _emojiImageLoader;
-	base::Timer _clearEmojiImageLoaderTimer;
 	const std::unique_ptr<Media::Audio::Instance> _audio;
 	mutable std::unique_ptr<MTP::Config> _fallbackProductionConfig;
 
@@ -497,6 +491,7 @@ private:
 
 	crl::time _shouldLockAt = 0;
 	base::Timer _autoLockTimer;
+	base::Timer _resetSpoilerCacheTimer;
 
 	QList<QUrl> _urlsToOpen;
 	std::optional<QPointer<QWidget>> _startUrlActivated;
@@ -517,6 +512,9 @@ private:
 	rpl::lifetime _lifetime;
 
 	crl::time _lastNonIdleTime = 0;
+	crl::time _enterGuardWaitsFocusTill = 0;
+	crl::time _enterGuardTill = 0;
+	bool _enterGuardRepeats = false;
 
 };
 

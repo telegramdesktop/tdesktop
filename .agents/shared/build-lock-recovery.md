@@ -83,11 +83,11 @@ only the latest one, before the next build of that tree:
    `--failed-log BUILD_LOG` together with the exact `--artifact` paths.
 3. `safe_to_retry: true` means the failed objects are gone and no holder
    remains, not that the next build will pass. A code error still needs source
-   repair. A PCH commit or heap failure (`C3859`, `C1076`, `C1060`) is an
-   environment failure, usually concurrent builds exhausting memory: never
-   work around it in source; rebuild within the three recovery-and-build
-   rounds of `Recover a lock`, and if it still fails, stop under `Exhaustion`
-   with the failed objects deleted.
+   repair. A PCH commit, heap or linker memory failure (`C3859`, `C1076`,
+   `C1060`, `LNK1102`) is an environment failure, usually concurrent builds
+   exhausting memory: never work around it in source. With the failed
+   objects deleted, follow "Low memory is not a result" in `AGENTS.md`
+   "### Build Commands"; it never counts toward `Exhaustion`.
 4. The helper treats a reported unit without a Debug item as never compiled
    in this tree when `CMakeCache.txt` does not set
    `CMAKE_INTERMEDIATE_DIR_STRATEGY` to `SHORT`, its project has a Debug
@@ -157,15 +157,15 @@ own or none was found, the lock usually belongs to a slow scanner, indexer or
 another build that will finish. Wait 5, 10, 15 and then 30 minutes, running
 one more bounded round after each wait under the same exact-path rules,
 until about an hour has passed. Nobody is asked anything meanwhile.
-Delayed retries are for locks only: never wait out a source error or a PCH
-memory failure this way, and never invent a locked path for either.
+Delayed retries are for locks only: never wait out a source error this way
+or invent a locked path for it. A memory failure or a build killed for low
+memory follows the low-memory rule in `AGENTS.md` instead.
 
 ## Exhaustion
 
 Hard-stop only when:
 
 - the delayed retries still produce a lock;
-- three rounds still fail with a PCH commit or heap failure;
 - the failure does not identify an exact locked path, or identifies one
   outside `BUILD_ROOT`;
 - the helper rejects a failed build's log: an unresolved compile mapping,

@@ -163,6 +163,8 @@ class ApiWrap final : public MTP::Sender {
 public:
 	using SendAction = Api::SendAction;
 	using MessageToSend = Api::MessageToSend;
+	using ReopenRefused = Fn<std::shared_ptr<Ui::Show>(
+		std::shared_ptr<const Iv::RichPage>)>;
 
 	explicit ApiWrap(not_null<Main::Session*> session);
 	~ApiWrap();
@@ -195,6 +197,11 @@ public:
 		not_null<History*> history,
 		bool archived,
 		Fn<void()> callback);
+
+	void toggleHistoriesArchived(
+		const std::vector<not_null<History*>> &histories,
+		bool archived,
+		Fn<void()> callback = nullptr);
 
 	void requestMessageData(PeerData *peer, MsgId msgId, Fn<void()> done);
 	QString exportDirectMessageLink(
@@ -452,9 +459,11 @@ public:
 	void sendRichMessage(
 		not_null<HistoryItem*> item,
 		const MTPInputRichMessage &richMessage,
-		SendAction action);
+		SendAction action,
+		ReopenRefused reopenRefused = nullptr);
 	void sendRichMessage(
 		std::shared_ptr<const Iv::RichPage> page,
+		const TextWithEntities &summary,
 		const MTPInputRichMessage &richMessage,
 		SendAction action);
 	void sendMessage(
@@ -484,7 +493,9 @@ public:
 		const QString &error,
 		not_null<PeerData*> peer,
 		uint64 randomId = 0,
-		FullMsgId itemId = FullMsgId());
+		FullMsgId itemId = FullMsgId(),
+		std::shared_ptr<Ui::Show> reportTo = nullptr,
+		bool keepScheduled = false);
 
 	void reloadContactSignupSilent();
 	rpl::producer<bool> contactSignupSilent() const;
@@ -742,9 +753,7 @@ private:
 	PeerRequests _fullPeerRequests;
 	base::flat_set<not_null<PeerData*>> _requestedPeerSettings;
 
-	base::flat_map<
-		not_null<History*>,
-		std::pair<mtpRequestId,Fn<void()>>> _historyArchivedRequests;
+	base::flat_map<not_null<History*>, mtpRequestId> _historyArchivedRequests;
 
 	base::flat_map<not_null<WebPageData*>, mtpRequestId> _webPagesPending;
 	base::Timer _webPagesTimer;

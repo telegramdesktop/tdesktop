@@ -19,13 +19,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/media/info_media_provider.h"
 #include "info/media/info_media_widget.h"
 #include "info/info_controller.h"
-#include "lang/lang_keys.h"
-#include "layout/layout_selection.h"
 #include "main/main_account.h"
 #include "main/main_session.h"
-#include "storage/storage_shared_media.h"
 #include "ui/text/format_song_document_name.h"
-#include "ui/ui_utility.h"
 
 namespace Info::GlobalMedia {
 namespace {

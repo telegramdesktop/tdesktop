@@ -14,7 +14,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/audio/media_audio_ffmpeg_loader.h"
 
 #include <al.h>
-#include <alc.h>
 
 namespace Media {
 namespace Audio {

@@ -165,6 +165,9 @@ canonical `task.md` plus `state.yaml`:
   duplicates and every internally superseded id removed;
 - `inbox_receipt` pointing to the new consolidation receipt.
 
+Its `## Lineage` section starts with `Generation: <n>`, the highest of its
+sources.
+
 Immediately before retirement, obtain each source specification fingerprint
 from the helper's own `retained_task_digest`, run over the source's directory
 in the routing worktree. Do not use `task-content-digest`: it reads the AI

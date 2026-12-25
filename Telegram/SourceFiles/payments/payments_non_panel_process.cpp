@@ -7,14 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "payments/payments_non_panel_process.h"
 
-#include "api/api_credits.h"
 #include "base/unixtime.h"
 #include "boxes/send_credits_box.h"
 #include "boxes/star_gift_box.h"
-#include "data/components/credits.h"
 #include "data/data_credits.h"
 #include "data/data_photo.h"
-#include "data/data_user.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
 #include "lang/lang_keys.h"
@@ -26,7 +23,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/boost_box.h" // Ui::StartFireworks.
 #include "ui/layers/generic_box.h"
 #include "ui/text/format_values.h"
-#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
@@ -63,6 +59,9 @@ void ProcessCreditsPayment(
 	};
 	const auto done = [=](Settings::SmallBalanceResult result) {
 		if (hasBadResult(result)) {
+			return;
+		} else if (!show->valid()) {
+			hasBadResult(Settings::SmallBalanceResult::Cancelled);
 			return;
 		}
 		const auto done = [=](std::optional<QString> error) {
@@ -109,12 +108,10 @@ void ProcessCreditsPayment(
 		const auto credits = form->invoice.credits;
 		MaybeRequestBalanceIncrease(show, credits, source, done);
 	} else {
-		const auto unsuccessful = std::make_shared<bool>(true);
-		const auto box = show->show(Box(
+		show->show(Box(
 			Ui::SendCreditsBox,
 			form,
 			[=](Settings::SmallBalanceResult result) {
-				*unsuccessful = false;
 				if (hasBadResult(result)) {
 					return;
 				}
@@ -125,15 +122,6 @@ void ProcessCreditsPayment(
 					onstack(CheckoutResult::Paid);
 				}
 			}));
-		box->boxClosing() | rpl::on_next([=] {
-			crl::on_main([=] {
-				if (*unsuccessful) {
-					if (const auto onstack = maybeReturnToBot) {
-						onstack(CheckoutResult::Cancelled);
-					}
-				}
-			});
-		}, box->lifetime());
 	}
 }
 

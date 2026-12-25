@@ -378,6 +378,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_pinned_unpin_sure" = "Would you like to unpin this message?";
 "lng_pinned_unpin_many_sure#one" = "Would you like to unpin {count} message?";
 "lng_pinned_unpin_many_sure#other" = "Would you like to unpin {count} messages?";
+"lng_pinned_pin_many_sure#one" = "Would you like to pin {count} message?";
+"lng_pinned_pin_many_sure#other" = "Would you like to pin {count} messages?";
 "lng_pinned_pin_sure" = "Would you like to pin this message?";
 "lng_pinned_pin_sure_group" = "Pin this message in the group?";
 "lng_pinned_pin_old_sure" = "Do you want to pin an older message while leaving a more recent one pinned?";
@@ -565,7 +567,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_settings_section_notify" = "Notifications and Sounds";
 "lng_settings_show_from" = "Show notifications from";
 "lng_settings_notify_all" = "All accounts";
-"lng_settings_notify_all_about" = "Turn this off if you want to receive notifications only from the account you are currently using.";
+"lng_settings_notify_active_only" = "Active account only";
+"lng_settings_switch_notify_active_only" = "Notify from active account only";
 "lng_settings_notify_global" = "Global settings";
 "lng_settings_notify_title" = "Notifications for chats";
 "lng_settings_desktop_notify" = "Desktop notifications";
@@ -1007,6 +1010,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_settings_power_chat_background" = "Wallpaper rotation";
 "lng_settings_power_chat_spoiler" = "Animated spoiler effect";
 "lng_settings_power_chat_effects" = "Effects in messages";
+"lng_settings_power_chat_userpics" = "Animated profile pictures";
 "lng_settings_power_calls" = "Animations in Calls";
 "lng_settings_power_ui" = "Interface animations";
 "lng_settings_power_auto" = "Save Power on Low Battery";
@@ -2126,6 +2130,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_manage_peer_request_apply_disable_channel#other" = "Also disable **Approve New Subscribers** for **{count} existing invite links** in this channel?";
 "lng_manage_peer_request_apply_skip" = "Don't Apply";
 "lng_manage_peer_request_apply_confirm" = "Apply";
+"lng_manage_peer_make_private_title" = "Make Channel Private?";
+"lng_manage_peer_make_private_text" = "Your channel's public link {link} will be removed, and this username will become available to anyone. Continue?";
+"lng_manage_peer_make_private_hide_link" = "Your channel's public link {link} will be deactivated. Continue?";
 "lng_manage_peer_no_forwards_title" = "Content protection";
 "lng_manage_peer_no_forwards" = "Restrict saving content";
 "lng_manage_peer_no_forwards_about" = "Members won't be able to copy, save or forward content from this group.";
@@ -4390,6 +4397,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_gift_buy_onchain_gas" = "Gas";
 "lng_gift_buy_onchain_total" = "Total";
 "lng_gift_buy_onchain_network_fee" = "Network fee";
+"lng_gift_buy_onchain_network_fee_approx" = "Network fee: ~{amount} Grams";
+"lng_gift_buy_onchain_move_pending" = "The gift will appear in My Gifts once the transfer is confirmed. If the transfer fails, it will stay in {path}.";
 "lng_gift_buy_wallet_repriced" = "The price in Grams has changed. Check the new amount and press Buy again.";
 "lng_gift_buy_wallet_link" = "Buy with Grams from My Wallet {arrow}";
 "lng_gift_buy_wallet_warnings" = "• Pay the exact amount in one transfer. Partial or split payments are lost.\n• Paying more buys no extra Stars: exactly the listing's price is credited.\n• The same payment is never credited twice.\n• If the purchase fails, the Stars stay on your balance, even if the gift was for someone else.";
@@ -4764,6 +4773,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_gift_craft_chance_symbol" = "{percent} chance the crafted gift will have **{name}** symbol.";
 "lng_gift_craft_button" = "Craft {gift}";
 "lng_gift_craft_button_chance" = "{percent} Success Chance";
+"lng_gift_craft_purchasing" = "Purchase in progress...";
+"lng_gift_craft_confirming_title" = "Confirming purchase…";
+"lng_gift_craft_confirming_about" = "You can craft once it's done.";
 "lng_gift_craft_select_title" = "Select Gifts";
 "lng_gift_craft_select_your" = "Your gifts";
 "lng_gift_craft_select_none" = "You don't have other gifts from this collection.";
@@ -5484,6 +5496,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_bot_no_webview" = "Unfortunately, you can't open this menu with your current system configuration.";
 "lng_bot_webview_failed" = "Could not initialize WebView.";
 "lng_bot_webview_crashed" = "Webview crashed.";
+"lng_bot_webview_vulnerable_title" = "Security warning";
+"lng_bot_webview_vulnerable_text" = "The WebKitGTK library on your system is outdated and is known to be **vulnerable**.\n\nContinue only if you **fully trust** {bot}. Otherwise it may **take control of your computer**.";
 "lng_bot_remove_from_menu" = "Remove from menu";
 "lng_bot_remove_from_menu_sure" = "Remove {bot} from the attachment menu?";
 "lng_bot_remove_from_menu_done" = "Bot removed from the menu.";
@@ -5497,7 +5511,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_bot_add_to_menu" = "{bot} asks your permission to be added as an option to your attachment menu so you can access it from any chat.";
 "lng_bot_add_to_menu_done" = "Bot added to the menu.";
 "lng_bot_will_be_added" = "{bot} shortcuts will be added to the attachment menu and the main menu.";
-"lng_bot_side_menu_new" = "NEW";
 "lng_bot_menu_not_supported" = "This bot can't be added to the attachment menu.";
 "lng_bot_menu_button" = "Menu";
 "lng_bot_close_warning_title" = "Warning";
@@ -5611,6 +5624,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_context_hide_psa" = "Hide this announcement";
 "lng_context_pin_to_top" = "Pin";
 "lng_context_unpin_from_top" = "Unpin";
+"lng_dialogs_select" = "Select chats";
+"lng_dialogs_selected#one" = "{count} chat selected";
+"lng_dialogs_selected#other" = "{count} chats selected";
+"lng_dialogs_block" = "Block selected users";
+"lng_dialogs_block_sure#one" = "Block {count} selected user? They will no longer be able to send you messages or add you to groups.";
+"lng_dialogs_block_sure#other" = "Block {count} selected users? They will no longer be able to send you messages or add you to groups.";
+"lng_dialogs_clear_sure#one" = "Clear the history of {count} selected chat for yourself? This cannot be undone.";
+"lng_dialogs_clear_sure#other" = "Clear the history of {count} selected chats for yourself? This cannot be undone.";
+"lng_dialogs_delete_sure#one" = "Delete {count} selected chat for yourself? This cannot be undone.";
+"lng_dialogs_delete_sure#other" = "Delete {count} selected chats for yourself? This cannot be undone.";
+"lng_dialogs_delete_leave_sure#one" = "Leave and delete {count} selected chat? This cannot be undone.";
+"lng_dialogs_delete_leave_sure#other" = "Delete {count} selected chats and leave the selected groups and channels? This cannot be undone.";
 "lng_context_mark_unread" = "Mark as unread";
 "lng_context_mark_read" = "Mark as read";
 "lng_context_mark_read_sure" = "Are you sure you want to mark all chats from this folder as read?";
@@ -5718,6 +5743,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_context_send_now_selected" = "Send selected now";
 "lng_context_reschedule_selected" = "Reschedule Selected";
 "lng_context_delete_selected" = "Delete Selected";
+"lng_context_pin_selected" = "Pin Selected";
 "lng_context_unpin_selected" = "Unpin Selected";
 "lng_context_save_images_selected" = "Save Selected";
 "lng_context_save_documents_selected" = "Download Selected";
@@ -8598,6 +8624,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_stealth_mode_already_about" = "The creators of stories you view in the next **{left}** won't see you in the viewers' lists.";
 
 "lng_stories_link_invalid" = "This link is broken or has expired.";
+"lng_stories_link_view_as" = "View as {account}?";
+"lng_stories_link_view_about" = "{author} will be able to see that you viewed their story.";
 "lng_stories_live_finished" = "The live story has ended.";
 
 "lng_stats_title" = "Statistics";
@@ -9042,6 +9070,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_ai_compose_chat_style_about" = "Every message you send in this chat will be rewritten with these settings.";
 "lng_ai_compose_rewrite_with_ai" = "Rewrite with AI";
 "lng_ai_compose_auto_rewrite_turn_off" = "Turn Off Auto-Rewrite";
+"lng_ai_compose_send_as_written" = "Send as Written";
 "lng_ai_compose_auto_rewrite_off" = "Auto-Rewrite is OFF";
 "lng_ai_compose_auto_rewrite_off_about" = "Right-click to turn it on.";
 "lng_sr_ai_compose_info" = "About AI Editor";
@@ -9345,6 +9374,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_wallet_passcode_forgot_backed" = "Your wallet can be restored from your Telegram backup.";
 "lng_wallet_passcode_forgot_confirm" = "Remove keys";
 "lng_wallet_passcode_forgot_done" = "The wallet keys and the passcode were removed from this device.";
+"lng_wallet_passcode_forgot_kept" = "The wallet keys were removed from this device. The passcode is still set.";
 "lng_wallet_passcode_forgot_failed" = "The wallet keys could not be removed.";
 "lng_wallet_conflict_bar" = "You also have an old wallet on this device";
 "lng_wallet_conflict_existing" = "You also have {amount} in old wallet";
@@ -9425,6 +9455,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_wallet_connect_request_recipients#other" = "{count} recipients";
 "lng_wallet_connect_request_recipients_title" = "Recipients";
 "lng_wallet_connect_request_preview" = "Preview";
+"lng_wallet_connect_request_preview_about" = "This preview is an estimate. Incoming transfers are not guaranteed.";
 "lng_wallet_connect_request_actions" = "Actions";
 "lng_wallet_connect_request_transfer" = "Transfer";
 "lng_wallet_connect_request_fee_loading" = "Estimating the network fee…";
@@ -9523,6 +9554,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_mac_menu_player_previous" = "Previous";
 "lng_mac_menu_profiles" = "Profiles";
 
+"lng_mac_touchbar_rotate" = "Rotate left";
+"lng_mac_touchbar_picture_in_picture" = "Picture in Picture";
+"lng_mac_touchbar_seek_bar" = "Seek bar";
+"lng_mac_touchbar_track_position" = "Playback position";
 "lng_mac_touchbar_favorite_stickers" = "Favorite stickers";
 
 "lng_mac_hold_to_quit" = "Hold {text} to Quit";
@@ -9662,6 +9697,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_story_limit_monthly_premium#one" = "Sorry, you can't post more than **{count}** story in a month.";
 "lng_story_limit_monthly_premium#other" = "Sorry, you can't post more than **{count}** stories in a month.";
 "lng_story_boosts_required" = "This channel needs more boosts to post stories.";
+"lng_story_boosts_required_group" = "This group needs more boosts to post stories.";
 "lng_story_live_already" = "A live story is already being streamed.";
 "lng_story_entities_premium" = "Only Telegram Premium subscribers can use formatting in story captions.";
 "lng_story_repost" = "Repost Story";

@@ -5,7 +5,7 @@
 # https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 function(generate_widget_helper_identity target_name helper_name kind)
-    cmake_parse_arguments(PARSE_ARGV 3 arg "" "IDENTIFIER;ENTITLEMENTS" "")
+    cmake_parse_arguments(PARSE_ARGV 3 arg "" "IDENTIFIER;ENTITLEMENTS;HIGHLIGHTER;HIGHLIGHTER_IDENTIFIER" "DEPENDS")
 
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
@@ -23,6 +23,13 @@ function(generate_widget_helper_identity target_name helper_name kind)
         set(entitlements_arguments --entitlements ${arg_ENTITLEMENTS})
     endif()
 
+    set(highlighter_arguments)
+    if (DEFINED arg_HIGHLIGHTER)
+        set(highlighter_arguments
+            --highlighter ${arg_HIGHLIGHTER}
+            --highlighter-identifier ${arg_HIGHLIGHTER_IDENTIFIER})
+    endif()
+
     add_custom_command(
     OUTPUT
         ${gen_file}
@@ -33,6 +40,7 @@ function(generate_widget_helper_identity target_name helper_name kind)
         ${kind}
         ${identifier_arguments}
         ${entitlements_arguments}
+        ${highlighter_arguments}
         --helper
         $<TARGET_FILE:${helper_name}>
         --output
@@ -42,6 +50,8 @@ function(generate_widget_helper_identity target_name helper_name kind)
         ${helper_name}
         ${gen_script}
         ${arg_ENTITLEMENTS}
+        ${arg_HIGHLIGHTER}
+        ${arg_DEPENDS}
     VERBATIM
     )
     generate_target(${target_name} widget_helper_identity ${gen_file} "" ${gen_dst})

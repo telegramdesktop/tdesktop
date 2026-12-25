@@ -13,7 +13,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "main/main_session.h"
 #include "storage/serialize_common.h"
-#include "ui/image/image.h"
 #include "ui/text/format_values.h" // Ui::FormatPhone
 
 namespace Serialize {

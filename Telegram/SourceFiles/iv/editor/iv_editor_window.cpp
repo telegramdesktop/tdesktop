@@ -122,6 +122,12 @@ bool Window::nativeEvent(
 			Core::Sandbox::Instance().customEnterFromEventLoop([&] {
 				imeCompositionStartReceived();
 			});
+		} else if (msg->message == WM_ACTIVATE
+			&& LOWORD(msg->wParam) == WA_INACTIVE) {
+			const auto grabber = keyboardGrabber();
+			if (grabber && grabber->window() == this) {
+				grabber->releaseKeyboard();
+			}
 		}
 	}
 	return false;

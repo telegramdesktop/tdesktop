@@ -15,7 +15,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/widgets/scroll_area.h"
-#include "ui/search_field_controller.h"
 #include "ui/ui_utility.h"
 
 namespace Info::GlobalMedia {

@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 using "ui/basic.style";
 using "ui/widgets/widgets.style";
 using "boxes/boxes.style";
+using "api/api_chat_invite.style";
 
 StealthBoxStyle {
 	box: Box;
@@ -45,6 +46,18 @@ storiesDiscardPromptAttention: RoundButton(attentionBoxButton) {
 	ripple: RippleAnimation(defaultRippleAnimation) {
 		color: mediaviewMenuBgRipple;
 	}
+}
+
+storiesLinkUserpic: UserpicButton(defaultUserpicButton) {
+	size: size(confirmInvitePhotoSize, confirmInvitePhotoSize);
+	photoSize: confirmInvitePhotoSize;
+}
+storiesLinkTitle: FlatLabel(confirmInviteTitle) {
+	minWidth: 256px;
+	maxHeight: 0px;
+}
+storiesLinkAbout: FlatLabel(confirmInviteAbout) {
+	minWidth: 256px;
 }
 
 storiesStealthStyleDefault: StealthBoxStyle {

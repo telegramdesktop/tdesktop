@@ -5,8 +5,8 @@
 # https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 # The widget helper's serving in Rust (ThirdParty/twidget, rust/crates/helper_ffi) with Nova (ThirdParty/nova-safe)
-# inside, built by cargo: TelegramWidgetHelper's one Rust library. It is not a part of tdesktop_rust: Telegram runs no
-# widget script.
+# and libprisma's Rust engine (ThirdParty/libprisma) inside, built by cargo: TelegramWidgetHelper's one Rust library.
+# It is not a part of tdesktop_rust: Telegram runs no widget script and highlights no code in Rust.
 
 set(widget_helper_rust_loc ${third_party_loc}/twidget/rust)
 if (NOT EXISTS ${widget_helper_rust_loc}/crates/helper_ffi/Cargo.toml)
@@ -14,6 +14,9 @@ if (NOT EXISTS ${widget_helper_rust_loc}/crates/helper_ffi/Cargo.toml)
 endif()
 if (NOT EXISTS ${third_party_loc}/nova-safe/nova_meter/Cargo.toml)
     message(FATAL_ERROR "nova-safe sources are missing, run 'git submodule update --init --recursive'.")
+endif()
+if (NOT EXISTS ${third_party_loc}/libprisma/rust/Cargo.toml)
+    message(FATAL_ERROR "libprisma sources are missing, run 'git submodule update --init --recursive'.")
 endif()
 
 # The toolchain prepare.py installs next to Libraries, else whatever cargo the system has.
@@ -74,6 +77,7 @@ file(GLOB_RECURSE widget_helper_rust_manifests CONFIGURE_DEPENDS
     "${widget_helper_rust_loc}/Cargo.toml"
     "${third_party_loc}/widget-sandbox/packages/rust/Cargo.toml"
     "${third_party_loc}/nova-safe/Cargo.toml"
+    "${third_party_loc}/libprisma/rust/Cargo.toml"
 )
 add_custom_command(
     OUTPUT ${widget_helper_rust_stamp}
@@ -92,6 +96,7 @@ add_custom_command(
         ${TDESKTOP_CARGO}
         ${widget_helper_rust_loc}/Cargo.lock
         ${widget_helper_rust_manifests}
+        ${widget_helper_rust_loc}/memchr/src/lib.rs
     DEPFILE ${widget_helper_rust_out}/build.d
     BYPRODUCTS
         ${widget_helper_rust_library}

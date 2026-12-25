@@ -31,7 +31,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_account.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/effects/slide_animation.h"
-#include "ui/text/text_utilities.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/fade_wrap.h"
 #include "ui/ui_utility.h"
@@ -238,6 +237,13 @@ void Step::createSession(
 		mtpc_dialogFilter,
 		&MTPDialogFilter::type);
 	settings->setDialogsFiltersEnabled(hasFilters);
+	const auto mute = ranges::any_of(
+		Core::App().domain().accounts(),
+		[](const auto &entry) {
+			const auto session = entry.account->maybeSession();
+			return session && session->settings().accountNotificationsMuted();
+		});
+	settings->setAccountNotificationsMuted(mute);
 
 	const auto account = _account;
 	account->createSession(user, std::move(settings));
@@ -247,7 +253,7 @@ void Step::createSession(
 	account->local().writeMtpData();
 	auto &session = account->session();
 	session.data().chatsFilters().setPreloaded(filters, tagsEnabled);
-	if (hasFilters) {
+	if (hasFilters || mute) {
 		session.saveSettingsDelayed();
 	}
 	if (!photo.isNull()) {

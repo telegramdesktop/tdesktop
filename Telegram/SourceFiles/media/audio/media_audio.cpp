@@ -9,10 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "core/application.h"
 #include "core/core_settings.h"
-#include "data/data_document.h"
-#include "data/data_file_origin.h"
-#include "data/data_session.h"
-#include "main/main_session.h"
 #include "media/audio/media_audio_ffmpeg_loader.h"
 #include "media/audio/media_audio_loaders.h"
 #include "media/audio/media_audio_track.h"
@@ -292,27 +288,34 @@ void Mixer::Track::createStream(AudioMsgId::Type type) {
 	alGenBuffers(3, stream.buffers);
 }
 
-// The device may still have mixed samples queued for playback.
-ALint alGetSourceLatencyFrames(ALuint source, int32 frequency) {
+// AL_SEC_OFFSET_LATENCY_SOFT returns offset and latency together.
+struct SourceOffsetLatency {
+	int64 offset = 0;
+	int64 latency = 0;
+};
+
+SourceOffsetLatency alGetSourceOffsetLatency(ALuint source, int32 frequency) {
 	static const auto hasSourceLatency = bool(
 		alIsExtensionPresent("AL_SOFT_source_latency"));
-	if (!hasSourceLatency) {
-		return 0;
+	if (hasSourceLatency) {
+		using GetSourceLatencyPtr = void (*)(ALuint, ALenum, ALdouble*);
+		static const auto getSourceLatency = GetSourceLatencyPtr(
+			alGetProcAddress("alGetSourcedvSOFT"));
+		if (getSourceLatency) {
+			ALdouble offsetLatency[2] = { 0., 0. };
+			getSourceLatency(
+				source,
+				alGetEnumValue("AL_SEC_OFFSET_LATENCY_SOFT"),
+				offsetLatency);
+			return {
+				.offset = int64(std::max(offsetLatency[0], 0.) * frequency),
+				.latency = int64(std::max(offsetLatency[1], 0.) * frequency),
+			};
+		}
 	}
-	static const auto getSourceLatency = reinterpret_cast<void(*)(
-			ALuint source,
-			ALenum param,
-			ALdouble *values
-		)>(alGetProcAddress("alGetSourcedvSOFT"));
-	if (!getSourceLatency) {
-		return 0;
-	}
-	ALdouble offsetLatency[2] = { 0., 0. };
-	getSourceLatency(
-		source,
-		alGetEnumValue("AL_SEC_OFFSET_LATENCY_SOFT"),
-		offsetLatency);
-	return ALint(std::max(offsetLatency[1], 0.) * frequency);
+	auto offset = ALint(0);
+	alGetSourcei(source, AL_SAMPLE_OFFSET, &offset);
+	return { .offset = offset };
 }
 
 void Mixer::Track::destroyStream() {
@@ -327,12 +330,28 @@ void Mixer::Track::destroyStream() {
 }
 
 void Mixer::Track::reattach(AudioMsgId::Type type) {
+	const auto exhausted = !IsStopped(state.state)
+		&& withSpeed.sourcePosition > 0
+		&& withSpeed.sourcePosition
+			== withSpeed.bufferedPosition + withSpeed.bufferedLength;
 	if (isStreamCreated()
-		|| (!withSpeed.samples[0] && !state.id.externalPlayId())) {
+		|| (!withSpeed.samples[0]
+			&& !exhausted
+			&& !state.id.externalPlayId())) {
 		return;
 	}
 
 	createStream(type);
+	if (exhausted) {
+		withSpeed.bufferedPosition = withSpeed.sourcePosition;
+		withSpeed.bufferedLength = 0;
+		for (auto i = 0; i != kBuffersCount; ++i) {
+			withSpeed.samples[i] = 0;
+			withSpeed.buffered[i].clear();
+		}
+		state.waitingForData = !loaded;
+		return;
+	}
 	for (auto i = 0; i != kBuffersCount; ++i) {
 		if (!withSpeed.samples[i]) {
 			break;
@@ -349,7 +368,7 @@ void Mixer::Track::reattach(AudioMsgId::Type type) {
 	alSourcei(
 		stream.source,
 		AL_SAMPLE_OFFSET,
-		std::max(withSpeed.position - withSpeed.bufferedPosition, 0LL));
+		std::max(withSpeed.sourcePosition - withSpeed.bufferedPosition, 0LL));
 	if (!IsStopped(state.state)
 		&& (state.state != State::PausedAtEnd)
 		&& !state.waitingForData) {
@@ -366,6 +385,25 @@ void Mixer::Track::reattach(AudioMsgId::Type type) {
 
 void Mixer::Track::detach() {
 	getNotQueuedBufferIndex();
+	if (isStreamCreated() && !IsStopped(state.state)) {
+		auto alState = ALint(AL_INITIAL);
+		alGetSourcei(stream.source, AL_SOURCE_STATE, &alState);
+		const auto offsetLatency = alGetSourceOffsetLatency(
+			stream.source,
+			state.frequency);
+		const auto stoppedAtEnd = state.waitingForData
+			|| ((alState == AL_STOPPED)
+				&& (offsetLatency.offset != 0
+					|| internal::audioDeviceIsConnected()));
+		if (stoppedAtEnd && alState == AL_STOPPED) {
+			withSpeed.sourcePosition = withSpeed.bufferedPosition
+				+ withSpeed.bufferedLength;
+		} else if (offsetLatency.offset != 0
+			|| alState != AL_STOPPED) {
+			withSpeed.sourcePosition = withSpeed.bufferedPosition
+				+ offsetLatency.offset;
+		}
+	}
 	resetStream();
 	destroyStream();
 }
@@ -467,6 +505,7 @@ void Mixer::Track::updateStatePosition() {
 void Mixer::Track::updateWithSpeedPosition() {
 	withSpeed.position = SpeedDependentPosition(state.position, speed);
 	withSpeed.fineTunedPosition = withSpeed.position;
+	withSpeed.sourcePosition = withSpeed.position;
 }
 
 int64 Mixer::Track::SpeedIndependentPosition(
@@ -635,20 +674,22 @@ const int *Mixer::currentIndex(AudioMsgId::Type type) const {
 void Mixer::resetFadeStartPosition(AudioMsgId::Type type, int positionInBuffered) {
 	auto track = trackForType(type);
 	if (!track) return;
+	auto sourcePositionInBuffered = int64(-1);
 
 	if (positionInBuffered < 0) {
 		Audio::AttachToDevice();
 		if (track->isStreamCreated()) {
-			ALint alSampleOffset = 0;
-			ALint alState = AL_INITIAL;
-			alGetSourcei(track->stream.source, AL_SAMPLE_OFFSET, &alSampleOffset);
+			const auto offsetLatency = alGetSourceOffsetLatency(
+				track->stream.source,
+				track->state.frequency);
+			auto alState = ALint(AL_INITIAL);
 			alGetSourcei(track->stream.source, AL_SOURCE_STATE, &alState);
 			if (Audio::PlaybackErrorHappened()) {
 				setStoppedState(track, State::StoppedAtError);
 				onError(track->state.id);
 				return;
 			} else if ((alState == AL_STOPPED)
-				&& (alSampleOffset == 0)
+				&& (offsetLatency.offset == 0)
 				&& !internal::CheckAudioDeviceConnected()) {
 				track->withSpeed.fadeStartPosition = track->withSpeed.position;
 				return;
@@ -660,11 +701,13 @@ void Mixer::resetFadeStartPosition(AudioMsgId::Type type, int positionInBuffered
 						|| IsStoppedAtEnd(track->state.state)));
 			positionInBuffered = stoppedAtEnd
 				? track->withSpeed.bufferedLength
-				: std::max<int64>(
-					alSampleOffset - alGetSourceLatencyFrames(
-						track->stream.source,
-						track->state.frequency),
+				: std::max(
+					offsetLatency.offset - offsetLatency.latency,
 					-track->withSpeed.bufferedPosition);
+			sourcePositionInBuffered = (alState == AL_STOPPED
+				&& stoppedAtEnd)
+				? track->withSpeed.bufferedLength
+				: offsetLatency.offset;
 		} else {
 			positionInBuffered = 0;
 		}
@@ -674,6 +717,12 @@ void Mixer::resetFadeStartPosition(AudioMsgId::Type type, int positionInBuffered
 		: track->withSpeed.position;
 	track->withSpeed.fineTunedPosition = withSpeedPosition;
 	track->withSpeed.position = withSpeedPosition;
+	track->withSpeed.sourcePosition = track->withSpeed.samples[0]
+		? (track->withSpeed.bufferedPosition
+			+ (sourcePositionInBuffered >= 0
+				? sourcePositionInBuffered
+				: positionInBuffered))
+		: withSpeedPosition;
 	track->withSpeed.fadeStartPosition = withSpeedPosition;
 	track->updateStatePosition();
 }
@@ -950,7 +999,7 @@ void Mixer::resume(const AudioMsgId &audio, bool fast) {
 							track->stream.source,
 							AL_SAMPLE_OFFSET,
 							std::max(
-								track->withSpeed.position
+								track->withSpeed.sourcePosition
 									- track->withSpeed.bufferedPosition,
 								0LL));
 						if (!checkCurrentALError(type)) return;
@@ -1065,6 +1114,7 @@ void Mixer::setStoppedState(Track *current, State state) {
 	current->state.position = 0;
 	current->withSpeed.position = 0;
 	current->withSpeed.fineTunedPosition = 0;
+	current->withSpeed.sourcePosition = 0;
 	if (current->isStreamCreated()) {
 		alSourceStop(current->stream.source);
 		alSourcef(current->stream.source, AL_GAIN, 1);
@@ -1240,14 +1290,15 @@ int32 Fader::updateOnePlayback(Mixer::Track *track, bool &hasPlaying, bool &hasF
 		return false;
 	};
 
-	ALint alSampleOffset = 0;
-	ALint alState = AL_INITIAL;
-	alGetSourcei(track->stream.source, AL_SAMPLE_OFFSET, &alSampleOffset);
+	const auto offsetLatency = alGetSourceOffsetLatency(
+		track->stream.source,
+		track->state.frequency);
+	auto alState = ALint(AL_INITIAL);
 	alGetSourcei(track->stream.source, AL_SOURCE_STATE, &alState);
 	if (errorHappened()) {
 		return EmitError;
 	} else if ((alState == AL_STOPPED)
-		&& (alSampleOffset == 0)
+		&& (offsetLatency.offset == 0)
 		&& !internal::CheckAudioDeviceConnected()) {
 		return 0;
 	}
@@ -1259,20 +1310,33 @@ int32 Fader::updateOnePlayback(Mixer::Track *track, bool &hasPlaying, bool &hasF
 				|| IsStoppedAtEnd(track->state.state)));
 	const auto positionInBuffered = stoppedAtEnd
 		? track->withSpeed.bufferedLength
-		: std::max<int64>(
-			alSampleOffset - alGetSourceLatencyFrames(
-				track->stream.source,
-				track->state.frequency),
+		: std::max(
+			offsetLatency.offset - offsetLatency.latency,
 			-track->withSpeed.bufferedPosition);
+	const auto sourcePositionInBuffered = (alState == AL_STOPPED
+		&& stoppedAtEnd)
+		? track->withSpeed.bufferedLength
+		: offsetLatency.offset;
 	const auto waitingForDataOld = track->state.waitingForData;
 	track->state.waitingForData = stoppedAtEnd
 		&& (track->state.state != State::Stopping);
 	const auto withSpeedPosition = track->withSpeed.bufferedPosition
 		+ positionInBuffered;
+	track->withSpeed.sourcePosition = track->withSpeed.bufferedPosition
+		+ sourcePositionInBuffered;
 
 	auto playing = (track->state.state == State::Playing);
 	auto fading = IsFading(track->state.state);
-	if (alState != AL_PLAYING && !track->loading) {
+	const auto awaitingRefill = track->state.waitingForData
+		&& !track->loaded
+		&& !track->withSpeed.bufferedLength;
+	if (alState != AL_PLAYING
+		&& awaitingRefill
+		&& track->state.state == State::Pausing) {
+		track->state.state = State::Paused;
+		fading = false;
+		emitSignals |= EmitPositionUpdated;
+	} else if (alState != AL_PLAYING && !track->loading && !awaitingRefill) {
 		if (fading || playing) {
 			fading = false;
 			playing = false;
@@ -1340,7 +1404,10 @@ int32 Fader::updateOnePlayback(Mixer::Track *track, bool &hasPlaying, bool &hasF
 	}
 	if (playing || track->state.state == State::Starting || track->state.state == State::Resuming) {
 		if ((!track->loaded && !track->loading) || track->waitingForBuffer) {
-			auto needPreload = (track->withSpeed.position + kPreloadSeconds * track->state.frequency > track->withSpeed.bufferedPosition + track->withSpeed.bufferedLength);
+			auto needPreload = (track->withSpeed.sourcePosition
+				+ kPreloadSeconds * track->state.frequency
+				> track->withSpeed.bufferedPosition
+					+ track->withSpeed.bufferedLength);
 			if (needPreload) {
 				track->loading = true;
 				emitSignals |= EmitNeedToPreload;

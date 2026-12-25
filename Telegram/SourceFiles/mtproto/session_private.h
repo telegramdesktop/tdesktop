@@ -47,6 +47,7 @@ public:
 	void updateAuthKey();
 	void restartNow(uint64 reInitGeneration);
 	void sendPingForce();
+	void checkConnection();
 	void tryToSend();
 
 private:
@@ -86,6 +87,8 @@ private:
 	void handleReceived();
 
 	void retryByTimer();
+	void resetRetryTimeout();
+	void cancelRetryTimer();
 	void waitConnectedFailed();
 	void waitReceivedFailed();
 	void waitBetterFailed();
@@ -173,7 +176,7 @@ private:
 
 	[[nodiscard]] DcType tryAcquireKeyCreation();
 	void resetSession();
-	void checkAuthKey();
+	void useTestConnection(TestConnection &test, crl::time learned);
 	void authKeyChecked();
 	void destroyTemporaryKey();
 	void keyWasPossiblyDestroyed();
@@ -204,9 +207,11 @@ private:
 	ConnectionPointer _connection;
 	std::vector<TestConnection> _testConnections;
 	crl::time _startedConnectingAt = 0;
+	crl::time _attemptStartedAt = 0;
 
 	base::Timer _retryTimer; // exp retry timer
 	int _retryTimeout = 1;
+	bool _transportFlood = false;
 	qint64 _retryWillFinish = 0;
 
 	base::Timer _oldConnectionTimer;
@@ -216,6 +221,7 @@ private:
 	base::Timer _waitForReceivedTimer;
 	base::Timer _waitForBetterTimer;
 	crl::time _waitForReceived = 0;
+	crl::time _allowFastCheckAt = 0;
 	crl::time _waitForConnected = 0;
 	crl::time _firstSentAt = -1;
 

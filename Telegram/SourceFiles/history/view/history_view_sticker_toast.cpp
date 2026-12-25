@@ -20,7 +20,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_premium.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
-#include "ui/toast/toast_widget.h"
 #include "ui/widgets/buttons.h"
 #include "window/window_session_controller.h"
 

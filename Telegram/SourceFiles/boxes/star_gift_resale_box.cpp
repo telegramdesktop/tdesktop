@@ -26,7 +26,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
-#include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/painter.h"
@@ -643,8 +642,11 @@ void AddResaleGiftsList(
 		not_null<VerticalLayout*> container,
 		Data::ResaleGiftsDescriptor descriptor,
 		const ResaleGiftsOptions &options,
-		Fn<void(std::shared_ptr<Data::UniqueGift>)> bought,
-		Fn<void(int)> countChanged) {
+		Fn<bool(
+			std::shared_ptr<Data::UniqueGift>,
+			StartOnchainCraftDeposit)> bought,
+		Fn<void(int)> countChanged,
+		Fn<bool(std::shared_ptr<Data::UniqueGift>)> refused) {
 	const auto forCraft = options.filter.forCraft;
 	struct State {
 		rpl::event_stream<> updated;
@@ -723,9 +725,11 @@ void AddResaleGiftsList(
 			});
 		if (i == end(state->data.list)) {
 			return;
-		} else if (action == Action::Transfer
-			|| !Data::UniqueGiftOnSale(*i->unique)) {
+		} else if (action == Action::Transfer || update.offSale) {
 			state->data.list.erase(i);
+			if (countChanged && state->data.count > 0) {
+				countChanged(--state->data.count);
+			}
 		}
 		state->updated.fire({});
 	}, container->lifetime());
@@ -751,6 +755,8 @@ void AddResaleGiftsList(
 					window->uiShow()->showToast(
 						OnchainBuyRefusalText(refusal));
 					return;
+				} else if (refused && refused(unique)) {
+					return;
 				}
 				ShowBuyOnchainGiftBox(
 					window->uiShow(),
@@ -760,12 +766,16 @@ void AddResaleGiftsList(
 					crl::guard(container, [=] {
 						state->acceptedOnchainSlugs.emplace(unique->slug);
 						state->updated.fire({});
-					}));
+					}),
+					OnchainBuyKind::Lot,
+					[=](StartOnchainCraftDeposit start) {
+						return bought(unique, std::move(start));
+					});
 				return;
 			}
 			const auto done = crl::guard(container, [=](bool ok) {
 				if (ok) {
-					bought(unique);
+					bought(unique, nullptr);
 				}
 			});
 			const auto to = peer->session().user();

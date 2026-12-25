@@ -14,7 +14,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_saved_sublist.h"
 #include "info/profile/info_profile_cover.h"
 #include "lang/lang_keys.h"
-#include "ui/painter.h"
 #include "ui/userpic_view.h"
 
 #include "styles/style_info.h"

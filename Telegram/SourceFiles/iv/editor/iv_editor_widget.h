@@ -134,6 +134,9 @@ public:
 	void activateInitialNodeAtEnd();
 	[[nodiscard]] State::ApplyResult commitInlineField();
 	[[nodiscard]] State::ApplyResult commitInlineFieldForClose();
+	[[nodiscard]] bool inlineFieldHasPendingEdit() const;
+	[[nodiscard]] State::ApplyResult applyFieldTextToState(
+		State &target) const;
 	[[nodiscard]] bool closeSearch();
 	void refreshPreparedContent();
 	void applyExternalRichPageMutation(Fn<bool(RichPage&)> mutation);
@@ -205,6 +208,8 @@ public:
 	enum class AutosaveEventType {
 		TextIdle,
 		StructuralMutation,
+		FieldCommit,
+		HistoryRestore,
 	};
 	struct AutosaveEvent {
 		AutosaveEventType type = AutosaveEventType::TextIdle;
@@ -248,6 +253,7 @@ public:
 	void setBottomContentPadding(int value);
 	void setContentMaxWidth(int value);
 	[[nodiscard]] rpl::producer<int> searchSlideHeightValue() const;
+	[[nodiscard]] bool isLayerShown() const;
 
 	struct ArticleColumn {
 		int left = 0;
@@ -453,6 +459,14 @@ private:
 		bool failed = false;
 	};
 
+	struct InlineFieldEditState {
+		std::optional<State::LeafPath> trimLeaf;
+		QString trimLeft;
+		QString trimRight;
+		bool pending = false;
+		bool unrecordedCommit = false;
+	};
+
 	struct RetainedLeafField {
 		int historyIndex = -1;
 		uint64 retainToken = 0;
@@ -461,6 +475,7 @@ private:
 		std::optional<InlineFieldStyleKey> styleKey;
 		base::unique_qptr<Ui::InputField> field;
 		QPointer<Ui::Emoji::SuggestionsController> suggestions;
+		InlineFieldEditState edit;
 	};
 
 	enum class ActivateReveal {
@@ -576,7 +591,6 @@ private:
 		QString source;
 		bool separateLine = false;
 	};
-	[[nodiscard]] State::ApplyResult applyFieldTextToState();
 	[[nodiscard]] State::ApplyResult applyMathEditResult(
 		const MathEditRequest &request,
 		MathEditResult result);
@@ -595,7 +609,6 @@ private:
 	void updateSearchBarGeometry();
 	[[nodiscard]] ArticleColumn searchBarColumn(int outerWidth) const;
 	[[nodiscard]] int searchBarTop() const;
-	[[nodiscard]] bool searchBlockedByLayer() const;
 	void refreshPreparedLeafAtSource(
 		const Markdown::PreparedEditLeafSource &source);
 	void activateTextOrdinalAtEnd(int ordinal);
@@ -723,9 +736,12 @@ private:
 		const HistoryEntry &before,
 		bool changed,
 		int beforeHistoryIndex,
-		uint64 beforeRetainToken);
+		uint64 beforeRetainToken,
+		AutosaveEventType autosave);
 	template <typename Callback>
-	auto recordMutationTransaction(Callback &&callback)
+	auto recordMutationTransaction(
+		Callback &&callback,
+		AutosaveEventType autosave = AutosaveEventType::StructuralMutation)
 	-> decltype(callback()) {
 		const auto before = captureHistoryEntry();
 		const auto beforeHistoryIndex = _historyIndex;
@@ -735,7 +751,8 @@ private:
 			before,
 			mutationTransactionChanged(result),
 			beforeHistoryIndex,
-			beforeRetainToken);
+			beforeRetainToken,
+			autosave);
 		return result;
 	}
 	void truncateHistoryRedo();
@@ -813,6 +830,7 @@ private:
 	void clearSelection();
 	void clearTextSelection();
 	void clearStructuralSelection();
+	void updateKeyboardGrab();
 	void setStructuralSelection(
 		Markdown::PreparedEditSelection selection,
 		std::optional<BoundarySelectionOrigin> origin = std::nullopt);
@@ -824,6 +842,7 @@ private:
 	[[nodiscard]] Markdown::PreparedEditSelection
 	structuralSelectionForTextSelection() const;
 	[[nodiscard]] bool hasStructuralSelection() const;
+	[[nodiscard]] bool hasKeyboardBlockSelection() const;
 	void startArticleSelection(
 		QPoint pressPoint,
 		QPoint globalPressPoint,
@@ -1034,9 +1053,7 @@ private:
 	std::optional<style::owned_color> _inlineFieldPlaceholderColorOverride;
 	std::optional<InlineFieldStyleKey> _activeFieldStyleKey;
 	std::optional<State::LeafPath> _fieldLeaf;
-	std::optional<State::LeafPath> _fieldTrimmedLeaf;
-	QString _fieldTrimmedLeft;
-	QString _fieldTrimmedRight;
+	InlineFieldEditState _fieldEdit;
 	State::FieldMode _fieldMode = State::FieldMode::Rich;
 	QPointer<Ui::Emoji::SuggestionsController> _fieldSuggestions;
 	int _articleHeight = 0;
@@ -1085,7 +1102,7 @@ private:
 	bool _trackingPointerPress = false;
 	bool _fieldBandSelecting = false;
 	bool _inlineFieldExternalInteractionActive = false;
-	bool _keyboardStructuralSelectionActive = false;
+	bool _layerStackActive = false;
 	Markdown::MarkdownArticleEditControlHit _pressedControl;
 	std::optional<QPoint> _pressedControlPoint;
 	PressedMediaControl _pressedMediaControl;

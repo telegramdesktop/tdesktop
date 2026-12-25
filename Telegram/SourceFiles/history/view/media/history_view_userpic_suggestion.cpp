@@ -27,7 +27,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwidget.h"
 #include "settings/sections/settings_information.h" // UpdatePhotoLocally
 #include "ui/boxes/confirm_box.h"
-#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "window/window_session_controller.h"
 

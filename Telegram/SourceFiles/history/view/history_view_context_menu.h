@@ -115,6 +115,11 @@ void AddPollActions(
 	not_null<Window::SessionController*> controller,
 	bool skipRetractVote = false,
 	bool skipViewStats = false);
+void AddContactActions(
+	not_null<Ui::PopupMenu*> menu,
+	not_null<HistoryItem*> item,
+	not_null<Window::SessionController*> controller,
+	bool canShare = false);
 void AddGiftMessageAction(
 	not_null<Ui::PopupMenu*> menu,
 	not_null<HistoryItem*> item,

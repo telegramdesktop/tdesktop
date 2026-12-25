@@ -25,6 +25,10 @@ namespace MTP {
 class Error;
 } // namespace MTP
 
+namespace SendMenu {
+struct Action;
+} // namespace SendMenu
+
 namespace Ui {
 class FieldRewriteAnimation;
 class ImportantTooltip;
@@ -62,11 +66,17 @@ public:
 	[[nodiscard]] bool intercept(ComposeAiRewriteRequest &&request);
 	[[nodiscard]] bool active() const;
 	[[nodiscard]] bool cancelActive();
-	void cancel();
+	void cancel(bool restoreOriginal = true);
 	void sendStashed(FnMut<void()> send);
 
+	void applyFromEditor(const TextWithEntities &result);
+	void setAppliedFromEditor(bool applied);
+	void clearAppliedFromEditor();
+	[[nodiscard]] bool appliedFromEditor() const;
+
 	[[nodiscard]] SendMenu::AiComposeState menuState() const;
-	void handleMenuAction(
+	[[nodiscard]] bool handleMenuAction(
+		const SendMenu::Action &action,
 		const SendMenu::Details &details,
 		not_null<QWidget*> tooltipParent,
 		Fn<void()> showBox);
@@ -112,6 +122,7 @@ private:
 	bool _styled = false;
 	bool _applying = false;
 	bool _resultApplied = false;
+	bool _appliedFromEditor = false;
 	bool _sendingStashed = false;
 
 	rpl::lifetime _styleLifetime;
