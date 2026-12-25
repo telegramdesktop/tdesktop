@@ -18,6 +18,7 @@ class HistoryItem;
 class PhotoData;
 class DocumentData;
 struct FilePrepareResult;
+struct SendingAlbum;
 
 namespace Main {
 class Session;
@@ -78,5 +79,10 @@ void FillMessagePostFlags(
 void SendConfirmedFile(
 	not_null<Main::Session*> session,
 	const std::shared_ptr<FilePrepareResult> &file);
+
+void FailAlbumUpload(
+	not_null<Main::Session*> session,
+	not_null<SendingAlbum*> album,
+	const QString &error);
 
 } // namespace Api

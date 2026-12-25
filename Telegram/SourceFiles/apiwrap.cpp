@@ -5662,9 +5662,18 @@ void ApiWrap::uploadAlbumMedia(
 		not_null<HistoryItem*> item,
 		const MessageGroupId &groupId,
 		const MTPInputMedia &media) {
+	if (!_sendingAlbums.contains(groupId.raw())) {
+		return;
+	}
 	const auto localId = item->fullId();
-	const auto failed = [=] {
-
+	const auto failed = [=](const QString &error) {
+		const auto item = _session->data().message(localId);
+		if (!item || !item->isSending()) {
+			return;
+		}
+		if (const auto album = _sendingAlbums.take(groupId.raw())) {
+			Api::FailAlbumUpload(_session, album->get(), error);
+		}
 	};
 	request(MTPmessages_UploadMedia(
 		MTP_flags(0),
@@ -5673,8 +5682,7 @@ void ApiWrap::uploadAlbumMedia(
 		media
 	)).done([=](const MTPMessageMedia &result) {
 		const auto item = _session->data().message(localId);
-		if (!item) {
-			failed();
+		if (!item || !item->isSending()) {
 			return;
 		}
 		auto spoiler = false;
@@ -5692,7 +5700,7 @@ void ApiWrap::uploadAlbumMedia(
 			const auto &data = result.c_messageMediaPhoto();
 			const auto photo = data.vphoto();
 			if (!photo || photo->type() != mtpc_photo) {
-				failed();
+				failed(u"MEDIA_EMPTY"_q);
 				return;
 			}
 			const auto &fields = photo->c_photo();
@@ -5715,7 +5723,7 @@ void ApiWrap::uploadAlbumMedia(
 			const auto &data = result.c_messageMediaDocument();
 			const auto document = data.vdocument();
 			if (!document || document->type() != mtpc_document) {
-				failed();
+				failed(u"MEDIA_EMPTY"_q);
 				return;
 			}
 			const auto &fields = document->c_document();
@@ -5747,8 +5755,8 @@ void ApiWrap::uploadAlbumMedia(
 			sendAlbumWithUploaded(item, groupId, media);
 		} break;
 		}
-	}).fail([=] {
-		failed();
+	}).fail([=](const MTP::Error &error) {
+		failed(error.type());
 	}).send();
 }
 

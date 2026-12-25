@@ -1337,6 +1337,10 @@ void AddConfirmedLocalPlaceholder(const ConfirmedLocalFile &local) {
 	if (welcomeTemplate) {
 		local.history->session().welcomeMessages().appendSending(item);
 	}
+	if (album && album->failed) {
+		item->sendFailed();
+		local.history->session().uploader().cancel(local.newId);
+	}
 }
 
 [[nodiscard]] bool TargetsDiscardedTopic(
@@ -1447,6 +1451,28 @@ void SendConfirmedFile(
 		(local.action.options.scheduled
 			? Data::HistoryUpdate::Flag::ScheduledSent
 			: Data::HistoryUpdate::Flag::MessageSent));
+}
+
+void FailAlbumUpload(
+		not_null<Main::Session*> session,
+		not_null<SendingAlbum*> album,
+		const QString &error) {
+	album->failed = true;
+	for (const auto &part : album->items) {
+		const auto item = session->data().message(part.msgId);
+		if (!item || !item->isSending()) {
+			continue;
+		}
+		const auto randomId = part.randomId
+			? part.randomId
+			: base::RandomValue<uint64>();
+		session->api().sendMessageFail(
+			error,
+			item->history()->peer,
+			randomId,
+			part.msgId);
+		session->uploader().cancel(part.msgId);
+	}
 }
 
 } // namespace Api

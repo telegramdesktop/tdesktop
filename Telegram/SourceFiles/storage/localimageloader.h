@@ -156,6 +156,7 @@ struct SendingAlbum {
 	Api::SendOptions options;
 	bool musicPreparedBatching = false;
 	bool sent = false;
+	bool failed = false;
 
 };
 
