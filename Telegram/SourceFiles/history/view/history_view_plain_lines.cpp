@@ -199,7 +199,6 @@ void Reply::updatePlainAuthor(
 }
 
 Reply::PlainLayout Reply::layoutPlain(
-		int top,
 		int column,
 		int iconSkip,
 		int secondLimit) const {
@@ -244,7 +243,7 @@ Reply::PlainLayout Reply::layoutPlain(
 	});
 	result.rect = QRect(
 		0,
-		top,
+		0,
 		std::min(iconSkip + width, column),
 		std::max(size.height, st::plainLineStyle.lineHeight));
 	return result;
@@ -318,15 +317,20 @@ void Reply::paintPlain(
 	});
 }
 
+int Element::plainReplyHeight() const {
+	const auto lines = Get<PlainLines>();
+	return (lines && !lines->reply.rect.isEmpty())
+		? (rect::bottom(lines->reply.rect) + st::plainReplySkip)
+		: 0;
+}
+
 int Element::plainLinesHeight() const {
 	const auto lines = (bubbleless() && !isHidden())
 		? Get<PlainLines>()
 		: nullptr;
-	return !lines
-		? 0
-		: lines->reply.rect.isEmpty()
-		? rect::bottom(lines->forwardRect)
-		: (rect::bottom(lines->reply.rect) + st::plainReplySkip);
+	return lines
+		? (plainReplyHeight() + lines->forwardRect.height())
+		: 0;
 }
 
 bool Message::hasPlainReply() const {
@@ -380,26 +384,28 @@ void Message::layoutPlainLines(int newWidth, int contentWidth) {
 	if (!lines) {
 		return;
 	}
-	const auto height = st::plainLineStyle.lineHeight;
-	const auto forward = !lines->forward.isEmpty();
-	const auto forwardWidth = st::plainLineIconSkip
-		+ lines->forward.maxWidth();
-	lines->forwardHit = false;
-	lines->forwardRect = forward
-		? QRect(0, 0, std::min(contentWidth, forwardWidth), height)
-		: QRect();
-
 	const auto reply = Get<Reply>();
 	const auto secondLimit = newWidth
 		- bubblelessColumnLeft()
 		- st::plainLineSecondRight;
 	lines->reply = reply
 		? reply->layoutPlain(
-			forward ? (height + st::plainLineSkip) : 0,
 			contentWidth,
 			hasFromPhoto() ? 0 : st::plainLineIconSkip,
 			std::min(contentWidth, secondLimit))
 		: Reply::PlainLayout();
+
+	const auto name = hasPlainNameLine() ? st::msgNameFont->height : 0;
+	const auto forwardWidth = st::plainLineIconSkip
+		+ lines->forward.maxWidth();
+	lines->forwardHit = false;
+	lines->forwardRect = lines->forward.isEmpty()
+		? QRect()
+		: QRect(
+			0,
+			plainReplyHeight() + name,
+			std::min(contentWidth, forwardWidth),
+			st::plainLineStyle.lineHeight);
 }
 
 void Message::paintPlainLines(
@@ -450,11 +456,13 @@ bool Message::getStatePlainLines(
 		StateRequest request,
 		not_null<TextState*> outResult) const {
 	const auto header = plainHeaderGeometry();
-	const auto height = plainLinesHeight();
 	const auto local = point - header.topLeft();
-	if (!height
+	const auto nameTop = plainReplyHeight();
+	const auto nameBottom = nameTop
+		+ (hasPlainNameLine() ? st::msgNameFont->height : 0);
+	if (!plainLinesHeight()
 		|| !header.contains(point)
-		|| (hasPlainNameLine() && local.y() >= height)) {
+		|| (local.y() >= nameTop && local.y() < nameBottom)) {
 		return false;
 	}
 	const auto lines = Get<PlainLines>();

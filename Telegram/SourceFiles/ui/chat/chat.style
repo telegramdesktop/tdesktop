@@ -44,7 +44,6 @@ plainLineStyle: TextStyle(defaultTextStyle) {
 plainLineNameStyle: TextStyle(plainLineStyle) {
 	font: font(12px semibold);
 }
-plainLineSkip: 2px;
 plainLineNameSkip: 5px;
 plainLineSecondRight: 48px;
 plainLineReplyIcon: icon {{ "mini_forward-flip_horizontal", historyPeer4NameFg }};

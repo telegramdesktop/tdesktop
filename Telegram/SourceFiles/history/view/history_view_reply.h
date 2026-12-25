@@ -107,7 +107,6 @@ public:
 	void unloadPersistentAnimation();
 
 	[[nodiscard]] PlainLayout layoutPlain(
-		int top,
 		int column,
 		int iconSkip,
 		int secondLimit) const;

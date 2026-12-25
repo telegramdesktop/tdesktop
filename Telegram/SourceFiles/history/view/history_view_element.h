@@ -541,6 +541,7 @@ public:
 		return false;
 	}
 	[[nodiscard]] QRect plainUserpicGeometry() const;
+	[[nodiscard]] int plainReplyHeight() const;
 	[[nodiscard]] int plainLinesHeight() const;
 	[[nodiscard]] bool hidesBottomInfo() const;
 	[[nodiscard]] int skipBlockWidth() const;

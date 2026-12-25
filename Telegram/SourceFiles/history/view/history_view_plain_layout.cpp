@@ -48,7 +48,7 @@ bool Element::hasPlainNameLine() const {
 }
 
 QRect Element::plainUserpicGeometry() const {
-	const auto top = marginTop() + plainLinesHeight();
+	const auto top = marginTop() + plainReplyHeight();
 	if (hasFromPhoto()) {
 		return QRect(
 			st::historyPhotoLeft,

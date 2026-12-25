@@ -258,7 +258,7 @@ Message::NameLineLayout Message::nameLineLayout() const {
 
 	const auto item = data();
 	const auto header = plainHeaderGeometry();
-	const auto top = header.y() + plainLinesHeight();
+	const auto top = header.y() + plainReplyHeight();
 	const auto height = st::msgNameFont->height;
 	auto left = hasFromPhoto()
 		? header.x()
