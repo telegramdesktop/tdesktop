@@ -728,8 +728,9 @@ command, environment, exit-code, log, artifact and control evidence.
     signed with a certificate or for the App Sandbox is not copied, because another signer changes
     how the client checks its widget helper, and a container remembers its first signer: set
     `LSUIElement` before signing such a bundle, or pass `--window native`. Do the same for a bundle
-    that was damaged on purpose, for example with a nested helper that cannot be read or has no
-    signature. An unsigned crash handler is the exception: it is the only nested code the copy
+    with a nested helper that cannot be read or has no signature: one that was damaged on purpose,
+    or an x86_64 Ninja build without a special target, which leaves the widget helper unsigned. An
+    unsigned crash handler is the exception: it is the only nested code the copy
     signs. When the copy cannot be made,
     `test-run` refuses before the launch, prints the error on stderr, exits non-zero and emits no
     JSON. `--window native`, or `TDESKTOP_TEST_WINDOW=native` in the environment, launches the
