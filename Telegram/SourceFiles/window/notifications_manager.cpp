@@ -654,14 +654,20 @@ bool System::allowsNotifications(not_null<Main::Session*> session) const {
 				&& !otherAccountSelected(session)));
 }
 
-void System::selectAccounts(Main::Session *onlyChange, bool enabled) {
+void System::selectAccounts(
+		not_null<Main::Session*> onlyChange,
+		bool enabled) {
+	selectAccounts([=](not_null<Main::Session*> session) {
+		return (onlyChange == session) ? enabled : accountSelected(session);
+	});
+}
+
+void System::selectAccounts(Fn<bool(not_null<Main::Session*>)> isSelected) {
 	auto &app = Core::App();
 	auto any = false;
 	for (const auto &[index, account] : app.domain().accounts()) {
 		if (const auto session = account->maybeSession()) {
-			const auto selected = (!onlyChange || onlyChange == session)
-				? enabled
-				: accountSelected(session);
+			const auto selected = isSelected(session);
 			any |= selected;
 			if (session->settings().accountNotificationsMuted() == selected) {
 				session->settings().setAccountNotificationsMuted(!selected);

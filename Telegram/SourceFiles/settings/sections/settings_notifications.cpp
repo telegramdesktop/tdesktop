@@ -98,11 +98,10 @@ private:
 
 };
 
-SplitToggle SetupSplitToggle(
+not_null<Ui::SettingsButton*> AddNotificationButton(
 		not_null<Ui::VerticalLayout*> container,
 		rpl::producer<QString> title,
 		const style::icon *icon,
-		bool checked,
 		rpl::producer<QString> details) {
 	const auto button = AddButtonWithIcon(
 		container,
@@ -143,6 +142,21 @@ SplitToggle SetupSplitToggle(
 			size.height() - padding.bottom() - label->height());
 	}, label->lifetime());
 
+	return button;
+}
+
+SplitToggle SetupSplitToggle(
+		not_null<Ui::VerticalLayout*> container,
+		rpl::producer<QString> title,
+		const style::icon *icon,
+		bool checked,
+		rpl::producer<QString> details) {
+	const auto button = AddNotificationButton(
+		container,
+		std::move(title),
+		icon,
+		std::move(details));
+	const auto &st = st::settingsNotificationType;
 	const auto toggle = Ui::CreateChild<Ui::SettingsButton>(
 		button.get(),
 		nullptr,

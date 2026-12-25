@@ -17,15 +17,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_builder.h"
 #include "settings/settings_notifications_common.h"
 #include "ui/controls/userpic_button.h"
+#include "ui/layers/generic_box.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/vertical_list.h"
 #include "window/notifications_manager.h"
+#include "window/window_session_controller.h"
 
-#include "styles/style_edit_peer_members.h"
+#include "styles/style_layers.h"
 #include "styles/style_settings.h"
+#include "styles/style_settings_notifications.h"
 #include "styles/style_userpic_button.h"
 #include "styles/style_window.h"
 
@@ -34,33 +37,122 @@ namespace {
 
 using ListWrap = Ui::SlideWrap<Ui::VerticalLayout>;
 
-void FillAccounts(not_null<ListWrap*> section) {
+void NotificationAccountsBox(not_null<Ui::GenericBox*> box) {
+	box->setTitle(tr::lng_settings_show_from());
+	enum class Mode { Active, All, Custom };
+	const auto group = std::make_shared<Ui::RadioenumGroup<Mode>>();
+	const auto padding = st::boxRowPadding
+		+ QMargins(0, 0, 0, st::boxOptionListSkip);
+	const auto add = [&](Mode mode, const QString &label) {
+		box->addRow(
+			object_ptr<Ui::Radioenum<Mode>>(
+				box,
+				group,
+				mode,
+				label,
+				st::defaultBoxCheckbox),
+			padding);
+	};
+	const auto list = box->verticalLayout();
+	Ui::AddSkip(list);
+	add(Mode::Active, tr::lng_settings_notify_active_only(tr::now));
+	add(Mode::All, tr::lng_settings_notify_all(tr::now));
+
+	Ui::AddDivider(list);
+	Ui::AddSkip(list, st::boxOptionListSkip);
+	const auto checks = box->lifetime().make_state<
+		base::flat_map<uint64, Ui::Checkbox*>>();
+	const auto update = [=] {
+		const auto count = ranges::count_if(*checks, [](const auto &entry) {
+			return entry.second->checked();
+		});
+		group->setValue(!count
+			? Mode::Active
+			: (count == checks->size())
+			? Mode::All
+			: Mode::Custom);
+	};
+	auto &domain = Core::App().domain();
+	const auto close = [=] { box->closeBox(); };
+	domain.accountsChanges() | rpl::on_next(close, box->lifetime());
+	for (const auto &account : domain.orderedAccounts()) {
+		account->sessionChanges() | rpl::on_next(close, box->lifetime());
+		const auto session = account->maybeSession();
+		if (!session) {
+			continue;
+		}
+		const auto check = box->addRow(
+			object_ptr<Ui::Checkbox>(
+				box,
+				Info::Profile::NameValue(session->user()),
+				Core::App().notifications().accountSelected(session),
+				st::notificationAccountCheckbox),
+			padding);
+		const auto photo = Ui::CreateChild<Ui::UserpicButton>(
+			check,
+			session->user(),
+			st::chatSwitchUserpicSmall);
+		photo->setAttribute(Qt::WA_TransparentForMouseEvents);
+		check->sizeValue() | rpl::on_next([=](QSize size) {
+			const auto left = check->checkRect().x()
+				+ check->checkRect().width()
+				+ st::defaultBoxCheckbox.textPosition.x();
+			photo->moveToLeft(left, (size.height() - photo->height()) / 2);
+		}, check->lifetime());
+		checks->emplace(session->uniqueId(), check);
+		check->checkedChanges() | rpl::on_next(update, check->lifetime());
+	}
+	update();
+	group->setChangedCallback([=](Mode mode) {
+		if (mode != Mode::Custom) {
+			for (const auto &[id, check] : *checks) {
+				check->setChecked(
+					mode == Mode::All,
+					Ui::Checkbox::NotifyAboutChange::DontNotify);
+			}
+		}
+	});
+	box->addButton(tr::lng_box_done(), [=] {
+		Core::App().notifications().selectAccounts([=](auto session) {
+			return checks->find(session->uniqueId())->second->checked();
+		});
+		box->closeBox();
+	});
+	box->addButton(tr::lng_cancel(), close);
+}
+
+void FillAccounts(
+		not_null<ListWrap*> section,
+		not_null<Window::SessionController*> controller) {
 	const auto container = section->entity();
 	auto &notifications = Core::App().notifications();
 	auto &lifetime = container->lifetime();
 	const auto status = lifetime.make_state<rpl::variable<QString>>();
-	const auto [button, toggle, check] = SetupSplitToggle(
+	const auto button = AddNotificationButton(
 		container,
 		tr::lng_settings_show_from(),
 		nullptr,
-		false,
 		status->value());
-	const auto wrap = container->add(
-		object_ptr<ListWrap>(
-			container,
-			object_ptr<Ui::VerticalLayout>(container)));
+	const auto arrow = Ui::CreateChild<Ui::IconButton>(
+		button.get(),
+		st::backButton);
+	arrow->setIconOverride(
+		&st::settingsPremiumArrow,
+		&st::settingsPremiumArrowOver);
+	arrow->setAttribute(Qt::WA_TransparentForMouseEvents);
+	button->sizeValue() | rpl::on_next([=](QSize size) {
+		const auto &shift = st::settingsPremiumArrowShift;
+		arrow->moveToRight(
+			-shift.x(),
+			shift.y() + (size.height() - arrow->height()) / 2);
+	}, arrow->lifetime());
+	button->setClickedCallback([=] {
+		controller->show(Box(NotificationAccountsBox));
+	});
 	Ui::AddSkip(container);
 	Ui::AddDivider(container);
 	Ui::AddSkip(container);
-	wrap->toggle(false, anim::type::instant);
-	button->setClickedCallback([=] {
-		wrap->toggle(!wrap->toggled(), anim::type::normal);
-	});
-	toggle->setClickedCallback([=, &notifications] {
-		notifications.selectAccounts(nullptr, !check->checked());
-	});
 
-	const auto list = wrap->entity();
 	const auto update = [=, &notifications] {
 		auto names = QStringList();
 		auto count = 0;
@@ -72,76 +164,27 @@ void FillAccounts(not_null<ListWrap*> section) {
 				}
 			}
 		}
-		check->setChecked(!names.empty(), anim::type::normal);
+		section->toggle(count > 1, anim::type::instant);
 		*status = names.empty()
 			? tr::lng_settings_notify_active_only(tr::now)
 			: (names.size() == count)
 			? tr::lng_settings_notify_all(tr::now)
 			: names.join(u", "_q);
 	};
-	const auto selectionChanges = [&notifications] {
-		using Change = Window::Notifications::ChangeType;
-		return notifications.settingsChanged(
-		) | rpl::filter(rpl::mappers::_1 == Change::AccountSelection);
-	};
-	selectionChanges() | rpl::on_next(update, container->lifetime());
-	const auto rebuild = [=, &notifications] {
-		list->clear();
+	using Change = Window::Notifications::ChangeType;
+	notifications.settingsChanged(
+	) | rpl::filter([](Change change) {
+		return change == Change::AccountSelection;
+	}) | rpl::on_next(update, lifetime);
+	const auto names = lifetime.make_state<rpl::lifetime>();
+	const auto rebuild = [=] {
+		names->destroy();
 		for (const auto &account : Core::App().domain().orderedAccounts()) {
-			const auto session = account->maybeSession();
-			if (!session) {
-				continue;
+			if (const auto session = account->maybeSession()) {
+				auto name = Info::Profile::NameValue(session->user());
+				std::move(name) | rpl::on_next(update, *names);
 			}
-			auto name = Info::Profile::NameValue(session->user());
-			const auto leading = st::settingsNotificationType.padding.left();
-			const auto photoWidth = st::chatSwitchUserpicSmall.size.width();
-			const auto indent = (leading + photoWidth) / 2;
-			const auto row = list->add(
-				object_ptr<Ui::SettingsButton>(
-					list,
-					rpl::duplicate(name),
-					st::settingsButton));
-			auto padding = row->st().padding;
-			padding.setLeft(indent + leading);
-			padding.setRight(st::rightsButtonToggleWidth);
-			row->setPaddingOverride(padding);
-			const auto photo = Ui::CreateChild<Ui::UserpicButton>(
-				row,
-				session->user(),
-				st::chatSwitchUserpicSmall);
-			photo->setAttribute(Qt::WA_TransparentForMouseEvents);
-			const auto marker = Ui::CreateChild<Ui::RpWidget>(row);
-			marker->setAttribute(Qt::WA_TransparentForMouseEvents);
-			auto &life = marker->lifetime();
-			const auto view = life.make_state<Ui::RoundCheckView>(
-				st::defaultCheck,
-				notifications.accountSelected(session),
-				[=] { marker->update(); });
-			marker->resize(view->getSize());
-			marker->paintOn([=](QPainter &p) {
-				view->paint(p, 0, 0, marker->width());
-			});
-			row->sizeValue() | rpl::on_next([=](QSize size) {
-				photo->moveToLeft(
-					leading,
-					(size.height() - photo->height()) / 2);
-				const auto right = st::settingsNotificationType.toggleSkip
-					+ (check->getSize().width() - marker->width()) / 2;
-				marker->moveToRight(
-					right,
-					(size.height() - marker->height()) / 2);
-			}, row->lifetime());
-			row->setClickedCallback([=, &notifications] {
-				notifications.selectAccounts(session, !view->checked());
-			});
-			selectionChanges() | rpl::on_next([=, &notifications] {
-				view->setChecked(
-					notifications.accountSelected(session),
-					anim::type::normal);
-			}, row->lifetime());
-			std::move(name) | rpl::on_next(update, row->lifetime());
 		}
-		section->toggle(list->count() > 1, anim::type::instant);
 		update();
 	};
 	const auto watching = container->lifetime().make_state<rpl::lifetime>();
@@ -154,7 +197,6 @@ void FillAccounts(not_null<ListWrap*> section) {
 		}
 		rebuild();
 	}, container->lifetime());
-	check->finishAnimating();
 }
 
 } // namespace
@@ -165,7 +207,7 @@ void BuildNotificationAccounts(Builder::SectionBuilder &builder) {
 		auto content = object_ptr<ListWrap>(
 			ctx.container,
 			object_ptr<Ui::VerticalLayout>(ctx.container));
-		FillAccounts(content.data());
+		FillAccounts(content.data(), ctx.controller);
 		return Builder::SectionBuilder::WidgetToAdd{
 			.widget = std::move(content),
 		};

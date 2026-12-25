@@ -103,6 +103,12 @@ struct NotifyViewCheckboxes {
 	bool nameShown,
 	bool previewShown);
 
+[[nodiscard]] not_null<Ui::SettingsButton*> AddNotificationButton(
+	not_null<Ui::VerticalLayout*> container,
+	rpl::producer<QString> title,
+	const style::icon *icon,
+	rpl::producer<QString> details);
+
 struct SplitToggle {
 	not_null<Ui::SettingsButton*> button;
 	not_null<Ui::SettingsButton*> toggle;

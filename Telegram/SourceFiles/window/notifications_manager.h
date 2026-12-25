@@ -123,7 +123,8 @@ public:
 		not_null<Main::Session*> session) const;
 	[[nodiscard]] bool otherAccountSelected(
 		not_null<Main::Session*> session) const;
-	void selectAccounts(Main::Session *onlyChange, bool enabled);
+	void selectAccounts(not_null<Main::Session*> session, bool enabled);
+	void selectAccounts(Fn<bool(not_null<Main::Session*>)> selected);
 	void clearFromSession(not_null<Main::Session*> session);
 	void clearFromItem(not_null<HistoryItem*> item);
 	void clearAll();
