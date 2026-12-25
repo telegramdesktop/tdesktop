@@ -15,7 +15,8 @@ MONTHS = [
 VERSION_RE = re.compile(
     r"^(\d+\.\d+(?:\.\d+)?)\s*"        # version number
     r"(?:(alpha|beta|dev|stable)\s*)?"   # optional tag
-    r"\((\d{2})\.(\d{2})\.(\d{2,4})\)$" # date (DD.MM.YY or DD.MM.YYYY)
+    r"\((\d{2})\.(\d{2})\.(\d{2,4})\)"  # date (DD.MM.YY or DD.MM.YYYY)
+    r"(?:\s+(\[[^\]]+\]))?$"            # optional platforms
 )
 
 
@@ -42,12 +43,13 @@ def parse_changelog(text: str) -> list[dict]:
         if m:
             if current:
                 entries.append(current)
-            version, tag, day, month, year = m.groups()
+            version, tag, day, month, year, platforms = m.groups()
             sort_key, raw_date, full_date = parse_date(day, month, year)
             current = {
                 "version": version,
                 "tag": tag or "",
                 "date": raw_date,
+                "platforms": platforms or "",
                 "full_date": full_date,
                 "sort_key": sort_key,
                 "lines": [],
@@ -82,11 +84,14 @@ def render_entry(entry: dict) -> str:
     if tag and tag not in ("stable",):
         tag_html = f' {html.escape(tag)}'
 
+    platforms = entry["platforms"]
+    platforms_html = f' {html.escape(platforms)}' if platforms else ""
+
     parts = [
         f'<article class="entry" id="{anchor}">',
         f'  <h2><a class="anchor" href="#{anchor}"></a>'
         f'{version}{tag_html}'
-        f' <time>{date}</time></h2>',
+        f' <time>{date}</time>{platforms_html}</h2>',
     ]
 
     in_list = False
