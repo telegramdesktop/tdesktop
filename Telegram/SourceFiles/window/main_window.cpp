@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "base/crc32hash.h"
 #include "base/options.h"
+#include "base/platform/base_platform_info.h"
 #include "core/application.h"
 #include "core/sandbox.h"
 #include "core/shortcuts.h"
@@ -68,6 +69,23 @@ namespace {
 constexpr auto kSaveWindowPositionTimeout = crl::time(1000);
 
 using Core::WindowPosition;
+
+// On Wayland, crossing a resize border can leave Qt without a last mouse
+// receiver. The window then gets Leave without its hovered children.
+void CollectHoveredChildren(
+		not_null<QWidget*> parent,
+		QList<QPointer<QWidget>> &result) {
+	for (const auto child : parent->children()) {
+		if (!child->isWidgetType()) {
+			continue;
+		}
+		const auto widget = static_cast<QWidget*>(child);
+		if (!widget->isWindow() && widget->underMouse()) {
+			CollectHoveredChildren(widget, result);
+			result.push_back(widget);
+		}
+	}
+}
 
 [[nodiscard]] QRect ScreenAvailableGeometry(not_null<const QWidget*> widget) {
 	// When the last monitor is removed Qt keeps delivering resize events
@@ -425,6 +443,23 @@ MainWindow::MainWindow(not_null<Controller*> controller)
 	}));
 }))
 , _body(body()) {
+	if (Platform::IsWayland()) {
+		events() | rpl::on_next([=](not_null<QEvent*> event) {
+			if (event->type() != QEvent::Leave || QWidget::mouseGrabber()) {
+				return;
+			}
+			// Match Qt's child-first order. A handler can destroy siblings.
+			auto hovered = QList<QPointer<QWidget>>();
+			CollectHoveredChildren(this, hovered);
+			for (const auto &widget : hovered) {
+				if (widget && widget->underMouse()) {
+					auto leave = QEvent(QEvent::Leave);
+					QCoreApplication::sendEvent(widget, &leave);
+				}
+			}
+		}, lifetime());
+	}
+
 	style::PaletteChanged(
 	) | rpl::on_next([=] {
 		updatePalette();
