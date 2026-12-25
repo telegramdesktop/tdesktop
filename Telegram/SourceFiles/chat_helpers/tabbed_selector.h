@@ -92,6 +92,7 @@ enum class TabbedSelectorMode {
 	CustomEmojiAndGifs,
 	StickersOnly,
 	StickersAndGifs,
+	GifsOnly,
 	MediaEditor,
 	StoriesEditor,
 	EmojiStatus,

@@ -437,16 +437,13 @@ void ScheduledWidget::setupComposeControls() {
 	) | rpl::on_next([=](auto data) {
 		if (const auto item = session().data().message(data.fullId)) {
 			if (item->isScheduled()) {
-				const auto spoiler = data.spoilered;
 				auto &options = data.options;
 				options.scheduleRepeatPeriod = item->scheduleRepeatPeriod();
 				edit(
 					item,
 					options,
 					saveEditMsgRequestId,
-					spoiler,
-					data.videoCover,
-					data.albumOrder);
+					std::move(data.media));
 			}
 		}
 	}, lifetime());
@@ -899,9 +896,7 @@ void ScheduledWidget::edit(
 		not_null<HistoryItem*> item,
 		Api::SendOptions options,
 		mtpRequestId *const saveEditMsgRequestId,
-		bool spoilered,
-		Api::VideoCoverEdit videoCover,
-		std::shared_ptr<Api::AlbumOrder> albumOrder) {
+		Api::MediaEdit mediaEdit) {
 	if (*saveEditMsgRequestId) {
 		return;
 	}
@@ -974,9 +969,7 @@ void ScheduledWidget::edit(
 		options,
 		crl::guard(this, done),
 		crl::guard(this, fail),
-		spoilered,
-		videoCover,
-		albumOrder);
+		mediaEdit);
 
 	_composeControls->hidePanelsAnimated();
 	_composeControls->focus();

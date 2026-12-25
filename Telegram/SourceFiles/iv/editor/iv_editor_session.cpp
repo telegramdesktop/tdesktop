@@ -1270,8 +1270,7 @@ private:
 						? tr::lng_edit_error(tr::now)
 						: error);
 				}
-			},
-			false);
+			});
 		return true;
 	}
 

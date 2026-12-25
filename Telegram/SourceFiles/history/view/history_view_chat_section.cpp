@@ -1754,14 +1754,11 @@ void ChatWidget::setupComposeControls() {
 	_composeControls->editRequests(
 	) | rpl::on_next([=](auto data) {
 		if (const auto item = session().data().message(data.fullId)) {
-			const auto spoiler = data.spoilered;
 			edit(
 				item,
 				data.options,
 				saveEditMsgRequestId,
-				spoiler,
-				data.videoCover,
-				data.albumOrder);
+				std::move(data.media));
 		}
 	}, lifetime());
 
@@ -2974,9 +2971,7 @@ void ChatWidget::edit(
 		not_null<HistoryItem*> item,
 		Api::SendOptions options,
 		mtpRequestId *const saveEditMsgRequestId,
-		bool spoilered,
-		Api::VideoCoverEdit videoCover,
-		std::shared_ptr<Api::AlbumOrder> albumOrder) {
+		Api::MediaEdit mediaEdit) {
 	if (*saveEditMsgRequestId) {
 		return;
 	}
@@ -3080,13 +3075,7 @@ void ChatWidget::edit(
 			if (const auto item = session().data().message(fullId)) {
 				auto copy = options;
 				copy.starsApproved = approved;
-				edit(
-					item,
-					copy,
-					saveEditMsgRequestId,
-					spoilered,
-					videoCover,
-					albumOrder);
+				edit(item, copy, saveEditMsgRequestId, mediaEdit);
 			}
 		};
 		const auto messagesCount = hasMediaWithCaption
@@ -3110,9 +3099,7 @@ void ChatWidget::edit(
 		options,
 		done,
 		fail,
-		spoilered,
-		videoCover,
-		albumOrder);
+		mediaEdit);
 
 	_composeControls->hidePanelsAnimated();
 	doSetInnerFocus();

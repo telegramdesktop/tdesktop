@@ -154,6 +154,19 @@ MTPInputMedia PrepareUploadedDocument(
 		MTP_int(ttlSeconds));
 }
 
+MTPInputMedia PrepareExistingDocument(
+		not_null<DocumentData*> document,
+		bool spoiler) {
+	using Flag = MTPDinputMediaDocument::Flag;
+	return MTP_inputMediaDocument(
+		MTP_flags(spoiler ? Flag::f_spoiler : Flag()),
+		document->mtpInput(),
+		MTPInputPhoto(), // video_cover
+		MTPint(), // video_timestamp
+		MTPint(), // ttl_seconds
+		MTPstring()); // query
+}
+
 bool HasAttachedStickers(MTPInputMedia media) {
 	return media.match([&](const MTPDinputMediaUploadedPhoto &photo) -> bool {
 		return (photo.vflags().v

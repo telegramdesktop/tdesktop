@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_sending.h"
 
+#include "api/api_media.h"
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
 #include "base/random.h"
@@ -719,16 +720,9 @@ void SendExistingDocument(
 		MessageToSend &&message,
 		not_null<DocumentData*> document,
 		std::optional<MsgId> localMessageId) {
+	const auto spoiler = message.action.options.mediaSpoiler;
 	const auto inputMedia = [=] {
-		return MTP_inputMediaDocument(
-			MTP_flags(message.action.options.mediaSpoiler
-				? MTPDinputMediaDocument::Flag::f_spoiler
-				: MTPDinputMediaDocument::Flags(0)),
-			document->mtpInput(),
-			MTPInputPhoto(), // video_cover
-			MTPint(), // ttl_seconds
-			MTPint(), // video_timestamp
-			MTPstring()); // query
+		return PrepareExistingDocument(document, spoiler);
 	};
 	SendExistingMedia(
 		std::move(message),

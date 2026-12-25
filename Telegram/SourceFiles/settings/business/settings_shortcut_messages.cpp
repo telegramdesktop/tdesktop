@@ -237,9 +237,7 @@ private:
 		not_null<HistoryItem*> item,
 		Api::SendOptions options,
 		mtpRequestId *const saveEditMsgRequestId,
-		bool spoilered,
-		Api::VideoCoverEdit videoCover,
-		std::shared_ptr<Api::AlbumOrder> albumOrder);
+		Api::MediaEdit mediaEdit);
 	void chooseAttach(std::optional<bool> overrideSendImagesAsPhotos);
 	[[nodiscard]] FullReplyTo replyTo() const;
 	void doSetInnerFocus();
@@ -706,14 +704,11 @@ void ShortcutMessages::setupComposeControls() {
 	) | rpl::on_next([=](auto data) {
 		if (const auto item = _session->data().message(data.fullId)) {
 			if (item->isBusinessShortcut()) {
-				const auto spoiler = data.spoilered;
 				edit(
 					item,
 					data.options,
 					saveEditMsgRequestId,
-					spoiler,
-					data.videoCover,
-					data.albumOrder);
+					std::move(data.media));
 			}
 		}
 	}, lifetime());
@@ -1264,9 +1259,7 @@ void ShortcutMessages::edit(
 		not_null<HistoryItem*> item,
 		Api::SendOptions options,
 		mtpRequestId *const saveEditMsgRequestId,
-		bool spoilered,
-		Api::VideoCoverEdit videoCover,
-		std::shared_ptr<Api::AlbumOrder> albumOrder) {
+		Api::MediaEdit mediaEdit) {
 	if (*saveEditMsgRequestId) {
 		return;
 	}
@@ -1339,9 +1332,7 @@ void ShortcutMessages::edit(
 		options,
 		crl::guard(this, done),
 		crl::guard(this, fail),
-		spoilered,
-		videoCover,
-		albumOrder);
+		mediaEdit);
 
 	_composeControls->hidePanelsAnimated();
 	doSetInnerFocus();

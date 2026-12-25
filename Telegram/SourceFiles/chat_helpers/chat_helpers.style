@@ -918,6 +918,12 @@ statusEmojiPan: EmojiPan(defaultEmojiPan) {
 	fadeLeft: icon {{ "fade_horizontal-flip_horizontal", windowBg }};
 	fadeRight: icon {{ "fade_horizontal", windowBg }};
 }
+gifPickerPan: EmojiPan(defaultEmojiPan) {
+	searchMargin: margins(1px, 0px, 3px, 3px);
+	iconSkip: 9px;
+	iconWidth: 33px;
+	footer: 46px;
+}
 backgroundEmojiPan: EmojiPan(defaultEmojiPan) {
 	padding: margins(7px, 7px, 4px, 0px);
 }

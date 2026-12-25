@@ -406,6 +406,8 @@ TabbedSelector::TabbedSelector(
 	} else if (_mode == Mode::StickersOnly || _mode == Mode::ChatIntro) {
 		tabs.reserve(1);
 		tabs.push_back(createTab(SelectorTab::Stickers, 0));
+	} else if (_mode == Mode::GifsOnly) {
+		tabs.push_back(createTab(SelectorTab::Gifs, 0));
 	} else if (_mode == Mode::StickersAndGifs) {
 		tabs.reserve(2);
 		tabs.push_back(createTab(SelectorTab::Stickers, 0));
@@ -422,13 +424,7 @@ TabbedSelector::TabbedSelector(
 }())
 , _currentTabType(full()
 	? session().settings().selectorTab()
-	: (mediaEditor()
-		|| _mode == Mode::StoriesEditor
-		|| _mode == Mode::StickersOnly
-		|| _mode == Mode::StickersAndGifs
-		|| _mode == Mode::ChatIntro)
-	? SelectorTab::Stickers
-	: SelectorTab::Emoji)
+	: _tabs.front().type())
 , _hasEmojiTab(ranges::contains(_tabs, SelectorTab::Emoji, &Tab::type))
 , _hasStickersTab(ranges::contains(_tabs, SelectorTab::Stickers, &Tab::type))
 , _hasGifsTab(ranges::contains(_tabs, SelectorTab::Gifs, &Tab::type))
@@ -701,6 +697,7 @@ TabbedSelector::Tab TabbedSelector::createTab(SelectorTab type, int index) {
 						? session().user().get()
 						: nullptr,
 					.chooseBeforeLoad = story,
+					.onlyRemoteGifs = (_mode == Mode::GifsOnly),
 				});
 		}
 		case SelectorTab::Masks: {
@@ -1034,7 +1031,7 @@ int TabbedSelector::marginTop() const {
 }
 
 int TabbedSelector::scrollTop() const {
-	return tabbed()
+	return (tabbed() || _mode == Mode::GifsOnly)
 		? marginTop()
 		: (_dropDown && !_noFooter)
 		? _st.footer

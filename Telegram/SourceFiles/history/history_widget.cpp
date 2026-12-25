@@ -6057,9 +6057,7 @@ void HistoryWidget::saveEditMessage(Api::SendOptions options) {
 		options,
 		done,
 		fail,
-		_mediaEditManager.spoilered(),
-		_mediaEditManager.videoCover(),
-		_mediaEditManager.albumOrder());
+		_mediaEditManager.mediaEdit());
 }
 
 void HistoryWidget::hideChildWidgets() {
@@ -7109,6 +7107,7 @@ void HistoryWidget::clearOverStates() {
 
 bool HistoryWidget::canEditMediaPreview() const {
 	return _editMsgId
+		&& !_mediaEditManager.hasReplacementGif()
 		&& (_photoEditMedia
 			|| FindEditableMessageVideo(_replyEditMsg));
 }

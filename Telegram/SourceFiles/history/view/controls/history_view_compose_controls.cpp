@@ -543,6 +543,7 @@ void FieldHeader::init() {
 		const auto inPreviewRect = _clickableRect.contains(pos);
 		const auto inMediaEdit = _shownMessageHasPreview
 			&& _previewEditAllowed
+			&& !_mediaEditManager.hasReplacementGif()
 			&& _shownMessagePreviewRect.contains(pos);
 
 		if (type == QEvent::MouseMove) {
@@ -814,7 +815,8 @@ void FieldHeader::paintEditOrReplyToMessage(QPainter &p, bool paused) {
 	const auto textLeft = replySkip + previewSkip;
 	const auto textAvailableWidth = availableWidth - previewSkip;
 	if (preview) {
-		const auto overEdit = _previewEditAllowed
+		const auto overEdit = (_previewEditAllowed
+			&& !_mediaEditManager.hasReplacementGif())
 			? _inMediaEditOver.value(_inMediaEdit ? 1. : 0.)
 			: 0.;
 		const auto to = QRect(
@@ -1144,9 +1146,7 @@ MessageToEdit FieldHeader::queryToEdit() {
 			.invertCaption = _mediaEditManager.invertCaption(),
 			.suggest = suggestOptions(),
 		},
-		.spoilered = _mediaEditManager.spoilered(),
-		.videoCover = _mediaEditManager.videoCover(),
-		.albumOrder = _mediaEditManager.albumOrder(),
+		.media = _mediaEditManager.mediaEdit(),
 	};
 }
 
@@ -2505,7 +2505,7 @@ bool ComposeControls::confirmMediaEdit(Ui::PreparedList &list) {
 			std::move(list),
 			_field->getTextWithTags(),
 			_header->suggestOptions(),
-			queryToEdit.spoilered,
+			queryToEdit.media.spoilered,
 			queryToEdit.options.invertCaption,
 			crl::guard(_wrap.get(), [=] { cancelEditMessage(); }));
 	} else {
@@ -3173,7 +3173,7 @@ void ComposeControls::init() {
 			_editingId,
 			_field->getTextWithTags(),
 			_header->suggestOptions(),
-			queryToEdit.spoilered,
+			queryToEdit.media.spoilered,
 			queryToEdit.options.invertCaption,
 			crl::guard(_wrap.get(), [=] { cancelEditMessage(); }));
 	}, _wrap->lifetime());
@@ -6524,7 +6524,7 @@ void ComposeControls::startMediaReplace() {
 		_editingId,
 		_field->getTextWithTags(),
 		_header->suggestOptions(),
-		queryToEdit.spoilered,
+		queryToEdit.media.spoilered,
 		queryToEdit.options.invertCaption,
 		crl::guard(_wrap.get(), [=] { cancelEditMessage(); }));
 }

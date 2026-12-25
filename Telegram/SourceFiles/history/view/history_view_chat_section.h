@@ -33,8 +33,7 @@ namespace Api {
 struct MessageToSend;
 struct SendOptions;
 struct SendAction;
-struct AlbumOrder;
-struct VideoCoverEdit;
+struct MediaEdit;
 struct ReadMetricTag;
 } // namespace Api
 
@@ -417,9 +416,7 @@ private:
 		not_null<HistoryItem*> item,
 		Api::SendOptions options,
 		mtpRequestId *const saveEditMsgRequestId,
-		bool spoilered,
-		Api::VideoCoverEdit videoCover,
-		std::shared_ptr<Api::AlbumOrder> albumOrder);
+		Api::MediaEdit mediaEdit);
 	void chooseAttach(std::optional<bool> overrideSendImagesAsPhotos);
 	[[nodiscard]] SendMenu::Details sendMenuDetails() const override;
 	bool processChosenSticker(ChatHelpers::FileChosen &&chosen) override;

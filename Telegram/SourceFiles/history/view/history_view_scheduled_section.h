@@ -35,8 +35,7 @@ namespace Api {
 struct MessageToSend;
 struct SendOptions;
 struct SendAction;
-struct AlbumOrder;
-struct VideoCoverEdit;
+struct MediaEdit;
 } // namespace Api
 
 namespace Ui {
@@ -253,9 +252,7 @@ private:
 		not_null<HistoryItem*> item,
 		Api::SendOptions options,
 		mtpRequestId *const saveEditMsgRequestId,
-		bool spoilered,
-		Api::VideoCoverEdit videoCover,
-		std::shared_ptr<Api::AlbumOrder> albumOrder);
+		Api::MediaEdit mediaEdit);
 	void highlightSingleNewMessage(const Data::MessagesSlice &slice);
 	void chooseAttach();
 	[[nodiscard]] SendMenu::Details sendMenuDetails() const override;

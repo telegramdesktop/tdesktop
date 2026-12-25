@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/data_document_shapes.h"
 
+class DocumentData;
 class HistoryItem;
 
 namespace Media::Encode {
@@ -31,6 +32,10 @@ MTPInputMedia PrepareUploadedPhoto(
 MTPInputMedia PrepareUploadedDocument(
 	not_null<HistoryItem*> item,
 	RemoteFileInfo info);
+
+[[nodiscard]] MTPInputMedia PrepareExistingDocument(
+	not_null<DocumentData*> document,
+	bool spoiler);
 
 bool HasAttachedStickers(MTPInputMedia media);
 

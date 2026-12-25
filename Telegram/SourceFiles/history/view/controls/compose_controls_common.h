@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "api/api_common.h"
+#include "api/api_editing.h"
 #include "api/api_media.h"
 #include "base/weak_ptr.h"
 #include "history/history_item_transcription.h"
@@ -38,9 +38,7 @@ struct MessageToEdit {
 	FullMsgId fullId;
 	Api::SendOptions options;
 	TextWithTags textWithTags;
-	bool spoilered = false;
-	Api::VideoCoverEdit videoCover;
-	std::shared_ptr<Api::AlbumOrder> albumOrder;
+	Api::MediaEdit media;
 };
 struct VoiceToSend {
 	QByteArray bytes;
