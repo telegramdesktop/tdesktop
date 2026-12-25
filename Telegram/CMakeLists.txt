@@ -3568,7 +3568,7 @@ set_target_properties(Telegram PROPERTIES
     XCODE_ATTRIBUTE_CLANG_CXX_LIBRARY libc++
     XCODE_ATTRIBUTE_CLANG_DEBUG_INFORMATION_LEVEL $<IF:$<CONFIG:Debug>,default,line-tables-only>
 )
-if (APPLE AND CMAKE_GENERATOR STREQUAL Xcode)
+if (APPLE AND CMAKE_GENERATOR STREQUAL Xcode AND DESKTOP_APP_SPECIAL_TARGET)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_custom_command(TARGET Telegram POST_BUILD
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/build/sign_mac.py
