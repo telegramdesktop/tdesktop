@@ -301,13 +301,16 @@ void CreateGiveawayBox(
 	const auto isSpecificUsers = [=] {
 		return !state->selectedToAward.empty();
 	};
+	const auto awardsSpecificUsers = [=](GiveawayType type) {
+		return (type != GiveawayType::Credits) && isSpecificUsers();
+	};
 	const auto hideSpecificUsersOn = [=] {
 		return rpl::combine(
 			state->typeValue.value(),
 			state->toAwardAmountChanged.events_starting_with(
 				rpl::empty_value()) | rpl::type_erased
 		) | rpl::map([=](GiveawayType type, auto) {
-			return (type == GiveawayType::Credits) || !isSpecificUsers();
+			return !awardsSpecificUsers(type);
 		});
 	};
 
@@ -1159,7 +1162,7 @@ void CreateGiveawayBox(
 			? (rpl::single(prepaid->months) | rpl::type_erased)
 			: state->chosenMonths.value();
 		const auto usersCountByType = [=](GiveawayType type) {
-			if (!isSpecificUsers()) {
+			if (!awardsSpecificUsers(type)) {
 				return state->sliderValue.value() | rpl::type_erased;
 			}
 			return state->toAwardAmountChanged.events_starting_with_copy(
@@ -1386,7 +1389,7 @@ void CreateGiveawayBox(
 				return;
 			}
 			const auto type = typeGroup->current();
-			const auto isSpecific = isSpecificUsers();
+			const auto isSpecific = awardsSpecificUsers(type);
 			const auto isRandom = (type == GiveawayType::Random);
 			const auto isCredits = (type == GiveawayType::Credits);
 			if (!isSpecific && !isRandom && !isCredits) {
