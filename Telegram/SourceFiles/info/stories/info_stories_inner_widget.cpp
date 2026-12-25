@@ -582,7 +582,9 @@ void InnerWidget::showFinished() {
 			_controller,
 			_peer,
 			StoryId(),
-			[=](Data::StoryAlbum album) { albumAdded(album); }));
+			crl::guard(this, [=](Data::StoryAlbum album) {
+				albumAdded(album);
+			})));
 	}
 }
 
@@ -851,7 +853,7 @@ void InnerWidget::refreshAlbumsTabs() {
 					_controller,
 					_peer,
 					StoryId(),
-					added));
+					crl::guard(this, added)));
 			} else {
 				_albumIdChanges.fire((id == u"all"_q) ? 0 : id.toInt());
 			}
@@ -990,7 +992,7 @@ void InnerWidget::editAlbumName(int id) {
 		_peer,
 		id,
 		i->title,
-		done));
+		crl::guard(this, done)));
 }
 
 void InnerWidget::confirmDeleteAlbum(int id) {

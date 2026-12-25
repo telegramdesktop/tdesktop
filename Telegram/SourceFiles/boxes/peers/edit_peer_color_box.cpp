@@ -2100,25 +2100,21 @@ void EditPeerColorSection(
 			return;
 		}
 		state->applying = true;
+		const auto close = crl::guard(box, [=] {
+			box->closeBox();
+		});
+		const auto cancel = crl::guard(box, [=] {
+			state->applying = false;
+		});
 		if (peer->isChannel()) {
 			// First request: regular color data (without toast)
 			Apply(show, peer, values, [=] {
 				// Second request: profile color data (with toast)
-				Apply(show, peer, profileValues, crl::guard(box, [=] {
-					box->closeBox();
-				}), crl::guard(box, [=] {
-					state->applying = false;
-				}), true);
-			}, crl::guard(box, [=] {
-				state->applying = false;
-			}), false);
+				Apply(show, peer, profileValues, close, cancel, true);
+			}, cancel, false);
 			return;
 		}
-		Apply(show, peer, values, crl::guard(box, [=] {
-			box->closeBox();
-		}), crl::guard(box, [=] {
-			state->applying = false;
-		}));
+		Apply(show, peer, values, close, cancel);
 	});
 	state->collectible.value(
 	) | rpl::on_next([=] {
