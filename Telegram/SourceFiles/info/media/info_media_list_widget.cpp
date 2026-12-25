@@ -608,11 +608,10 @@ void ListWidget::itemRemoved(not_null<const HistoryItem*> item) {
 	}
 	_dragSelected.remove(item);
 
-	if (_pressState.item == item) {
+	if (_pressState.item == item || _overState.item == item) {
 		mouseActionCancel();
 	}
 	if (_overState.item == item) {
-		_mouseAction = MouseAction::None;
 		_overState = {};
 	}
 
@@ -2382,15 +2381,15 @@ style::cursor ListWidget::computeMouseCursor() const {
 void ListWidget::updateDragSelection() {
 	auto fromState = _pressState;
 	auto tillState = _overState;
-	const auto swapStates = isAfter(fromState, tillState);
-	if (swapStates) {
-		std::swap(fromState, tillState);
-	}
 	if (!fromState.item
 		|| !tillState.item
 		|| _provider->hasSelectRestriction()) {
 		clearDragSelection();
 		return;
+	}
+	const auto swapStates = isAfter(fromState, tillState);
+	if (swapStates) {
+		std::swap(fromState, tillState);
 	}
 	_provider->applyDragSelection(
 		_dragSelected,
@@ -2398,19 +2397,21 @@ void ListWidget::updateDragSelection() {
 		SkipSelectFromItem(fromState),
 		tillState.item,
 		SkipSelectTillItem(tillState));
-	_dragSelectAction = [&] {
-		if (_dragSelected.empty()) {
-			return DragSelectAction::None;
-		}
-		const auto &[firstDragItem, data] = swapStates
-			? _dragSelected.front()
-			: _dragSelected.back();
-		if (isSelectedItem(_selected.find(firstDragItem))) {
-			return DragSelectAction::Deselecting;
-		} else {
-			return DragSelectAction::Selecting;
-		}
-	}();
+	if (_dragSelected.empty()) {
+		_dragSelectAction = DragSelectAction::None;
+	} else if (_dragSelectAction == DragSelectAction::None) {
+		const auto before = [&](const auto &a, const auto &b) {
+			return swapStates
+				? _provider->isAfter(a.first, b.first)
+				: _provider->isAfter(b.first, a.first);
+		};
+		const auto first = _dragSelected.contains(_pressState.item)
+			? _pressState.item
+			: ranges::min_element(_dragSelected, before)->first.get();
+		_dragSelectAction = isSelectedItem(_selected.find(first))
+			? DragSelectAction::Deselecting
+			: DragSelectAction::Selecting;
+	}
 	if (!_wasSelectedText
 		&& !_dragSelected.empty()
 		&& _dragSelectAction == DragSelectAction::Selecting) {
