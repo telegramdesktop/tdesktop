@@ -857,6 +857,9 @@ void History::unpinMessagesFor(MsgId topicRootId, PeerId monoforumPeerId) {
 			}
 		}
 	} else {
+		if (const auto channel = peer->asChannel()) {
+			channel->updatePinnedMsgIdHint(MsgId(0));
+		}
 		session().storage().remove(
 			Storage::SharedMediaRemoveAll(
 				peer->id,

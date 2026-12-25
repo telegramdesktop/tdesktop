@@ -422,6 +422,7 @@ public:
 	void showAtPositionKept(
 		Data::MessagePosition position,
 		const Window::SectionShow &params,
+		Fn<int()> roomAbove,
 		Fn<void(bool found)> done);
 	[[nodiscard]] bool keepsPosition() const;
 	void refreshViewer();
@@ -744,6 +745,7 @@ private:
 	struct KeptPosition {
 		FullMsgId itemId;
 		int shift = 0;
+		std::optional<int> handoffY;
 		bool bottom = false;
 		bool holding = false;
 		bool painted = false;
@@ -800,7 +802,14 @@ private:
 		Data::MessagePosition position,
 		const Window::SectionShow &params,
 		Fn<void(bool found)> done);
+	bool showAtPositionKeptNow(
+		Data::MessagePosition position,
+		const Window::SectionShow &params,
+		int roomAbove,
+		Fn<void(bool found)> done);
 	[[nodiscard]] Element *keptView() const;
+	[[nodiscard]] int keptTop(not_null<const Element*> view) const;
+	[[nodiscard]] bool keptHandoff() const;
 	[[nodiscard]] int keptRoom() const;
 	[[nodiscard]] std::optional<int> keptScrollTop() const;
 	bool applyKeptPosition();

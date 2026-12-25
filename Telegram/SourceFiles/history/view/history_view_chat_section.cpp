@@ -4236,7 +4236,11 @@ void ChatWidget::showAtPosition(
 		};
 	}
 	if (params.fromNews) {
-		_inner->showAtPositionKept(position, params, std::move(done));
+		_inner->showAtPositionKept(
+			position,
+			params,
+			[=] { return _topControls->heightToAppear(); },
+			std::move(done));
 	} else {
 		_inner->showAtPosition(position, params, std::move(done));
 	}

@@ -1664,6 +1664,20 @@ void Updates::applyUpdateNoPtsCheck(const MTPUpdate &update) {
 	case mtpc_updatePinnedChannelMessages: {
 		const auto &d = update.c_updatePinnedChannelMessages();
 		const auto peerId = peerFromChannel(d.vchannel_id());
+		if (!d.is_pinned()) {
+			auto channel = session().data().channelLoaded(d.vchannel_id());
+			if (!channel) {
+				const auto history = session().data().historyLoaded(peerId);
+				channel = history ? history->peer->asChannel() : nullptr;
+			}
+			if (channel) {
+				const auto hintId = channel->pinnedMsgIdHint();
+				if (hintId
+					&& ranges::contains(d.vmessages().v, hintId, &MTPint::v)) {
+					channel->updatePinnedMsgIdHint(MsgId(0));
+				}
+			}
+		}
 		for (const auto &msgId : d.vmessages().v) {
 			const auto item = session().data().message(peerId, msgId.v);
 			if (item) {

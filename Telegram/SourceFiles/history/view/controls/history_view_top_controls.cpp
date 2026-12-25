@@ -368,6 +368,30 @@ rpl::producer<int> TopControls::heightValue() const {
 	return _height.value();
 }
 
+int TopControls::heightToAppear() const {
+	const auto peer = _history->peer;
+	const auto channel = peer->asChannel();
+	const auto hintId = channel ? channel->pinnedMsgIdHint() : MsgId(0);
+	const auto hiddenId = peer->canPinMessages()
+		? MsgId(0)
+		: peer->session().settings().hiddenPinnedMessageId(peer->id);
+	const auto pinned = !_history->unpinningAll()
+		&& (_pinnedBar
+			|| (channel
+				&& (hintId > channel->availableMinId())
+				&& (hintId != hiddenId)
+				&& !_history->isMessageDeleted(hintId)));
+	const auto translate = (_history->translatedTo()
+			|| _history->translationOffered())
+		&& (peer->translationFlag() != PeerData::TranslationFlag::Disabled);
+	return (pinned
+			? std::max(st::historyReplyHeight - _pinnedBarHeight, 0)
+			: 0)
+		+ (translate
+			? std::max(st::historyTranslateBarHeight - _translateBarHeight, 0)
+			: 0);
+}
+
 void TopControls::setupRootView() {
 	_repliesRootView = std::make_unique<Ui::PinnedBar>(_topBars.get(), [=] {
 		return _controller->isGifPausedAtLeastFor(Window::GifPauseReason::Any);
