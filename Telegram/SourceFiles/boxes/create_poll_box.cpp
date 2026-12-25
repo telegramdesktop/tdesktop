@@ -692,20 +692,17 @@ void Options::Option::removePlaceholder() const {
 
 void Options::Option::showAddIcon(bool show) {
 	if (show && !_addIcon) {
-		auto icon = Settings::Icon(Settings::IconDescriptor{
-			&st::settingsIconAdd,
-			Settings::IconType::Round,
-			&st::windowBgActive,
-		});
-		const auto iconSize = icon.size();
+		const auto icon = std::make_shared<Settings::Icon>(
+			Settings::IconDescriptor{
+				&st::settingsIconAdd,
+				Settings::IconType::Round,
+				&st::windowBgActive,
+			});
+		const auto iconSize = icon->size();
 		auto widget = object_ptr<Ui::RpWidget>(_content.get());
 		const auto raw = widget.data();
 		raw->resize(iconSize);
-		const auto iconPtr = std::make_shared<Settings::Icon>(
-			std::move(icon));
-		raw->paintOn([=](QPainter &p) {
-			iconPtr->paint(p, 0, 0);
-		});
+		raw->paintOn([=](QPainter &p) { icon->paint(p, 0, 0); });
 
 		const auto wrap =
 			Ui::CreateChild<Ui::FadeWrapScaled<Ui::RpWidget>>(
