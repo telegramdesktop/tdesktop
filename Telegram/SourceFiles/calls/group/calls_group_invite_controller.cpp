@@ -158,6 +158,7 @@ protected:
 private:
 	[[nodiscard]] int fullCount() const;
 	void toggleRowSelected(not_null<PeerListRow*> row, bool video);
+	void setRowVideo(not_null<PeerListRow*> row, bool video);
 	[[nodiscard]] bool toggleRowGetChecked(
 		not_null<PeerListRow*> row,
 		bool video);
@@ -342,7 +343,7 @@ void ConfInviteRow::elementsPaint(
 		std::vector<not_null<UserData*>> users,
 		Fn<bool(not_null<PeerListRow*>, bool, anim::type)> toggleGetChecked,
 		Fn<bool()> lastSelectWithVideo,
-		Fn<void(bool)> setLastSelectWithVideo) {
+		Fn<void(not_null<PeerListRow*>, bool)> setRowVideo) {
 	class PrioritizedController final : public PeerListController {
 	public:
 		PrioritizedController(
@@ -353,12 +354,12 @@ void ConfInviteRow::elementsPaint(
 				bool,
 				anim::type)> toggleGetChecked,
 			Fn<bool()> lastSelectWithVideo,
-			Fn<void(bool)> setLastSelectWithVideo)
+			Fn<void(not_null<PeerListRow*>, bool)> setRowVideo)
 		: _st(st)
 		, _users(std::move(users))
 		, _toggleGetChecked(std::move(toggleGetChecked))
 		, _lastSelectWithVideo(std::move(lastSelectWithVideo))
-		, _setLastSelectWithVideo(std::move(setLastSelectWithVideo)) {
+		, _setRowVideo(std::move(setRowVideo)) {
 			Expects(!_users.empty());
 		}
 
@@ -378,9 +379,7 @@ void ConfInviteRow::elementsPaint(
 				not_null<PeerListRow*> row,
 				int element) override {
 			if (row->checked()) {
-				static_cast<ConfInviteRow*>(row.get())->setVideo(
-					element == 1);
-				_setLastSelectWithVideo(element == 1);
+				_setRowVideo(row, element == 1);
 			} else if (element == 1) {
 				toggleRowSelected(row, true);
 			} else if (element == 2) {
@@ -407,7 +406,7 @@ void ConfInviteRow::elementsPaint(
 		std::vector<not_null<UserData*>> _users;
 		Fn<bool(not_null<PeerListRow*>, bool, anim::type)> _toggleGetChecked;
 		Fn<bool()> _lastSelectWithVideo;
-		Fn<void(bool)> _setLastSelectWithVideo;
+		Fn<void(not_null<PeerListRow*>, bool)> _setRowVideo;
 
 	};
 
@@ -423,7 +422,7 @@ void ConfInviteRow::elementsPaint(
 		users,
 		toggleGetChecked,
 		lastSelectWithVideo,
-		setLastSelectWithVideo);
+		std::move(setRowVideo));
 	controller->setStyleOverrides(&st::createCallList);
 	const auto content = container->add(object_ptr<PeerListContent>(
 		container,
@@ -559,8 +558,7 @@ void ConfInviteController::rowElementClicked(
 		not_null<PeerListRow*> row,
 		int element) {
 	if (row->checked()) {
-		static_cast<ConfInviteRow*>(row.get())->setVideo(element == 1);
-		_lastSelectWithVideo = (element == 1);
+		setRowVideo(row, element == 1);
 	} else if (element == 1) {
 		toggleRowSelected(row, true);
 	} else if (element == 2) {
@@ -596,28 +594,34 @@ void ConfInviteController::toggleRowSelected(
 	_hasSelected = (delegate()->peerListSelectedRowsCount() > 0);
 }
 
-bool ConfInviteController::toggleRowGetChecked(
+void ConfInviteController::setRowVideo(
 		not_null<PeerListRow*> row,
 		bool video) {
-	auto count = fullCount();
-	const auto conferenceLimit = session().appConfig().confcallSizeLimit();
-	if (!row->checked() && count >= conferenceLimit) {
-		delegate()->peerListUiShow()->showToast(
-			tr::lng_group_call_invite_limit(tr::now));
-		return false;
-	}
-	const auto real = static_cast<ConfInviteRow*>(row.get());
-	if (!row->checked()) {
-		real->setVideo(video);
-		_lastSelectWithVideo = video;
-	}
+	static_cast<ConfInviteRow*>(row.get())->setVideo(video);
+	_lastSelectWithVideo = video;
 	const auto user = row->peer()->asUser();
-	if (!row->checked() && video) {
+	if (video) {
 		_withVideo.emplace(user);
 	} else {
 		_withVideo.remove(user);
 	}
-	return !row->checked();
+}
+
+bool ConfInviteController::toggleRowGetChecked(
+		not_null<PeerListRow*> row,
+		bool video) {
+	if (row->checked()) {
+		_withVideo.remove(row->peer()->asUser());
+		return false;
+	}
+	const auto conferenceLimit = session().appConfig().confcallSizeLimit();
+	if (fullCount() >= conferenceLimit) {
+		delegate()->peerListUiShow()->showToast(
+			tr::lng_group_call_invite_limit(tr::now));
+		return false;
+	}
+	setRowVideo(row, video);
+	return true;
 }
 
 void ConfInviteController::noSearchSubmit() {
@@ -661,7 +665,9 @@ void ConfInviteController::addPriorityInvites() {
 		_prioritize,
 		toggleGetChecked,
 		[=] { return _lastSelectWithVideo; },
-		[=](bool video) { _lastSelectWithVideo = video; });
+		[=](not_null<PeerListRow*> row, bool video) {
+			setRowVideo(row, video);
+		});
 	if (auto &scrollTo = _prioritizeRows.scrollToRequests) {
 		std::move(
 			scrollTo
