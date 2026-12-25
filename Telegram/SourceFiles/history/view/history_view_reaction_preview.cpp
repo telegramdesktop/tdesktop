@@ -399,15 +399,13 @@ void ShowWidgetPreview(
 		Fn<void(not_null<Ui::RpWidget*>)> setupContent,
 		Fn<void(not_null<Ui::DropdownMenu*>)> fillMenu) {
 	struct State {
-		base::unique_qptr<Ui::RpWidget> preview;
 		base::unique_qptr<Ui::AbstractButton> clickable;
 		base::unique_qptr<Ui::FadeWrap<Ui::DropdownMenu>> menuWrap;
 	};
-	const auto state = std::make_shared<State>();
 	const auto mainwidget = controller->widget()->bodyWidget();
 
-	state->preview = base::make_unique_q<Ui::RpWidget>(mainwidget);
-	const auto previewRaw = state->preview.get();
+	const auto previewRaw = Ui::CreateChild<Ui::RpWidget>(mainwidget);
+	const auto state = previewRaw->lifetime().make_state<State>();
 	setupContent(previewRaw);
 	previewRaw->setAttribute(Qt::WA_TransparentForMouseEvents);
 
@@ -423,11 +421,8 @@ void ShowWidgetPreview(
 		}
 		base::call_delayed(
 			st::defaultToggle.duration,
-			[s = state] {
-				s->preview.reset();
-				s->menuWrap.reset();
-				s->clickable.reset();
-			});
+			previewRaw,
+			[=] { previewRaw->deleteLater(); });
 	};
 	SetupOverlayKeyHandling(state->clickable.get(), hideAll);
 

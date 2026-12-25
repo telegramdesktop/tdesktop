@@ -1916,7 +1916,7 @@ void ListWidget::toggleStoryInProfile(
 	}
 	const auto channel = peerIsChannel(list.front().peer);
 	const auto count = int(list.size());
-	const auto controller = _controller;
+	const auto controller = _controller->parentController();
 	const auto sure = [=](Fn<void()> close) {
 		using namespace ::Media::Stories;
 		ToggleInProfileWithUndo(
@@ -1943,7 +1943,7 @@ void ListWidget::toggleStoryInProfile(
 		: (channel
 			? tr::lng_stories_channel_archive_sure_many
 			: tr::lng_stories_archive_sure_many);
-	_controller->parentController()->show(Ui::MakeConfirmBox({
+	controller->show(Ui::MakeConfirmBox({
 		.text = (count == 1
 			? onePhrase()
 			: manyPhrase(lt_count, rpl::single(count) | tr::to_count())),
@@ -2014,12 +2014,8 @@ void ListWidget::deleteItems(SelectedItems &&items, Fn<void()> confirmed) {
 			: (count == 1
 				? tr::lng_downloads_delete_in_cloud_one(tr::now)
 				: tr::lng_downloads_delete_in_cloud(tr::now));
-		const auto deleteSure = [=] {
-			Ui::PostponeCall(this, [=] {
-				if (const auto box = _actionBoxWeak.get()) {
-					box->closeBox();
-				}
-			});
+		const auto deleteSure = [=](Fn<void()> close) {
+			Ui::PostponeCall(std::move(close));
 			const auto ids = ranges::views::all(
 				items.list
 			) | ranges::views::transform([](const SelectedItem &item) {

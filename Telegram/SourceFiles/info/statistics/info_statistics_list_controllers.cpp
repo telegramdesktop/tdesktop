@@ -203,7 +203,9 @@ Data::RecentPostId PeerListRowWithFullId::contextId() const {
 	return _contextId;
 }
 
-class MembersController final : public PeerListController {
+class MembersController final
+	: public PeerListController
+	, public base::has_weak_ptr {
 public:
 	MembersController(MembersDescriptor d);
 
@@ -295,12 +297,12 @@ void MembersController::loadMoreRows() {
 }
 
 void MembersController::rowClicked(not_null<PeerListRow*> row) {
-	crl::on_main([=, peer = row->peer()] {
-		_showPeerInfo(peer);
-	});
+	crl::on_main(this, [=, peer = row->peer()] { _showPeerInfo(peer); });
 }
 
-class PublicForwardsController final : public PeerListController {
+class PublicForwardsController final
+	: public PeerListController
+	, public base::has_weak_ptr {
 public:
 	explicit PublicForwardsController(PublicForwardsDescriptor d);
 
@@ -373,7 +375,8 @@ void PublicForwardsController::applySlice(
 
 void PublicForwardsController::rowClicked(not_null<PeerListRow*> row) {
 	const auto rowWithId = static_cast<PeerListRowWithFullId*>(row.get());
-	crl::on_main([=, id = rowWithId->contextId()] { _requestShow(id); });
+	const auto id = rowWithId->contextId();
+	crl::on_main(this, [=] { _requestShow(id); });
 }
 
 base::unique_qptr<Ui::PopupMenu> PublicForwardsController::rowContextMenu(

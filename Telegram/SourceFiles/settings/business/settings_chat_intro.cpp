@@ -115,8 +115,8 @@ public:
 private:
 	void create(const Descriptor &descriptor);
 
+	QPointer<QWidget> _panelButton; // Outlives _panel for its hide callback.
 	base::unique_qptr<ChatHelpers::TabbedPanel> _panel;
-	QPointer<QWidget> _panelButton;
 	rpl::event_stream<CustomChosen> _someCustomChosen;
 
 };

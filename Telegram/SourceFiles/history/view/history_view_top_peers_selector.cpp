@@ -166,22 +166,17 @@ void ShowTopPeersSelector(
 		: (contentWidth + 2 * st::topPeersSelectorPadding);
 
 	struct State {
-		base::unique_qptr<Ui::PopupSelector> selector;
 		base::unique_qptr<Ui::ImportantTooltip> tooltip;
 		Ui::Animations::Simple animation;
 		bool finishing = false;
 	};
-	const auto state = std::make_shared<State>();
-
-	state->selector = base::make_unique_q<Ui::PopupSelector>(
-		parent,
+	const auto selector = Ui::CreateChild<Ui::PopupSelector>(
+		parent.get(),
 		QSize(selectorWidth, selectorHeight));
-	const auto selector = state->selector.get();
-	selector->setHideFinishedCallback([=, state = std::weak_ptr(state)] {
-		if (const auto s = state.lock()) {
-			s->selector = nullptr;
-			s->tooltip = nullptr;
-		}
+	const auto state = selector->lifetime().make_state<State>();
+	selector->setHideFinishedCallback([=] {
+		state->tooltip = nullptr;
+		selector->deleteLater();
 	});
 	const auto userpicsWidget = Ui::CreateChild<Ui::DynamicImagesStrip>(
 		selector,

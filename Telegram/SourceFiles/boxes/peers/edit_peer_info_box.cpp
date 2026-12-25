@@ -390,12 +390,12 @@ void ShowEditPermissions(
 	const auto show = navigation->uiShow();
 	auto createBox = [=](not_null<Ui::GenericBox*> box) {
 		const auto saving = box->lifetime().make_state<int>(0);
+		const auto close = crl::guard(box, [=] { box->closeBox(); });
 		const auto save = [=](
 				not_null<PeerData*> peer,
 				EditPeerPermissionsBoxResult result) {
 			Expects(result.slowmodeSeconds == 0 || peer->isChannel());
 
-			const auto close = crl::guard(box, [=] { box->closeBox(); });
 			SaveDefaultRestrictions(
 				peer,
 				result.rights,
@@ -428,11 +428,13 @@ void ShowEditPermissions(
 				return;
 			}
 			const auto api = &peer->session().api();
-			api->migrateChat(chat, [=](not_null<ChannelData*> channel) {
+			const auto migrated = [=](not_null<ChannelData*> channel) {
 				save(channel, result);
-			}, [=](const QString &) {
+			};
+			const auto failed = crl::guard(box, [=](const QString &) {
 				*saving = false;
 			});
+			api->migrateChat(chat, migrated, failed);
 		};
 		ShowEditPeerPermissionsBox(box, navigation, peer, std::move(done));
 	};

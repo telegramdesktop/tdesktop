@@ -708,10 +708,13 @@ void CreateModerateMessagesBox(
 			if (!isEnter(event) || !enabled()) {
 				return base::EventFilterResult::Continue;
 			}
+			const auto trigger = crl::guard(box, [=] {
+				box->triggerButton(0);
+			});
 			box->uiShow()->show(Ui::MakeConfirmBox({
 				.text = tr::lng_gigagroup_warning_title(),
 				.confirmed = [=](Fn<void()> close) {
-					box->triggerButton(0);
+					trigger();
 					close();
 				},
 				.confirmText = tr::lng_box_yes(),
