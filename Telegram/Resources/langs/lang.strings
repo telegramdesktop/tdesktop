@@ -5311,6 +5311,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_ephemeral_command_tooltip" = "Other members won't see this message";
 "lng_ephemeral_reply_text_only" = "This type of message can't be sent in reply to this message.";
 "lng_ephemeral_reply_single_message" = "You can send only one message in reply to this message.";
+"lng_ephemeral_command_single_message" = "You can send only one file with this command.";
 "lng_ephemeral_cant_schedule" = "Ephemeral messages can't be scheduled.";
 "lng_ephemeral_updated" = "updated";
 "lng_ephemeral_revert" = "Revert";

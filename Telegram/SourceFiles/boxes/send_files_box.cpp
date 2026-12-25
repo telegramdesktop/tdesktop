@@ -3128,6 +3128,21 @@ void SendFilesBox::send(
 				return;
 			}
 		}
+		if (_list.files.size() > 1) {
+			const auto history = _toPeer->owner().history(_toPeer);
+			const auto last = &_list.files.back(); // gets the common caption
+			if (IsEphemeralCommandFileCaption(history, caption)
+				|| ranges::any_of(_list.files, [&](const auto &file) {
+					return (&file != last)
+						&& !SkipCaption(file, way)
+						&& IsEphemeralCommandFileCaption(
+							history,
+							file.caption);
+				})) {
+				showToast(tr::lng_ephemeral_command_single_message(tr::now));
+				return;
+			}
+		}
 		_confirmed = true;
 		const auto animated = (_limits & SendFilesAllow::Gifs)
 			|| (_limits & SendFilesAllow::Videos);

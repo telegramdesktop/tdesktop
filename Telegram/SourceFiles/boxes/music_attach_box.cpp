@@ -1834,6 +1834,11 @@ void MusicAttachBox(
 			controller->showToast(
 				tr::lng_ephemeral_reply_single_message(tr::now));
 			return;
+		} else if (items.size() > 1
+			&& IsEphemeralCommandFileCaption(action.history, text)) {
+			controller->showToast(
+				tr::lng_ephemeral_command_single_message(tr::now));
+			return;
 		}
 
 		const auto thread = not_null<Data::Thread*>(
