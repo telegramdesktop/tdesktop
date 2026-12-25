@@ -1938,7 +1938,7 @@ void Filler::addVideoChat() {
 		_controller,
 		_request,
 		Ui::Menu::CreateAddActionCallback(&test));
-	if (test.actions().size() < 2) {
+	if (test.items().size() < 2) {
 		FillVideoChatMenu(_controller, _request, _addAction);
 		return;
 	}
