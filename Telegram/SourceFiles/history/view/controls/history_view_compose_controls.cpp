@@ -1918,8 +1918,12 @@ rpl::producer<> ComposeControls::commentsShownToggles() const {
 void ComposeControls::setStarsReactionCounter(
 		rpl::producer<Ui::SendStarButtonState> count,
 		rpl::producer<SendStarButtonEffect> effects) {
+	_starSendEffects.clear();
+	_starSendEffectsCanvas = nullptr;
+	_starEffects.clear();
+	_starEffectsCanvas = nullptr;
+	delete base::take(_starsReaction);
 	if (!count) {
-		delete base::take(_starsReaction);
 		updateControlsGeometry(_wrap->size());
 	} else {
 		_starsReaction = Ui::CreateChild<Ui::SendStarButton>(
