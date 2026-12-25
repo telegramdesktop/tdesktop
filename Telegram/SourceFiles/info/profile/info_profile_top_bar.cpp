@@ -3652,6 +3652,7 @@ void TopBar::setupNewGifts(
 		_giftsAppearing = nullptr;
 		_lottiePlayer = nullptr;
 		_pinnedToTopGiftsFirstTimeShowed = true;
+		return;
 	} else if (!_lottiePlayer) {
 		_lottiePlayer = std::make_unique<Lottie::MultiPlayer>(
 			Lottie::Quality::Default);
