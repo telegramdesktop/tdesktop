@@ -54,6 +54,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/stories/media_stories_controller.h" // ...TogglePinnedToast.
 #include "media/stories/media_stories_share.h" // PrepareShareBox.
 #include "media/stories/media_stories_stealth.h"
+#include "menu/menu_item_download_files.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_style.h"
 #include "ui/controls/delete_message_context_action.h"
@@ -764,6 +765,21 @@ bool ListWidget::hasSelectedText() const {
 
 bool ListWidget::hasSelectedItems() const {
 	return isSelectedItem(_selected.cbegin());
+}
+
+bool ListWidget::hasCopyRestrictionForSelected() const {
+	if (const auto peer = _controller->key().peer()) {
+		if (!peer->allowsForwarding()) {
+			return true;
+		}
+	}
+	return ranges::any_of(
+		_selected,
+		[](const auto &entry) {
+			const auto item = entry.first;
+			return !item->history()->peer->allowsForwarding()
+				|| item->forbidsForward();
+		});
 }
 
 void ListWidget::itemLayoutChanged(
@@ -1550,84 +1566,89 @@ void ListWidget::showContextMenu(
 	_contextMenu = base::make_unique_q<Ui::PopupMenu>(
 		this,
 		st::popupMenuWithIcons);
-	if (item->isHistoryEntry()) {
-		_contextMenu->addAction(
-			tr::lng_context_to_msg(tr::now),
-			crl::guard(this, [=] {
-				if (const auto item = MessageByGlobalId(globalId)) {
-					_controller->notifyJumpToMessage();
-					JumpToMessageClickHandler(item)->onClick({});
-				}
-			}),
-			&st::menuIconShowInChat);
-	}
+	if (overSelected == SelectionState::NoSelectedItems) {
+		if (item->isHistoryEntry()) {
+			_contextMenu->addAction(
+				tr::lng_context_to_msg(tr::now),
+				crl::guard(this, [=] {
+					if (const auto item = MessageByGlobalId(globalId)) {
+						_controller->notifyJumpToMessage();
+						JumpToMessageClickHandler(item)->onClick({});
+					}
+				}),
+				&st::menuIconShowInChat);
+		}
 
-	const auto lnkPhoto = link
-		? reinterpret_cast<PhotoData*>(
-			link->property(kPhotoLinkMediaProperty).toULongLong())
-		: nullptr;
-	const auto lnkDocument = link
-		? reinterpret_cast<DocumentData*>(
-			link->property(kDocumentLinkMediaProperty).toULongLong())
-		: nullptr;
-	const auto rowDocument = _overLayout
-		? _overLayout->getDocument()
-		: nullptr;
-	const auto document = rowDocument ? rowDocument : lnkDocument;
-	using ExternalState = Data::DownloadManager::ExternalLoadingState;
-	const auto externalState = _controller->isDownloads()
-		? Core::App().downloadManager().loadingExternalState(item)
-		: std::optional<ExternalState>();
-	if (externalState && !externalState->done) {
-		_contextMenu->addAction(
-			tr::lng_context_cancel_download(tr::now),
-			[globalId] {
-				if (const auto item = MessageByGlobalId(globalId)) {
-					Core::App().downloadManager().cancelLoadingExternal(item);
-				}
-			},
-			&st::menuIconCancel);
-	} else if (document) {
-		if (document->loading()) {
+		const auto lnkPhoto = link
+			? reinterpret_cast<PhotoData*>(
+				link->property(kPhotoLinkMediaProperty).toULongLong())
+			: nullptr;
+		const auto lnkDocument = link
+			? reinterpret_cast<DocumentData*>(
+				link->property(kDocumentLinkMediaProperty).toULongLong())
+			: nullptr;
+		const auto rowDocument = _overLayout
+			? _overLayout->getDocument()
+			: nullptr;
+		const auto document = rowDocument ? rowDocument : lnkDocument;
+		using ExternalState = Data::DownloadManager::ExternalLoadingState;
+		const auto externalState = _controller->isDownloads()
+			? Core::App().downloadManager().loadingExternalState(item)
+			: std::optional<ExternalState>();
+		if (externalState && !externalState->done) {
 			_contextMenu->addAction(
 				tr::lng_context_cancel_download(tr::now),
-				[document] {
-					document->cancel();
+				[globalId] {
+					if (const auto item = MessageByGlobalId(globalId)) {
+						Core::App().downloadManager().cancelLoadingExternal(
+							item);
+					}
 				},
 				&st::menuIconCancel);
-		} else {
-			const auto filepath = _provider->showInFolderPath(item, document);
-			if (!filepath.isEmpty()) {
-				const auto handler = base::fn_delayed(
-					st::defaultDropdownMenu.menu.ripple.hideDuration,
-					this,
-					[filepath] {
-						File::ShowInFolder(filepath);
-					});
+		} else if (document) {
+			if (document->loading()) {
 				_contextMenu->addAction(
-					(Platform::IsMac()
-						? tr::lng_context_show_in_finder(tr::now)
-						: tr::lng_context_show_in_folder(tr::now)),
-					std::move(handler),
-					&st::menuIconShowInFolder);
-			}
-			if (_provider->allowSaveFileAs(item, document)) {
-				HistoryView::AddSaveDocumentAction(
-					Ui::Menu::CreateAddActionCallback(_contextMenu),
+					tr::lng_context_cancel_download(tr::now),
+					[document] {
+						document->cancel();
+					},
+					&st::menuIconCancel);
+			} else {
+				const auto filepath = _provider->showInFolderPath(
 					item,
-					document,
-					_controller->parentController());
+					document);
+				if (!filepath.isEmpty()) {
+					const auto handler = base::fn_delayed(
+						st::defaultDropdownMenu.menu.ripple.hideDuration,
+						this,
+						[filepath] {
+							File::ShowInFolder(filepath);
+						});
+					_contextMenu->addAction(
+						(Platform::IsMac()
+							? tr::lng_context_show_in_finder(tr::now)
+							: tr::lng_context_show_in_folder(tr::now)),
+						std::move(handler),
+						&st::menuIconShowInFolder);
+				}
+				if (_provider->allowSaveFileAs(item, document)) {
+					HistoryView::AddSaveDocumentAction(
+						Ui::Menu::CreateAddActionCallback(_contextMenu),
+						item,
+						document,
+						_controller->parentController());
+				}
 			}
-		}
-	} else if (link && !lnkPhoto) {
-		const auto actionText = link->copyToClipboardContextItemText();
-		if (!actionText.isEmpty()) {
-			_contextMenu->addAction(
-				actionText,
-				[text = link->copyToClipboardText()] {
-					QGuiApplication::clipboard()->setText(text);
-				},
-				&st::menuIconCopy);
+		} else if (link && !lnkPhoto) {
+			const auto actionText = link->copyToClipboardContextItemText();
+			if (!actionText.isEmpty()) {
+				_contextMenu->addAction(
+					actionText,
+					[text = link->copyToClipboardText()] {
+						QGuiApplication::clipboard()->setText(text);
+					},
+					&st::menuIconCopy);
+			}
 		}
 	}
 	if (overSelected == SelectionState::OverSelectedItems) {
@@ -1672,6 +1693,36 @@ void ListWidget::showContextMenu(
 					deleteSelected();
 				}),
 				&st::menuIconDelete);
+		}
+		if (hasSelectedItems()
+			&& _provider->allowSaveSelected()
+			&& !hasCopyRestrictionForSelected()) {
+			auto items = std::vector<not_null<HistoryItem*>>();
+			items.reserve(_selected.size());
+			const auto owner = &_controller->session().data();
+			for (const auto &[selected, data] : _selected) {
+				if (&selected->history()->session()
+					== &_controller->session()) {
+					if (const auto live = owner->message(
+							selected->fullId())) {
+						items.emplace_back(live);
+					}
+				}
+			}
+			if (items.size() == _selected.size()) {
+				ranges::sort(
+					items,
+					[&](
+							not_null<HistoryItem*> a,
+							not_null<HistoryItem*> b) {
+						return (a != b) && _provider->isAfter(b, a);
+					});
+				Menu::AddDownloadFilesAction(
+					_contextMenu,
+					_controller->parentController(),
+					items,
+					crl::guard(this, [this] { clearSelected(); }));
+			}
 		}
 		_contextMenu->addAction(
 			tr::lng_context_clear_selection(tr::now),

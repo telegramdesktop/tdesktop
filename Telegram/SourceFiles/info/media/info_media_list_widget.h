@@ -275,6 +275,7 @@ private:
 		const SelectedMap::const_iterator &i);
 	[[nodiscard]] bool hasSelectedText() const;
 	[[nodiscard]] bool hasSelectedItems() const;
+	[[nodiscard]] bool hasCopyRestrictionForSelected() const;
 	void clearSelected();
 	void forwardSelected();
 	void forwardItem(GlobalMsgId globalId);
