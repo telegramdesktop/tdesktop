@@ -818,12 +818,14 @@ void ChatTheme::cacheBackgroundAsync(
 		crl::on_main(weak, [=, result = CacheBackground(request)]() mutable {
 			if (done) {
 				done(std::move(result));
-			} else if (const auto request = cacheBackgroundRequest(
+				return;
+			}
+			const auto was = base::take(_backgroundCachingRequest);
+			if (const auto request = cacheBackgroundRequest(
 					_cacheBackgroundArea)) {
-				if (_backgroundCachingRequest != request) {
+				if (was != request) {
 					cacheBackgroundAsync(request);
 				} else {
-					_backgroundCachingRequest = {};
 					setCachedBackground(std::move(result));
 				}
 			}
@@ -887,7 +889,7 @@ void ChatTheme::cacheBubbles() {
 
 void ChatTheme::cacheBubblesNow() {
 	if (!_bubblesCachingRequest) {
-		if (const auto request = cacheBackgroundRequest(
+		if (const auto request = cacheBubblesRequest(
 				_cacheBubblesArea)) {
 			cacheBubblesAsync(request);
 		}
@@ -903,12 +905,12 @@ void ChatTheme::cacheBubblesAsync(
 			return;
 		}
 		crl::on_main(weak, [=, result = CacheBackground(request)]() mutable {
+			const auto was = base::take(_bubblesCachingRequest);
 			if (const auto request = cacheBubblesRequest(
 					_cacheBubblesArea)) {
-				if (_bubblesCachingRequest != request) {
+				if (was != request) {
 					cacheBubblesAsync(request);
 				} else {
-					_bubblesCachingRequest = {};
 					_bubblesBackground = std::move(result);
 					_bubblesBackgroundPattern->pixmap
 						= _bubblesBackground.pixmap;
