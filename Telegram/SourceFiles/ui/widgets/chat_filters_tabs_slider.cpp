@@ -199,8 +199,12 @@ int ChatsFiltersTabs::calculateLockedFromX() const {
 }
 
 void ChatsFiltersTabs::setLockedFrom(int index) {
+	if (_lockedFrom == index) {
+		return;
+	}
 	_lockedFrom = index;
 	_lockedFromX = calculateLockedFromX();
+	update();
 	if (!index) {
 		_paletteLifetime.destroy();
 		return;

@@ -1045,6 +1045,8 @@ PRIVATE
     dialogs/dialogs_search_from_controllers.h
     dialogs/dialogs_search_tags.cpp
     dialogs/dialogs_search_tags.h
+    dialogs/dialogs_selection.cpp
+    dialogs/dialogs_selection.h
     dialogs/dialogs_search_posts.cpp
     dialogs/dialogs_search_posts.h
     dialogs/dialogs_top_bar_suggestion.cpp
@@ -2622,10 +2624,18 @@ PRIVATE
     ui/chat/choose_theme_controller.h
     ui/chat/sponsored_message_bar.cpp
     ui/chat/sponsored_message_bar.h
+    ui/controls/action_bar.cpp
+    ui/controls/action_bar.h
     ui/controls/compose_ai_button_factory.cpp
     ui/controls/compose_ai_button_factory.h
     ui/controls/custom_emoji_toast_icon.cpp
     ui/controls/custom_emoji_toast_icon.h
+    ui/controls/declarative_animated_layout.cpp
+    ui/controls/declarative_animated_layout.h
+    ui/controls/declarative_layout.cpp
+    ui/controls/declarative_layout.h
+    ui/controls/declarative_view.cpp
+    ui/controls/declarative_view.h
     ui/controls/emoji_button_factory.cpp
     ui/controls/emoji_button_factory.h
     ui/controls/keys_legend.cpp

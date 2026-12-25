@@ -132,9 +132,6 @@ void ResolveSettings(not_null<Main::Session*> session, Settings &settings) {
 	} else {
 		settings.forceSubPath = IsDefaultPath(session, settings.path);
 	}
-	if (!settings.onlySinglePeer()) {
-		settings.singlePeerFrom = settings.singlePeerTill = 0;
-	}
 }
 
 PanelController::PanelController(
@@ -396,6 +393,7 @@ rpl::producer<> PanelController::stopRequests() const {
 
 void PanelController::fillParams(const PasswordCheckState &state) {
 	_settings->singlePeer = state.singlePeer;
+	_settings->singleTopicRootId = state.singleTopicRootId;
 }
 
 void PanelController::updateState(State &&state) {

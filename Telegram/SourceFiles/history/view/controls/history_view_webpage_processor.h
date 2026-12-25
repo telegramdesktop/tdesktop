@@ -94,6 +94,7 @@ public:
 	void dropManual();
 	void replaceManual(Data::WebPageDraft draft);
 	[[nodiscard]] Data::WebPageDraft draft() const;
+	[[nodiscard]] Data::WebPageDraft draftForSend();
 	[[nodiscard]] bool disabled() const;
 	[[nodiscard]] std::shared_ptr<WebpageResolver> resolver() const;
 	[[nodiscard]] const std::vector<MessageLinkRange> &links() const;

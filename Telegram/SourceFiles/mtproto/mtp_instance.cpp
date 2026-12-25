@@ -690,22 +690,13 @@ void Instance::Private::cancel(mtpRequestId requestId) {
 
 	DEBUG_LOG(("MTP Info: Cancel request %1.").arg(requestId));
 	const auto shiftedDcId = queryRequestByDc(requestId);
-	auto msgId = mtpMsgId(0);
-	{
-		QWriteLocker locker(&_requestMapLock);
-		auto it = _requestMap.find(requestId);
-		if (it != _requestMap.end()) {
-			msgId = *(mtpMsgId*)(it->second->constData() + 4);
-			_requestMap.erase(it);
-		}
-	}
 	unregisterRequest(requestId);
 	for (auto &[dcId, waiters] : _authWaiters) {
 		waiters.erase(ranges::remove(waiters, requestId), end(waiters));
 	}
 	if (shiftedDcId) {
 		const auto session = getSession(std::abs(*shiftedDcId));
-		session->cancel(requestId, msgId);
+		session->cancel(requestId);
 	}
 
 	QMutexLocker locker(&_parserMapLock);
@@ -1107,12 +1098,11 @@ void Instance::Private::sendRequest(
 		request->after = getRequest(afterRequestId);
 
 		if (request->after) {
-			// Check if this after request is waiting in _dependentRequests.
-			// This happens if it was after some other request and failed
-			// to wait for it, but that other request is still processed.
-			QMutexLocker locker(&_dependentRequestsLock);
-			const auto i = _dependentRequests.find(afterRequestId);
-			if (i != end(_dependentRequests)) {
+			auto locker = QMutexLocker(&_dependentRequestsLock);
+			if (_dependentRequests.contains(afterRequestId)
+				|| ranges::any_of(_delayedRequests, [&](const auto &entry) {
+					return entry.first == afterRequestId;
+				})) {
 				_dependentRequests.emplace(requestId, afterRequestId);
 				return;
 			}
@@ -1149,6 +1139,28 @@ void Instance::Private::unregisterRequest(mtpRequestId requestId) {
 		toRemove.emplace(requestId);
 
 		QMutexLocker locker(&_dependentRequestsLock);
+		if (const auto parent = _dependentRequests.take(requestId)) {
+			auto reparented = std::vector<mtpRequestId>();
+			for (auto &[resendingId, afterId] : _dependentRequests) {
+				if (afterId == requestId) {
+					afterId = *parent;
+					reparented.push_back(resendingId);
+				}
+			}
+			locker.unlock();
+			QWriteLocker requestLocker(&_requestMapLock);
+			const auto parentIt = _requestMap.find(*parent);
+			const auto parentRequest = (parentIt == _requestMap.cend())
+				? SerializedRequest()
+				: parentIt->second;
+			for (const auto resendingId : reparented) {
+				const auto it = _requestMap.find(resendingId);
+				if (it != _requestMap.cend()) {
+					it->second->after = parentRequest;
+				}
+			}
+			return;
+		}
 
 		auto handling = 0;
 		do {

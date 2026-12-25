@@ -290,11 +290,13 @@ boundaries in the Claude orchestrator rather than delegating the decision to a
 leaf:
 
 - The parent `continue` command runs the startup `source-lineage` scan before
-  freezing the batch. A mismatched task stays out of the batch and its lineage
-  JSON goes into the run's report; the rest of the batch proceeds. An
-  already-active task follows the shared gate's exceptions for active tasks
-  instead. Do not perform or route a cherry-pick, rebase, merge, backport,
-  forward-port, or branch-sync task at this boundary.
+  freezing the batch. A project task whose missing commits all exist stays in
+  the batch: before its Start the parent itself brings them to the project
+  branch, as the shared skill's "Bring in missing prerequisites" describes,
+  and launches the performer in the same run. A task with unavailable source
+  work stays out of the batch and its lineage JSON goes into the run's report.
+  Never route a cherry-pick, rebase, merge, backport, forward-port, or
+  branch-sync task at this boundary.
 - The parent scheduler owns every branch switch, and the owner never checks a
   branch out by hand. Before each Start, Retry, or resume it runs the shared
   `workspace.py project-switch --project <slug> --task <id>` for the task's
@@ -311,20 +313,23 @@ leaf:
   compatible non-project local branch, using Bash only for the required
   cleanliness, recovery-ref, and `git worktree list --porcelain` checks and for
   `git switch`. A task's performer syncs and pushes its project branch with
-  `project-sync` and `project-push` itself; never ask a performer or leaf
-  Agent to integrate history beyond that.
+  `project-sync` and `project-push` itself; never ask a performer or phase
+  leaf to integrate history beyond that. Stacking missing prerequisites is the
+  parent's step too.
 - When a synchronous performer returns the shared pre-Phase-1 lineage stop for
   a legacy task, switch safely in the parent and resume that Agent id when
   Claude exposes one.
   If it exposes no resumable id, start one replacement performer only after the
   returned worker and repository checks prove there are no phase artifacts,
   source refs, overlay, or writes. This is a clean setup retry, not a second
-  concurrent performer.
+  concurrent performer. For a project task, bring the missing prerequisites in
+  and resume it the same way.
 - A lineage mismatch first established after Phase 1 stays inside the
   performer: it restores owned/disposable state and publishes the shared
-  task-local `Block`. Once the foreground call returns, `continue` records the
-  attempt and proceeds with non-dependent batch work; it does not ask the human
-  merely because that one task blocked.
+  task-local `Block`. Once the foreground call returns, `continue` brings in
+  commits that exist and retries the task once, or records the attempt and
+  proceeds with non-dependent batch work; it does not ask the human merely
+  because that one task blocked.
 
 `process-inbox` and discovered-routing Agents must use the shared receipt-only
 disposition for requests whose sole work is moving an existing commit between

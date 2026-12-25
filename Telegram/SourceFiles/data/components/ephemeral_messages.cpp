@@ -754,8 +754,10 @@ void EphemeralMessages::send(
 		Data::WebPageDraft webPage,
 		bool invertCaption,
 		Fn<void(bool)> finished) {
+	using CloudLink = Data::WebPageDraft::CloudLink;
 	const auto exactWebPage = !webPage.url.isEmpty() && !webPage.removed;
-	const auto manualWebPage = exactWebPage && webPage.manual;
+	const auto manualWebPage = exactWebPage
+		&& (webPage.manual || (webPage.cloudLink == CloudLink::Selected));
 	const auto invertMedia = (exactWebPage && webPage.invert)
 		|| invertCaption;
 	request(

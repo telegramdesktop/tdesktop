@@ -1097,6 +1097,8 @@ botEmojiStatusEmoji: FlatLabel(botEmojiStatusName) {
 }
 
 botDownloadLabel: boxLabel;
+botDownloadNameFont: font(boxFontSize semibold);
+botDownloadNamePadding: margins(0px, 8px, 0px, 0px);
 botDownloadProgress: FlatLabel(defaultFlatLabel) {
 	textFg: windowSubTextFg;
 	style: TextStyle(defaultTextStyle) {

@@ -2247,6 +2247,7 @@ def run_test_run(exe, run_dir, **overrides):
 		"host_load_max": workspace.HOST_LOAD_MAX_DEFAULT,
 		"host_load_interval": workspace.HOST_LOAD_INTERVAL_DEFAULT,
 		"activate": False,
+		"window": None,
 		"env": None,
 		"keep_relaunched": None,
 	}
@@ -4555,6 +4556,29 @@ class MechanicsTest(unittest.TestCase):
 				)
 				self.assertEqual(result["launch_activation"], "suppressed")
 				self.assertEqual(result["verdict_hint"], "complete")
+
+	def test_test_run_window_selection(self):
+		variable = "TDESKTOP_TEST_WINDOW"
+		for options, expected in (
+			({"window": "native"}, "native"),
+			({"window": "hidden"}, "hidden"),
+			({"activate": True}, "native"),
+		):
+			with self.subTest(options=options), tempfile.TemporaryDirectory() as temporary:
+				root = Path(temporary).resolve()
+				debug = make_portable_root(root)
+				exe = write_argv_recording_exe(
+					debug / "Telegram",
+					env_names=(variable, workspace.LAUNCH_ACTIVATION_VARIABLE),
+				)
+				run_dir = root / "run1"
+				run_test_run(exe, run_dir, **options)
+				self.assertEqual(read_recorded_env(run_dir), {
+					variable: expected,
+					workspace.LAUNCH_ACTIVATION_VARIABLE: (
+						None if options.get("activate") else "1"
+					),
+				})
 
 	def test_test_run_activate_lets_the_launch_activate_the_client(self):
 		variable = workspace.LAUNCH_ACTIVATION_VARIABLE

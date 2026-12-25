@@ -66,6 +66,7 @@ void DiscreteSlider::selectSection(int index) {
 				other.ripple->lastStop();
 			}
 		}
+		_pressed = -1;
 		return;
 	}
 	const auto &section = _sections[index];

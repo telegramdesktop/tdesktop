@@ -674,9 +674,11 @@ void MainWindow::activate() {
 	bool wasHidden = !isVisible();
 	setWindowState(windowState() & ~Qt::WindowMinimized);
 	setVisible(true);
-	Platform::ActivateThisProcess();
-	raise();
-	activateWindow();
+	if (!testAttribute(Qt::WA_DontShowOnScreen)) {
+		Platform::ActivateThisProcess();
+		raise();
+		activateWindow();
+	}
 	controller().updateIsActiveFocus();
 	if (wasHidden) {
 		if (const auto session = sessionController()) {

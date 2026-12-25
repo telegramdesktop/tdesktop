@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/qt/qt_common_adapters.h"
 #include "base/event_filter.h"
+#include "base/qt_signal_producer.h"
 #include "base/qthelp_url.h"
 #include "base/random.h"
 #include "base/weak_qptr.h"
@@ -103,6 +104,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QTextLayout>
 #include <QtGui/QTouchEvent>
 #include <QtGui/QWheelEvent>
+#include <QtGui/QWindow>
 #include <QtGui/QTextCursor>
 #include <QtGui/QTextDocument>
 #include <QtWidgets/QApplication>
@@ -912,6 +914,33 @@ using PreparedMutationKind = State::PreparedMutationKind;
 	return hit.customTooltip;
 }
 
+class ApplicationEventFilter final : public QObject {
+public:
+	using Callback = Fn<base::EventFilterResult(
+		not_null<QObject*> object,
+		not_null<QEvent*> e)>;
+
+	ApplicationEventFilter(not_null<QObject*> parent, Callback callback);
+
+private:
+	bool eventFilter(QObject *object, QEvent *e) override;
+
+	Callback _callback;
+
+};
+
+ApplicationEventFilter::ApplicationEventFilter(
+	not_null<QObject*> parent,
+	Callback callback)
+: QObject(parent)
+, _callback(std::move(callback)) {
+	qApp->installEventFilter(this);
+}
+
+bool ApplicationEventFilter::eventFilter(QObject *object, QEvent *e) {
+	return (_callback(object, e) == base::EventFilterResult::Cancel);
+}
+
 } // namespace
 
 Widget::Widget(
@@ -1028,7 +1057,19 @@ Widget::Widget(
 	_history.push_back(captureHistoryEntry());
 	_historyIndex = 0;
 
-	base::install_event_filter(this, qApp, [=](not_null<QEvent*> e) {
+	Ui::CreateChild<ApplicationEventFilter>(this, [=](
+			not_null<QObject*> object,
+			not_null<QEvent*> e) {
+		// A key for another window can arrive before its focus change.
+		if (e->type() == QEvent::KeyPress && keyboardGrabber() == this) {
+			const auto target = qobject_cast<QWindow*>(object.get());
+			if (target
+				&& target->isTopLevel()
+				&& (target->type() != Qt::Popup)
+				&& (target != window()->windowHandle())) {
+				releaseKeyboard();
+			}
+		}
 		if (e->type() != QEvent::ShortcutOverride) {
 			return base::EventFilterResult::Continue;
 		}
@@ -1041,7 +1082,7 @@ Widget::Widget(
 			return base::EventFilterResult::Continue;
 		} else if ((event->modifiers() & Qt::ControlModifier)
 			&& (event->key() == Qt::Key_F)
-			&& !searchBlockedByLayer()) {
+			&& !isLayerShown()) {
 			event->accept();
 			toggleSearch();
 			return base::EventFilterResult::Cancel;
@@ -1052,12 +1093,27 @@ Widget::Widget(
 		}
 		return base::EventFilterResult::Continue;
 	});
+
+	base::qt_signal_producer(
+		qApp,
+		&QGuiApplication::focusWindowChanged
+	) | rpl::on_next([=] {
+		updateKeyboardGrab();
+	}, lifetime());
+
+	if (const auto editorWindow = dynamic_cast<Window*>(window())) {
+		editorWindow->layerShownValue() | rpl::on_next([=](bool shown) {
+			_layerStackActive = shown;
+			if (!shown && hasKeyboardBlockSelection()) {
+				setFocus();
+			}
+			updateKeyboardGrab();
+		}, lifetime());
+	}
 }
 
 Widget::~Widget() {
-	if (_keyboardStructuralSelectionActive) {
-		releaseKeyboard();
-	}
+	releaseKeyboard();
 	if (_article) {
 		_article->setTextRepaintCallbacks(nullptr, nullptr);
 		_article->setMediaBlockHost(nullptr);
@@ -2160,17 +2216,15 @@ void Widget::confirmImportedLocalMedia(BlocksImportResult &&imported) {
 	const auto shared = std::make_shared<BlocksImportResult>(
 		std::move(imported));
 	const auto weak = QPointer<Widget>(this);
-	if (_keyboardStructuralSelectionActive) {
-		releaseKeyboard();
-	}
 	_show->showBox(Box(ConfirmImportedMediaBox, paths, [=](bool confirmed) {
 		if (!weak) {
 			return;
-		} else if (weak->_keyboardStructuralSelectionActive) {
-			weak->grabKeyboard();
 		}
 		if (confirmed) {
 			weak->resolveImportedLocalMedia(std::move(*shared));
+		}
+		if (weak && weak->hasKeyboardBlockSelection()) {
+			weak->setFocus();
 		}
 	}));
 }
@@ -2999,7 +3053,7 @@ bool Widget::handleUndoRedoShortcutOverride(QKeyEvent *e) {
 	} else if (e == QKeySequence::Redo) {
 		redo = true;
 	}
-	if (!redo || searchBlockedByLayer()) {
+	if (!redo || isLayerShown()) {
 		return false;
 	}
 	const auto focused = QApplication::focusWidget();
@@ -3541,6 +3595,14 @@ void Widget::editButtonFromToolbar() {
 	auto request = ButtonEditRequest();
 	request.allowSeparateLine
 		= _state->activeSurfaceAllowsSeparateLineFormula();
+	if (hasFieldTextSpanSelection()) {
+		const auto cursor = _field->textCursor();
+		auto selected = _field->getTextWithTagsPart(
+			cursor.selectionStart(),
+			cursor.selectionEnd());
+		request.data.label = Markdown::NormalizeRichButtonLabel(
+			ConvertEditorTagsToRichText(std::move(selected)));
+	}
 	showButtonEditBox(std::move(request));
 }
 
@@ -7070,7 +7132,9 @@ void Widget::activateTextOrdinal(
 		revealActiveInlineField();
 	}
 	_field->raise();
-	_field->setFocusFast();
+	if (!_restoringHistory || !isLayerShown()) {
+		_field->setFocusFast();
+	}
 	notifyToolbarStateChanged();
 }
 
@@ -8675,7 +8739,7 @@ bool Widget::handleSubmitShortcut(QKeyEvent *e) {
 		& ~(Qt::KeypadModifier | Qt::GroupSwitchModifier);
 	if (modifiers != Qt::ControlModifier
 		|| !_submit
-		|| searchBlockedByLayer()) {
+		|| isLayerShown()) {
 		return false;
 	}
 	e->accept();
@@ -10018,6 +10082,22 @@ void Widget::syncInlineFieldGeometry(int width) {
 	refreshInlineFieldMaxLineWidthOverride();
 }
 
+void Widget::updateKeyboardGrab() {
+	const auto handle = window()->windowHandle();
+	const auto grab = hasKeyboardBlockSelection()
+		&& !_layerStackActive
+		&& isEnabled()
+		&& handle
+		&& (handle == QGuiApplication::focusWindow());
+	if (grab == (keyboardGrabber() == this)) {
+		return;
+	} else if (grab) {
+		grabKeyboard();
+	} else {
+		releaseKeyboard();
+	}
+}
+
 void Widget::setStructuralSelection(
 		Markdown::PreparedEditSelection selection,
 		std::optional<BoundarySelectionOrigin> origin) {
@@ -10033,15 +10113,7 @@ void Widget::setStructuralSelection(
 	}
 	_structuralSelection = std::move(selection);
 	_boundarySelectionOrigin = std::move(origin);
-	const auto keyboardSelection = !_structuralSelection.empty()
-		&& _boundarySelectionOrigin.has_value();
-	if (keyboardSelection && !_keyboardStructuralSelectionActive) {
-		grabKeyboard();
-		_keyboardStructuralSelectionActive = true;
-	} else if (!keyboardSelection && _keyboardStructuralSelectionActive) {
-		releaseKeyboard();
-		_keyboardStructuralSelectionActive = false;
-	}
+	updateKeyboardGrab();
 	notifyToolbarStateChanged();
 }
 
@@ -10281,6 +10353,10 @@ void Widget::clearStructuralSelection() {
 
 bool Widget::hasStructuralSelection() const {
 	return !_structuralSelection.empty();
+}
+
+bool Widget::hasKeyboardBlockSelection() const {
+	return hasStructuralSelection() && _boundarySelectionOrigin.has_value();
 }
 
 void Widget::startArticleSelection(
@@ -10799,7 +10875,7 @@ Ui::ElasticScroll *Widget::selectionScrollArea() const {
 	return nullptr;
 }
 
-bool Widget::searchBlockedByLayer() const {
+bool Widget::isLayerShown() const {
 	const auto editorWindow = dynamic_cast<Window*>(window());
 	return editorWindow && editorWindow->isLayerShown();
 }

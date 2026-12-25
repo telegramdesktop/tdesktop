@@ -371,14 +371,19 @@ void Session::resetDone() {
 	_instance->onSessionReset(_shiftedDcId);
 }
 
-void Session::cancel(mtpRequestId requestId, mtpMsgId msgId) {
-	if (requestId) {
+void Session::cancel(mtpRequestId requestId) {
+	{
 		QWriteLocker locker(_data->toSendMutex());
 		_data->toSendMap().remove(requestId);
 	}
-	if (msgId) {
-		QWriteLocker locker(_data->haveSentMutex());
-		_data->haveSentMap().remove(msgId);
+	QWriteLocker locker(_data->haveSentMutex());
+	auto &haveSent = _data->haveSentMap();
+	for (auto i = haveSent.begin(); i != haveSent.end();) {
+		if (i->second->requestId == requestId) {
+			i = haveSent.erase(i);
+		} else {
+			++i;
+		}
 	}
 }
 

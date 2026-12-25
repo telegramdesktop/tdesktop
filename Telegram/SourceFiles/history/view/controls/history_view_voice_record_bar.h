@@ -162,6 +162,7 @@ private:
 	[[nodiscard]] bool voiceSendRefused();
 
 	void stop(bool send);
+	void pauseFullRecord();
 	void stopRecording(StopType type, bool ttlBeforeHide = false);
 	void visibilityAnimate(bool show, Fn<void()> &&callback);
 
@@ -269,6 +270,7 @@ private:
 	rpl::lifetime _videoCapturerLifetime;
 	bool _recordingVideo = false;
 	bool _fullRecord = false;
+	bool _roundPauseRequested = false;
 
 	std::unique_ptr<Speech::Recognizer> _recognizer;
 	std::unique_ptr<VoiceLiveText> _liveText;

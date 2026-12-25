@@ -2130,6 +2130,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_manage_peer_request_apply_disable_channel#other" = "Also disable **Approve New Subscribers** for **{count} existing invite links** in this channel?";
 "lng_manage_peer_request_apply_skip" = "Don't Apply";
 "lng_manage_peer_request_apply_confirm" = "Apply";
+"lng_manage_peer_make_private_title" = "Make Channel Private?";
+"lng_manage_peer_make_private_text" = "Your channel's public link {link} will be removed, and this username will become available to anyone. Continue?";
+"lng_manage_peer_make_private_hide_link" = "Your channel's public link {link} will be deactivated. Continue?";
 "lng_manage_peer_no_forwards_title" = "Content protection";
 "lng_manage_peer_no_forwards" = "Restrict saving content";
 "lng_manage_peer_no_forwards_about" = "Members won't be able to copy, save or forward content from this group.";
@@ -5621,6 +5624,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_context_hide_psa" = "Hide this announcement";
 "lng_context_pin_to_top" = "Pin";
 "lng_context_unpin_from_top" = "Unpin";
+"lng_dialogs_select" = "Select chats";
+"lng_dialogs_selected#one" = "{count} chat selected";
+"lng_dialogs_selected#other" = "{count} chats selected";
+"lng_dialogs_block" = "Block selected users";
+"lng_dialogs_block_sure#one" = "Block {count} selected user? They will no longer be able to send you messages or add you to groups.";
+"lng_dialogs_block_sure#other" = "Block {count} selected users? They will no longer be able to send you messages or add you to groups.";
+"lng_dialogs_clear_sure#one" = "Clear the history of {count} selected chat for yourself? This cannot be undone.";
+"lng_dialogs_clear_sure#other" = "Clear the history of {count} selected chats for yourself? This cannot be undone.";
+"lng_dialogs_delete_sure#one" = "Delete {count} selected chat for yourself? This cannot be undone.";
+"lng_dialogs_delete_sure#other" = "Delete {count} selected chats for yourself? This cannot be undone.";
+"lng_dialogs_delete_leave_sure#one" = "Leave and delete {count} selected chat? This cannot be undone.";
+"lng_dialogs_delete_leave_sure#other" = "Delete {count} selected chats and leave the selected groups and channels? This cannot be undone.";
 "lng_context_mark_unread" = "Mark as unread";
 "lng_context_mark_read" = "Mark as read";
 "lng_context_mark_read_sure" = "Are you sure you want to mark all chats from this folder as read?";
@@ -9055,6 +9070,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_ai_compose_chat_style_about" = "Every message you send in this chat will be rewritten with these settings.";
 "lng_ai_compose_rewrite_with_ai" = "Rewrite with AI";
 "lng_ai_compose_auto_rewrite_turn_off" = "Turn Off Auto-Rewrite";
+"lng_ai_compose_send_as_written" = "Send as Written";
 "lng_ai_compose_auto_rewrite_off" = "Auto-Rewrite is OFF";
 "lng_ai_compose_auto_rewrite_off_about" = "Right-click to turn it on.";
 "lng_sr_ai_compose_info" = "About AI Editor";
@@ -9358,6 +9374,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_wallet_passcode_forgot_backed" = "Your wallet can be restored from your Telegram backup.";
 "lng_wallet_passcode_forgot_confirm" = "Remove keys";
 "lng_wallet_passcode_forgot_done" = "The wallet keys and the passcode were removed from this device.";
+"lng_wallet_passcode_forgot_kept" = "The wallet keys were removed from this device. The passcode is still set.";
 "lng_wallet_passcode_forgot_failed" = "The wallet keys could not be removed.";
 "lng_wallet_conflict_bar" = "You also have an old wallet on this device";
 "lng_wallet_conflict_existing" = "You also have {amount} in old wallet";

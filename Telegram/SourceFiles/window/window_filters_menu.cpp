@@ -131,7 +131,7 @@ void FiltersMenu::setup() {
 	_menu.setAccessibleName(tr::lng_main_menu(tr::now));
 
 	_outer.setAttribute(Qt::WA_OpaquePaintEvent);
-	_outer.show();
+	_outer.showOn(_session->mainWidgetShownValue());
 
 	// Keep the sidebar's Tab chain in visual order: the main menu button
 	// above the scroll area, and inside it the folders list (entered at
@@ -178,15 +178,26 @@ void FiltersMenu::setup() {
 			_activeFilterId = id;
 			return;
 		}
+		const auto activeRemoved = _reordering
+			&& !ranges::contains(
+				filters->list(),
+				_activeFilterId,
+				&Data::ChatFilter::id);
 		const auto i = _filters.find(_activeFilterId);
 		if (i != end(_filters)) {
 			i->second->setActive(false);
+			if (activeRemoved) {
+				i->second->clearState();
+			}
 		}
 		_activeFilterId = id;
 		const auto j = _filters.find(_activeFilterId);
 		if (j != end(_filters)) {
 			j->second->setActive(true);
 			scrollToButton(j->second);
+		}
+		if (activeRemoved) {
+			_reorder->cancel();
 		}
 		_reorder->finishReordering();
 	}, _outer.lifetime());
@@ -359,10 +370,14 @@ void FiltersMenu::refresh() {
 	}
 	const auto oldTop = _scroll.scrollTop();
 	const auto reorderAll = premium();
+	if (!reorderAll) {
+		filters->moveAllToFront();
+	}
 	if (!_list) {
 		setupList();
 	}
 	_reorder->cancel();
+	_reorder->finishReordering();
 
 	_reorder->clearPinnedIntervals();
 	const auto maxLimit = (reorderAll ? 1 : 0)
@@ -418,6 +433,10 @@ void FiltersMenu::refresh() {
 		now.emplace(filter.id(), std::move(button));
 	}
 	_filters = std::move(now);
+	const auto active = _filters.find(_session->activeChatsFilterCurrent());
+	if (active != end(_filters)) {
+		active->second->setActive(true);
+	}
 	// Re-establish the list's Tab-stop on the folder that was focused (if it
 	// survived the rebuild), else on the active one, so a refresh - rename,
 	// deletion, Premium-state change - never leaves the list without a Tab-stop.
@@ -425,7 +444,7 @@ void FiltersMenu::refresh() {
 	if (Ui::ScreenReaderModeActive()) {
 		auto i = focusedId ? _filters.find(*focusedId) : end(_filters);
 		if (i == end(_filters)) {
-			i = _filters.find(_activeFilterId);
+			i = active;
 		}
 		if (i != end(_filters)) {
 			setListTabStop(i->second.get());
@@ -704,7 +723,6 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 			return base::EventFilterResult::Cancel;
 		});
 	}
-	raw->setActive(_session->activeChatsFilterCurrent() == id);
 	raw->setClickedCallback([=] {
 		if (_reordering) {
 			return;
@@ -833,11 +851,6 @@ void FiltersMenu::applyReorder(
 
 	const auto filters = &_session->session().data().chatsFilters();
 	const auto &list = filters->list();
-	if (!premium()) {
-		if (list[0].id() != FilterId()) {
-			filters->moveAllToFront();
-		}
-	}
 	Assert(oldPosition >= 0 && oldPosition < list.size());
 	Assert(newPosition >= 0 && newPosition < list.size());
 	const auto id = list[oldPosition].id();

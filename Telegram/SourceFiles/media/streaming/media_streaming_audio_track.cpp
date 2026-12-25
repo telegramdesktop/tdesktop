@@ -236,8 +236,10 @@ rpl::producer<crl::time> AudioTrack::playPosition() {
 					}
 				}
 				_playPosition = std::clamp(
-					crl::time((state.position * 1000 + (state.frequency / 2))
-						/ state.frequency),
+					std::max(
+						_startedPosition,
+						crl::time((state.position * 1000 + (state.frequency / 2))
+							/ state.frequency)),
 					crl::time(0),
 					_stream.duration - 1);
 				return;

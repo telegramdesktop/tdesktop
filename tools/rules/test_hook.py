@@ -880,6 +880,22 @@ class StagedHook(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("répertoire/file name.cpp:2: 79 columns", why)
 
+    def test_multiline_function_parameters(self):
+        code, why = self.stage({"a.h":
+            "struct Database {\n"
+            "\t[[nodiscard]] std::optional<std::vector<Record>> deferredInbound(\n"
+            "\t\tquint64 chat, int limit = -1, qint64 afterId = 0) const;\n\n};\n",
+            "b.cpp": "void draw(int x,\n\t\tint y) {\n}\n"})
+        self.assertEqual(code, 1)
+        self.assertIn("a.h:3: Put each parameter", why)
+        self.assertIn("b.cpp:1: Put each parameter", why)
+
+    def test_separate_function_parameters_and_single_line_signature(self):
+        code, why = self.stage({"a.h":
+            "void draw(int x, int y);\n"
+            "void paint(\n\tint x,\n\tint y = 0);\n"})
+        self.assertEqual(code, 0, why)
+
     def test_multiline_call_requires_first_argument_on_next_line(self):
         code, why = self.stage({"a.cpp":
             "void draw() {\n\tAppendArc(path,\n\t\tcenterOfTheCurrentlySelectedRectangle,\n\t\tradiusOfTheCurrentlySelectedRectangle);\n}\n"})
@@ -996,7 +1012,7 @@ class StagedHook(unittest.TestCase):
         self.assertEqual(code, 0, why)
 
     def test_call_layout_understands_nested_cpp_syntax(self):
-        code, why = self.stage({"a.cpp": "void declare(int first,\n"
+        code, why = self.stage({"a.cpp": "void declare(\n\tint first,\n"
             "\tint second);\n\n"
             "void draw() {\n"
             "\tAppendArc(\n"

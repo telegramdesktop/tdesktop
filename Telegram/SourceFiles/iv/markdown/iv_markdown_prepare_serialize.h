@@ -49,6 +49,7 @@ std::vector<InlineLinkButtonSpan> ExpandInlineLinkButtons(
 	const Ui::Text::FormattedDateFactory &factory,
 	std::vector<PreparedTextReplacement> *replacements = nullptr,
 	std::vector<PreparedTextReplacement> *labelDates = nullptr);
+void ExpandInlineButtons(TextWithEntities *text);
 
 [[nodiscard]] QString InlineFormulaCopySource(const QString &source);
 [[nodiscard]] MarkdownPrepareDimensions CaptureMarkdownPrepareDimensions();

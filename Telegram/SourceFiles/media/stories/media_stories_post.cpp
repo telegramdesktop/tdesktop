@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/send_story_box.h"
 #include "boxes/story_drafts_box.h"
 #include "chat_helpers/compose/compose_show.h"
+#include "core/application.h"
 #include "core/file_utilities.h"
 #include "core/mime_type.h"
 #include "data/data_channel.h"
@@ -1206,6 +1207,7 @@ void OpenWebAppStoryDownload(
 			return;
 		}
 		release();
+		Core::App().guardEnter();
 		controller->window().activate();
 		PostStoryWithFile(
 			controller,

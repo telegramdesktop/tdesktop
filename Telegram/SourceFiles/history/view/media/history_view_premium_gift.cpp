@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/gift_premium_box.h" // ResolveGiftCode
 #include "boxes/star_gift_box.h" // GiftReleasedByHandler
 #include "chat_helpers/stickers_gift_box_pack.h"
+#include "core/application.h"
 #include "core/click_handler_types.h" // ClickHandlerContext
 #include "core/local_url_handlers.h"
 #include "data/stickers/data_custom_emoji.h"
@@ -561,7 +562,9 @@ ClickHandlerPtr OpenStarGiftLink(not_null<HistoryItem*> item) {
 			return;
 		}
 		const auto showFallback = [=](const QString &slug) {
-			if (const auto window = weak.get()) {
+			if (Core::App().passcodeLocked()) {
+				return;
+			} else if (const auto window = weak.get()) {
 				if (slug.isEmpty()) {
 					Settings::ShowStarGiftViewBox(window, data, itemId);
 				} else {
@@ -613,6 +616,9 @@ ClickHandlerPtr OpenStarGiftLink(not_null<HistoryItem*> item) {
 							openInsteadId,
 							owner->id)) {
 						showFallback(slug);
+						return;
+					}
+					if (Core::App().passcodeLocked()) {
 						return;
 					}
 					Settings::ShowSavedStarGiftBox(window, owner, *saved);

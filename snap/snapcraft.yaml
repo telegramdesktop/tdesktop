@@ -167,7 +167,7 @@ parts:
   patches:
     source: https://github.com/desktop-app/patches.git
     source-depth: 1
-    source-commit: 6231b18bad78c74d389b796afa65708b3a5d7c2d
+    source-commit: cd9c2782daac50d674a02c696dae4d257a1ea4b2
     plugin: nil
     override-pull: |
       craftctl default
@@ -213,7 +213,7 @@ parts:
   ffmpeg:
     source: https://github.com/FFmpeg/FFmpeg.git
     source-depth: 1
-    source-commit: b591b1fc0f69af869a2462963b96ef8aeeb456b6
+    source-commit: ffe6cbcbb34c2e352d18ca16b998e4887354a418
     plugin: autotools
     build-packages:
       - nasm

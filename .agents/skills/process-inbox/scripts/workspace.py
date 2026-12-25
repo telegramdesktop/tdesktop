@@ -6875,6 +6875,8 @@ def launch_test_run(
 	else:
 		environment[LAUNCH_ACTIVATION_VARIABLE] = "1"
 	environment.update(extra_environment)
+	if args.activate or args.window:
+		environment["TDESKTOP_TEST_WINDOW"] = "native" if args.activate else args.window
 
 	cleared = (
 		clear_stale_crash_state(
@@ -9734,7 +9736,13 @@ def parse_args():
 	test_run.add_argument(
 		"--host-load-interval", type=float, default=HOST_LOAD_INTERVAL_DEFAULT
 	)
-	test_run.add_argument("--activate", action="store_true")
+	window = test_run.add_mutually_exclusive_group()
+	window.add_argument("--activate", action="store_true")
+	window.add_argument(
+		"--window", choices=("hidden", "native"),
+		help="Keep main windows off screen (macOS default) or show native windows. "
+		"Use --activate for actual OS focus.",
+	)
 	test_run.add_argument("--env", action="append")
 	test_run.add_argument("--keep-relaunched", type=float)
 	test_run.set_defaults(handler=command_test_run)

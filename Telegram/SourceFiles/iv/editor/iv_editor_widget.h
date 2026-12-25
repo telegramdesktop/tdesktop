@@ -253,6 +253,7 @@ public:
 	void setBottomContentPadding(int value);
 	void setContentMaxWidth(int value);
 	[[nodiscard]] rpl::producer<int> searchSlideHeightValue() const;
+	[[nodiscard]] bool isLayerShown() const;
 
 	struct ArticleColumn {
 		int left = 0;
@@ -608,7 +609,6 @@ private:
 	void updateSearchBarGeometry();
 	[[nodiscard]] ArticleColumn searchBarColumn(int outerWidth) const;
 	[[nodiscard]] int searchBarTop() const;
-	[[nodiscard]] bool searchBlockedByLayer() const;
 	void refreshPreparedLeafAtSource(
 		const Markdown::PreparedEditLeafSource &source);
 	void activateTextOrdinalAtEnd(int ordinal);
@@ -830,6 +830,7 @@ private:
 	void clearSelection();
 	void clearTextSelection();
 	void clearStructuralSelection();
+	void updateKeyboardGrab();
 	void setStructuralSelection(
 		Markdown::PreparedEditSelection selection,
 		std::optional<BoundarySelectionOrigin> origin = std::nullopt);
@@ -841,6 +842,7 @@ private:
 	[[nodiscard]] Markdown::PreparedEditSelection
 	structuralSelectionForTextSelection() const;
 	[[nodiscard]] bool hasStructuralSelection() const;
+	[[nodiscard]] bool hasKeyboardBlockSelection() const;
 	void startArticleSelection(
 		QPoint pressPoint,
 		QPoint globalPressPoint,
@@ -1100,7 +1102,7 @@ private:
 	bool _trackingPointerPress = false;
 	bool _fieldBandSelecting = false;
 	bool _inlineFieldExternalInteractionActive = false;
-	bool _keyboardStructuralSelectionActive = false;
+	bool _layerStackActive = false;
 	Markdown::MarkdownArticleEditControlHit _pressedControl;
 	std::optional<QPoint> _pressedControlPoint;
 	PressedMediaControl _pressedMediaControl;

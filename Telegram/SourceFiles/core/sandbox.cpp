@@ -9,31 +9,32 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/platform/base_platform_info.h"
 #include "base/platform/base_platform_process.h"
-#include "platform/platform_specific.h"
-#include "tgw/tgw_runtime.h"
-#include "window/notifications_manager.h"
-#include "window/window_controller.h"
-#include "core/crash_reports.h"
-#include "core/crash_report_window.h"
-#include "core/core_syntax_highlighting.h"
+#include "base/invoke_queued.h"
+#include "base/options.h"
+#include "chat_helpers/stickers_emoji_image_loader.h"
 #include "core/application.h"
+#include "core/core_syntax_highlighting.h"
+#include "core/crash_report_window.h"
+#include "core/crash_reports.h"
+#include "core/deadlock_detector.h"
 #include "core/external_control.h"
 #include "core/launcher.h"
 #include "core/local_url_handlers.h"
 #include "core/update_checker.h"
-#include "core/deadlock_detector.h"
-#include "base/invoke_queued.h"
-#include "base/options.h"
-#include "ui/window_palette.h"
+#include "platform/platform_specific.h"
+#include "tgw/tgw_runtime.h"
 #include "ui/style/style_core_palette.h"
+#include "ui/window_palette.h"
+#include "window/notifications_manager.h"
+#include "window/window_controller.h"
 
 #ifdef Q_OS_MACOS
 #include "platform/mac/global_menu_mac.h"
 #endif // Q_OS_MACOS
 
 #include <QtCore/QLockFile>
-#include <QtGui/QSessionManager>
 #include <QtGui/QScreen>
+#include <QtGui/QSessionManager>
 
 namespace Core {
 namespace {
@@ -102,8 +103,11 @@ constexpr auto kCleanupQuitTimeout = 30 * crl::time(1000);
 }
 
 [[nodiscard]] bool IsHelperExitPrevent() {
-	return Tgw::Runtime::IsExitPrevent(Sandbox::QuitWhenStarted)
-		|| IsSyntaxHighlightingExitPrevent(Sandbox::QuitWhenStarted);
+	const auto retry = Sandbox::QuitWhenStarted;
+	return Tgw::Runtime::IsExitPrevent(retry)
+		|| IsSyntaxHighlightingExitPrevent(retry)
+		|| (IsAppLaunched()
+			&& App().emojiImages().preventExit(retry));
 }
 
 } // namespace
@@ -270,7 +274,9 @@ void Sandbox::QuitWhenStarted() {
 		// and since Qt 6.7 even exit() emits aboutToQuit synchronously, which
 		// destroys windows mid-dispatch. So exit(0), deferred one loop tick.
 		InvokeQueued(&Instance(), [] {
-			QCoreApplication::exit(0);
+			if (!IsHelperExitPrevent()) {
+				QCoreApplication::exit(0);
+			}
 		});
 	}
 }
@@ -279,6 +285,7 @@ void Sandbox::launchApplication() {
 	InvokeQueued(this, [=] {
 		if (Quitting()) {
 			quit();
+			return;
 		} else if (_application) {
 			return;
 		}

@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/session/session_show.h"
 #include "main/main_session.h"
+#include "menu/menu_send.h"
 #include "mtproto/mtproto_response.h"
 #include "ui/controls/compose_ai_button_factory.h"
 #include "ui/controls/send_button.h"
@@ -96,7 +97,10 @@ void ComposeAiRewrite::refresh() {
 
 bool ComposeAiRewrite::starsShown() const {
 	using Type = Ui::SendButton::Type;
-	if (_state != State::Idle || !_styled || _field->isHidden()) {
+	if (_state != State::Idle
+		|| !_styled
+		|| _appliedFromEditor
+		|| _field->isHidden()) {
 		return false;
 	}
 	const auto type = _button->type();
@@ -110,7 +114,9 @@ bool ComposeAiRewrite::intercept(ComposeAiRewriteRequest &&request) {
 		return false;
 	} else if (cancelActive()) {
 		return true;
-	} else if (!_peer
+	} else if (_appliedFromEditor
+		|| request.options.skipAiRewrite
+		|| !_peer
 		|| !_session->premium()
 		|| !_eligible()
 		|| !RewritableText(request.text.text)) {
@@ -177,11 +183,12 @@ bool ComposeAiRewrite::cancelActive() {
 	return true;
 }
 
-void ComposeAiRewrite::cancel() {
+void ComposeAiRewrite::cancel(bool restoreOriginal) {
 	if (_state == State::Idle) {
 		return;
 	}
-	const auto restore = _resultApplied
+	const auto restore = restoreOriginal
+		&& _resultApplied
 		&& (_applied != _original)
 		&& (_field->getTextWithTags() == _applied);
 	auto original = base::take(_original);
@@ -201,6 +208,35 @@ void ComposeAiRewrite::sendStashed(FnMut<void()> send) {
 	}
 }
 
+void ComposeAiRewrite::applyFromEditor(const TextWithEntities &result) {
+	setAppliedFromEditor(true);
+	cancel(false);
+	_applying = true;
+	_apply({
+		result.text,
+		TextUtilities::ConvertEntitiesToTextTags(result.entities),
+	});
+	_applying = false;
+}
+
+void ComposeAiRewrite::setAppliedFromEditor(bool applied) {
+	if (_appliedFromEditor == applied) {
+		return;
+	}
+	_appliedFromEditor = applied;
+	refresh();
+}
+
+void ComposeAiRewrite::clearAppliedFromEditor() {
+	if (!_applying) {
+		_appliedFromEditor = false;
+	}
+}
+
+bool ComposeAiRewrite::appliedFromEditor() const {
+	return _appliedFromEditor;
+}
+
 SendMenu::AiComposeState ComposeAiRewrite::menuState() const {
 	using AiState = SendMenu::AiComposeState;
 	if (!_peer
@@ -217,21 +253,30 @@ SendMenu::AiComposeState ComposeAiRewrite::menuState() const {
 		: AiState::None;
 }
 
-void ComposeAiRewrite::handleMenuAction(
+bool ComposeAiRewrite::handleMenuAction(
+		const SendMenu::Action &action,
 		const SendMenu::Details &details,
 		not_null<QWidget*> tooltipParent,
 		Fn<void()> showBox) {
 	using AiState = SendMenu::AiComposeState;
+	const auto asWritten = action.options.skipAiRewrite;
+	if (!asWritten && (action.type != SendMenu::ActionType::AiCompose)) {
+		return false;
+	}
 	const auto state = details.aiCompose;
 	if (!_peer
 		|| (_peer->id.value != details.barePeerId)
 		|| (state != menuState())) {
-		return;
+		return true;
+	} else if (asWritten) {
+		cancel(false);
+		return false;
 	} else if (state == AiState::Available) {
 		showBox();
 	} else if (state == AiState::AutoRewrite) {
 		turnOffStyle(tooltipParent);
 	}
+	return true;
 }
 
 void ComposeAiRewrite::turnOffStyle(not_null<QWidget*> tooltipParent) {

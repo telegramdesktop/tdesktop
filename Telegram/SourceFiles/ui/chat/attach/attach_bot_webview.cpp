@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/style/style_core_palette.h"
 #include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
+#include "ui/toast/toast.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
@@ -2158,7 +2159,7 @@ void Panel::showPopup(
 			}
 		},
 		true);
-	if (_externalShell) {
+	if (_externalShell && close) {
 		_closeExternalShellPopup = std::move(close);
 	}
 }
@@ -2559,6 +2560,22 @@ bool Panel::createWebview(const Webview::ThemeParams &params) {
 		}
 		return true;
 	});
+	if (!(_menuButtons & MenuButton::ShareGame)) {
+		raw->setExternalSchemeHandler([=](const QString &uri) {
+			const auto url = QUrl(uri, QUrl::StrictMode);
+			if (!File::IsExternalAppUrlAllowed(url)) {
+				return;
+			}
+			crl::on_main(this, [=] {
+				if (!_webview || &_webview->window != raw || _closeRequested) {
+					return;
+				}
+				confirmExternalLink(url.toString(QUrl::FullyEncoded), [=] {
+					File::OpenExternalAppUrl(url);
+				});
+			});
+		});
+	}
 	raw->setNavigationStartHandler([=] {
 		showWebviewProgress();
 	});
@@ -2603,7 +2620,7 @@ bool Panel::createWebview(const Webview::ThemeParams &params) {
 			args.parent = nullptr;
 			setWebviewBlocked(true);
 			const auto weak = base::make_weak(this);
-			_closeExternalShellPopup = Webview::DefaultDialogHandlerAsync(
+			auto close = Webview::DefaultDialogHandlerAsync(
 				std::move(args),
 				[=, done = std::move(done)](
 						Webview::DialogResult result) mutable {
@@ -2613,6 +2630,9 @@ bool Panel::createWebview(const Webview::ThemeParams &params) {
 					done(std::move(result));
 				},
 				true);
+			if (close) {
+				_closeExternalShellPopup = std::move(close);
+			}
 			return true;
 		});
 	} else {
@@ -3791,11 +3811,14 @@ void Panel::showBox(
 }
 
 void Panel::showToast(TextWithEntities &&text) {
-	_widget->showToast(std::move(text));
+	Toast::Show(toastParent(), { .text = std::move(text) });
 }
 
 not_null<QWidget*> Panel::toastParent() const {
-	return _widget->uiShow()->toastParent();
+	if (_externalLayer) {
+		return _externalLayer->toastParent();
+	}
+	return _widget.get();
 }
 
 void Panel::hideLayer(anim::type animated) {

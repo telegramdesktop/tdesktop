@@ -3369,7 +3369,7 @@ bool ChatWidget::toggleChooseChatTheme(
 		return true;
 	} else if (!show.value_or(true)) {
 		return true;
-	} else if (_composeControls->isRecording()) {
+	} else if (_composeControls->isRecordingActive()) {
 		controller()->showToast(tr::lng_chat_theme_cant_voice(tr::now));
 		return true;
 	}
@@ -5087,6 +5087,16 @@ void ChatWidget::updateInnerVisibleArea() {
 		auto state = ListMemento();
 		_inner->saveState(&state);
 		saveHistoryScrollState(state);
+		const auto max = _inner->height();
+		const auto top = std::clamp(scrollTop, 0, max);
+		const auto bottom = std::clamp(scrollTop + _scroll->height(), 0, max);
+		if (top < bottom) {
+			session().data().unloadHeavyViewParts(
+				nullptr,
+				_inner.data(),
+				top,
+				bottom);
+		}
 	}
 	if (_lastScrollTop != scrollTop) {
 		if (!_synteticScrollEvent) {

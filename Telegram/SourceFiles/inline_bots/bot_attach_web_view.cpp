@@ -59,6 +59,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/editor/iv_editor_session.h"
 #include "iv/iv_instance.h"
 #include "lang/lang_keys.h"
+#include "main/main_account.h"
 #include "main/main_app_config.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
@@ -1584,6 +1585,7 @@ bool WebViewInstance::warnVulnerableWebView() {
 }
 
 void WebViewInstance::close() {
+	Core::App().guardEnter();
 	_session->attachWebView().close(this);
 }
 
@@ -1683,22 +1685,28 @@ bool WebViewInstance::botHandleLocalUri(QString uri, bool keepOpen) {
 		return false;
 	}
 	const auto open = crl::guard(this, [=] {
-		const auto bot = _bot;
+		const auto session = _session.get();
 		const auto context = std::make_shared<WebViewContext>(_context);
+		const auto show = keepOpen ? uiShow() : nullptr;
+		Core::App().guardEnter();
 		if (!keepOpen) {
 			botClose();
 		}
-		crl::on_main([=] {
-			if (bot->session().windows().empty()) {
-				Core::App().domain().activate(&bot->session().account());
+		crl::on_main(session, [=] {
+			if (session->account().maybeSession() != session) {
+				return;
 			}
-			const auto window = !bot->session().windows().empty()
-				? bot->session().windows().front().get()
+			if (session->windows().empty()) {
+				Core::App().domain().activate(&session->account());
+			}
+			const auto window = !session->windows().empty()
+				? session->windows().front().get()
 				: nullptr;
 			context->controller = window;
 			const auto variant = QVariant::fromValue(ClickHandlerContext{
 				.sessionWindow = window,
 				.botWebviewContext = context,
+				.show = show,
 			});
 			UrlClickHandler::Open(local, variant);
 		});
@@ -1865,6 +1873,7 @@ bool WebViewInstance::botValidateExternalLink(QString uri) {
 }
 
 void WebViewInstance::botOpenIvLink(QString uri) {
+	Core::App().guardEnter();
 	const auto window = _context.controller.get();
 	if (window) {
 		Core::App().iv().openWithIvPreferred(window, uri);
@@ -2336,7 +2345,11 @@ void WebViewInstance::botDownloadFile(
 		_bot->inputUser(),
 		MTP_string(request.name),
 		MTP_string(request.url)
-	)).done([=] {
+	)).done([=](const MTPBool &result) {
+		if (!mtpIsTrue(result)) {
+			done(QString());
+			return;
+		}
 		_panel->showBox(Box(DownloadFileBox, DownloadBoxArgs{
 			.session = _session,
 			.bot = _bot->name(),
@@ -2536,6 +2549,7 @@ std::shared_ptr<Main::SessionShow> WebViewInstance::uiShow() {
 				Unexpected("Layers in WebView are not implemented.");
 			} else if (auto box = std::get_if<ObjectBox>(&layer)) {
 				if (panel) {
+					Core::App().guardEnter();
 					panel->showBox(std::move(*box), options, animated);
 				}
 			} else if (panel) {

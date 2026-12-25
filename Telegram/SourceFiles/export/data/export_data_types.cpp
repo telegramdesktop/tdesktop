@@ -17,6 +17,7 @@ struct GeoPointLocation;
 #include "core/utils.h"
 #include "data/data_location.h"
 #include <QtCore/QDateTime>
+#include <QtCore/QLocale>
 #include <QtCore/QTimeZone>
 #include <QtCore/QRegularExpression>
 #include <QtGui/QImageReader>
@@ -3582,11 +3583,19 @@ Utf8String FormatDateTime(
 		return Utf8String();
 	}
 	const auto value = QDateTime::fromSecsSinceEpoch(date);
-	const auto timeZoneOffset = hasTimeZone
-		? separator + value.timeZone().displayName(
+	auto timeZoneOffset = QString();
+	if (hasTimeZone) {
+		// A repeated local time can have two offsets with the same DST flag.
+		const auto wallAsUtc = QDateTime(
+			value.date(),
+			value.time(),
+			QTimeZone::utc());
+		const auto offset = int(wallAsUtc.toSecsSinceEpoch() - date);
+		timeZoneOffset = separator + QTimeZone(offset).displayName(
 			QTimeZone::StandardTime,
-			QTimeZone::OffsetName)
-		: QString();
+			QTimeZone::OffsetName,
+			QLocale::c());
+	}
 	return (QString("%1") + dateSeparator + "%2" + dateSeparator + "%3"
 		+ separator + "%4" + timeSeparator + "%5" + timeSeparator + "%6"
 		+ "%7"

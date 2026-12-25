@@ -67,6 +67,9 @@ public:
 	QString accessibilityChildSubItemDescription(
 		int row,
 		int column) const override;
+	QString accessibilityChildSubItemIdentifier(
+		int row,
+		int column) const override;
 	bool accessibilityChildSupportsActions(int index) const override;
 	quintptr accessibilityChildIdentity(int index) const override;
 	int accessibilityChildIndexByIdentity(quintptr identity) const override;
@@ -682,6 +685,17 @@ QString CountrySelectBox::Inner::accessibilityChildSubItemDescription(
 		return tr::lng_sr_country_column_name(tr::now);
 	} else if (column == 1 && _type == Type::Phones) {
 		return tr::lng_country_code(tr::now);
+	}
+	return {};
+}
+
+QString CountrySelectBox::Inner::accessibilityChildSubItemIdentifier(
+		int row,
+		int column) const {
+	if (column == 0) {
+		return u"name"_q;
+	} else if (column == 1 && _type == Type::Phones) {
+		return u"code"_q;
 	}
 	return {};
 }

@@ -195,7 +195,7 @@ RUN <<EOF
 git init patches
 cd patches
 git remote add origin https://github.com/desktop-app/patches.git
-git fetch --depth=1 origin 6231b18bad78c74d389b796afa65708b3a5d7c2d
+git fetch --depth=1 origin cd9c2782daac50d674a02c696dae4d257a1ea4b2
 git reset --hard FETCH_HEAD
 rm -rf .git
 EOF
@@ -651,7 +651,7 @@ RUN --mount=type=cache,target=/var/cache/ccache <<EOF
 git init FFmpeg
 cd FFmpeg
 git remote add origin https://github.com/FFmpeg/FFmpeg.git
-git fetch --depth=1 origin b591b1fc0f69af869a2462963b96ef8aeeb456b6
+git fetch --depth=1 origin ffe6cbcbb34c2e352d18ca16b998e4887354a418
 git reset --hard FETCH_HEAD
 find ../patches/ffmpeg -type f -name '*.patch' -print0 | sort -z | xargs -r0 git apply
 ./configure \

@@ -2276,10 +2276,7 @@ struct TranscodeAttempt {
 		&& ((videoCodecId == AV_CODEC_ID_H264)
 			|| (videoCodecId == AV_CODEC_ID_HEVC));
 
-	// The stream duration does not count the delay before the first picture.
-	const auto delayedRoundSend
-		= (source.mode == VideoSource::Mode::RoundVideoSend)
-		&& (inVideoStream->start_time > 0);
+	const auto roundSend = (source.mode == VideoSource::Mode::RoundVideoSend);
 
 	auto decoder = CodecPointer();
 	if (!copyVideo) {
@@ -2377,7 +2374,8 @@ struct TranscodeAttempt {
 		if (roundVideo) {
 			// Recorder takes are appended to it as packets in this time base.
 			outVideoStream->time_base = inVideoStream->time_base;
-		} else if (!webm) {
+		}
+		if (!webm) {
 			outVideoStream->avg_frame_rate = encoder->framerate;
 		}
 		if (!plan.bake) {
@@ -2710,7 +2708,7 @@ struct TranscodeAttempt {
 			if (reachedEnd) {
 				continue;
 			} else if (copyVideo) {
-				if ((roundVideo || delayedRoundSend)
+				if ((roundVideo || roundSend)
 					&& till
 					&& (PtsToTime(packet->pts, inVideoStream->time_base)
 						>= till)) {

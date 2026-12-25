@@ -310,6 +310,12 @@ void PostprocessDownloaded(const QString &filepath) {
 		return;
 	}
 	auto wstringZoneFile = QDir::toNativeSeparators(filepath).toStdWString() + L":Zone.Identifier";
+	if (wstringZoneFile.size() >= MAX_PATH) {
+		// Qt opens files by long paths, only the stream name can be too long.
+		wstringZoneFile = wstringZoneFile.starts_with(L"\\\\")
+			? (L"\\\\?\\UNC" + wstringZoneFile.substr(1))
+			: (L"\\\\?\\" + wstringZoneFile);
+	}
 	auto f = CreateFile(wstringZoneFile.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
 	if (f == INVALID_HANDLE_VALUE) { // :(
 		return;

@@ -48,7 +48,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/stories/media_stories_stealth.h"
 #include "media/stories/media_stories_view.h"
 #include "payments/payments_reaction_process.h"
-#include "settings/settings_credits_graphics.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/boxes/report_box_graphics.h"
 #include "ui/controls/send_button.h"
@@ -2170,10 +2169,7 @@ ClickHandlerPtr MakeUrlAreaHandler(
 				const auto slug = raw.mid(
 					prefix.size()
 				).split('&').front().split('#').front();
-				Core::ResolveAndShowUniqueGift(
-					strong->uiShow(),
-					slug,
-					::Settings::DarkCreditsEntryBoxStyle());
+				Core::ResolveAndShowUniqueGift(strong->uiShow(), slug, true);
 			} else {
 				HiddenUrlClickHandler::onClick(context);
 			}

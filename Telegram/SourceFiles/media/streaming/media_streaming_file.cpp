@@ -16,6 +16,11 @@ namespace {
 
 constexpr auto kMaxSingleReadAmount = 8 * 1024 * 1024;
 constexpr auto kMaxQueuedPackets = 1024;
+constexpr auto kStopTimeout = crl::time(50);
+constexpr auto kMaxAbandoned = 4;
+constexpr auto kAbandonedCheckEach = std::chrono::milliseconds(20);
+
+std::atomic<int> Abandoned = 0;
 
 [[nodiscard]] bool UnreliableFormatDuration(
 		not_null<AVFormatContext*> format,
@@ -38,14 +43,31 @@ File::Context::Context(
 	not_null<Reader*> reader)
 : _delegate(delegate)
 , _reader(reader)
-, _size(reader->size()) {
+, _size(reader->size())
+, _lock(_mutex, std::defer_lock) {
 }
 
 File::Context::~Context() = default;
 
+template <typename Callback>
+auto File::Context::unlocked(Callback &&callback) {
+	_lock.unlock();
+	const auto guard = gsl::finally([&] { _lock.lock(); });
+	return callback();
+}
+
 int File::Context::Read(void *opaque, uint8_t *buffer, int bufferSize) {
-	return static_cast<Context*>(opaque)->read(
-		bytes::make_span(buffer, bufferSize));
+	const auto context = static_cast<Context*>(opaque);
+	const auto relock = !context->_lock.owns_lock();
+	if (relock) {
+		context->_lock.lock();
+	}
+	const auto guard = gsl::finally([&] {
+		if (relock) {
+			context->_lock.unlock();
+		}
+	});
+	return context->read(bytes::make_span(buffer, bufferSize));
 }
 
 int64_t File::Context::Seek(void *opaque, int64_t offset, int whence) {
@@ -84,7 +106,7 @@ int File::Context::read(bytes::span buffer) {
 			processQueuedPackets(SleepPolicy::Disallowed);
 			_delegate->fileWaitingForData();
 		}
-		_semaphore.acquire();
+		unlocked([&] { _semaphore.acquire(); });
 		if (_interrupted) {
 			return AVERROR_EXTERNAL;
 		} else if (const auto error = _reader->streamingError()) {
@@ -101,7 +123,7 @@ int File::Context::read(bytes::span buffer) {
 
 int64_t File::Context::seek(int64_t offset, int whence) {
 	const auto checkedSeek = [&](int64_t offset) {
-		if (_failed || offset < 0 || offset > _size) {
+		if (_failed || !_seekable || offset < 0 || offset > _size) {
 			return int64(-1);
 		}
 		return (_offset = offset);
@@ -262,11 +284,13 @@ void File::Context::seekToPosition(
 		: FFmpeg::TimeToPts(
 			std::clamp(position, crl::time(0), stream.duration - 1),
 			stream.timeBase);
-	const auto error = FFmpeg::AvErrorWrap(av_seek_frame(
-		format,
-		stream.index,
-		pts,
-		AVSEEK_FLAG_BACKWARD));
+	const auto error = FFmpeg::AvErrorWrap(unlocked([&] {
+		return av_seek_frame(
+			format,
+			stream.index,
+			pts,
+			AVSEEK_FLAG_BACKWARD);
+	}));
 	if (!error) {
 		return;
 	}
@@ -277,7 +301,9 @@ std::variant<FFmpeg::Packet, FFmpeg::AvErrorWrap> File::Context::readPacket() {
 	auto error = FFmpeg::AvErrorWrap();
 
 	auto result = FFmpeg::Packet();
-	error = av_read_frame(_format.get(), &result.fields());
+	error = unlocked([&] {
+		return av_read_frame(_format.get(), &result.fields());
+	});
 	if (unroll()) {
 		return FFmpeg::AvErrorWrap();
 	} else if (!error) {
@@ -296,34 +322,49 @@ void File::Context::start(StartOptions options) {
 	if (unroll()) {
 		return;
 	}
-	auto format = FFmpeg::MakeFormatPointer(
-		static_cast<void*>(this),
-		&Context::Read,
-		nullptr,
-		options.seekable ? &Context::Seek : nullptr);
-	if (!format) {
+	_seekable = options.seekable;
+	auto format = unlocked([&] {
+		return FFmpeg::MakeFormatPointer(
+			static_cast<void*>(this),
+			&Context::Read,
+			nullptr,
+			&Context::Seek,
+			{ .seekable = options.seekable });
+	});
+	if (unroll()) {
+		return;
+	} else if (!format) {
 		return fail(Error::OpenFailed);
 	}
 
-	if ((error = avformat_find_stream_info(format.get(), nullptr))) {
+	error = unlocked([&] {
+		return avformat_find_stream_info(format.get(), nullptr);
+	});
+	if (unroll()) {
+		return;
+	} else if (error) {
 		return logFatal(qstr("avformat_find_stream_info"), error);
 	}
 
 	const auto mode = _delegate->fileOpenMode();
-	auto video = initStream(
-		format.get(),
-		AVMEDIA_TYPE_VIDEO,
-		mode,
-		options);
+	auto video = unlocked([&] {
+		return initStream(
+			format.get(),
+			AVMEDIA_TYPE_VIDEO,
+			mode,
+			options);
+	});
 	if (unroll()) {
 		return;
 	}
 
-	auto audio = initStream(
-		format.get(),
-		AVMEDIA_TYPE_AUDIO,
-		mode,
-		options);
+	auto audio = unlocked([&] {
+		return initStream(
+			format.get(),
+			AVMEDIA_TYPE_AUDIO,
+			mode,
+			options);
+	});
 	if (unroll()) {
 		return;
 	}
@@ -398,12 +439,16 @@ void File::Context::handleEndOfFile() {
 	_delegate->fileProcessEndOfFile();
 	if (_delegate->fileReadMore()) {
 		_readTillEnd = false;
-		auto error = FFmpeg::AvErrorWrap(av_seek_frame(
-			_format.get(),
-			-1, // stream_index
-			0, // timestamp
-			AVSEEK_FLAG_BACKWARD));
-		if (error) {
+		auto error = FFmpeg::AvErrorWrap(unlocked([&] {
+			return av_seek_frame(
+				_format.get(),
+				-1, // stream_index
+				0, // timestamp
+				AVSEEK_FLAG_BACKWARD);
+		}));
+		if (interrupted()) {
+			return;
+		} else if (error) {
 			logFatal(qstr("av_seek_frame"));
 		}
 
@@ -421,15 +466,47 @@ void File::Context::processQueuedPackets(SleepPolicy policy) {
 	if (!more && policy == SleepPolicy::Allowed) {
 		do {
 			_reader->startSleep(&_semaphore);
-			_semaphore.acquire();
+			unlocked([&] { _semaphore.acquire(); });
+			if (_abandoned) {
+				return;
+			}
 			_reader->stopSleep();
 		} while (!unroll() && !_delegate->fileReadMore());
 	}
 }
 
+void File::Context::run(StartOptions options) {
+	_lock.lock();
+	while (Abandoned >= kMaxAbandoned && !interrupted()) {
+		unlocked([] { std::this_thread::sleep_for(kAbandonedCheckEach); });
+	}
+	start(options);
+	while (!finished()) {
+		readNextPacket();
+	}
+	if (!interrupted()) {
+		stopStreamingAsync();
+	}
+	_done = true;
+	if (_abandoned) {
+		--Abandoned;
+	}
+	_lock.unlock();
+}
+
 void File::Context::interrupt() {
 	_interrupted = true;
 	_semaphore.release();
+}
+
+bool File::Context::abandon() {
+	const auto lock = std::unique_lock(_mutex);
+	if (_done) {
+		return false;
+	}
+	_abandoned = true;
+	++Abandoned;
+	return true;
 }
 
 void File::Context::wake() {
@@ -471,22 +548,23 @@ void File::start(not_null<FileDelegate*> delegate, StartOptions options) {
 	stop(true);
 
 	_reader->startStreaming();
-	_context.emplace(delegate, _reader.get());
+	_context = std::make_shared<Context>(delegate, _reader.get());
 
-	_thread = std::thread([=, context = &*_context] {
+	auto finished = std::promise<void>();
+	_finished = finished.get_future();
+	_thread = std::thread([
+		options,
+		context = _context,
+		finished = std::move(finished)
+	]() mutable {
 		crl::toggle_fp_exceptions(true);
-		context->start(options);
-		while (!context->finished()) {
-			context->readNextPacket();
-		}
-		if (!context->interrupted()) {
-			context->stopStreamingAsync();
-		}
+		context->run(options);
+		finished.set_value();
 	});
 }
 
 void File::wake() {
-	Expects(_context.has_value());
+	Expects(_context != nullptr);
 
 	_context->wake();
 }
@@ -494,7 +572,17 @@ void File::wake() {
 void File::stop(bool stillActive) {
 	if (_thread.joinable()) {
 		_context->interrupt();
-		_thread.join();
+		const auto timeout = std::chrono::milliseconds(kStopTimeout);
+		const auto finished = (_finished.wait_for(timeout)
+			== std::future_status::ready);
+		if (finished || !_context->abandon()) {
+			_thread.join();
+		} else {
+			// Deep in a parser it sees the interrupt later, on its own.
+			LOG(("Streaming Error: Parser is busy, left to finish alone."));
+			_thread.detach();
+			_reader->stopSleep();
+		}
 	}
 	_reader->stopStreaming(stillActive);
 	_context.reset();

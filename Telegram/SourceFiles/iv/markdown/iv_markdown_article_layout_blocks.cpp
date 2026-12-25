@@ -134,6 +134,24 @@ constexpr auto kReadableCodeColumns = 16;
 	return false;
 }
 
+[[nodiscard]] bool IsBodyTextBlock(const PreparedBlock &prepared) {
+	return (prepared.kind == PreparedBlockKind::Paragraph
+			|| prepared.kind == PreparedBlockKind::Heading)
+		&& !prepared.supplementary
+		&& !prepared.footer;
+}
+
+[[nodiscard]] bool KeepLeadingBreaks(const PreparedBlock &prepared) {
+	if (!IsBodyTextBlock(prepared)) {
+		return false;
+	}
+	const auto &text = prepared.text.text;
+	const auto i = ranges::find_if(text, [](QChar ch) {
+		return (ch == QChar::LineFeed) || !Ui::Text::IsTrimmed(ch);
+	});
+	return (i != text.end()) && (*i == QChar::LineFeed);
+}
+
 [[nodiscard]] TextWithEntities DisplayMathFallbackText() {
 	auto result = TextWithEntities::Simple(u"Invalid formula"_q);
 	result.entities.push_back(EntityInText(
@@ -1086,7 +1104,10 @@ void BuildOrReuseMarkedTextLeaf(
 				minResizeWidth,
 				context.rtl,
 				context.repaint,
-				context.repaintRect);
+				context.repaintRect,
+				nullptr,
+				false,
+				KeepLeadingBreaks(prepared));
 			BindLinks(leaf, links);
 		});
 	BindLinks(leaf, links);
@@ -1566,7 +1587,10 @@ int FlowBlockPreferredWidth(
 					minResizeWidth,
 					context.rtl,
 					context.repaint,
-					context.repaintRect);
+					context.repaintRect,
+					nullptr,
+					false,
+					KeepLeadingBreaks(prepared));
 				BindLinks(leaf, prepared.links);
 			},
 			measured);
@@ -1637,7 +1661,10 @@ int FlowBlockContentMinimumWidth(
 				minResizeWidth,
 				context.rtl,
 				context.repaint,
-				context.repaintRect);
+				context.repaintRect,
+				nullptr,
+				false,
+				KeepLeadingBreaks(prepared));
 			BindLinks(leaf, prepared.links);
 		},
 		[&](const Ui::Text::String &leaf,
@@ -2769,7 +2796,7 @@ LaidOutBlock LayoutFlowBlock(
 	block.flowTextAlign = CellAlign(prepared.flowAlignment);
 	const auto &textStyle = TextStyleFor(prepared, st);
 	const auto &placeholderStyle = EditPlaceholderTextStyleFor(prepared, st);
-	if (!IsAnchorOnlyBlock(prepared)) {
+	const auto buildLeaf = [&] {
 		BuildOrReuseMarkedTextLeaf(
 			&block.leaf,
 			CachedTextLeafSlot::Leaf,
@@ -2783,6 +2810,9 @@ LaidOutBlock LayoutFlowBlock(
 			mediaRuntime,
 			FlowBlockMinimumWidth(prepared, st),
 			context);
+	};
+	if (!IsAnchorOnlyBlock(prepared)) {
+		buildLeaf();
 		const auto usePlaceholder = prepared.text.text.isEmpty()
 			&& !prepared.editPlaceholderText.isEmpty();
 		if (usePlaceholder) {
@@ -2809,24 +2839,7 @@ LaidOutBlock LayoutFlowBlock(
 	if (!bottom) {
 		if (!IsAnchorOnlyBlock(prepared)) {
 			if (MissingRetainedLeaf(prepared.text.text, block.leaf)) {
-				SetTextLeaf(
-					&block.leaf,
-					textStyle,
-					st,
-					prepared.text,
-					formulas,
-					inlineFormulaObjects,
-					context.inlineButtonPaintState,
-					context.inlineButtonWidthCap,
-					mediaRuntime,
-					FlowBlockMinimumWidth(prepared, st),
-					context.rtl,
-					context.repaint,
-					context.repaintRect);
-				SetTextLeafSpoilerLinkFilter(
-					&block.leaf,
-					context.spoilerLinkFilter);
-				BindLinks(&block.leaf, prepared.links);
+				buildLeaf();
 			}
 			const auto usePlaceholder = prepared.text.text.isEmpty()
 				&& !prepared.editPlaceholderText.isEmpty();
@@ -3621,7 +3634,10 @@ LaidOutBlock LayoutGroupedMediaBlock(
 		: block->leaf;
 	const auto lines = displayLeaf.countLinesGeometry(block->textWidth);
 	auto naturalHeight = LeafHeight(displayLeaf, textStyle, block->textWidth);
-	if (context.editMode) {
+	if (context.editMode
+		|| (context.blockFollows
+			&& IsBodyTextBlock(prepared)
+			&& !block->leaf.isEmpty())) {
 		const auto &text = prepared.text.text;
 		for (auto i = text.size(); i && text[i - 1].isSpace(); --i) {
 			if (text[i - 1] == QChar::LineFeed) {

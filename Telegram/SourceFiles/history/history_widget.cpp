@@ -548,6 +548,7 @@ HistoryWidget::HistoryWidget(
 	}
 	_field->changes(
 	) | rpl::on_next([=] {
+		_aiRewrite->clearAppliedFromEditor();
 		fieldChanged();
 	}, _field->lifetime());
 	Data::AmPremiumValue(&session()) | rpl::on_next([=] {
@@ -2578,11 +2579,13 @@ void HistoryWidget::saveFieldToHistoryLocalDraft() {
 	} else {
 		const auto suggest = suggestOptions();
 		if (_replyTo || suggest.exists || !_field->empty()) {
-			_history->setLocalDraft(std::make_unique<Data::Draft>(
+			auto draft = std::make_unique<Data::Draft>(
 				_field,
 				_replyTo,
 				suggest,
-				_preview->draft()));
+				_preview->draft());
+			draft->aiApplied = _aiRewrite->appliedFromEditor();
+			_history->setLocalDraft(std::move(draft));
 		} else {
 			_history->clearLocalDraft(topicRootId, monoforumPeerId);
 		}
@@ -2963,7 +2966,9 @@ void HistoryWidget::setupShortcuts() {
 			const auto isRound = !isVoice
 				&& request->check(Command::RecordRound, 1);
 			(isVoice || isRound) && request->handle([=] {
-				if (_voiceRecordBar) {
+				if (_voiceRecordBar
+					&& canWriteMessage()
+					&& _botStart->isHidden()) {
 					_voiceRecordBar->startRecordingAndLock(isRound);
 					return true;
 				}
@@ -3072,6 +3077,7 @@ std::unique_ptr<Data::ComposeStash> HistoryWidget::takeComposeStash() {
 			_replyTo,
 			suggestOptions(),
 			_preview ? _preview->draft() : Data::WebPageDraft());
+		result->draft.aiApplied = _aiRewrite->appliedFromEditor();
 		clearFieldText();
 		if (_preview) {
 			_preview->apply({ .removed = true });
@@ -3356,6 +3362,7 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 	const auto webpage = draft->webpage; // processReply() may drop the draft.
 	_textUpdateEvents = 0;
 	setFieldText(draft->textWithTags, 0, fieldHistoryAction);
+	_aiRewrite->setAppliedFromEditor(draft->aiApplied);
 	setInnerFocus();
 	draft->cursor.applyTo(_field);
 	_textUpdateEvents = TextUpdateEvent::SaveDraft
@@ -3415,6 +3422,12 @@ void HistoryWidget::applyCloudDraft(History *history) {
 	if (_history == history
 		&& !_editMsgId
 		&& !bypassNormalDraftHandling()) {
+		if (_preview && _preview->draft().manual) {
+			const auto draft = _history->localDraft(MsgId(), PeerId());
+			if (draft && !draft->webpage.manual && !draft->webpage.removed) {
+				_preview->dropManual();
+			}
+		}
 		applyDraft(Ui::InputField::HistoryAction::NewEntry);
 
 		updateControlsVisibility();
@@ -4648,7 +4661,7 @@ void HistoryWidget::updateControlsVisibility() {
 			_tabbedPanel->hide();
 		}
 		if (_voiceRecordBar) {
-			_voiceRecordBar->hideFast();
+			_voiceRecordBar->dismiss();
 		}
 		if (_inlineResults) {
 			_inlineResults->hide();
@@ -4847,7 +4860,7 @@ void HistoryWidget::updateControlsVisibility() {
 			_tabbedPanel->hide();
 		}
 		if (_voiceRecordBar) {
-			_voiceRecordBar->hideFast();
+			_voiceRecordBar->dismiss();
 		}
 		if (_composeSearch) {
 			_composeSearch->hideAnimated();
@@ -5834,12 +5847,11 @@ void HistoryWidget::setupSendMenu(
 				|| value.type == ActionType::EditCover
 				|| value.type == ActionType::RemoveCover) {
 				_mediaEditManager.apply(value, controller()->uiShow());
-			} else if (value.type == ActionType::AiCompose) {
-				_aiRewrite->handleMenuAction(
+			} else if (!_aiRewrite->handleMenuAction(
+					value,
 					details,
 					this,
-					[=] { showAiComposeBox(); });
-			} else {
+					[=] { showAiComposeBox(); })) {
 				action(value, details);
 			}
 		});
@@ -5877,11 +5889,7 @@ void HistoryWidget::showAiComposeBox() {
 		.text = text,
 		.chatStyle = _fieldChatStyle,
 		.apply = crl::guard(this, [=](const TextWithEntities &result) {
-			const auto action = Ui::InputField::HistoryAction::NewEntry;
-			setFieldText({
-				result.text,
-				TextUtilities::ConvertEntitiesToTextTags(result.entities),
-			}, TextUpdateEvent::SaveDraft, action);
+			_aiRewrite->applyFromEditor(result);
 		}),
 		.send = std::move(send),
 		.setupMenu = std::move(setupMenu),
@@ -5968,16 +5976,16 @@ void HistoryWidget::saveEditMessage(Api::SendOptions options) {
 	};
 
 	const auto done = [=](mtpRequestId requestId) {
-		crl::guard(weak, [=] {
-			if (finishSave(requestId)) {
-				cancelEdit();
-			}
-		})();
-		if (const auto editDraft = history->localEditDraft({}, {})) {
-			if (editDraft->saveRequestId == requestId) {
+		if (!weak || _history != history) {
+			const auto draft = history->localEditDraft({}, {});
+			if (draft
+				&& draft->reply.messageId == editingId
+				&& draft->textWithTags.text == submitted) {
 				history->clearLocalEditDraft(MsgId(), PeerId());
 				history->session().local().writeDrafts(history);
 			}
+		} else if (finishSave(requestId)) {
+			cancelEdit();
 		}
 	};
 
@@ -6063,7 +6071,7 @@ void HistoryWidget::hideChildWidgets() {
 		_subsectionTabs->hide();
 	}
 	if (_voiceRecordBar) {
-		_voiceRecordBar->hideFast();
+		_voiceRecordBar->dismiss();
 	}
 	if (_composeSearch) {
 		_composeSearch->hideAnimated();
@@ -6417,7 +6425,7 @@ void HistoryWidget::sendTextWithTags(
 	auto message = Api::MessageToSend(prepareSendAction(options));
 	message.textWithTags = textWithTags;
 	if (useWebPageDraft && _preview) {
-		message.webPage = _preview->draft();
+		message.webPage = _preview->draftForSend();
 	}
 	const auto ephemeral = session().ephemeralMessages().wouldSend(message);
 	if (options.scheduled && ephemeral) {
@@ -11310,11 +11318,13 @@ void HistoryWidget::editMessage(
 	if (!_editMsgId && !localDraftHeld()) {
 		const auto suggest = suggestOptions();
 		if (_replyTo || suggest.exists || !_field->empty()) {
-			_history->setLocalDraft(std::make_unique<Data::Draft>(
+			auto draft = std::make_unique<Data::Draft>(
 				_field,
 				_replyTo,
 				suggest,
-				_preview->draft()));
+				_preview->draft());
+			draft->aiApplied = _aiRewrite->appliedFromEditor();
+			_history->setLocalDraft(std::move(draft));
 		} else {
 			_history->clearLocalDraft(MsgId(), PeerId());
 		}

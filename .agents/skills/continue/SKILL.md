@@ -305,8 +305,9 @@ project branch entered, created or reset, and each base refresh with its new
 base, reason and `previous_tip`, the undo path for its force push. A base
 refresh `error`, such as a replay conflict, leaves the branch as it was:
 report it, and run the task on the unchanged branch when its source-lineage
-gate passes, otherwise leave it for the owner. Pass a refresh to the
-performer as
+gate passes, otherwise
+[bring in the missing prerequisites](#bring-in-missing-prerequisites). Pass a
+refresh to the performer as
 `Rebased onto: <base>`, so it builds the rebased branch first.
 
 ## Freeze the invocation batch
@@ -357,31 +358,26 @@ fold a prerequisite's commit into later work: when an approved task that
 depends on it still has its own commit on `HEAD`, the gate counts the
 prerequisite as present and names that witness in `witnessed_source_tasks`.
 
-If any task checked at this startup gate reports `current_satisfies: false`,
-leave it out of the frozen batch and continue with the rest. Report the
-branch, missing source task ids, and unavailable commits in the run's report.
-A project task whose gate still fails after its switch's base refresh needs
-work that neither `origin/dev` nor `private/alpha` has: the prerequisite
-lives on another project branch, and bringing it over is the owner's
-integration of that branch. Never create or route an integration task, and
-never cherry-pick or merge for it. The exception is an already-active task
-whose saved artifacts prove Phase 1 completed: it has crossed the task
-boundary, so resume the performer and let the after-Phase-1 rule publish the
-task-local Block.
-
-An already-active project task that has not completed Phase 1 is the other
-exception. It holds the checkout, so `start` and `retry` refuse every other
-task while it waits. Whether its gate fails at startup or right before its
-resume, or its performer returns a pre-Phase-1 lineage stop, take the
-recoverable hard stop in [Spawn one performer](#spawn-one-performer), with
-the lineage report as its reason. The task stays `in-progress`, any routing
-or consolidation already in flight still lands, and the next invocation runs
-its gate again.
+A project task that reports `current_satisfies: false` stays in the batch
+while its `unavailable_source_tasks` is empty, because every commit it needs
+already exists: [bring them in](#bring-in-missing-prerequisites) right before
+its Start. A task with unavailable source work, or a legacy task with a
+mismatch, stays out of the frozen batch; continue with the rest, and report
+the branch, missing source task ids, and unavailable commits. The exception is
+an already-active task whose saved artifacts prove Phase 1 completed: it has
+crossed the task boundary, so resume the performer and let the after-Phase-1
+rule publish the task-local Block.
 
 After the batch is frozen, run `project-switch` and then the same gate
-immediately before each Start, Retry, or pre-Phase-1 resume. A mismatch before
-the Start or Retry of a project task leaves it for a later invocation with the
-same report; continue with the rest of the batch. For a legacy task without a
+immediately before each Start, Retry, or pre-Phase-1 resume. On a mismatch of
+a project task, bring the missing prerequisites in and go on with that task.
+Only when that section says it cannot be done, leave the task for a later
+invocation with the same report and continue with the rest of the batch. An
+already-active project task that has not completed Phase 1 holds the checkout,
+so `start` and `retry` refuse every other task while it waits: when its
+prerequisites cannot be brought in, take the recoverable hard stop in
+[Spawn one performer](#spawn-one-performer), with the lineage report as its
+reason. For a legacy task without a
 project, a mismatch is recoverable queue routing: while it has not completed
 Phase 1, switch this checkout to a compatible existing non-project local
 branch from `compatible_local_branches`. Require a clean source checkout and
@@ -392,6 +388,44 @@ cleanliness gate. After `git switch`, refresh `queue`, rerun `source-lineage`,
 `source-prepare` and `source-preflight`, then Start/Retry or resume. If no
 safe compatible local branch exists, leave that task for a later invocation,
 report it, and continue with the rest of the batch.
+
+### Bring in missing prerequisites
+
+A project task whose gate still fails after its switch's base refresh needs
+work that neither `origin/dev` nor `private/alpha` has, usually approved work
+on another project's branch. Commits that already exist are never a reason to
+stop, to ask the owner, or to leave the task for another run. Decide how to
+get the project branch to a state the task can start from, do it, and launch
+the performer in the same run. This is the scheduler's own step: never create
+or route an integration task for it.
+
+The usual way is a stack: the prerequisite project's own commits on the
+current `private/alpha`, then the own commits of the task's project on top.
+Choose another way when the history calls for it, such as taking only the
+needed commits from a branch that also carries experimental or unrelated work.
+
+1. Fetch, and record the remote tip of every branch that will move. Replay in
+   a detached scratch worktree, without the commits the new base already has.
+   Resolve conflicts by reading both sides' intent, as the `/rebase` skill
+   does, and compare the result with the original commits by `git range-diff`.
+2. With the checkout clean, move its project branch to the result, update the
+   submodules to the new pins, reconfigure, and build Debug. Fix what the new
+   combination breaks before pushing anything.
+3. Push with leases on the recorded tips: submodule commits first, then the
+   task's project branch, and the prerequisite project's branch when the stack
+   rebased it. A rejected lease means another checkout published first: redo
+   the replay on the new tips. Another checkout's active task on a moved
+   branch meets the rewrite at its own `project-sync`.
+4. Rerun `project-switch`, the gate and `source-prepare`, then Start, Retry or
+   resume. Tell the performer `Rebased onto: <base>` and which prerequisite
+   commits the branch carries below the project's own, so that its syncs keep
+   them.
+
+It cannot be done only when a required commit exists nowhere, or when a
+conflict or a build break remains that reading both sides does not resolve.
+Then put the local branch back, push nothing, and report what is missing and
+what was tried. The run's report names each branch that moved with its
+previous tip, the undo path for its force push.
 
 ### Mode 1: resume active work, then the specified tasks
 
@@ -704,11 +738,14 @@ An interruption or environment stop never becomes a convenience `Block`.
 After a genuine `Block`, add the task id to `attempted_blocked` and continue
 with independent work; the planner pass below routes around it. A
 source-lineage mismatch first proven after Phase 1 is
-such a genuine task-local Block: continue with batch tasks that do not depend
-on it and whose own lineage gates pass. A pre-Phase-1 lineage stop is not a
+such a genuine task-local Block. When the missing commits exist,
+[bring them in](#bring-in-missing-prerequisites) and `retry` that task once in
+this run before counting it as attempted; otherwise continue with batch tasks
+that do not depend on it. A pre-Phase-1 lineage stop is not a
 Block or global hard stop: for a legacy task without a project apply the safe
-mid-queue branch-switch rule above and resume the same performer, and for a
-project task take the recoverable hard stop the source-lineage gate names,
+mid-queue branch-switch rule above, for a project task bring the missing
+prerequisites in, and resume the same performer. Only when they cannot be
+brought in, take the recoverable hard stop the source-lineage gate names,
 without recovering the performer through its saved target. Once this run
 has started a task, dirty source it cannot account for never stops the loop:
 save it with `workspace.py wip-save --reason "<what is

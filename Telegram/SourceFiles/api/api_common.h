@@ -40,6 +40,7 @@ struct SendOptions {
 	bool welcomeTemplate = false;
 	bool fromStickerSet = false;
 	bool skipComposerCleanup = false;
+	bool skipAiRewrite = false;
 	bool groupEphemeralFileReply = false;
 	std::optional<bool> groupEphemeralFileCommand;
 	crl::time ttlSeconds = 0;

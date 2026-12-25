@@ -193,7 +193,7 @@ std::shared_ptr<LargeEmojiImage> EmojiPack::image(EmojiPtr emoji) {
 	const auto raw = result.get();
 	const auto weak = base::make_weak(_session);
 	raw->load = [=] {
-		Core::App().emojiImageLoader().with([=](
+		Core::App().emojiImages().loader().with([=](
 				const EmojiImageLoader &loader) {
 			crl::on_main(weak, [
 				=,

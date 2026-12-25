@@ -7,10 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/components/recent_peers.h"
 
+#include "apiwrap.h"
 #include "core/version.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
 #include "data/data_thread.h"
+#include "data/data_user.h"
 #include "main/main_session.h"
 #include "storage/serialize_common.h"
 #include "storage/serialize_peer.h"
@@ -21,6 +23,8 @@ namespace {
 
 constexpr auto kLimit = 48;
 constexpr auto kMaxRememberedOpenChats = 32;
+constexpr auto kRequestTimeLimit = 60 * crl::time(1000);
+constexpr auto kUsersPerRequest = 100;
 
 } // namespace
 
@@ -73,6 +77,38 @@ void RecentPeers::clear() {
 	_updates.fire({});
 
 	_session->local().writeSearchSuggestionsDelayed();
+}
+
+void RecentPeers::refreshStatuses() {
+	const auto now = crl::now();
+	if (now < _nextStatusesRequest) {
+		return;
+	}
+	auto users = QVector<MTPInputUser>();
+	for (const auto &peer : list()) {
+		const auto user = peer->asUser();
+		if (!user
+			|| user->isSelf()
+			|| user->isRepliesChat()
+			|| user->isBot()
+			|| user->isSupport()
+			|| user->isServiceUser()
+			|| user->isInaccessible()) {
+			continue;
+		}
+		users.push_back(user->inputUser());
+	}
+	if (users.isEmpty()) {
+		return;
+	}
+	_nextStatusesRequest = now + kRequestTimeLimit;
+	for (auto offset = 0; offset < users.size(); offset += kUsersPerRequest) {
+		_session->api().request(MTPusers_GetUsers(
+			MTP_vector<MTPInputUser>(users.mid(offset, kUsersPerRequest))
+		)).done([session = _session](const MTPVector<MTPUser> &result) {
+			session->data().processUsers(result);
+		}).send();
+	}
 }
 
 QByteArray RecentPeers::serialize() const {
