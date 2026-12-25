@@ -521,6 +521,31 @@ class StagedHook(unittest.TestCase):
         body = b"void f() {\n\touter(\n\t\tinner(\n\t\t\ta,\n\t\t\tb),\n\t\tc);\n}\n"
         self.assertEqual(join_short_argument_lists(body), b"void f() {\n\touter(inner(a, b), c);\n}\n")
 
+    def test_multiline_range_initializer(self):
+        def check(values):
+            source = ("void check() {\n"
+                f"\tfor (const auto key : {values}) {{\n"
+                "\t\tuse(key);\n"
+                "\t}\n"
+                "}\n")
+            return self.stage({"a.cpp": source})
+
+        code, why = check("{ Key::Folders, Key::Account, Key::Full,\n"
+            "\t\t\tKey::Json, Key::WorkDir }")
+        self.assertEqual(code, 1, why)
+        for line in (2, 3):
+            self.assertIn(f"a.cpp:{line}: Put each entry of the multiline initializer", why)
+        code, why = check("{ Key::Json, Key::Full }")
+        self.assertEqual(code, 0, why)
+        code, why = check("{\n"
+            "\t\tKey::Folders,\n"
+            "\t\tKey::Account,\n"
+            "\t\tKey::Full,\n"
+            "\t\tKey::Json,\n"
+            "\t\tKey::WorkDir,\n"
+            "\t}")
+        self.assertEqual(code, 0, why)
+
     def test_single_multiline_designated_initializer_braces(self):
         packed = "Widget make() {\n\treturn { .widget = makeWidget(\n\t\t1,\n\t\t2) };\n}\n"
         self.repo.commit({"a.cpp": packed})
