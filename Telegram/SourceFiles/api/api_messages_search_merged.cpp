@@ -109,6 +109,29 @@ void MessagesSearchMerged::searchMore() {
 	}
 }
 
+std::optional<int> MessagesSearchMerged::removeFound(FullMsgId id) {
+	const auto remove = [&](FoundMessages &found) -> std::optional<int> {
+		auto &messages = found.messages;
+		const auto i = ranges::find(messages, id);
+		if (i == end(messages)) {
+			return std::nullopt;
+		}
+		const auto index = int(i - begin(messages));
+		messages.erase(i);
+		--found.total;
+		return index;
+	};
+	const auto index = remove(_concatedFound);
+	const auto migratedIndex = remove(_migratedFirstFound);
+	if (_waitingForTotal) {
+		return std::nullopt;
+	} else if (index || !migratedIndex) {
+		return index;
+	}
+	--_concatedFound.total;
+	return _concatedFound.total - _migratedFirstFound.total + *migratedIndex;
+}
+
 rpl::producer<> MessagesSearchMerged::newFounds() const {
 	return _newFounds.events();
 }

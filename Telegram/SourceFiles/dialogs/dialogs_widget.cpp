@@ -3197,6 +3197,7 @@ bool Widget::search(bool inCache, SearchRequestDelay delay) {
 	};
 	if (trimmed.isEmpty() && !fromPeer && inTags.empty()) {
 		cancelSearchRequest();
+		_searchQuery = QString();
 
 		// Otherwise inside first searchApplyEmpty we call searchMode(),
 		// which tries to load migrated search results for empty query.
@@ -3245,7 +3246,8 @@ bool Widget::search(bool inCache, SearchRequestDelay delay) {
 			searchReceived(fromStartType, cached, process, true);
 			result = true;
 		}
-	} else if (_searchQuery != query
+	} else if (_inner->searchResultsDropped()
+		|| _searchQuery != query
 		|| _searchQueryFrom != fromPeer
 		|| _searchQueryTags != inTags
 		|| _searchQueryTab != tab

@@ -30,6 +30,7 @@ public:
 	void search(const Request &search);
 	void searchMore();
 	void disableMigrated();
+	[[nodiscard]] std::optional<int> removeFound(FullMsgId id);
 
 	[[nodiscard]] const FoundMessages &messages() const;
 	[[nodiscard]] const Request &request() const;

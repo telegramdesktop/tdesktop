@@ -673,6 +673,7 @@ public:
 
 	void setTotal(int total);
 	void setCurrent(int current);
+	void removeItem(Index index, int total);
 
 	[[nodiscard]] rpl::producer<Index> showItemRequests() const;
 	[[nodiscard]] rpl::producer<> showCalendarRequests() const;
@@ -706,7 +707,9 @@ private:
 	base::unique_qptr<Ui::FlatLabel> _counter;
 
 	int _total = -1;
+	bool _currentRemoved = false;
 	rpl::variable<int> _current = 0;
+	rpl::event_stream<Index> _showItemRequests;
 };
 
 BottomBar::BottomBar(not_null<Ui::RpWidget*> parent, bool fastShowChooseFrom)
@@ -768,9 +771,11 @@ BottomBar::BottomBar(not_null<Ui::RpWidget*> parent, bool fastShowChooseFrom)
 		p.fillRect(r, st::dialogsBg);
 	}, lifetime());
 
+	const auto nextStep = [=] { return _currentRemoved ? 0 : 1; };
 	_current.value(
 	) | rpl::on_next([=](int current) {
-		const auto nextDisabled = (current <= 0) || (current >= _total);
+		const auto nextDisabled = (current <= 0)
+			|| (current + nextStep() > _total);
 		const auto prevDisabled = (current <= 1);
 		_next.enabled = !nextDisabled;
 		_previous.enabled = !prevDisabled;
@@ -792,10 +797,10 @@ BottomBar::BottomBar(not_null<Ui::RpWidget*> parent, bool fastShowChooseFrom)
 	}, lifetime());
 
 	rpl::merge(
-		_next->clicks() | rpl::map_to(1),
+		_next->clicks() | rpl::map(nextStep),
 		_previous->clicks() | rpl::map_to(-1)
 	) | rpl::on_next([=](int way) {
-		_current = _current.current() + way;
+		setCurrent(_current.current() + way);
 	}, lifetime());
 }
 
@@ -833,7 +838,18 @@ void BottomBar::setTotal(int total) {
 }
 
 void BottomBar::setCurrent(int current) {
+	_currentRemoved = false;
 	_current.force_assign(current);
+	_showItemRequests.fire(current - 1);
+}
+
+void BottomBar::removeItem(Index index, int total) {
+	_total = total;
+	const auto current = _current.current();
+	if (index == current - 1) {
+		_currentRemoved = true;
+	}
+	_current.force_assign((index < current - 1) ? (current - 1) : current);
 }
 
 void BottomBar::updateText(int current) {
@@ -843,7 +859,7 @@ void BottomBar::updateText(int current) {
 		_counter->setText(tr::lng_search_messages_n_of_amount(
 			tr::now,
 			lt_n,
-			QString::number(current),
+			QString::number(std::min(current, _total)),
 			lt_amount,
 			QString::number(_total)));
 	} else {
@@ -852,7 +868,7 @@ void BottomBar::updateText(int current) {
 }
 
 rpl::producer<BottomBar::Index> BottomBar::showItemRequests() const {
-	return _current.changes() | rpl::map(rpl::mappers::_1 - 1);
+	return _showItemRequests.events();
 }
 
 rpl::producer<> BottomBar::showCalendarRequests() const {
@@ -1071,6 +1087,24 @@ ComposeSearch::Inner::Inner(
 			_apiSearch.searchMore();
 		}
 	}, _list.container->lifetime());
+
+	const auto migrated = history->migrateFrom();
+	history->owner().itemRemoved(
+	) | rpl::filter([=](not_null<const HistoryItem*> item) {
+		return (item->history() == history) || (item->history() == migrated);
+	}) | rpl::on_next([=](not_null<const HistoryItem*> item) {
+		const auto index = _apiSearch.removeFound(item->fullId());
+		if (!index) {
+			return;
+		}
+		auto &pending = _pendingJump.data;
+		if (*index < pending.index) {
+			--pending.index;
+		} else if (*index == pending.index) {
+			pending = {};
+		}
+		_bottomBar->removeItem(*index, _apiSearch.messages().total);
+	}, _topBar->lifetime());
 
 	_bottomBar->showCalendarRequests(
 	) | rpl::on_next([=] {

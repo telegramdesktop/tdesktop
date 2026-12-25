@@ -5057,6 +5057,7 @@ void InnerWidget::clearSearchResults(bool alsoPeerSearchResults) {
 		clearPeerSearchResults();
 	}
 	_searchResults.clear();
+	_searchResultsDropped = false;
 	_searchedSelected = _searchedPressed = -1;
 	_searchedCount = _searchedMigratedCount = 0;
 }
@@ -5822,6 +5823,10 @@ bool InnerWidget::hasFilteredResults() const {
 	return !_filterResults.empty() && _hashtagResults.empty();
 }
 
+bool InnerWidget::searchResultsDropped() const {
+	return _searchResultsDropped;
+}
+
 auto InnerWidget::searchTagsChanges() const
 -> rpl::producer<std::vector<Data::ReactionId>> {
 	return _searchTags
@@ -5974,6 +5979,7 @@ void InnerWidget::clearFilter() {
 		_filterResultsGlobal.clear();
 		clearPeerSearchResults();
 		_searchResults.clear();
+		_searchResultsDropped = true;
 		_previewResults.clear();
 		_trackedHistories.clear();
 		_trackedLifetime.destroy();
