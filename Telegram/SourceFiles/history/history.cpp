@@ -4504,12 +4504,11 @@ bool History::hasOrphanMediaGroupPart() const {
 std::vector<MsgId> History::collectMessagesFromParticipantToDelete(
 		not_null<PeerData*> participant) const {
 	auto result = std::vector<MsgId>();
-	for (const auto &block : blocks) {
-		for (const auto &message : block->messages) {
-			const auto item = message->data();
-			if (item->from() == participant && item->canDelete()) {
-				result.push_back(item->id);
-			}
+	for (const auto &item : _items) {
+		if (item->isRegular()
+			&& item->from() == participant
+			&& item->canDelete()) {
+			result.push_back(item->id);
 		}
 	}
 	return result;
