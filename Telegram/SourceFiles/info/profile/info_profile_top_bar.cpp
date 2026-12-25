@@ -1146,6 +1146,8 @@ void TopBar::setupActions(not_null<Window::SessionController*> controller) {
 		if ([&]() -> bool {
 			if (isSide) {
 				return false;
+			} else if (_peerMenu) {
+				return true;
 			}
 			const auto guard = gsl::finally([&] { _peerMenu = nullptr; });
 			showTopBarMenu(controller, true);
