@@ -46,6 +46,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat_helpers.h"
 #include "styles/style_credits.h"
 #include "styles/style_layers.h"
+#include "styles/style_media_player.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 
@@ -806,34 +807,52 @@ void OpenUnlistedGifts(
 		};
 		if (!index) {
 			const auto current = filter->current();
-			const auto addSort = [&](
-					QString text,
-					ResaleGiftsSort value,
-					not_null<const style::icon*> icon) {
-				actionWithIcon(text, [=] {
+			const auto sortBy = [=](ResaleGiftsSort value) {
+				return [=] {
 					modify([&](ResaleGiftsFilter &filter) {
 						filter.sort = value;
 					});
-				}, icon, current.sort == value);
+				};
 			};
 			if (market) {
-				addSort(
-					tr::lng_gift_market_sort_newest(tr::now),
+				const auto selected
+					= (current.sort == ResaleGiftsSort::PriceDescending)
+					? ResaleGiftsSort::Price
+					: current.sort;
+				const auto addKey = [&](
+						ResaleGiftsSort key,
+						const QString &text) {
+					const auto reverse = (key == ResaleGiftsSort::Price)
+						&& (current.sort == key);
+					menu->addAction(
+						text,
+						sortBy(reverse
+							? ResaleGiftsSort::PriceDescending
+							: key),
+						(key == selected
+							? &st::mediaPlayerMenuCheck
+							: nullptr));
+				};
+				addKey(
 					ResaleGiftsSort::Date,
-					&st::menuIconOrderDate);
-				addSort(
-					tr::lng_gift_market_sort_price_asc(tr::now),
+					tr::lng_gift_resale_date(tr::now));
+				addKey(
 					ResaleGiftsSort::Price,
-					&st::menuIconOrderPrice);
-				addSort(
-					tr::lng_gift_market_sort_price_desc(tr::now),
-					ResaleGiftsSort::PriceDescending,
-					&st::menuIconOrderPrice);
-				addSort(
-					tr::lng_gift_market_sort_number(tr::now),
+					tr::lng_gift_resale_price(tr::now));
+				addKey(
 					ResaleGiftsSort::Number,
-					&st::menuIconOrderNumber);
+					tr::lng_gift_resale_number(tr::now));
 			} else {
+				const auto addSort = [&](
+						QString text,
+						ResaleGiftsSort value,
+						not_null<const style::icon*> icon) {
+					actionWithIcon(
+						text,
+						sortBy(value),
+						icon,
+						current.sort == value);
+				};
 				addSort(
 					tr::lng_gift_resale_sort_price(tr::now),
 					ResaleGiftsSort::Price,

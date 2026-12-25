@@ -346,7 +346,7 @@ base::weak_qptr<Ui::RpWidget> GiftMarket::createPinnedToBottom(
 		st::giftMarketStarsOnly,
 		st::giftMarketStarsOnlyCheck,
 		starsOnly(_filter.current()),
-		[] { return st::toastBg->c; }).release());
+		[] { return st::historyToDownBg->c; }).release());
 	const auto checkbox = _starsOnly.get();
 
 	_filter.changes(

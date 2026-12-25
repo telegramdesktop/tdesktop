@@ -246,11 +246,11 @@ giftMarketAttributeFilter: RoundButton(defaultTableSmallButton) {
 giftMarketAttributeFilterSkip: 8px;
 giftMarketSentToastIcon: icon {{ "wallet/move_to_gifts-32x32", toastFg }};
 giftMarketStarsOnly: Checkbox(backgroundCheckbox) {
-	textFg: toastFg;
-	textFgActive: toastFg;
+	textFg: windowFg;
+	textFgActive: windowFg;
 }
 giftMarketStarsOnlyCheck: ServiceCheck(backgroundCheck) {
-	color: toastFg;
+	color: historyToDownFg;
 }
 giftMarketStarsOnlyBottom: 10px;
 giftBoxPadding: margins(11px, 4px, 11px, 24px);

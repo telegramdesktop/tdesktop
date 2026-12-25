@@ -4745,10 +4745,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_gift_transfer_early" = "You will be able to transfer this gift in {duration}.";
 "lng_gift_resale_transfer_early_title" = "Try Later";
 "lng_gift_market_search" = "Search collectibles";
-"lng_gift_market_sort_newest" = "Newest First";
-"lng_gift_market_sort_price_asc" = "Price: Low to High";
-"lng_gift_market_sort_price_desc" = "Price: High to Low";
-"lng_gift_market_sort_number" = "Number: Low to High";
 "lng_gift_market_my_money" = "My Money";
 "lng_gift_market_collection" = "Collection";
 "lng_gift_market_collections#one" = "{count} Collection";
