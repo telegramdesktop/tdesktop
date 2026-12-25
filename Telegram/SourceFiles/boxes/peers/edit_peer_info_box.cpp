@@ -1022,9 +1022,13 @@ void Controller::showEditDiscussionLinkBox() {
 
 	const auto box = std::make_shared<base::weak_qptr<Ui::BoxContent>>();
 	const auto channel = _peer->asChannel();
+	const auto weak = base::make_weak(this);
 	const auto callback = [=](ChannelData *result) {
 		if (*box) {
 			(*box)->closeBox();
+		}
+		if (!weak) {
+			return;
 		}
 		*_discussionLinkSavedValue = result;
 		_discussionLinkUpdates.fire_copy(result);
@@ -1090,9 +1094,9 @@ void Controller::showEditDirectMessagesBox() {
 		EditDirectMessagesPriceBox,
 		_peer->asChannel(),
 		(stars >= 0) ? stars : std::optional<int>(),
-		[=](std::optional<int> value) {
+		crl::guard(this, [=](std::optional<int> value) {
 			*_starsPerDirectMessageSavedValue = value.value_or(-1);
-		}));
+		})));
 }
 
 void Controller::fillPrivacyTypeButton() {
@@ -1954,8 +1958,9 @@ void Controller::fillCommunitySection() {
 }
 
 void Controller::editReactions() {
+	const auto peer = _peer;
 	const auto done = [=](const Data::AllowedReactions &chosen) {
-		SaveAllowedReactions(_peer, chosen);
+		SaveAllowedReactions(peer->migrateToOrMe(), chosen);
 	};
 	if (!_peer->isBroadcast()) {
 		_navigation->uiShow()->show(Box(
@@ -1987,17 +1992,17 @@ void Controller::editReactions() {
 		counters.mine = 0; // Don't show current level as just-reached.
 		const auto askForBoosts = [=](int required) {
 			if (const auto strong = weak.get()) {
-				const auto openStatistics = [=, peer = _peer] {
+				const auto openStatistics = [=] {
 					strong->showSection(Info::Boosts::Make(peer));
 				};
 				strong->show(Box(Ui::AskBoostBox, Ui::AskBoostBoxData{
 					.link = link,
 					.boost = counters,
-					.features = (_peer->isChannel()
-						? LookupBoostFeatures(_peer->asChannel())
+					.features = (peer->isChannel()
+						? LookupBoostFeatures(peer->asChannel())
 						: Ui::BoostFeatures()),
 					.reason = { Ui::AskBoostCustomReactions{ required } },
-					.group = !_peer->isBroadcast(),
+					.group = !peer->isBroadcast(),
 				}, openStatistics, nullptr));
 			}
 		};
