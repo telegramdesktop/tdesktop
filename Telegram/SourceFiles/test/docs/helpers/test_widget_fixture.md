@@ -1287,7 +1287,10 @@ packs, the fixture and the seams they use need no change for it.
   the measures of `Telegram/cmake/widget_helper_hardening.cmake`; a build
   without one does none of this and leaves the file as linked (on arm64
   with only the linker's ad hoc signature). Xcode never signs that
-  target (`CODE_SIGNING_ALLOWED NO`). That file is the helper's
+  target (`CODE_SIGNING_ALLOWED NO`), but an Xcode build without a
+  special target signs the app with `--deep` (`OTHER_CODE_SIGN_FLAGS`),
+  which signs the staged copy with the app's identity, entitlements and
+  hardened runtime. That file is the helper's
   whole entitlement set, the Enhanced Security policy and nothing else:
   `com.apple.security.hardened-process` and its `.checked-allocations`,
   `.dyld-ro` and `.hardened-heap` as boolean true, and its
@@ -1311,10 +1314,11 @@ packs, the fixture and the seams they use need no change for it.
   --verify --deep --strict` of the Xcode app and of `build_mac.py`'s
   universal app passes. Release and
   certificate signing go through `Telegram/build/sign_mac.py`, which
-  `build.sh`, the canary workflow, `build_mac.py`'s Debug app and a
-  POST_BUILD step of Telegram's Xcode target call, the Mac App Store
-  build's included. Each helper form has its file: the helper
-  `TelegramWidgetHelperDirect.entitlements`, the Mac App Store service
+  `build.sh`, the canary workflow, `build_mac.py`'s Debug app and, in a
+  build with a special target, a POST_BUILD step of Telegram's Xcode
+  target call, the Mac App Store build's included. Each helper form has
+  its file: the helper `TelegramWidgetHelperDirect.entitlements`, the
+  Mac App Store service
   `TelegramWidgetHelper.entitlements`. For a certificate identity it
   first checks each staged form, before it signs anything with that
   identity (`widget_helper_identity.check_staged()`): each slice's
