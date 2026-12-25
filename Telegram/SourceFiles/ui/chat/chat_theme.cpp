@@ -657,6 +657,7 @@ void ChatTheme::finishCreateOnMain() {
 	if (_bubblesBackgroundPattern) {
 		FinishBubblePatternOnMain(_bubblesBackgroundPattern.get());
 	}
+	_repaintBackgroundRequests.fire({});
 }
 
 ChatPaintContext ChatTheme::preparePaintContext(

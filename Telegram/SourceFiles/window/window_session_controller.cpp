@@ -1842,6 +1842,7 @@ SessionController::SessionController(
 			pushDefaultChatBackground();
 		} else if (update.type
 			== Theme::BackgroundUpdate::Type::ApplyingTheme) {
+			refreshDefaultChatBubbles();
 			if (_isPrimary) {
 				Theme::CheckChatThemeWallPaper(this);
 			}
@@ -4110,7 +4111,11 @@ void SessionController::pushDefaultChatBackground() {
 		.isPattern = paper.isPattern(),
 		.tile = background->tile(),
 	});
-	const auto &cloud = background->themeObject().cloud;
+	refreshDefaultChatBubbles();
+}
+
+void SessionController::refreshDefaultChatBubbles() {
+	const auto &cloud = Theme::Background()->themeObject().cloud;
 	auto bubbles = Ui::ChatThemeBubblesData();
 	if (!cloud.emoticon.isEmpty()) {
 		const auto variant = Theme::ChatThemeVariant(

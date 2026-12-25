@@ -839,6 +839,7 @@ private:
 	void setupPremiumToast();
 
 	void pushDefaultChatBackground();
+	void refreshDefaultChatBubbles();
 	void cacheChatTheme(
 		CachedThemeKey key,
 		const Data::CloudTheme &data,
