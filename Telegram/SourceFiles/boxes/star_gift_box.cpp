@@ -814,11 +814,13 @@ void PreviewWrap::paintEvent(QPaintEvent *e) {
 		}
 
 		using namespace Api;
-		const auto api = std::make_shared<PremiumGiftCodeOptions>(peer);
-		api->request() | rpl::on_error_done([=](QString error) {
+		const auto api = lifetime.make_state<
+			std::shared_ptr<PremiumGiftCodeOptions>
+		>(std::make_shared<PremiumGiftCodeOptions>(peer));
+		(*api)->request() | rpl::on_error_done([=](QString error) {
 			consumer.put_next({});
 		}, [=] {
-			const auto &options = api->optionsForPeer();
+			const auto &options = (*api)->optionsForPeer();
 			auto list = std::vector<GiftTypePremium>();
 			list.reserve(options.size());
 			auto minMonthsGift = GiftTypePremium();
@@ -866,7 +868,7 @@ void PreviewWrap::paintEvent(QPaintEvent *e) {
 			if (map.last.list != list || list.empty()) {
 				map.last = PremiumGiftsDescriptor{
 					std::move(list),
-					api,
+					*api,
 				};
 				consumer.put_next_copy(map.last);
 			}

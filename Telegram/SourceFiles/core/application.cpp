@@ -284,7 +284,7 @@ Application::~Application() {
 	setLastActiveWindow(nullptr);
 	_windowInSettings = _lastActivePrimaryWindow = nullptr;
 	_closingAsyncWindows.clear();
-	_windows.clear();
+	base::take(_windows);
 	_mediaView = nullptr;
 	_notifications->clearAllFast();
 

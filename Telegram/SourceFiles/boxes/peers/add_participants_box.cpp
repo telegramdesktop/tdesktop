@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/peers/replace_boost_box.h"
 #include "boxes/max_invite_box.h"
 #include "chat_helpers/message_field.h"
+#include "core/application.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
@@ -1063,6 +1064,9 @@ void AddParticipantsBoxController::Start(
 		if (justCreated) {
 			const auto weak = base::make_weak(parent);
 			box->boxClosing() | rpl::on_next([=] {
+				if (Core::Quitting()) {
+					return;
+				}
 				auto params = Window::SectionShow();
 				params.activation = anim::activation::background;
 				if (const auto strong = weak.get()) {
