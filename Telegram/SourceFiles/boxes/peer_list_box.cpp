@@ -1492,18 +1492,23 @@ void PeerListContent::removeRow(not_null<PeerListRow*> row) {
 	setContexted(restoreSelectedData(contextedData));
 }
 
-void PeerListContent::clearAllContent() {
+void PeerListContent::clearRows() {
 	setSelected(Selected());
 	setPressed(Selected());
 	setContexted(Selected());
-	_mouseSelection = false;
-	_lastMousePosition = std::nullopt;
 	_rowsById.clear();
 	_rowsByPeer.clear();
+	_hiddenRows.clear();
 	_filterResults.clear();
 	_searchIndex.clear();
 	_rows.clear();
 	_searchRows.clear();
+}
+
+void PeerListContent::clearAllContent() {
+	clearRows();
+	_mouseSelection = false;
+	_lastMousePosition = std::nullopt;
 	_searchQuery
 		= _normalizedSearchQuery
 		= _mentionHighlight

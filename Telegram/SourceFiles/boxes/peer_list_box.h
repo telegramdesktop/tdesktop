@@ -752,6 +752,7 @@ public:
 		updateRow(row, RowIndex());
 	}
 	void removeRow(not_null<PeerListRow*> row);
+	void clearRows();
 	void convertRowToSearchResult(not_null<PeerListRow*> row);
 	int fullRowsCount() const;
 	not_null<PeerListRow*> rowAt(int index) const;

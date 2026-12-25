@@ -223,9 +223,7 @@ rpl::producer<> ListController::resetScrollRequests() const {
 void ListController::addItems(gsl::span<const FullMsgId> ids, bool clear) {
 	if (clear) {
 		_resetScrollRequests.fire({});
-		for (auto i = 0; i != delegate()->peerListFullRowsCount();) {
-			delegate()->peerListRemoveRow(delegate()->peerListRowAt(i));
-		}
+		_content->clearRows();
 	}
 
 	const auto &owner = _history->owner();
