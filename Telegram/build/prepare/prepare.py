@@ -1804,7 +1804,7 @@ win:
 stage('tg_owt', """
     git clone https://github.com/desktop-app/tg_owt.git
     cd tg_owt
-    git checkout 995b375d11eb9a40654e7cb25e16426b0adc03d2
+    git checkout 6ead2b16525ec47a88c5fabce5169c5267577df7
     git submodule update --init --recursive
 depends:cache_keys/opus
 win:
