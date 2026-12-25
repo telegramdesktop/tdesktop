@@ -63,7 +63,9 @@ void OverlayWidget::refreshScreenshotProtection(bool carry) {
 	if (_screenshotProtected
 		&& _smtcDocument
 		&& base::take(_smtcThumbnailSet)) {
-		_smtcSink->videoSetThumbnail(QImage());
+		_smtcSink->videoSetThumbnail(
+			static_cast<SystemMediaControlsVideoDelegate*>(this),
+			QImage());
 	}
 }
 

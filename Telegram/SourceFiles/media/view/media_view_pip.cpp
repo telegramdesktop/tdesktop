@@ -50,6 +50,10 @@ namespace {
 constexpr auto kPipLoaderPriority = 2;
 constexpr auto kMsInSecond = 1000;
 
+[[nodiscard]] bool HasKnownDuration(const Player::TrackState &state) {
+	return (state.length > 0) && (state.length != kDurationUnavailable);
+}
+
 [[nodiscard]] QRect ScreenFromPosition(QPoint point) {
 	const auto screen = QGuiApplication::screenAt(point);
 	const auto use = screen ? screen : QGuiApplication::primaryScreen();
@@ -960,10 +964,96 @@ Pip::Pip(
 	}
 }
 
-Pip::~Pip() = default;
+Pip::~Pip() {
+	if (_smtcSink) {
+		_smtcSink->videoFinish(this);
+	}
+}
 
 std::shared_ptr<Streaming::Document> Pip::shared() const {
 	return _instance->shared();
+}
+
+void Pip::startSystemMediaControls(
+		not_null<SystemMediaControlsVideoSink*> sink,
+		SystemMediaControlsVideoSink::VideoState metadata,
+		const QImage &thumbnail) {
+	_smtcSink = sink;
+	_smtcMetadata = std::move(metadata);
+	_smtcMetadata.speedControllable = Audio::SupportsSpeedControl();
+	_smtcSink->videoStart(
+		this,
+		systemMediaControlsState(_instance->player().prepareLegacyState()));
+	if (!thumbnail.isNull()) {
+		_smtcSink->videoSetThumbnail(this, thumbnail);
+	}
+}
+
+auto Pip::systemMediaControlsState(const Player::TrackState &state) const
+-> SystemMediaControlsVideoSink::VideoState {
+	auto result = _smtcMetadata;
+	result.position = std::max(state.position, int64(0));
+	result.duration = HasKnownDuration(state) ? state.length : 0;
+	if (result.duration > 0) {
+		result.position = std::min(result.position, result.duration);
+	}
+	result.speed = _instance->speed();
+	result.playing = !IsStoppedOrStopping(state.state)
+		&& !IsPausedOrPausing(state.state);
+	result.seekable = (result.duration > 0);
+	return result;
+}
+
+void Pip::smtcPlay() {
+	const auto &player = _instance->player();
+	if (player.paused() || player.finished() || !player.active()) {
+		playbackPauseResume();
+	}
+}
+
+void Pip::smtcPause() {
+	const auto &player = _instance->player();
+	if (!player.paused() && !player.finished() && player.active()) {
+		playbackPauseResume();
+	}
+}
+
+void Pip::smtcPlayPause() {
+	playbackPauseResume();
+}
+
+void Pip::smtcStop() {
+	_panel.widget()->close();
+}
+
+void Pip::smtcNext() {
+}
+
+void Pip::smtcPrevious() {
+}
+
+void Pip::smtcSeek(crl::time position) {
+	const auto &player = _instance->player();
+	if (!_smtcSink || !_lastDurationMs
+		|| !HasKnownDuration(player.prepareLegacyState())) {
+		return;
+	}
+	_startPaused = !_pausedBySeek && player.paused();
+	_seekPositionMs = -1;
+	restartAtSeekPosition(std::clamp(position, crl::time(0), _lastDurationMs));
+	_smtcSink->videoSeeked(this);
+}
+
+void Pip::smtcSetVolume(float64 volume) {
+	volumeChanged(volume);
+	_panel.update();
+}
+
+void Pip::smtcSetSpeed(float64 speed) {
+	Core::App().settings().setVideoPlaybackSpeed(speed);
+	Core::App().saveSettingsDelayed();
+	_instance->setSpeed(speed);
+	updatePlaybackState();
 }
 
 void Pip::setupPanel(bool screenshotProtected) {
@@ -1207,6 +1297,9 @@ void Pip::seekFinish(float64 value) {
 	_seekPositionMs = -1;
 	_startPaused = !_pausedBySeek && !_instance->player().finished();
 	restartAtSeekPosition(positionMs);
+	if (_smtcSink) {
+		_smtcSink->videoSeeked(this);
+	}
 }
 
 void Pip::volumeChanged(float64 volume) {
@@ -1669,10 +1762,17 @@ void Pip::handleStreamingUpdate(Streaming::Update &&update) {
 
 void Pip::updatePlaybackState() {
 	const auto state = _instance->player().prepareLegacyState();
+	if (_smtcSink) {
+		_smtcSink->videoUpdate(this, systemMediaControlsState(state));
+	}
 	updatePlayPauseResumeState(state);
+	if (_pausedBySeek) {
+		return;
+	}
 	if (state.position == kTimeUnknown
-		|| state.length == kTimeUnknown
-		|| _pausedBySeek) {
+		|| !HasKnownDuration(state)
+		|| state.frequency <= 0) {
+		_lastDurationMs = 0;
 		return;
 	}
 	_playbackProgress->updateState(state);
