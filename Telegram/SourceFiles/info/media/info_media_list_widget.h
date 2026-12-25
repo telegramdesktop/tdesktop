@@ -357,6 +357,11 @@ private:
 		ContextMenuSource source);
 
 	void updateDragSelection();
+	void selectFromAnchor(
+		const MouseState &from,
+		const MouseState &till,
+		bool reversed,
+		int available);
 	void clearDragSelection();
 
 	void updateDateBadgeFor(int top);

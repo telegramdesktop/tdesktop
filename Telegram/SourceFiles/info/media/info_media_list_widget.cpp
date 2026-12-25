@@ -2391,12 +2391,21 @@ void ListWidget::updateDragSelection() {
 	if (swapStates) {
 		std::swap(fromState, tillState);
 	}
-	_provider->applyDragSelection(
-		_dragSelected,
-		fromState.item,
-		SkipSelectFromItem(fromState),
-		tillState.item,
-		SkipSelectTillItem(tillState));
+	const auto already = hasSelectedItems() ? int(_selected.size()) : 0;
+	const auto available = _selectedLimit - already;
+	if (_controller->isDownloads()
+		&& _sections.size() == 1
+		&& int(_sections.front().items().size())
+			> std::min(int(MaxSelectedItems), available)) {
+		selectFromAnchor(fromState, tillState, swapStates, available);
+	} else {
+		_provider->applyDragSelection(
+			_dragSelected,
+			fromState.item,
+			SkipSelectFromItem(fromState),
+			tillState.item,
+			SkipSelectTillItem(tillState));
+	}
 	if (_dragSelected.empty()) {
 		_dragSelectAction = DragSelectAction::None;
 	} else if (_dragSelectAction == DragSelectAction::None) {
@@ -2419,6 +2428,44 @@ void ListWidget::updateDragSelection() {
 		setFocus();
 	}
 	update();
+}
+
+void ListWidget::selectFromAnchor(
+		const MouseState &from,
+		const MouseState &till,
+		bool reversed,
+		int available) {
+	_dragSelected.clear();
+	const auto &items = _sections.front().items();
+	const auto byItem = [](not_null<BaseLayout*> layout) {
+		return layout->getItem().get();
+	};
+	const auto a = ranges::find(items, from.item, byItem);
+	const auto b = ranges::find(items, till.item, byItem);
+	if (a == end(items) || b == end(items)) {
+		return;
+	}
+	const auto first = int(a - begin(items)) + SkipSelectFromItem(from);
+	const auto last = int(b - begin(items)) - SkipSelectTillItem(till);
+	const auto step = reversed ? -1 : 1;
+	auto i = reversed ? last : first;
+	for (; i >= first && i <= last; i += step) {
+		const auto item = items[i]->getItem();
+		const auto selected = isSelectedItem(_selected.find(item));
+		if (_dragSelectAction == DragSelectAction::None) {
+			_dragSelectAction = selected
+				? DragSelectAction::Deselecting
+				: DragSelectAction::Selecting;
+		}
+		if (_dragSelectAction == DragSelectAction::Deselecting && !selected) {
+			continue;
+		} else if (!selected && --available < 0) {
+			break;
+		}
+		_dragSelected.emplace(
+			item,
+			_provider->computeSelectionData(item, FullSelection));
+	}
 }
 
 void ListWidget::clearDragSelection() {

@@ -384,7 +384,7 @@ bool Provider::isAfter(
 		not_null<const HistoryItem*> a,
 		not_null<const HistoryItem*> b) {
 	if (a != b) {
-		for (const auto &element : _elements) {
+		for (const auto &element : ranges::views::reverse(_elements)) {
 			if (element.item == a) {
 				return false;
 			} else if (element.item == b) {
@@ -518,9 +518,11 @@ void Provider::applyDragSelection(
 		bool skipFrom,
 		not_null<const HistoryItem*> tillItem,
 		bool skipTill) {
-	auto from = ranges::find(_elements, fromItem, &Element::item);
-	auto till = ranges::find(_elements, tillItem, &Element::item);
-	if (from == end(_elements) || till == end(_elements)) {
+	selected.clear();
+	const auto elements = ranges::views::reverse(_elements);
+	auto from = ranges::find(elements, fromItem, &Element::item);
+	auto till = ranges::find(elements, tillItem, &Element::item);
+	if (from == end(elements) || till == end(elements)) {
 		return;
 	}
 	if (skipFrom) {
@@ -529,35 +531,22 @@ void Provider::applyDragSelection(
 	if (!skipTill) {
 		++till;
 	}
-	if (from >= till) {
-		selected.clear();
-		return;
-	}
-	const auto search = !_queryWords.isEmpty();
+	const auto search = searchMode();
 	const auto selectLimit = _storiesAddToAlbumId
 		? _controller->session().appConfig().storiesAlbumLimit()
 		: MaxSelectedItems;
-	auto chosen = base::flat_set<not_null<const HistoryItem*>>();
-	chosen.reserve(till - from);
-	for (auto i = from; i != till; ++i) {
+	for (auto i = from; i < till; ++i) {
 		if (search && !i->found) {
 			continue;
 		}
 		const auto item = i->item;
-		chosen.emplace(item);
 		ChangeItemSelection(
 			selected,
 			item,
 			computeSelectionData(item, FullSelection),
 			selectLimit);
-	}
-	if (selected.size() != chosen.size()) {
-		for (auto i = begin(selected); i != end(selected);) {
-			if (selected.contains(i->first)) {
-				++i;
-			} else {
-				i = selected.erase(i);
-			}
+		if (selected.size() == selectLimit) {
+			break;
 		}
 	}
 }
