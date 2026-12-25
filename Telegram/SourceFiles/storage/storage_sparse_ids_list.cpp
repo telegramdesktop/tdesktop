@@ -46,13 +46,15 @@ SparseIdsList::AddResult SparseIdsList::uniteAndAdd(
 		const Range &messages,
 		MsgRange noSkipRange) {
 	const auto uniteFromIndex = uniteFrom - _slices.begin();
-	const auto was = int(uniteFrom->messages.size());
+	auto was = int64(uniteFrom->messages.size());
 	_slices.modify(uniteFrom, [&](Slice &slice) {
 		slice.merge(messages, noSkipRange);
 	});
 	const auto firstToErase = uniteFrom + 1;
 	if (firstToErase != uniteTill) {
 		for (auto it = firstToErase; it != uniteTill; ++it) {
+			// These slices are already counted, just like uniteFrom.
+			was += int64(it->messages.size());
 			_slices.modify(uniteFrom, [&](Slice &slice) {
 				slice.merge(it->messages, it->range);
 			});
@@ -62,7 +64,7 @@ SparseIdsList::AddResult SparseIdsList::uniteAndAdd(
 	}
 	update.messages = &uniteFrom->messages;
 	update.range = uniteFrom->range;
-	return { int(uniteFrom->messages.size()) - was };
+	return { int(int64(uniteFrom->messages.size()) - was) };
 }
 
 template <typename Range>
