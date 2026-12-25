@@ -127,9 +127,9 @@ Result HtmlAndJsonWriter::writeDialogSlice(const Data::MessagesSlice &data) {
 	});
 }
 
-Result HtmlAndJsonWriter::writeDialogEnd() {
+Result HtmlAndJsonWriter::writeDialogEnd(bool historyUnavailable) {
 	return invoke([&](WriterPtr w) {
-		return w->writeDialogEnd();
+		return w->writeDialogEnd(historyUnavailable);
 	});
 }
 

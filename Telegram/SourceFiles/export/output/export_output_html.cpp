@@ -6542,11 +6542,25 @@ Result HtmlWriter::writeEmptySinglePeer() {
 		"No exported messages"));
 }
 
-Result HtmlWriter::writeDialogEnd() {
+Result HtmlWriter::writeDialogEnd(bool historyUnavailable) {
 	Expects(_settings.onlySinglePeer() || _chats != nullptr);
 	Expects(_chat != nullptr);
 
-	if (const auto result = writeEmptySinglePeer(); !result) {
+	if (historyUnavailable) {
+		if (_chatFileEmpty) {
+			if (const auto result = writeDialogOpening(0); !result) {
+				return result;
+			}
+		}
+		const auto result = _chat->writeBlock(_chat->pushServiceMessage(
+			--_dateMessageId,
+			_dialog,
+			_settings.path,
+			"Some or all messages were unavailable during export."));
+		if (!result) {
+			return result;
+		}
+	} else if (const auto result = writeEmptySinglePeer(); !result) {
 		return result;
 	}
 
@@ -6635,9 +6649,10 @@ Result HtmlWriter::writeDialogEnd() {
 	return _chats->writeBlock(_chats->pushListEntry(
 		userpic,
 		ComposeName(userpic, DeletedString(_dialog.type)),
-		CountString(_messagesCount, _dialog.onlyMyMessages),
+		CountString(_messagesCount, _dialog.onlyMyMessages)
+			+ (historyUnavailable ? " (history unavailable)" : ""),
 		TypeString(_dialog.type),
-		(_messagesCount > 0
+		((_messagesCount > 0 || historyUnavailable)
 			? (_dialog.relativePath + "messages.html")
 			: QString())));
 }

@@ -105,7 +105,7 @@ public:
 		FnMut<bool(const Data::DialogInfo &)> start,
 		Fn<bool(DownloadProgress)> progress,
 		Fn<bool(Data::MessagesSlice&&)> slice,
-		FnMut<void()> done);
+		FnMut<void(bool)> done);
 
 	void requestTopicMessages(
 		PeerId peerId,
