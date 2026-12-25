@@ -262,14 +262,26 @@ void RingtonesBox(
 		}
 
 		custom->resizeToWidth(container->width());
-		if (!state->chosenButton) {
+		if (!state->chosenButton
+			&& state->group->current() != kNoSoundValue) {
 			state->group->setValue(kDefaultValue);
 			state->defaultButton->finishAnimating();
 		}
 	};
 
 	session->api().ringtones().listUpdates(
-	) | rpl::on_next(rebuild, container->lifetime());
+	) | rpl::on_next([=] {
+		const auto value = state->group->current();
+		if (value >= 0) {
+			state->chosen = Data::NotifySound{
+				.id = state->medias[value]->owner()->id,
+			};
+			state->chosenButton = nullptr;
+		} else if (value == kNoSoundValue || state->chosenButton) {
+			state->chosen = {};
+		}
+		rebuild();
+	}, container->lifetime());
 
 	session->api().ringtones().uploadDones(
 	) | rpl::on_next([=](DocumentId id) {

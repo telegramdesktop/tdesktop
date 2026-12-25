@@ -768,7 +768,7 @@ void EditCaptionBox(
 		};
 		if (item->isUploading()) {
 			item->setText(std::move(text));
-			data->requestViewResize(view);
+			data->requestItemResize(item);
 			if (item->groupId()) {
 				data->groups().refreshMessage(item, true);
 			}

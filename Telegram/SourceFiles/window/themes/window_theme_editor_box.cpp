@@ -744,7 +744,7 @@ void CreateForExistingBox(
 		if (event->type() == QEvent::KeyPress) {
 			const auto key = static_cast<QKeyEvent*>(event.get())->key();
 			if (key == Qt::Key_Enter || key == Qt::Key_Return) {
-				done();
+				box->triggerButton(0);
 				return base::EventFilterResult::Cancel;
 			}
 		}
