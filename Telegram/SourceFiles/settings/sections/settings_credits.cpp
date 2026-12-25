@@ -329,6 +329,7 @@ void Credits::setupHistory(not_null<Ui::VerticalLayout*> container) {
 
 	const auto lists = content->add(object_ptr<Ui::VerticalLayout>(content));
 	const auto currency = (_creditsType == CreditsType::Ton);
+	const auto activeTab = lists->lifetime().make_state<int>(0);
 
 	const auto fill = [=](
 			not_null<Ui::VerticalLayout*> inner,
@@ -336,6 +337,7 @@ void Credits::setupHistory(not_null<Ui::VerticalLayout*> container) {
 			const Data::CreditsStatusSlice &inSlice,
 			const Data::CreditsStatusSlice &outSlice) {
 		if (fullSlice.list.empty()) {
+			*activeTab = 0;
 			return;
 		}
 		const auto hasOneTab = inSlice.list.empty() && outSlice.list.empty();
@@ -406,9 +408,18 @@ void Credits::setupHistory(not_null<Ui::VerticalLayout*> container) {
 		const auto inTab = tabs->tab(1);
 		const auto outTab = tabs->tab(2);
 
+		const auto active = ranges::find(tabBySection, *activeTab);
+		if (active == end(tabBySection)) {
+			*activeTab = 0;
+		} else if (*activeTab) {
+			const auto index = int(active - begin(tabBySection));
+			slider->entity()->setActiveSectionFast(index);
+			tabs->showTab(*activeTab, anim::type::instant);
+		}
 		slider->entity()->sectionActivated(
 		) | rpl::on_next([=](int index) {
-			tabs->showTab(tabBySection[index]);
+			*activeTab = tabBySection[index];
+			tabs->showTab(*activeTab);
 		}, inner->lifetime());
 
 		const auto window = controller()->parentController();
