@@ -154,7 +154,7 @@ private:
 	const CreditsType _creditsType;
 	Ui::VerticalLayout *_content = nullptr;
 
-	QWidget *_parent = nullptr;
+	QPointer<QWidget> _parent;
 
 	base::unique_qptr<Ui::FadeWrap<Ui::IconButton>> _back;
 	base::unique_qptr<Ui::IconButton> _close;
@@ -595,11 +595,11 @@ void Credits::setupContent() {
 					}));
 			});
 		} else {
-			const auto paid = [parent = QPointer<QWidget>(_parent)] {
-				if (parent) {
-					Ui::StartFireworks(parent);
+			const auto paid = crl::guard(this, [=] {
+				if (_parent) {
+					Ui::StartFireworks(_parent.data());
 				}
-			};
+			});
 			button->setClickedCallback(state->buyStars.handler(show, paid));
 		}
 		{
