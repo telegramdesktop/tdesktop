@@ -7,6 +7,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 using "dialogs/dialogs.style";
 
+dialogsSelectionButton: IconButton(dialogsMenuToggle) {
+	icon: menuToggleIcon;
+	iconOver: menuToggleIconOver;
+	width: 34px;
+	height: 34px;
+	rippleAreaSize: 34px;
+}
+
+dialogsSelectionCancel: IconButton(dialogsSelectionButton) {
+	icon: icon {{ "menu/cancel", menuIconFg }};
+	iconOver: icon {{ "menu/cancel", menuIconFgOver }};
+}
+
 dialogsMenuToggleUnread: icon {
 	{ "dialogs/dialogs_menu_unread", dialogsMenuIconFg },
 	{ "dialogs/dialogs_menu_unread_dot", dialogsUnreadBg },

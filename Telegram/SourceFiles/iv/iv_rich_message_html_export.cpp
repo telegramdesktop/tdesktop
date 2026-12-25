@@ -438,10 +438,11 @@ void SerializeTextPart(
 
 void SerializeText(
 		QString *out,
-		const TextWithEntities &text,
+		TextWithEntities text,
 		const HtmlContext &context,
 		bool lineBreaks = true) {
-	auto sorted = text.entities;
+	Markdown::ExpandInlineButtons(&text);
+	auto &sorted = text.entities;
 	std::stable_sort(sorted.begin(), sorted.end(), [](
 			const EntityInText &a,
 			const EntityInText &b) {
@@ -1161,9 +1162,13 @@ void SerializeBlocks(
 }
 
 [[nodiscard]] QString TitleFromPage(const RichPage &page) {
+	const auto plain = [](TextWithEntities text) {
+		Markdown::ExpandInlineButtons(&text);
+		return text.text.trimmed();
+	};
 	for (const auto &block : page.blocks) {
 		if (block.kind == RichPage::BlockKind::Heading) {
-			const auto text = block.text.text.text.trimmed();
+			const auto text = plain(block.text.text);
 			if (!text.isEmpty()) {
 				return text;
 			}
@@ -1171,9 +1176,13 @@ void SerializeBlocks(
 	}
 	for (const auto &block : page.blocks) {
 		if (block.kind == RichPage::BlockKind::Paragraph) {
-			const auto text = block.text.text.text.trimmed();
+			const auto text = plain(block.text.text);
 			if (!text.isEmpty()) {
-				return text.left(kMaxFolderNameLength).trimmed();
+				auto limit = kMaxFolderNameLength;
+				if (text.size() > limit && text[limit - 1].isHighSurrogate()) {
+					--limit;
+				}
+				return text.left(limit).trimmed();
 			}
 		}
 	}
@@ -1184,15 +1193,15 @@ void SerializeBlocks(
 		const QString &value,
 		const QString &keepExtension = QString()) {
 	auto result = base::FileNameFromUserString(value.simplified()).trimmed();
-	if (result.size() > kMaxFolderNameLength) {
-		const auto tail = keepExtension.isEmpty()
-			? QString()
-			: base::FileNameFromUserString(keepExtension);
-		result = result.left(kMaxFolderNameLength - tail.size()) + tail;
-	}
+	const auto tail = (result.size() > kMaxFolderNameLength
+		&& !keepExtension.isEmpty())
+		? base::FileNameFromUserString(keepExtension)
+		: QString();
+	result.truncate(kMaxFolderNameLength - tail.size());
 	if (!result.isEmpty() && QChar(result.back()).isHighSurrogate()) {
 		result.chop(1);
 	}
+	result += tail;
 	while (!result.isEmpty()
 		&& (result.endsWith(QChar('.')) || result.endsWith(QChar(' ')))) {
 		result.chop(1);
@@ -2135,7 +2144,9 @@ void AddSaveRichMessageHtmlActionForItem(
 		not_null<Window::SessionController*> controller,
 		not_null<HistoryItem*> item,
 		Fn<void()> done) {
-	if (!item->richPage() || item->forbidsForward()) {
+	if (!item->richPage()
+		|| item->forbidsForward()
+		|| !item->computeUnavailableReason().isEmpty()) {
 		return;
 	}
 	const auto itemId = item->fullId();

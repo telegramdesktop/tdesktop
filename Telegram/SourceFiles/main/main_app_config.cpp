@@ -15,7 +15,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_account.h"
 #include "main/main_session.h"
 #include "test/test_l10n_seams.h"
-#include "ui/chat/chat_style.h"
 
 namespace Main {
 namespace {

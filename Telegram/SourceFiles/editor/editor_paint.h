@@ -32,6 +32,10 @@ namespace Storage {
 struct PhotoEditorMedia;
 } // namespace Storage
 
+namespace Ui::Toast {
+class Instance;
+} // namespace Ui::Toast
+
 namespace Editor {
 
 struct Controllers;
@@ -198,6 +202,11 @@ private:
 	const bool _fixedCrop = false;
 	const bool _composeAnimated = false;
 	const bool _composeSound = false;
+	const bool _storyEditor = false;
+
+	int _pendingMessageMedia = 0;
+	base::Timer _messageMediaLoadingTimer;
+	base::weak_ptr<Ui::Toast::Instance> _messageMediaLoadingToast;
 	QRect _canvasGeometry;
 	QRect _outerGeometry;
 	QRectF _canvas;

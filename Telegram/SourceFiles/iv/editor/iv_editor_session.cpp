@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/premium_preview_box.h"
 #include "boxes/stacked_box_actions.h"
 #include "chat_helpers/compose/compose_show.h"
+#include "chat_helpers/message_field.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/shortcuts.h"
@@ -53,6 +54,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_helpers.h"
 #include "iv/editor/iv_editor_box.h"
 #include "iv/editor/iv_editor_clipboard_import.h"
+#include "iv/editor/iv_editor_page_blocks.h"
+#include "iv/editor/iv_editor_session_draft.h"
 #include "iv/editor/iv_editor_state.h"
 #include "iv/editor/iv_editor_widget.h"
 #include "iv/iv_cached_media.h"
@@ -60,6 +63,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/iv_rich_message_serializer.h"
 #include "iv/iv_rich_page.h"
 #include "lang/lang_keys.h"
+#include "main/main_account.h"
 #include "main/main_app_config.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
@@ -77,7 +81,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/send_button.h"
 #include "ui/image/image.h"
 #include "ui/layers/generic_box.h"
-#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
@@ -584,18 +587,19 @@ class ArticleSession final
 	: public std::enable_shared_from_this<ArticleSession>
 	, public base::has_weak_ptr {
 public:
-	static void ShowCompose(
-		not_null<Main::Session*> session,
+	static std::shared_ptr<ChatHelpers::Show> ShowCompose(
 		not_null<PeerData*> peer,
 		Api::SendAction action,
 		SendMenu::Details sendMenuDetails,
-		TextWithTags fieldText,
-		Fn<void()> onMigrated,
 		ComposeBoxOptions options,
-		base::weak_ptr<Window::SessionController> controller) {
+		base::weak_ptr<Window::SessionController> controller,
+		std::shared_ptr<const RichPage> given,
+		TextWithTags fieldText = {},
+		Fn<void()> onMigrated = nullptr) {
 		const auto history = action.history;
+		const auto session = &history->session();
 		auto composeThreadKey = std::optional<ComposeThreadKey>();
-		auto page = std::make_shared<RichPage>();
+		auto page = std::make_shared<RichPage>(given ? *given : RichPage());
 		auto hasRichDraft = false;
 		if (options.scope == ComposeBoxOptions::Scope::Thread) {
 			const auto topicRootId = action.replyTo.topicRootId;
@@ -608,7 +612,7 @@ public:
 			if (const auto entry = LookupComposeThreadEntry(composeKey)) {
 				if (const auto existing = entry->articleSession.lock()) {
 					existing->focusWindow();
-					return;
+					return existing->_editorShow;
 				}
 			}
 			const auto cloudDraft = history->cloudDraft(
@@ -620,6 +624,7 @@ public:
 			}
 			composeThreadKey = composeKey;
 		}
+		auto openedWithInput = false;
 		if (!fieldText.empty()) {
 			auto migrated = SplitTextIntoRichPage(fieldText);
 			if (!migrated.blocks.empty()) {
@@ -631,6 +636,7 @@ public:
 				} else {
 					*page = std::move(migrated);
 				}
+				openedWithInput = true;
 				if (onMigrated) {
 					onMigrated();
 				}
@@ -642,13 +648,27 @@ public:
 			Mode::Compose,
 			FullMsgId(peer->id, session->data().nextLocalMessageId()),
 			std::move(page),
-			std::move(action),
-			std::move(sendMenuDetails),
-			std::move(options),
+			action,
+			sendMenuDetails,
+			options,
 			std::nullopt,
 			std::move(composeThreadKey),
-			std::move(controller)));
+			controller));
+		if (!options.welcomeTemplates && articleSession->detachedCompose()) {
+			options.initialPaste = nullptr;
+			articleSession->_reopenRefused = [=](const auto &refused) {
+				return ShowCompose(
+					peer,
+					action,
+					sendMenuDetails,
+					options,
+					controller,
+					refused);
+			};
+		}
+		articleSession->_openedWithInput = openedWithInput;
 		articleSession->showWindow();
+		return articleSession->_editorShow;
 	}
 
 	static void ShowEdit(
@@ -675,7 +695,6 @@ public:
 			{},
 			{},
 			EditedItemSnapshot{
-				.item = item,
 				.inlinePage = item->richPage(),
 				.summary = item->originalText(),
 				.fullPage = item->fullRichPage(),
@@ -695,6 +714,8 @@ public:
 		if (ActivateEditWindow(session, item->fullId())) {
 			return;
 		}
+		const auto changed = fieldTextOverride
+			&& EditTextChanged(item, *fieldTextOverride);
 		auto page = std::make_shared<RichPage>();
 		if (fieldTextOverride) {
 			*page = SplitTextIntoRichPage(*fieldTextOverride);
@@ -712,14 +733,13 @@ public:
 			{},
 			{},
 			EditedItemSnapshot{
-				.item = item,
 				.inlinePage = item->richPage(),
 				.summary = item->originalText(),
 				.fullPage = item->fullRichPage(),
 			},
 			std::nullopt,
 			std::move(controller)));
-		articleSession->showWindow();
+		articleSession->showWindow(changed);
 	}
 
 	~ArticleSession() {
@@ -809,7 +829,6 @@ private:
 	};
 
 	struct EditedItemSnapshot {
-		not_null<HistoryItem*> item;
 		std::shared_ptr<const RichPage> inlinePage;
 		TextWithEntities summary;
 		std::shared_ptr<const RichPage> fullPage;
@@ -859,9 +878,19 @@ private:
 	, _state(std::make_shared<State>(_page, _runtime, _limits))
 	, _submitOptions(_composeAction ? _composeAction->options : Api::SendOptions())
 	, _richDraftAutosaveTimer([=] {
-		saveRichDraftNow();
+		saveRichDraftNow(true);
 	}) {
 		subscribeToUploader();
+
+		_session->data().sessionDataAboutToBeCleared(
+		) | rpl::on_next([=] {
+			// Holds a strong reference for the duration of the call, so that
+			// dropping the self-hold inside forceClose() doesn't run
+			// ~ArticleSession re-entrantly while this handler is on the stack.
+			if (const auto strong = weak_from_this().lock()) {
+				strong->forceClose(false);
+			}
+		}, _lifetime);
 	}
 
 	void setEditorShow(std::shared_ptr<ChatHelpers::Show> show) {
@@ -871,6 +900,8 @@ private:
 	[[nodiscard]] std::shared_ptr<ChatHelpers::Show> resolveShow() const {
 		if (_editorShow && _editorShow->valid()) {
 			return _editorShow;
+		} else if (Core::App().passcodeLocked()) {
+			return nullptr;
 		} else if (const auto window = _session->tryResolveWindow(_peer)) {
 			return window->uiShow();
 		}
@@ -887,7 +918,7 @@ private:
 		if (const auto show = resolveShow()) {
 			show->activate();
 		}
-		if (_editor) {
+		if (_editor && !_editor->isLayerShown()) {
 			_editor->setFocus(Qt::OtherFocusReason);
 		}
 	}
@@ -896,6 +927,7 @@ private:
 		if (!_composeThreadKey) {
 			return;
 		}
+		Core::App().materializeLocalDrafts(); // An erased text does not wait.
 		auto &entry = ComposeThreadEntryFor(*_composeThreadKey);
 		entry.articleSession = weak_from_this();
 		entry.fieldVisible.force_assign(true);
@@ -976,10 +1008,11 @@ private:
 				TextUtilities::ConvertEntitiesToTextTags(simple->entities),
 			};
 		}
-		const auto callback = base::take(_composeOptions.returnText);
-		if (callback && !result.empty()) {
-			callback(std::move(result));
+		const auto &callback = _composeOptions.returnText;
+		if (callback && !result.empty() && !callback(std::move(result))) {
+			return false;
 		}
+		_composeOptions.returnText = nullptr;
 		return true;
 	}
 
@@ -1033,14 +1066,37 @@ private:
 		return _session->ephemeralMessages().wouldSend(message);
 	}
 
-	[[nodiscard]] bool submitPaymentChecked(
+	[[nodiscard]] bool submitAllowed(
 			const std::optional<TextWithEntities> &simple,
 			Fn<void(int)> resend) {
 		if (_mode != Mode::Compose
 			|| !_composeAction
-			|| _submitOptions.scheduled
-			|| welcomeTemplatesCompose()
-			|| submitWouldBeEphemeral(simple)) {
+			|| welcomeTemplatesCompose()) {
+			return true;
+		} else if (ephemeralReplyRemoved()) {
+			showToast(tr::lng_cant_do_this(tr::now));
+			return false;
+		} else if (_submitOptions.scheduled) {
+			if (!submitWouldBeEphemeral(simple
+					? simple
+					: FlattenRichPageSummary(_submittedPage))) {
+				return true;
+			}
+			_sendPayment.clear();
+			_submitOptions = _composeAction->options;
+			showToast(tr::lng_ephemeral_cant_schedule(tr::now));
+			return false;
+		} else if (submitWouldBeEphemeral(simple)) {
+			return true;
+		}
+		if (!simple
+			&& _peer->isMegagroup()
+			&& _peer->starsPerMessageChecked()
+			&& !_submitOptions.starsApproved
+			&& _session->ephemeralMessages().hasEphemeralCommand(
+				_peer,
+				FlattenRichPageSummary(_submittedPage).text)) {
+			_sendPayment.clear();
 			return true;
 		}
 		const auto show = resolveShow();
@@ -1085,7 +1141,7 @@ private:
 			}
 		};
 		if (simple) {
-			if (!submitPaymentChecked(simple, withPaymentApproved)) {
+			if (!submitAllowed(simple, withPaymentApproved)) {
 				return false;
 			}
 			return submitSimpleText(std::move(*simple));
@@ -1096,9 +1152,12 @@ private:
 				ShowRichMessagesPremiumToast(resolveShow());
 				return false;
 			}
+			const auto commandDecides = (_mode == Mode::Compose)
+				&& !_groupEphemeralReply
+				&& !welcomeTemplatesCompose();
 			OfferRichMessagePremiumChoice(
 				resolveShow(),
-				_session,
+				commandDecides ? _peer.get() : nullptr,
 				page,
 				[=] {
 					if (const auto strong = weak.get()) {
@@ -1108,12 +1167,12 @@ private:
 				_mode == Mode::Edit);
 			return false;
 		}
-		auto page = std::shared_ptr<const RichPage>(
-			std::make_shared<RichPage>(_state->richPage()));
+		const auto page = std::make_shared<RichPage>(_state->richPage());
 		if (const auto error = ValidateRichMessage(*page, _limits)) {
 			showRichMessageLimitToast(*error);
 			return false;
 		}
+		SplitLongParagraphs(*page, _limits);
 		if (welcomeTemplatesCompose() && welcomeTemplatesLimitReached()) {
 			showWelcomeTemplatesLimitToast();
 			return false;
@@ -1126,7 +1185,7 @@ private:
 			showEmptySubmittedPageToast();
 			return false;
 		}
-		if (!submitPaymentChecked(simple, withPaymentApproved)) {
+		if (!submitAllowed(simple, withPaymentApproved)) {
 			_submittedPage = nullptr;
 			return false;
 		}
@@ -1137,6 +1196,9 @@ private:
 		}
 		_submitDeferred = false;
 		cancelRichDraftAutosave();
+		if (_composeAction) {
+			_submittedDraft = SavedDraft(*_composeAction);
+		}
 		_backgroundHold = shared_from_this();
 		maybeContinueSubmittedRequest();
 		return true;
@@ -1166,19 +1228,17 @@ private:
 			auto action = *_composeAction;
 			action.options = _submitOptions;
 			action.clearDraft = !detachedCompose();
-			if (action.clearDraft) {
-				action.history->clearCloudDraft(
-					action.replyTo.topicRootId,
-					action.replyTo.monoforumPeerId);
-			}
-			auto message = Api::MessageToSend(action);
-			message.textWithTags = {
-				text.text,
-				TextUtilities::ConvertEntitiesToTextTags(text.entities),
-			};
 			cancelRichDraftAutosave();
 			dropDetachedReturnText();
-			_session->api().sendMessage(std::move(message));
+			const auto send = [&](const Api::SendAction &resolved) {
+				auto message = Api::MessageToSend(resolved);
+				message.textWithTags = {
+					text.text,
+					TextUtilities::ConvertEntitiesToTextTags(text.entities),
+				};
+				_session->api().sendMessage(std::move(message));
+			};
+			SendFromEditor(action, std::nullopt, true, send);
 			return true;
 		}
 		const auto item = currentSubmittedItem();
@@ -1214,14 +1274,10 @@ private:
 		const auto withPaymentApproved = [weak, page](int approved) {
 			if (const auto strong = weak.get()) {
 				strong->_submitOptions.starsApproved = approved;
-				if (strong->_composeAction) {
-					strong->_composeAction->options
-						= strong->_submitOptions;
-				}
 				strong->submitWithoutFormatting(page);
 			}
 		};
-		if (!submitPaymentChecked(plain, withPaymentApproved)) {
+		if (!submitAllowed(plain, withPaymentApproved)) {
 			return;
 		}
 		if (submitSimpleText(std::move(plain)) && _windowHost) {
@@ -1239,9 +1295,14 @@ private:
 	[[nodiscard]] bool changedCancelRequested() {
 		_submitDeferred = false;
 		if (detachedCompose()) {
+			if (_editor) {
+				[[maybe_unused]] const auto committed
+					= _editor->commitInlineFieldForClose();
+			}
 			return deliverDetachedReturnText();
 		}
-		if (!_composeAction || !_composeThreadKey) {
+		if (!_closeDraftSaveActive && !hasUnsavedRichDraft()) {
+			cancelRichDraftAutosave();
 			return true;
 		}
 		startCloseWithDraftSave();
@@ -1292,6 +1353,7 @@ private:
 			return nullptr;
 		}
 		auto action = *_composeAction;
+		action.options = _submitOptions;
 		const auto history = action.history;
 		const auto peer = history->peer;
 		auto flags = NewMessageFlags(peer);
@@ -1351,6 +1413,12 @@ private:
 			return true;
 		}
 		item->applyLocalRichPage(page);
+		_submittedCommand = (_mode == Mode::Compose)
+			&& !_peer->isUser()
+			&& !_groupEphemeralReply
+			&& _session->ephemeralMessages().hasEphemeralCommand(
+				_peer,
+				item->originalText().text);
 		return true;
 	}
 
@@ -1560,17 +1628,21 @@ private:
 				refreshAttachmentInput(attachment);
 			}
 		}
-		auto page = RichPage(*_submittedPage);
-		return patchSubmittedBlocks(page.blocks)
+		const auto page = std::make_shared<RichPage>(*_submittedPage);
+		_submittedPage = page;
+		return patchSubmittedBlocks(page->blocks)
 			? SerializeInputRichMessage(
 				_session,
-				page,
+				*page,
 				submittedSerializeMode())
 			: SerializeInputRichMessageResult();
 	}
 
 	void maybeContinueSubmittedRequest() {
-		if (!_submittedPage || _submitApiRequested) {
+		if (!_submittedPage
+			|| _submitApiRequested
+			|| _session->account().loggingOut()
+			|| _session->account().destroyingSession()) {
 			return;
 		}
 		if (hasFailedSubmittedAttachments()) {
@@ -1584,8 +1656,8 @@ private:
 		if (richMessage.status == SerializeInputRichMessageStatus::EmptyContent) {
 			showEmptySubmittedPageToast();
 			discardSubmittedLocalItem();
-			finishSubmittedWork();
 			restartRichDraftAutosave();
+			finishSubmittedWork();
 			return;
 		} else if (richMessage.status != SerializeInputRichMessageStatus::Success
 			|| !richMessage.value) {
@@ -1599,15 +1671,20 @@ private:
 				return;
 			} else if (welcomeTemplatesLimitReached()) {
 				showWelcomeTemplatesLimitToast();
-				finishSubmittedWork();
 				restartRichDraftAutosave();
+				finishSubmittedWork();
+				return;
+			}
+			const auto page = std::make_shared<RichPage>(*_submittedPage);
+			if (!patchSubmittedBlocks(page->blocks)) {
+				failSubmittedWork(true);
 				return;
 			}
 			dropDetachedReturnText();
 			const auto session = _session;
 			_session->welcomeMessages().sendRich(
 				_composeAction->history,
-				[session, page = _submittedPage] {
+				[session, page] {
 					auto serialized = SerializeInputRichMessage(
 						session,
 						*page,
@@ -1628,19 +1705,40 @@ private:
 		}
 		_submitApiRequested = true;
 		if (_mode == Mode::Compose) {
+			if (_submittedCommand
+				&& !_session->ephemeralMessages().hasEphemeralCommand(
+					_peer,
+					item->originalText().text)) {
+				const auto page = std::make_shared<RichPage>(*_submittedPage);
+				if (patchSubmittedBlocks(page->blocks)) {
+					item->applyLocalRichPage(page);
+				}
+				failSubmittedWork(false);
+				return;
+			}
 			auto action = *_composeAction;
 			action.options = _submitOptions;
 			action.clearDraft = !detachedCompose();
-			if (action.clearDraft) {
-				action.history->clearCloudDraft(
-					action.replyTo.topicRootId,
-					action.replyTo.monoforumPeerId);
-			}
 			dropDetachedReturnText();
-			_session->api().sendRichMessage(
-				item,
-				*richMessage.value,
-				std::move(action));
+			if (!_attachments.empty()) {
+				item->setRichPage(_submittedPage);
+			}
+			const auto send = [&](const Api::SendAction &resolved) {
+				if (ephemeralReplyRemoved()) {
+					discardSubmittedLocalItem();
+					return;
+				}
+				_session->api().sendRichMessage(
+					item,
+					*richMessage.value,
+					resolved,
+					_reopenRefused);
+			};
+			SendFromEditor(
+				action,
+				_submittedDraft,
+				_windowHost != nullptr,
+				send);
 			finishSubmittedWork();
 			return;
 		}
@@ -1677,9 +1775,6 @@ private:
 
 	void requestSubmit(Api::SendOptions options) {
 		_submitOptions = std::move(options);
-		if (_composeAction) {
-			_composeAction->options = _submitOptions;
-		}
 		if (hasPendingPreparation()) {
 			_submitDeferred = true;
 			return;
@@ -1800,8 +1895,7 @@ private:
 			return _composeAction->history->threadFor(
 				_composeAction->replyTo.topicRootId,
 				_composeAction->replyTo.monoforumPeerId);
-		} else if (_edited) {
-			const auto item = _edited->item;
+		} else if (const auto item = currentSubmittedItem()) {
 			if (const auto topic = item->topic()) {
 				return topic;
 			} else if (const auto sublist = item->savedSublist()) {
@@ -1837,9 +1931,9 @@ private:
 			+ (user.isEmpty() ? QString() : u" @ "_q + user);
 	}
 
-	void showWindow() {
+	void showWindow(bool changed = false) {
 		_backgroundHold = shared_from_this();
-		registerLiveAndTrackSession();
+		registerLive();
 		trackComposeThreadWindow();
 		auto descriptor = ShowWindowDescriptor{
 			.session = _session,
@@ -1847,6 +1941,7 @@ private:
 			.state = _state,
 			.title = windowTitle(),
 			.submitType = _submitType,
+			.changed = changed,
 			.centerOver = [&] {
 				const auto controller = _controller.get();
 				return controller
@@ -1869,7 +1964,7 @@ private:
 			.cancelled = [session = shared_from_this()] {
 				return session->cancelRequested();
 			},
-			.changedCancelled = _composeAction
+			.changedCancelled = (_mode == Mode::Compose)
 				? Fn<bool()>([session = shared_from_this()] {
 					return session->changedCancelRequested();
 				})
@@ -1952,8 +2047,10 @@ private:
 					std::move(parent),
 					std::move(closeRequests));
 			},
-			.closed = [session = shared_from_this()] {
-				session->windowClosed();
+			.closed = [weak = weak_from_this()] {
+				if (const auto session = weak.lock()) {
+					session->windowClosed();
+				}
 			},
 			.showLimitToast = [session = shared_from_this()](
 					RichMessageLimitError error) {
@@ -1962,11 +2059,12 @@ private:
 		};
 		_windowHost = ShowWindow(std::move(descriptor));
 		restoreComposeDraftAttachments();
+		if (_composeAction && _composeThreadKey && _openedWithInput) {
+			restartRichDraftAutosave();
+		}
 	}
 
-	void windowClosed() {
-		cancelRichDraftAutosave();
-		cancelCloseWithDraftSave(_closeDraftSaveGeneration);
+	void releaseWindow() {
 		releaseComposeThreadWindow();
 		_editor = nullptr;
 		_submitButton = nullptr;
@@ -1974,6 +2072,12 @@ private:
 		_editorShow = nullptr;
 		_pendingPhotoEditSources.clear();
 		_photoEditSourceLifetime.destroy();
+	}
+
+	void windowClosed() {
+		cancelRichDraftAutosave();
+		cancelCloseWithDraftSave(_closeDraftSaveGeneration);
+		releaseWindow();
 		if (!_submittedPage && !_submitApiRequested) {
 			_backgroundHold = nullptr;
 			// Sync the local draft and the chat input field with the
@@ -1983,10 +2087,14 @@ private:
 			// compose entry is released above, otherwise the field code
 			// still bypasses normal draft handling and skips the update.
 			// Skipped when no cloud draft object exists at all: then this
-			// editor never wrote one (blank open, blank close), and syncing
-			// would wipe an unrelated local draft (e.g. reply-only) through
-			// the cloud-to-local clear branch.
+			// editor never wrote one (blank open, blank close) or sent it,
+			// and syncing would wipe an unrelated local draft (e.g.
+			// reply-only) through the cloud-to-local clear branch. Only a
+			// text that waited behind the draft preview is shown then.
 			syncFieldWithCloudDraftAfterClose();
+			if (_composeThreadKey) {
+				ShowWaitingDraft(*_composeAction);
+			}
 		}
 	}
 
@@ -1996,7 +2104,7 @@ public:
 		std::swap(live, Live());
 		for (const auto &weak : live) {
 			if (const auto strong = weak.lock()) {
-				strong->forceClose();
+				strong->forceClose(Core::App().passcodeLocked());
 			}
 		}
 	}
@@ -2020,7 +2128,7 @@ private:
 		return result;
 	}
 
-	void registerLiveAndTrackSession() {
+	void registerLive() {
 		auto &live = Live();
 		live.erase(
 			std::remove_if(
@@ -2031,61 +2139,86 @@ private:
 				}),
 			live.end());
 		live.push_back(weak_from_this());
-
-		_session->data().sessionDataAboutToBeCleared(
-		) | rpl::on_next([weak = weak_from_this()] {
-			// Holds a strong reference for the duration of the call, so that
-			// dropping the self-hold inside forceClose() doesn't run
-			// ~ArticleSession re-entrantly while this handler is on the stack.
-			if (const auto strong = weak.lock()) {
-				strong->forceClose();
-			}
-		}, _lifetime);
 	}
 
-	// Destroys the editor window synchronously and releases the self-hold.
+	// Destroys the editor window synchronously and releases the self-hold,
+	// except at a passcode lock: a submitted article keeps sending, and one
+	// with no chat draft, not taken back by its composer, reopens on unlock.
 	// The caller must hold a strong reference (see CloseAll() and the session
 	// clear handler) so that the eventual ~ArticleSession runs after this
 	// returns rather than re-entrantly.
 	//
 	// Runs on passcode lock, account switch and application shutdown, so
-	// it must stay synchronous and must not start network requests: the
-	// current article state is captured into the in-memory cloud draft
-	// and mirrored to the local draft / input field, while the server
-	// save is only scheduled (it fires after unlock and simply never
-	// happens during logout or shutdown).
-	void forceClose() {
+	// it must stay synchronous and must not start network requests on
+	// logout or shutdown: an unsaved article state is captured into the
+	// in-memory cloud draft and its server save is only scheduled (on a
+	// passcode lock an unsaved rich edit is saved right away). The cloud
+	// draft is mirrored to the local draft / input field either way.
+	void forceClose(bool locked) {
 		if (!_windowHost && !_backgroundHold) {
 			return;
 		}
+		const auto retry = _richDraftAutosaveRetryPending;
+		const auto hadUnsaved = hasUnsavedRichDraft();
 		cancelRichDraftAutosave();
 		cancelCloseWithDraftSave(_closeDraftSaveGeneration);
-		if (detachedCompose()
-			&& _composeOptions.returnText
-			&& !_submittedPage
-			&& !_submitApiRequested) {
+		const auto unsaved = hadUnsaved || _richDraftAutosaveRetryPending;
+		if (_editor) {
+			[[maybe_unused]] const auto committed
+				= _editor->commitInlineField();
+		}
+		const auto submitted = _submittedPage || _submitApiRequested;
+		if (!submitted && detachedCompose() && _composeOptions.returnText) {
 			deliverDetachedReturnText();
 		}
-		const auto sync = _composeAction
-			&& _composeThreadKey
-			&& !_submittedPage
-			&& !_submitApiRequested;
-		if (sync && !hasPendingPreparation()) {
-			if (const auto prepared = prepareRichDraftForAutosave()) {
-				_composeAction->history->createCloudDraft(
-					_composeThreadKey->draftKey.topicRootId(),
-					_composeThreadKey->draftKey.monoforumPeerId(),
+		const auto keep = locked
+			&& !submitted
+			&& (_mode == Mode::Edit || _composeOptions.returnText);
+		const auto sync = !submitted && _composeAction && _composeThreadKey;
+		if (sync && unsaved) {
+			if (const auto prepared = prepareRichDraftForAutosave(false)) {
+				const auto history = _composeAction->history;
+				const auto topicRootId = _composeThreadKey->draftKey.topicRootId();
+				const auto monoforumPeerId
+					= _composeThreadKey->draftKey.monoforumPeerId();
+				const auto save = locked
+					&& prepared->hasRichMessage()
+					&& (retry
+						|| !::Data::DraftsAreEqual(
+							history->cloudDraft(topicRootId, monoforumPeerId),
+							&*prepared));
+				const auto cloudDraft = history->createCloudDraft(
+					topicRootId,
+					monoforumPeerId,
 					&*prepared);
+				const auto thread = history->threadFor(
+					topicRootId,
+					monoforumPeerId);
+				if (save && cloudDraft && thread) {
+					_session->api().saveDraftToCloud(
+						not_null{ thread },
+						*cloudDraft);
+				}
 			}
 		}
-		releaseComposeThreadWindow();
-		_editor = nullptr;
-		_submitButton = nullptr;
-		_windowHost = nullptr;
-		_editorShow = nullptr;
+		releaseWindow();
+		if (locked && submitted) {
+			return;
+		}
+		if (keep) {
+			_submitDeferred = false;
+			_sendPayment.clear();
+			Core::App().passcodeLockChanges(
+			) | rpl::take(1) | rpl::on_next([=] {
+				showWindow(true);
+			}, _lifetime);
+			return;
+		}
 		_backgroundHold = nullptr;
 		if (sync) {
 			syncFieldWithCloudDraftAfterClose();
+		}
+		if (sync && unsaved) {
 			const auto history = _composeAction->history;
 			if (const auto thread = history->threadFor(
 					_composeThreadKey->draftKey.topicRootId(),
@@ -3201,7 +3334,7 @@ private:
 			requestEditorUpdate();
 		}
 		_richDraftAutosaveTimer.cancel();
-		saveRichDraftNow();
+		saveRichDraftNow(true);
 		retryRichDraftCloseSaveIfNeeded();
 		maybeContinueSubmittedRequest();
 	}
@@ -3277,7 +3410,7 @@ private:
 			requestEditorUpdate();
 		}
 		_richDraftAutosaveTimer.cancel();
-		saveRichDraftNow();
+		saveRichDraftNow(true);
 		retryRichDraftCloseSaveIfNeeded();
 		maybeContinueSubmittedRequest();
 	}
@@ -3526,11 +3659,13 @@ private:
 	}
 	void editorCreated(not_null<Widget*> editor);
 	void applyInitialPaste();
+	[[nodiscard]] bool hasUnsavedRichDraft();
 	void cancelRichDraftAutosave();
 	void restartRichDraftAutosave();
 	void handleRichDraftAutosave(Widget::AutosaveEvent event);
-	[[nodiscard]] std::optional<::Data::Draft> prepareRichDraftForAutosave() const;
-	void saveRichDraftNow();
+	[[nodiscard]] std::optional<::Data::Draft> prepareRichDraftForAutosave(
+		bool withInlineField) const;
+	void saveRichDraftNow(bool withInlineField);
 	void startCloseWithDraftSave();
 	void saveRichDraftForClose(uint64 generation);
 	void retryRichDraftCloseSaveIfNeeded();
@@ -3541,6 +3676,7 @@ private:
 	void showCloseDraftSavingBox(uint64 generation);
 	void showCloseDraftSaveFailedBox(uint64 generation, const QString &error);
 	void syncFieldWithCloudDraftAfterClose();
+	[[nodiscard]] bool ephemeralReplyRemoved() const;
 
 	[[nodiscard]] AttachmentRecord *findAttachment(FullMsgId uploadId) {
 		for (auto &attachment : _attachments) {
@@ -3877,6 +4013,7 @@ private:
 			editor->insertPreparedBlocks(std::move(blocks));
 		}
 		refreshAttachmentLocatorsAndDropMissing();
+		auto patchedReady = false;
 		for (const auto &uploadId : emittedUploadIds) {
 			if (const auto attachment = findAttachment(uploadId)) {
 				if (attachment->state == AttachmentState::Ready && _editor) {
@@ -3892,8 +4029,13 @@ private:
 					if (!patched) {
 						requestEditorUpdate();
 					}
+					patchedReady = true;
 				}
 			}
+		}
+		if (patchedReady) {
+			_richDraftAutosaveTimer.cancel();
+			saveRichDraftNow(true);
 		}
 		requestEditorUpdate();
 		groupBatchIntoCollageIfFinished(batchId);
@@ -4244,6 +4386,7 @@ private:
 			if (!button) {
 				return;
 			}
+			QApplication::removePostedEvents(button, type);
 			QApplication::postEvent(
 				button,
 				new QMouseEvent(
@@ -4266,6 +4409,7 @@ private:
 	std::optional<Api::SendAction> _composeAction;
 	const SendMenu::Details _sendMenuDetails;
 	ComposeBoxOptions _composeOptions;
+	ApiWrap::ReopenRefused _reopenRefused;
 	const std::optional<EditedItemSnapshot> _edited;
 	const std::optional<ComposeThreadKey> _composeThreadKey;
 	const std::shared_ptr<RichPage> _page;
@@ -4280,6 +4424,7 @@ private:
 	std::unique_ptr<WindowHost> _windowHost;
 	std::shared_ptr<ArticleSession> _backgroundHold;
 	std::shared_ptr<const RichPage> _submittedPage;
+	std::optional<::Data::Draft> _submittedDraft;
 	std::vector<AttachmentRecord> _attachments;
 	base::flat_map<uint64, QImage> _originalMediaImages;
 	base::flat_map<uint64, PendingPhotoEditSource> _pendingPhotoEditSources;
@@ -4304,20 +4449,37 @@ private:
 	uint64 _rejectedToastBatchId = 0;
 	uint64 _scheduleBoxGeneration = 0;
 	uint64 _closeDraftSaveGeneration = 0;
+	uint64 _richDraftSubmission = 0;
 	mtpRequestId _closeDraftSaveRequestId = 0;
 	int _pendingAttachmentPrepareCount = 0;
 	bool _preparing = false;
 	bool _submitDeferred = false;
+	bool _submittedCommand = false;
 	bool _submitApiRequested = false;
 	bool _closeDraftSaveActive = false;
 	bool _closeDraftSaveWaiting = false;
 	bool _richDraftAutosaveRetryPending = false;
+	bool _openedWithInput = false;
+	const bool _groupEphemeralReply = (_mode == Mode::Compose)
+		&& (_peer->isChat() || _peer->isMegagroup())
+		&& submitWouldBeEphemeral(std::nullopt);
 
 };
 
 void ArticleSession::editorCreated(not_null<Widget*> editor) {
 	_editor = editor;
-	applyInitialPaste();
+	if (_composeOptions.initialPaste
+		&& _composeAction
+		&& _composeThreadKey
+		&& !_openedWithInput) {
+		const auto before = _state->richPage();
+		applyInitialPaste();
+		if (!RichPagesEqual(before, _state->richPage())) {
+			_openedWithInput = true;
+		}
+	} else {
+		applyInitialPaste();
+	}
 	_editorAutosaveLifetime.destroy();
 	editor->autosaveEvents(
 	) | rpl::on_next([weak = weak_from_this()](Widget::AutosaveEvent event) {
@@ -4366,6 +4528,14 @@ void ArticleSession::applyInitialPaste() {
 	}
 }
 
+bool ArticleSession::hasUnsavedRichDraft() {
+	return _richDraftAutosaveTimer.isActive()
+		|| _richDraftAutosaveRetryPending
+		|| hasPendingPreparation()
+		|| hasVisiblePendingAttachments()
+		|| hasVisibleFailedAttachments();
+}
+
 void ArticleSession::cancelRichDraftAutosave() {
 	_richDraftAutosaveTimer.cancel();
 	_editorAutosaveLifetime.destroy();
@@ -4377,7 +4547,8 @@ void ArticleSession::restartRichDraftAutosave() {
 }
 
 void ArticleSession::handleRichDraftAutosave(Widget::AutosaveEvent event) {
-	if (event.type == Widget::AutosaveEventType::StructuralMutation) {
+	using Type = Widget::AutosaveEventType;
+	if (event.type != Type::TextIdle) {
 		refreshAttachmentLocatorsAndDropMissing();
 	}
 	if (!_composeAction
@@ -4387,19 +4558,18 @@ void ArticleSession::handleRichDraftAutosave(Widget::AutosaveEvent event) {
 		|| _submitApiRequested
 		|| _closeDraftSaveActive) {
 		return;
-	}
-	switch (event.type) {
-	case Widget::AutosaveEventType::TextIdle:
+	} else if (event.type == Type::TextIdle) {
 		restartRichDraftAutosave();
-		return;
-	case Widget::AutosaveEventType::StructuralMutation:
+	} else if (event.type != Type::FieldCommit
+		|| _richDraftAutosaveTimer.isActive()
+		|| _richDraftAutosaveRetryPending) {
 		_richDraftAutosaveTimer.cancel();
-		saveRichDraftNow();
-		return;
+		saveRichDraftNow(event.type == Type::HistoryRestore);
 	}
 }
 
-std::optional<::Data::Draft> ArticleSession::prepareRichDraftForAutosave() const {
+std::optional<::Data::Draft> ArticleSession::prepareRichDraftForAutosave(
+		bool withInlineField) const {
 	if (!_composeAction || !_composeThreadKey) {
 		return std::nullopt;
 	}
@@ -4415,43 +4585,19 @@ std::optional<::Data::Draft> ArticleSession::prepareRichDraftForAutosave() const
 			SuggestOptions(),
 			MessageCursor(),
 			::Data::WebPageDraft());
-	draft.textWithTags = TextWithTags();
-	draft.cursor = MessageCursor();
-	draft.webpage = ::Data::WebPageDraft();
+	if (ephemeralReplyRemoved()) {
+		draft.reply = FullReplyTo();
+	}
 	draft.reply.topicRootId = topicRootId;
 	draft.reply.monoforumPeerId = monoforumPeerId;
-	if (_state->articleEmpty()) {
-		draft.richMessage = nullptr;
-		draft.richMessageSummary = {};
-		return draft;
-	}
-	if (auto simple = SerializeAsSimple(_state->richPage(), _session)) {
-		draft.textWithTags = {
-			simple->text,
-			TextUtilities::ConvertEntitiesToTextTags(simple->entities),
-		};
-		draft.cursor = MessageCursor(
-			int(simple->text.size()),
-			int(simple->text.size()),
-			Ui::kQFixedMax);
-		draft.richMessage = nullptr;
-		draft.richMessageSummary = {};
-		return draft;
-	}
-	auto richMessage = std::make_shared<RichPage>(_state->richPage());
-	const auto serialized = SerializeInputRichMessage(
+	return PrepareRichDraft(
 		_session,
-		*richMessage,
-		SerializeInputRichMessageMode::Draft);
-	if (serialized.status != SerializeInputRichMessageStatus::Success) {
-		return std::nullopt;
-	}
-	draft.richMessage = std::move(richMessage);
-	draft.richMessageSummary = FlattenRichPageSummary(*draft.richMessage);
-	return draft;
+		std::move(draft),
+		*_state,
+		withInlineField ? _editor.data() : nullptr);
 }
 
-void ArticleSession::saveRichDraftNow() {
+void ArticleSession::saveRichDraftNow(bool withInlineField) {
 	if (!_composeAction
 		|| !_composeThreadKey
 		|| !_windowHost
@@ -4460,9 +4606,9 @@ void ArticleSession::saveRichDraftNow() {
 		|| _closeDraftSaveActive) {
 		return;
 	}
-	const auto prepared = prepareRichDraftForAutosave();
+	const auto prepared = prepareRichDraftForAutosave(withInlineField);
 	if (!prepared) {
-		_richDraftAutosaveRetryPending = hasVisiblePendingAttachments();
+		_richDraftAutosaveRetryPending = true;
 		return;
 	}
 	const auto topicRootId = _composeThreadKey->draftKey.topicRootId();
@@ -4470,6 +4616,7 @@ void ArticleSession::saveRichDraftNow() {
 	const auto history = _composeAction->history;
 	const auto thread = history->threadFor(topicRootId, monoforumPeerId);
 	if (!thread) {
+		_richDraftAutosaveRetryPending = true;
 		return;
 	}
 	const auto cloudDraft = history->createCloudDraft(
@@ -4477,11 +4624,20 @@ void ArticleSession::saveRichDraftNow() {
 		monoforumPeerId,
 		&*prepared);
 	if (!cloudDraft) {
+		_richDraftAutosaveRetryPending = true;
 		return;
 	}
-	_richDraftAutosaveRetryPending = (_session->api().saveDraftToCloud(
+	const auto submission = ++_richDraftSubmission;
+	_richDraftAutosaveRetryPending = !_session->api().saveDraftToCloud(
 		not_null{ thread },
-		*cloudDraft) == 0);
+		*cloudDraft,
+		nullptr,
+		[weak = weak_from_this(), submission](const MTP::Error &) {
+			const auto session = weak.lock();
+			if (session && session->_richDraftSubmission == submission) {
+				session->_richDraftAutosaveRetryPending = true;
+			}
+		});
 }
 
 void ArticleSession::startCloseWithDraftSave() {
@@ -4489,6 +4645,10 @@ void ArticleSession::startCloseWithDraftSave() {
 		return;
 	}
 	_closeDraftSaveActive = true;
+	if (_editor) {
+		[[maybe_unused]] const auto committed
+			= _editor->commitInlineFieldForClose();
+	}
 	_closeDraftSaveWaiting = false;
 	_closeDraftSaveRequestId = 0;
 	_richDraftAutosaveTimer.cancel();
@@ -4514,7 +4674,7 @@ void ArticleSession::saveRichDraftForClose(uint64 generation) {
 		_closeDraftSaveWaiting = true;
 		return;
 	}
-	const auto prepared = prepareRichDraftForAutosave();
+	const auto prepared = prepareRichDraftForAutosave(false);
 	if (!prepared) {
 		closeWithDraftSaveFailed(generation);
 		return;
@@ -4537,6 +4697,7 @@ void ArticleSession::saveRichDraftForClose(uint64 generation) {
 	}
 	_closeDraftSaveWaiting = false;
 	_richDraftAutosaveRetryPending = false;
+	const auto submission = ++_richDraftSubmission;
 	_closeDraftSaveRequestId = _session->api().saveDraftToCloud(
 		not_null{ thread },
 		*cloudDraft,
@@ -4545,8 +4706,12 @@ void ArticleSession::saveRichDraftForClose(uint64 generation) {
 				session->closeWithDraftSaveDone(generation);
 			}
 		},
-		[weak = weak_from_this(), generation](const MTP::Error &error) {
+		[weak = weak_from_this(), generation, submission](
+				const MTP::Error &error) {
 			if (const auto session = weak.lock()) {
+				if (session->_richDraftSubmission == submission) {
+					session->_richDraftAutosaveRetryPending = true;
+				}
 				session->closeWithDraftSaveFailed(generation, error.type());
 			}
 		});
@@ -4583,10 +4748,11 @@ void ArticleSession::closeWithDraftSaveFailed(uint64 generation, QString error) 
 	}
 	_closeDraftSaveWaiting = false;
 	_closeDraftSaveRequestId = 0;
+	const auto failedGeneration = ++_closeDraftSaveGeneration;
 	if (_closeDraftSaveBox) {
 		_closeDraftSaveBox->closeBox();
 	}
-	showCloseDraftSaveFailedBox(generation, error);
+	showCloseDraftSaveFailedBox(failedGeneration, error);
 }
 
 void ArticleSession::closeNowWithoutDraftSave(uint64 generation) {
@@ -4605,6 +4771,8 @@ void ArticleSession::closeNowWithoutDraftSave(uint64 generation) {
 void ArticleSession::cancelCloseWithDraftSave(uint64 generation) {
 	if (!_closeDraftSaveActive || generation != _closeDraftSaveGeneration) {
 		return;
+	} else if (!_closeDraftSaveRequestId) {
+		_richDraftAutosaveRetryPending = true;
 	}
 	_closeDraftSaveActive = false;
 	_closeDraftSaveWaiting = false;
@@ -4625,6 +4793,10 @@ void ArticleSession::syncFieldWithCloudDraftAfterClose() {
 	if (history->cloudDraft(topicRootId, monoforumPeerId)) {
 		history->applyCloudDraft(topicRootId, monoforumPeerId);
 	}
+}
+
+bool ArticleSession::ephemeralReplyRemoved() const {
+	return _groupEphemeralReply && !submitWouldBeEphemeral(std::nullopt);
 }
 
 void ArticleSession::showCloseDraftSavingBox(uint64 generation) {
@@ -4654,7 +4826,6 @@ void ArticleSession::showCloseDraftSavingBox(uint64 generation) {
 		.confirmText = tr::lng_iv_editor_close_now(),
 		.cancelText = tr::lng_cancel(),
 		.confirmStyle = &st::attentionBoxButton,
-		.strictCancel = true,
 	}));
 }
 
@@ -4690,7 +4861,6 @@ void ArticleSession::showCloseDraftSaveFailedBox(
 		.confirmText = tr::lng_iv_editor_close_now(),
 		.cancelText = tr::lng_cancel(),
 		.confirmStyle = &st::attentionBoxButton,
-		.strictCancel = true,
 	}));
 }
 
@@ -4823,23 +4993,32 @@ void SetupSendLockBadge(
 
 void OfferRichMessagePremiumChoice(
 		std::shared_ptr<ChatHelpers::Show> show,
-		not_null<Main::Session*> session,
+		PeerData *commandPeer,
 		const RichPage &page,
 		Fn<void()> sendWithoutFormatting,
 		bool save) {
 	if (!show) {
 		return;
 	}
-	const auto flattened = FlattenRichPageToSimpleText(page);
+	const auto session = &show->session();
+	const auto text = FlattenRichPageToSimpleText(page).text;
 	const auto lengthLimit = ::Data::PremiumLimits(session)
 		.messageLengthCurrent();
 	const auto sendable = (CountRichPageMedia(page) == 0)
-		&& !flattened.text.isEmpty()
-		&& (int(flattened.text.size()) <= lengthLimit);
+		&& !text.isEmpty()
+		&& (int(text.size()) <= lengthLimit);
 	if (!sendable) {
 		ShowRichMessagesPremiumToast(std::move(show));
 		return;
 	}
+	const auto hasCommand = [=] {
+		return commandPeer
+			&& !commandPeer->isUser()
+			&& session->ephemeralMessages().hasEphemeralCommand(
+				commandPeer,
+				text);
+	};
+	const auto wasCommand = hasCommand();
 	show->showBox(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setWidth(st::boxWidth);
 		auto actions = Ui::StackedBoxActions(
@@ -4906,7 +5085,7 @@ void OfferRichMessagePremiumChoice(
 				: tr::lng_article_premium_choice_plain()));
 		plain->setClickedCallback([=] {
 			box->closeBox();
-			if (sendWithoutFormatting) {
+			if (sendWithoutFormatting && (!wasCommand || hasCommand())) {
 				sendWithoutFormatting();
 			}
 		});
@@ -5010,14 +5189,14 @@ void ShowComposeBox(
 		Fn<void()> onMigrated,
 		ComposeBoxOptions options) {
 	ArticleSession::ShowCompose(
-		&controller->session(),
 		peer,
 		std::move(action),
 		std::move(sendMenuDetails),
-		std::move(fieldText),
-		std::move(onMigrated),
 		std::move(options),
-		base::make_weak(controller));
+		base::make_weak(controller),
+		nullptr,
+		std::move(fieldText),
+		std::move(onMigrated));
 }
 
 void ShowEditBox(

@@ -1,3 +1,26 @@
+7.5.4 (22.12.26)
+
+- Select several chats in the list to archive, mute or delete together.
+- Export chat history of a whole forum or a topic from its menu.
+- Pause animated profile pictures in chats in Power Usage settings.
+- Ask for confirmation before making a public channel private.
+- Reconnect faster after sleep or a network change.
+- Fix missing messages that arrive while the chats list is loading.
+- Many crash fixes and other bug fixes.
+
+7.5.3 (10.12.26)
+
+- Craft a gift bought on-chain straight from the craft list.
+- Record voice messages without a muted start and fades.
+- Many crash fixes and other bug fixes.
+
+7.5.2 (08.12.26)
+
+- Choose News channels by folders and hide channels from For You.
+- Translate For You posts automatically, set up in News Settings.
+- Open News in a separate window from the main menu.
+- Many crash fixes and other bug fixes.
+
 7.5.1 (04.12.26)
 
 - Add a volume slider to the call audio menu.

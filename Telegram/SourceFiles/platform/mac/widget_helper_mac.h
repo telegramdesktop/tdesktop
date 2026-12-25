@@ -7,7 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "widget_helper_identity.h"
+
 #include <chrono>
+#include <span>
 
 namespace Platform::WidgetHelper::details {
 
@@ -23,6 +26,7 @@ struct RequirementText {
 [[nodiscard]] QByteArray BundledPath(const char *relative);
 [[nodiscard]] RequirementText HelperRequirementText(
 	const QString &identifier,
-	const QByteArray &path);
+	const QByteArray &path,
+	std::span<const BuiltDigest> digests);
 
 } // namespace Platform::WidgetHelper::details

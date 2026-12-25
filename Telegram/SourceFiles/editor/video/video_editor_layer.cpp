@@ -255,7 +255,8 @@ void OpenWithPreparedVideoFile(
 	}
 
 	const auto accepted = std::make_shared<bool>();
-	auto callback = [=](VideoModifications mods) {
+	// The editor layer outlives a closed box, which owns *list.
+	auto callback = crl::guard(parent, [=](VideoModifications mods) {
 		*accepted = true;
 		const auto video = lookup();
 		if (!video) {
@@ -263,18 +264,27 @@ void OpenWithPreparedVideoFile(
 			return;
 		}
 		const auto file = lookupFile();
-		const auto coverChanged = (video->modifications.cover != mods.cover);
+		const auto was = CutTill(video->modifications.till, video->duration);
+		const auto till = CutTill(mods.till, video->duration);
+		const auto time = video->thumbnailTime;
+		const auto widened = was && (!till || till > was);
+		const auto resample = (video->modifications.cover != mods.cover)
+			|| (till && (time < 0 || time >= till))
+			|| (widened && (time < mods.cover || time >= was))
+			|| (video->thumbnailPending && was != till);
 		video->modifications = mods;
-		if (!coverChanged) {
+		if (!resample) {
 			Storage::UpdateVideoDetails(*file, previewWidth, sideLimit);
 			doneCallback(true);
 			return;
 		}
+		video->thumbnailPending = true;
 		const auto kept = video->thumbnail;
 		const auto done = crl::guard(
 			parent,
 			[=](
 				QImage &&frame,
+				crl::time taken,
 				Storage::VideoDetails &&details) {
 				const auto video = lookup();
 				if (!video) {
@@ -282,20 +292,28 @@ void OpenWithPreparedVideoFile(
 					return;
 				}
 				const auto file = lookupFile();
-				if (!frame.isNull()) {
-					video->thumbnail = std::move(frame);
+				if (video->modifications.cover == mods.cover
+					&& video->modifications.till == mods.till) {
+					if (!frame.isNull()) {
+						video->thumbnail = std::move(frame);
+						video->thumbnailTime = taken;
+						video->thumbnailPending = false;
+					}
+					Storage::ApplyVideoDetails(
+						*file,
+						std::move(details));
 				}
-				Storage::ApplyVideoDetails(
-					*file,
-					std::move(details));
 				doneCallback(true);
 			});
 		crl::async([=, temporary = file->temporaryPath] {
+			auto taken = crl::time(0);
 			auto frame = Media::Video::ExtractFrame(
 				temporary ? *temporary : path,
 				content,
 				mods.cover,
-				dimensions);
+				dimensions,
+				till,
+				&taken);
 			auto details = Storage::ComputeVideoDetails(
 				frame.isNull() ? kept : frame,
 				mods.geometry,
@@ -306,10 +324,10 @@ void OpenWithPreparedVideoFile(
 				frame = std::move(frame),
 				details = std::move(details)
 			]() mutable {
-				done(std::move(frame), std::move(details));
+				done(std::move(frame), taken, std::move(details));
 			});
 		});
-	};
+	});
 
 	auto editor = base::make_unique_q<VideoEditor>(
 		parent,

@@ -158,7 +158,9 @@ Media::Encode::AnimatedEntity::Kind ItemSticker::entityKind() const {
 }
 
 bool ItemSticker::hasContent() const {
-	return !content().isEmpty();
+	return !_mediaView->bytes().isEmpty()
+		|| (!_document->filepath(true).isEmpty()
+			&& (_document->location().size > 0));
 }
 
 QByteArray ItemSticker::content() const {

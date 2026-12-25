@@ -7,11 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-namespace Media {
-namespace Player {
-struct TrackState;
-} // namespace Player
-} // namespace Media
+#import <Foundation/Foundation.h>
+#include "platform/mac/touchbar/mac_touchbar_host.h"
 
 @class NSButton;
 @class NSCustomTouchBarItem;
@@ -23,13 +20,15 @@ namespace TouchBar {
 NSButton *CreateTouchBarButton(
 	NSImage *image,
 	rpl::lifetime &lifetime,
-	Fn<void()> callback);
+	Fn<void()> callback,
+	EnterAppLoop enterAppLoop);
 
 [[nodiscard]] API_AVAILABLE(macos(10.12.2))
 NSButton *CreateTouchBarButton(
 	const style::icon &icon,
 	rpl::lifetime &lifetime,
-	Fn<void()> callback);
+	Fn<void()> callback,
+	EnterAppLoop enterAppLoop);
 
 [[nodiscard]] API_AVAILABLE(macos(10.12.2))
 NSButton *CreateTouchBarButtonWithTwoStates(
@@ -38,7 +37,8 @@ NSButton *CreateTouchBarButtonWithTwoStates(
 	rpl::lifetime &lifetime,
 	Fn<void(bool)> callback,
 	bool firstState,
-	rpl::producer<bool> stateChanged = rpl::never<bool>());
+	rpl::producer<bool> stateChanged,
+	EnterAppLoop enterAppLoop);
 
 [[nodiscard]] API_AVAILABLE(macos(10.12.2))
 NSButton *CreateTouchBarButtonWithTwoStates(
@@ -47,18 +47,20 @@ NSButton *CreateTouchBarButtonWithTwoStates(
 	rpl::lifetime &lifetime,
 	Fn<void(bool)> callback,
 	bool firstState,
-	rpl::producer<bool> stateChanged = rpl::never<bool>());
+	rpl::producer<bool> stateChanged,
+	EnterAppLoop enterAppLoop);
 
 [[nodiscard]] API_AVAILABLE(macos(10.12.2))
 NSCustomTouchBarItem *CreateTouchBarSlider(
 	NSString *itemId,
 	rpl::lifetime &lifetime,
 	Fn<void(bool, double, double)> callback,
-	rpl::producer<Media::Player::TrackState> stateChanged);
+	rpl::producer<TrackSnapshot> stateChanged,
+	EnterAppLoop enterAppLoop);
 
 [[nodiscard]] API_AVAILABLE(macos(10.12.2))
 NSCustomTouchBarItem *CreateTouchBarTrackPosition(
 	NSString *itemId,
-	rpl::producer<Media::Player::TrackState> stateChanged);
+	rpl::producer<TrackSnapshot> stateChanged);
 
 } // namespace TouchBar

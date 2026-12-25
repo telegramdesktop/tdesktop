@@ -15,9 +15,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_document.h"
 #include "media/streaming/media_streaming_instance.h"
 #include "media/streaming/media_streaming_player.h"
+#include "ui/cached_round_corners.h"
 #include "ui/image/image_prepare.h"
 #include "ui/empty_userpic.h"
-#include "ui/painter.h"
+#include "ui/power_saving.h"
 
 namespace Ui {
 
@@ -30,7 +31,9 @@ VideoUserpicPlayer::~VideoUserpicPlayer() = default;
 void VideoUserpicPlayer::setup(
 		not_null<PeerData*> peer,
 		not_null<PhotoData*> photo) {
-	if (_streamedPhoto == photo && _streamed && _peer == peer) {
+	if (_streamedPhoto == photo
+		&& _peer == peer
+		&& (_streamed || On(PowerSaving::kChatUserpics))) {
 		return;
 	}
 	if (!createStreaming(peer, photo)) {
@@ -71,10 +74,8 @@ QImage VideoUserpicPlayer::frame(
 	} else if (peer->isForum()) {
 		const auto radius = int(
 			size.width() * Ui::ForumUserpicRadiusMultiplier());
-		if (_roundingCorners[0].width() != radius * ratio) {
-			_roundingCorners = Images::CornersMask(radius);
-		}
-		request.rounding = Images::CornersMaskRef(_roundingCorners);
+		request.rounding = Images::CornersMaskRef(
+			Ui::CachedCornersMasks(radius));
 	} else {
 		if (_ellipseMask.size() != request.outer) {
 			_ellipseMask = Images::EllipseMask(size);
@@ -117,6 +118,10 @@ bool VideoUserpicPlayer::createStreaming(
 	_streamed = std::make_unique<Instance>(
 		photo->owner().streaming().sharedDocument(photo, origin),
 		nullptr);
+	if (!_streamed->valid()) {
+		clear();
+		return false;
+	}
 	_streamed->lockPlayer();
 	_streamed->player().updates(
 	) | rpl::on_next_error([=](Update &&update) {
@@ -126,10 +131,6 @@ bool VideoUserpicPlayer::createStreaming(
 	}, _streamed->lifetime());
 	if (_streamed->ready()) {
 		streamingReady(base::duplicate(_streamed->info()));
-	}
-	if (!_streamed->valid()) {
-		clear();
-		return false;
 	}
 	return true;
 }
@@ -156,7 +157,11 @@ void VideoUserpicPlayer::handleUpdate(
 	v::match(update.data, [&](Information &update) {
 		streamingReady(std::move(update));
 	}, [](PreloadedVideo) {
-	}, [&](UpdateVideo) {
+	}, [&](UpdateVideo update) {
+		if (cyclePlayed(update.position)
+			&& On(PowerSaving::kChatUserpics)) {
+			_streamed = nullptr;
+		}
 		if (_repaint) {
 			_repaint();
 		}
@@ -179,9 +184,19 @@ void VideoUserpicPlayer::handleError(::Media::Streaming::Error &&error) {
 
 void VideoUserpicPlayer::streamingReady(
 		::Media::Streaming::Information &&info) {
+	_cycleStart = _lastPosition = info.video.state.position;
 	if (_repaint) {
 		_repaint();
 	}
+}
+
+bool VideoUserpicPlayer::cyclePlayed(crl::time position) {
+	const auto previous = std::exchange(_lastPosition, position);
+	const auto before = (previous < _cycleStart);
+	const auto reached = (position >= _cycleStart);
+	return (position < previous)
+		? (before || reached)
+		: (before && reached);
 }
 
 } // namespace Ui

@@ -39,16 +39,20 @@ checks a branch out by hand. When it refuses
 uncommitted changes of unknown origin before any task of this run has started,
 ask the owner with `AskUserQuestion` what to do with them.
 
-Apply the shared source-lineage gate in this parent scheduler. Before batch
-freeze, a task missing an approved prerequisite stays out of the batch, with
-the exact branch report in the run's report; an already-active task follows
-the shared gate's exceptions for active tasks instead. A task of a project
-whose gate fails after its switch waits for a later invocation. For a legacy
+Apply the shared source-lineage gate in this parent scheduler. When a project
+task's gate fails after its switch but every required commit exists on some
+branch, decide how to get the project branch to a state the task can start
+from, do it as the shared skill's "Bring in missing prerequisites" describes,
+and launch the performer in the same run. Never stop, ask, or leave the task
+for another run over commits that already exist. Only a task whose required
+commits exist nowhere stays out of the batch, with the exact branch report in
+the run's report. For a legacy
 task without a project, after freeze but before Phase 1, the parent may make
 the shared safe switch to an existing compatible non-project local branch and
 then resume the returned performer. After Phase 1, let the performer publish
-a task-local Block and continue non-dependent batch work. Never create,
-route, or execute branch-integration work as a queue task.
+a task-local Block, then bring in commits that exist and retry it once, or
+continue non-dependent batch work. Never create, route, or execute
+branch-integration work as a queue task.
 
 Apply the shared skill's pending-task consolidation phase too. Recover an
 older `pending_consolidations` marker or consolidate newly routed tasks in one

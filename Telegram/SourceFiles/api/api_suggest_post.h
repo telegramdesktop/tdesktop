@@ -22,6 +22,9 @@ namespace Api {
 [[nodiscard]] std::shared_ptr<ClickHandler> SuggestChangesClickHandler(
 	not_null<HistoryItem*> item);
 
+[[nodiscard]] SuggestOptions SuggestOptionsFromItem(
+	not_null<HistoryItem*> item);
+
 void AddOfferToMessage(
 	std::shared_ptr<Main::SessionShow> show,
 	FullMsgId itemId);

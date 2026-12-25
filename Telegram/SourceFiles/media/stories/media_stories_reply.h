@@ -111,7 +111,8 @@ private:
 	[[nodiscard]] bool checkSendPayment(
 		int messagesCount,
 		Api::SendOptions options,
-		Fn<void(int)> withPaymentApproved);
+		Fn<void(int)> withPaymentApproved,
+		Fn<void(int)> resendDisplaced = nullptr);
 
 	void uploadFile(const QByteArray &fileContent, SendMediaType type);
 	bool confirmSendingFiles(

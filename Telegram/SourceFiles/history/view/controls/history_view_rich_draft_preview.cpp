@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_rich_draft_preview.h"
 
-#include "base/weak_ptr.h"
 #include "chat_helpers/spellchecker_common.h"
 #include "data/data_drafts.h"
 #include "iv/markdown/iv_markdown_article_layout_blocks.h"
@@ -27,7 +26,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <utility>
 
 #include "styles/style_chat.h"
-#include "styles/style_chat_helpers.h"
 
 namespace HistoryView::Controls {
 namespace {

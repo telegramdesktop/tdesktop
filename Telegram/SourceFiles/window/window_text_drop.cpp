@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "storage/storage_account.h"
 #include "ui/boxes/confirm_box.h"
 #include "window/window_session_controller.h"
 
@@ -55,6 +56,7 @@ void DropTextToThread(
 	const auto history = thread->owningHistory();
 	const auto topicRootId = thread->topicRootId();
 	const auto monoforumPeerId = thread->monoforumPeerId();
+	history->session().local().readDraftsWithCursors(history);
 	if (!active && history->localEditDraft(topicRootId, monoforumPeerId)) {
 		ShowThread(controller, thread);
 		return;

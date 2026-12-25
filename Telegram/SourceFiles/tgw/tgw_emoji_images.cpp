@@ -928,7 +928,7 @@ void EmojiImages::finish() {
 void EmojiImages::load(const EmojiRequest &request) {
 	const auto weak = base::make_weak(this);
 	const auto generation = _generation;
-	Core::App().emojiImageLoader().with([=](
+	Core::App().emojiImages().loader().with([=](
 			const Stickers::EmojiImageLoader &loader) {
 		crl::on_main(weak, [
 			=,

@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QByteArray>
 #include <QtGui/QImage>
 
+class HistoryItem;
 class QMimeData;
 class PhotoData;
 
@@ -21,6 +22,10 @@ struct PhotoDragData {
 };
 
 [[nodiscard]] PhotoDragData PreparePhotoDragData(not_null<PhotoData*> photo);
+
+[[nodiscard]] bool FillDragMimeWithMessageText(
+	not_null<QMimeData*> mime,
+	not_null<HistoryItem*> item);
 
 void FillDragMimeWithPhoto(not_null<QMimeData*> mime, PhotoDragData &&data);
 

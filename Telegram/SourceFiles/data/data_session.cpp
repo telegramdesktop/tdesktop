@@ -97,6 +97,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_transfer_messages.h"
 #include "window/notifications_manager.h"
 
+#include <QtCore/QMimeData>
+
 namespace Test {
 
 // Defined in test/test_premium_hold.cpp, so data includes no test/ header.
@@ -127,6 +129,7 @@ namespace {
 
 constexpr auto kNextForUpgradeGiftTimeout = 5 * crl::time(1000);
 constexpr auto kMaxServiceNotificationMessageSize = 4096;
+constexpr auto kUnloadHeavyPartsPages = 2;
 
 using ViewElement = HistoryView::Element;
 
@@ -898,10 +901,6 @@ not_null<UserData*> Session::processUser(const MTPUser &data) {
 			const auto phone = minimal
 				? result->phone()
 				: qs(data.vphone().value_or_empty());
-			const auto uname = minimal
-				? result->editableUsername()
-				: TextUtilities::SingleLine(
-					qs(data.vusername().value_or_empty()));
 
 			const auto phoneChanged = (result->phone() != phone);
 			if (phoneChanged) {
@@ -938,17 +937,9 @@ not_null<UserData*> Session::processUser(const MTPUser &data) {
 					: QString())
 				: result->nameOrPhone;
 
-			result->setName(fname, lname, pname, uname);
-			if (!minimal || result->applyMinPhoto()) {
-				if (const auto photo = data.vphoto()) {
-					result->setPhoto(*photo);
-				} else {
-					result->setPhoto(MTP_userProfilePhotoEmpty());
-				}
-			}
-			status = data.vstatus();
 			if (!minimal) {
-				const auto newUsername = uname;
+				const auto newUsername = TextUtilities::SingleLine(
+					qs(data.vusername().value_or_empty()));
 				if (data.vusernames()) {
 					result->setUsernames(
 						Api::Usernames::FromTL(*data.vusernames()));
@@ -958,6 +949,15 @@ not_null<UserData*> Session::processUser(const MTPUser &data) {
 					result->setUsernames({});
 				}
 			}
+			result->setName(fname, lname, pname, result->editableUsername());
+			if (!minimal || result->applyMinPhoto()) {
+				if (const auto photo = data.vphoto()) {
+					result->setPhoto(*photo);
+				} else {
+					result->setPhoto(MTP_userProfilePhotoEmpty());
+				}
+			}
+			status = data.vstatus();
 		}
 		if (const auto &status = data.vemoji_status()) {
 			result->setEmojiStatus(*status);
@@ -1164,10 +1164,8 @@ not_null<PeerData*> Session::processChat(const MTPChat &data) {
 		}
 
 		{
-			const auto newUsername = qs(data.vusername().value_or_empty());
-			channel->setName(
-				qs(data.vtitle()),
-				TextUtilities::SingleLine(newUsername));
+			const auto newUsername = TextUtilities::SingleLine(
+				qs(data.vusername().value_or_empty()));
 			if (data.vusernames()) {
 				channel->setUsernames(
 					Api::Usernames::FromTL(*data.vusernames()));
@@ -1176,6 +1174,7 @@ not_null<PeerData*> Session::processChat(const MTPChat &data) {
 			} else {
 				channel->setUsernames({});
 			}
+			channel->setName(qs(data.vtitle()), channel->editableUsername());
 		}
 		const auto hasUsername = !channel->username().isEmpty();
 		const auto inNews = !minimal
@@ -2757,18 +2756,32 @@ void Session::unloadHeavyViewParts(
 }
 
 void Session::unloadHeavyViewParts(
-		not_null<HistoryView::ElementDelegate*> delegate,
-		int from,
-		int till) {
+		HistoryView::ElementDelegate *delegate,
+		HistoryView::ElementDelegate *textLayoutsDelegate,
+		int visibleTop,
+		int visibleBottom) {
 	if (_heavyViewParts.empty()) {
 		return;
 	}
+	const auto height = visibleBottom - visibleTop;
+	const auto from = visibleTop - kUnloadHeavyPartsPages * height;
+	const auto till = visibleBottom + kUnloadHeavyPartsPages * height;
 	auto remove = std::vector<not_null<ViewElement*>>();
+	auto removeTextLayouts = std::vector<not_null<ViewElement*>>();
 	for (const auto &view : _heavyViewParts) {
-		if (view->delegate() == delegate
-			&& !delegate->elementIntersectsRange(view, from, till)) {
-			remove.push_back(view);
+		const auto viewDelegate = view->delegate().get();
+		if (viewDelegate == delegate) {
+			if (!viewDelegate->elementIntersectsRange(view, from, till)) {
+				remove.push_back(view);
+			}
+		} else if (viewDelegate == textLayoutsDelegate
+			&& view->hasTextLayout()
+			&& !viewDelegate->elementIntersectsRange(view, from, till)) {
+			removeTextLayouts.push_back(view);
 		}
+	}
+	for (const auto &view : removeTextLayouts) {
+		view->unloadTextLayout();
 	}
 	for (const auto &view : remove) {
 		view->unloadHeavyPart();
@@ -4236,6 +4249,9 @@ void Session::documentConvert(
 		if (i->second.get() != original) {
 			documentApplyFields(i->second.get(), data);
 		}
+	}
+	if (original->isGifv() && data.type() == mtpc_document) {
+		original->type = FileDocument;
 	}
 	documentApplyFields(original, data);
 	if (idChanged) {
@@ -6009,12 +6025,29 @@ void Session::insertCheckedServiceNotification(
 	sendHistoryChangeNotifications();
 }
 
-void Session::setMimeForwardIds(MessageIdsList &&list) {
+void Session::setMimeForwardIds(
+		not_null<QMimeData*> data,
+		MessageIdsList &&list) {
 	_mimeForwardIds = std::move(list);
+	_mimeForwardToken = QByteArray::number(base::RandomValue<uint64>());
+	data->setData(u"application/x-td-forward"_q, _mimeForwardToken);
 }
 
-MessageIdsList Session::takeMimeForwardIds() {
-	return std::move(_mimeForwardIds);
+gsl::span<const FullMsgId> Session::mimeForwardIds(
+		not_null<const QMimeData*> data) const {
+	if (_mimeForwardToken.isEmpty()
+		|| data->data(u"application/x-td-forward"_q) != _mimeForwardToken) {
+		return {};
+	}
+	return _mimeForwardIds;
+}
+
+MessageIdsList Session::takeMimeForwardIds(not_null<const QMimeData*> data) {
+	if (mimeForwardIds(data).empty()) {
+		return {};
+	}
+	_mimeForwardToken.clear();
+	return base::take(_mimeForwardIds);
 }
 
 bool Session::updateWallpapers(const MTPaccount_WallPapers &data) {

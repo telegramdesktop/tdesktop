@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import base64
 import contextlib
 import datetime
 import hashlib
@@ -11,6 +12,7 @@ import plistlib
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -147,6 +149,28 @@ PROCESS_TELEMETRY_BUFFER_SIZE = 1 << 18
 BUILD_RESERVATION_FILE = "build-reservation.json"
 BUILD_RESERVATION_MAX_SECONDS = 1200.0
 BUILD_RESERVATION_POLL_INTERVAL = 1.0
+# ToFilePart(ComputeDataNameKey()) of data, data#2 ... data#6 in storage_account.cpp
+ACCOUNT_KEY_STEMS = (
+	"D877F783D5D3EF8C",
+	"A7FDF864FBC10B77",
+	"F8806DD0C461824F",
+	"C2B05980D9127787",
+	"0CA814316818D8F6",
+	"45D0FC5B5101406D",
+)
+# Windows locks are mandatory, so the locked byte lies past a record's content
+ACCOUNT_KEYS_LOCK_OFFSET = 1 << 30
+ACCOUNT_KEYS_ADMISSION_MAX = 60.0
+ACCOUNT_KEYS_WAIT_MAX = 1800.0
+ACCOUNT_KEYS_POLL_INTERVAL = 10.0
+PROCESS_TABLE_TIMEOUT = 30.0
+WORKDIR_IN_PS = re.compile(r"\s-workdir\s+(.+?)(?=\s+-|\s*$)")
+LAUNCHER_ARGUMENTS = re.compile(
+	r" --stdout (.+)/app_stdout\.txt --stderr \1/app_stderr\.txt"
+	r" --args -testagent -noupdate(?: -workdir (.+))?$"
+)
+NETWORK_PATH_PREFIXES = ("\\\\", "//")
+WINDOWS_LOCAL_DRIVES = (2, 3, 5, 6)
 
 
 class WorkspaceError(RuntimeError):
@@ -3032,14 +3056,14 @@ def live_branch_tip(repo, remote, branch):
 	return listed[0] if listed else None
 
 
-def patch_ids(repo, revisions):
+def patch_ids(repo, *revisions):
 	"""The patch id of each non-merge commit of revisions that has a diff.
 
 	Unlike git cherry, these ids keep whitespace, so two changes that differ
 	only in spaces, even inside a string, do not match.
 	"""
 	log = run_git_binary(
-		repo, "log", "-p", "--no-merges", "--no-color", "--format=commit %H", revisions,
+		repo, "log", "-p", "--no-merges", "--no-color", "--format=commit %H", *revisions,
 	)
 	listed = run_git_process(
 		["git", "-C", str(repo), "patch-id", "--verbatim"],
@@ -3286,14 +3310,33 @@ def checked_out_elsewhere(source, branch):
 	return result
 
 
-def local_branch_work(source, revision, onto, refs):
+def unlanded_commits(source, revision, bases):
+	"""The commits of revision whose change no commit of bases makes.
+
+	Only the changed lines are compared, spaces included, so a commit that was
+	rebased over newer surroundings still counts as landed. One folded into
+	another commit, or landed with a hand-resolved diff, does not, nor does a
+	merge or an empty commit.
+	"""
+	commits = run_git(
+		source, "rev-list", "--reverse", revision, "--not", *bases,
+	).stdout.split()
+	landed = set(patch_ids(source, "-U0", *bases, "--not", revision).values())
+	own = patch_ids(source, "-U0", revision, "--not", *bases)
+	return [commit for commit in commits if own.get(commit) not in landed]
+
+
+def local_branch_work(source, revision, onto, refs, landed=()):
 	"""The commits of revision that onto lacks, oldest first.
 
 	They start where revision last left one of the remote-tracking refs, the
 	branch's own first and then the base it was created from, as their reflogs
 	record it, so a remote branch rewritten or rewound since then does not
-	bring its old commits back as local work. Without such a record the local
-	commits are known only when onto is an ancestor of revision.
+	bring its old commits back as local work. Of a diverged revision, those
+	that landed on onto, private/alpha or origin/dev are left out too, as
+	unlanded_commits tests or as the caller, having compared a commit with
+	them, says by naming it in landed. When some are left and no record tells
+	the fork, nothing tells which of them are local.
 	"""
 	fork = None
 	for ref in refs:
@@ -3302,20 +3345,41 @@ def local_branch_work(source, revision, onto, refs):
 		).stdout.strip() or None
 		if fork is not None:
 			break
-	if fork is None:
-		if not is_ancestor(source, onto, revision):
-			raise WorkspaceError(
-				f"Cannot tell which commits of {revision} are local: no reflog of "
-				+ " or ".join(refs)
-				+ " records where it forked; ask the owner what to do with them"
-			)
+	diverged = not is_ancestor(source, onto, revision)
+	if fork is None and not diverged:
 		fork = onto
-	span = [f"{fork}..{revision}", "--not", onto]
-	if run_git(source, "rev-list", "--merges", *span).stdout.strip():
+	span = [revision if fork is None else f"{fork}..{revision}", "--not", onto]
+	if fork is not None and run_git(
+		source, "rev-list", "--merges", *span,
+	).stdout.strip():
 		raise WorkspaceError(
 			f"{revision} has local merge commits; project branches stay linear"
 		)
-	return run_git(source, "rev-list", "--reverse", *span).stdout.split()
+	commits = run_git(source, "rev-list", "--reverse", *span).stdout.split()
+	if not diverged:
+		return commits
+	bases = [onto] + [
+		tip for tip in (
+			remote_branch_tip(source, MIRROR_REMOTE, PROJECT_BASE_BRANCH),
+			remote_branch_tip(source, PUBLIC_REMOTE, PUBLIC_BASE_BRANCH),
+		) if tip is not None
+	]
+	unlanded = set(unlanded_commits(source, revision, bases)) - {
+		resolved_ref(source, commit) for commit in landed
+	}
+	missing = [commit for commit in commits if commit in unlanded]
+	if missing and fork is None:
+		raise WorkspaceError(
+			f"Cannot tell which commits of {revision} are local: no reflog of "
+			+ " or ".join(refs)
+			+ " records where it forked, and the remote branches have no copy of "
+			"these. Compare each with them and rerun with --landed <commit> for "
+			"every one they carry in another form or have superseded:\n"
+			+ run_git(
+				source, "log", "--no-walk=unsorted", "--format=%H %s", *missing,
+			).stdout.rstrip()
+		)
+	return missing
 
 
 def publish_module_pins(source, head, branch, project):
@@ -3351,7 +3415,7 @@ def publish_module_pins(source, head, branch, project):
 	return pushed
 
 
-def publish_checked_out_branch(source, branch, base, reset):
+def publish_checked_out_branch(source, branch, base, reset, landed=()):
 	"""Line branch, checked out in source, up with private/<branch>.
 
 	Local commits private/<branch> lacks are replayed on top of it, or on
@@ -3391,7 +3455,7 @@ def publish_checked_out_branch(source, branch, base, reset):
 	if project and base != name:
 		refs.append(f"refs/remotes/{MIRROR_REMOTE}/{base}")
 	commits = [] if is_ancestor(source, "HEAD", onto) else local_branch_work(
-		source, "HEAD", onto, refs,
+		source, "HEAD", onto, refs, landed,
 	)
 	if not commits:
 		if reset and head != onto:
@@ -3420,7 +3484,7 @@ def publish_checked_out_branch(source, branch, base, reset):
 	return result
 
 
-def enter_project_branch(source, slug):
+def enter_project_branch(source, slug, landed=()):
 	"""Check out slug at what other checkouts published, keeping local work."""
 	remote_tip = remote_branch_tip(source, MIRROR_REMOTE, slug)
 	name = slug if remote_tip is not None else PROJECT_BASE_BRANCH
@@ -3434,7 +3498,7 @@ def enter_project_branch(source, slug):
 	moved = False
 	if current_branch(source) != slug:
 		keep = local is not None and not is_ancestor(source, local, onto) and bool(
-			local_branch_work(source, local, onto, refs)
+			local_branch_work(source, local, onto, refs, landed)
 		)
 		target = local if keep else onto
 		protect_worktrees_from_submodule_target(source, target)
@@ -3444,7 +3508,9 @@ def enter_project_branch(source, slug):
 			run_git(source, "switch", "--quiet", "--no-track", "-C", slug, onto)
 			moved = local is not None and local != onto
 		update_source_submodules(source)
-	result = publish_checked_out_branch(source, slug, PROJECT_BASE_BRANCH, reset=True)
+	result = publish_checked_out_branch(
+		source, slug, PROJECT_BASE_BRANCH, reset=True, landed=landed,
+	)
 	result["created"] = local is None
 	result["reset"] = result["reset"] or moved
 	return result
@@ -3752,6 +3818,7 @@ def command_project_switch(args):
 	source = Path(config["source_root"]).resolve()
 	slot = Path(config["slot_worktree"])
 	slug = args.project
+	landed = getattr(args, "landed", None) or []
 	live = live_project_slugs(config["ai_main"]) | live_project_slugs(slot)
 	if slug not in live:
 		raise WorkspaceError(f"{slug!r} is not a live project")
@@ -3817,6 +3884,7 @@ def command_project_switch(args):
 			previous,
 			PROJECT_BASE_BRANCH if previous in live else None,
 			reset=False,
+			landed=landed,
 		)
 	# The alpha fallback cannot place a deleted branch on a release, so refresh first.
 	deleted = (
@@ -3834,7 +3902,7 @@ def command_project_switch(args):
 		refresh = deleted and refresh_project_base(config, slot, source, slug, task_id, requires)
 		if refresh and "error" in refresh:
 			raise WorkspaceError(refresh["error"])
-		result.update(enter_project_branch(source, slug))
+		result.update(enter_project_branch(source, slug, landed))
 		if not refresh or refresh["onto"] is None:
 			entered = resolved_ref(source, "HEAD")
 			refresh = refresh_project_base(config, slot, source, slug, task_id, requires)
@@ -4266,22 +4334,22 @@ def kill_process_ids(pids):
 	killed = []
 	for pid in pids:
 		try:
-			if sys.platform == "win32":
-				subprocess.run(
-					["taskkill", "/PID", str(pid), "/F"],
-					stdout=subprocess.PIPE,
-					stderr=subprocess.PIPE,
-				)
-			else:
-				os.kill(pid, signal.SIGKILL)
+			os.kill(pid, signal.SIGKILL)
 			killed.append(pid)
-		except (OSError, subprocess.SubprocessError):
+		except OSError:
 			continue
 	return killed
 
 
 def kill_processes_with_executable(exe):
-	return kill_process_ids(processes_with_executable(exe))
+	if sys.platform != "win32":
+		return kill_process_ids(processes_with_executable(exe))
+	identities, _ = executable_process_identities(exe)
+	return [
+		process["pid"]
+		for process in terminate_process_ids(identities)
+		if process["stopped"]
+	]
 
 
 @contextlib.contextmanager
@@ -4361,24 +4429,26 @@ def windows_process_records():
 	if sys.platform != "win32":
 		return []
 	script = (
-		"Get-CimInstance Win32_Process | "
+		"$json = Get-CimInstance Win32_Process | "
 		"Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine | "
-		"ConvertTo-Json -Compress"
+		"ConvertTo-Json -Compress; "
+		"[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))"
 	)
 	try:
 		result, creations = stable_process_creations(lambda: subprocess.run(
 			["powershell", "-NoProfile", "-Command", script],
 			stdout=subprocess.PIPE,
-			stderr=subprocess.PIPE,
+			stderr=subprocess.DEVNULL,
 			text=True,
+			timeout=PROCESS_TABLE_TIMEOUT,
 		))
-	except OSError:
+	except (OSError, subprocess.TimeoutExpired):
 		return []
 	if result.returncode or not result.stdout.strip():
 		return []
 	try:
-		rows = json.loads(result.stdout)
-	except json.JSONDecodeError:
+		rows = json.loads(base64.b64decode(result.stdout).decode("utf-8"))
+	except ValueError:
 		return []
 	if isinstance(rows, dict):
 		rows = [rows]
@@ -4420,6 +4490,85 @@ def executable_process_identities(exe):
 		for pid in pids
 		if pid in creations
 	], seen
+
+
+def windows_arguments(command_line):
+	if not command_line.strip():
+		return []
+	import ctypes
+	from ctypes import wintypes
+
+	split = ctypes.windll.shell32.CommandLineToArgvW
+	split.argtypes = (wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_int))
+	split.restype = ctypes.POINTER(wintypes.LPWSTR)
+	count = ctypes.c_int(0)
+	values = split(command_line, ctypes.byref(count))
+	if not values:
+		return []
+	arguments = values[:count.value]
+	ctypes.windll.kernel32.LocalFree(values)
+	batch = re.search(r"\s/c\s+(.*)", command_line, re.IGNORECASE | re.DOTALL)
+	if (
+		batch
+		and len(arguments) > 2
+		and Path(arguments[0]).stem.casefold() == "cmd"
+		and arguments[1].casefold() == "/c"
+	):
+		inner = batch[1]
+		if inner.startswith('"'):
+			end = inner.rindex('"')
+			inner = inner[1:end] + inner[end + 1:]
+		return windows_arguments(inner)
+	return arguments
+
+
+def process_records():
+	if sys.platform == "win32":
+		return [
+			{**record, "arguments": windows_arguments(record["command_line"])}
+			for record in windows_process_records()
+		]
+	columns = {}
+	for column in ("comm", "args"):
+		try:
+			result = subprocess.run(
+				["ps", "-axww", "-o", "pid=", "-o", f"{column}="],
+				stdout=subprocess.PIPE,
+				stderr=subprocess.PIPE,
+				text=True,
+				errors="replace",
+				timeout=PROCESS_TABLE_TIMEOUT,
+			)
+		except (OSError, subprocess.SubprocessError):
+			return []
+		if result.returncode:
+			return []
+		for line in result.stdout.splitlines():
+			parts = line.split(None, 1)
+			if len(parts) == 2 and parts[0].isdigit():
+				columns.setdefault(int(parts[0]), {})[column] = parts[1].strip()
+	records = []
+	for pid, values in columns.items():
+		executable = values.get("comm", "")
+		command_line = values.get("args", "")
+		arguments = None
+		if sys.platform.startswith("linux"):
+			with contextlib.suppress(OSError):
+				executable = os.readlink(f"/proc/{pid}/exe")
+			with contextlib.suppress(OSError):
+				arguments = Path(f"/proc/{pid}/cmdline").read_bytes().decode(
+					errors="replace"
+				).split("\0")[:-1]
+		if arguments is None:
+			workdir = WORKDIR_IN_PS.search(command_line.removeprefix(executable))
+			arguments = ["", "-workdir", workdir[1]] if workdir else [""]
+		records.append({
+			"pid": pid,
+			"executable": executable if executable.startswith("/") else "",
+			"command_line": command_line,
+			"arguments": arguments,
+		})
+	return records
 
 
 def windows_process_snapshot(size):
@@ -4515,16 +4664,6 @@ def windows_process_snapshot(size):
 	if not records:
 		raise OSError("process snapshot listed no process")
 	return size, records
-
-
-def executable_process_starts(exe):
-	pids = processes_with_executable(exe)
-	_, records = windows_process_snapshot(HOST_LOAD_SNAPSHOT_SIZE)
-	return {
-		pid: records[pid]["created"] / 10**7 - FILETIME_UNIX_EPOCH_SECONDS
-		for pid in pids
-		if pid in records
-	}
 
 
 def macos_system_library():
@@ -6281,13 +6420,19 @@ def keep_relaunched_clients(
 	stragglers = []
 	while True:
 		old = []
-		for pid, started in executable_process_starts(exe).items():
+		identities, _ = executable_process_identities(exe)
+		for process in identities:
+			started = process["created"] / 10**7 - FILETIME_UNIX_EPOCH_SECONDS
 			if started > launched_at:
-				kept.add((pid, started))
-			elif pid not in stragglers:
-				old.append(pid)
+				kept.add((process["pid"], started))
+			elif process["pid"] not in stragglers:
+				old.append(process)
 		if old:
-			stragglers.extend(kill_process_ids(old))
+			stragglers.extend(
+				process["pid"]
+				for process in terminate_process_ids(old)
+				if process["stopped"]
+			)
 		remaining = exited_at + bound - clock()
 		if remaining <= 0:
 			break
@@ -6306,6 +6451,361 @@ def keep_relaunched_clients(
 		"ended_at_bound": ended,
 	}
 	return stragglers, report
+
+
+def same_path(first, second):
+	return (
+		os.path.normcase(os.path.abspath(first))
+		== os.path.normcase(os.path.abspath(second))
+	)
+
+
+def launcher_bundle(record):
+	text = record["command_line"]
+	if (
+		record["executable"] != MACOS_OPEN_TOOL
+		or "/app_stdout.txt --stderr " not in text
+		or " --args -testagent -noupdate" not in text
+	):
+		return None
+	launch = re.match(
+		re.escape(MACOS_OPEN_TOOL) + r" -g -n -W -a (.+?\.app) --stdout ",
+		text,
+	)
+	if launch is None or not Path(launch[1]).is_absolute():
+		return None
+	return Path(launch[1])
+
+
+def effective_workdir(arguments):
+	workdir = None
+	tokens = iter(arguments[1:])
+	for token in tokens:
+		if token == "--":
+			break
+		if token in ("-key", "-workdir", "-scale"):
+			value = next(tokens, None)
+			if token == "-workdir":
+				workdir = value
+	return workdir or None
+
+
+def present(path):
+	try:
+		status = os.lstat(path)
+	except (FileNotFoundError, NotADirectoryError):
+		return False
+	if getattr(status, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+		raise OSError(f"{path} is a link")
+	return True
+
+
+def client_holds_keys(ours, folder, named):
+	unread = None if named else False
+	if (
+		not folder.is_absolute()
+		or str(folder).startswith(NETWORK_PATH_PREFIXES)
+		or ".." in folder.parts
+	):
+		return unread
+	if sys.platform == "win32":
+		import ctypes
+
+		drive = ctypes.windll.kernel32.GetDriveTypeW(folder.anchor)
+		if drive not in WINDOWS_LOCAL_DRIVES:
+			return unread
+	try:
+		if not all(map(present, reversed(folder.parents))):
+			return False
+	except OSError:
+		return unread
+	tdata = folder / "tdata"
+	golden = folder.parent / PORTABLE_GOLDEN
+	try:
+		if not (present(folder) and present(tdata)):
+			return False
+		names = set(os.listdir(tdata))
+		if not any(stem + suffix in names for stem in ours[0] for suffix in "s01"):
+			return False
+		if None in ours[1] or not present(tdata / "usertag"):
+			return True
+		tag = installation_tag(folder)
+		if tag is None or tag in ours[1]:
+			return True
+		if not (
+			folder.name == PORTABLE_LIVE
+			and present(folder / PORTABLE_MARKER)
+			and present(golden)
+			and present(golden / "tdata")
+			and present(golden / "tdata" / "usertag")
+		):
+			return False
+		tag = installation_tag(golden)
+		return None if tag is None else tag in ours[1]
+	except OSError:
+		return None
+
+
+def installation_tag(folder):
+	try:
+		with (folder / "tdata" / "usertag").open("rb") as file:
+			tag = file.read(8)
+	except OSError:
+		return None
+	return tag if len(tag) == 8 and any(tag) else None
+
+
+def account_keys(folder):
+	try:
+		names = set(os.listdir(folder / "tdata"))
+	except (FileNotFoundError, NotADirectoryError):
+		return None
+	except OSError:
+		names = None
+	slots = frozenset(
+		stem for stem in ACCOUNT_KEY_STEMS
+		if names is None or any(stem + suffix in names for suffix in "s01")
+	)
+	if not slots:
+		return None
+	tags = {installation_tag(folder)}
+	if folder.name == PORTABLE_LIVE and (folder / PORTABLE_MARKER).exists():
+		tags |= {installation_tag(folder.parent / PORTABLE_GOLDEN)} - {None}
+	return slots, tags
+
+
+def account_keys_shared(ours, theirs):
+	return bool(
+		theirs
+		and ours[0] & theirs[0]
+		and (None in ours[1] or None in theirs[1] or ours[1] & theirs[1])
+	)
+
+
+def account_keys_state():
+	if sys.platform == "win32":
+		state = Path(os.environ["LOCALAPPDATA"]) / "tdesktop-test-run-keys"
+	else:
+		state = Path.home() / ".tdesktop-test-run-keys" / os.uname().nodename
+	state.mkdir(parents=True, exist_ok=True)
+	return state
+
+
+def try_lock(handle):
+	os.lseek(handle.fileno(), ACCOUNT_KEYS_LOCK_OFFSET, os.SEEK_SET)
+	if sys.platform == "win32":
+		import msvcrt
+
+		try:
+			msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+		except PermissionError:
+			return False
+		return True
+	import fcntl
+
+	try:
+		fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+	except BlockingIOError:
+		return False
+	return True
+
+
+def held_record(path):
+	try:
+		handle = path.open("rb")
+	except FileNotFoundError:
+		return None
+	with handle:
+		record = handle.read()
+		if not try_lock(handle):
+			return json.loads(record)
+	with contextlib.suppress(OSError):
+		path.unlink()
+	return None
+
+
+def hold_record(path, record):
+	handle = path.open("wb")
+	handle.write(json.dumps(record).encode("utf-8"))
+	handle.flush()
+	try_lock(handle)
+	return handle
+
+
+@contextlib.contextmanager
+def account_keys_admission(state):
+	with (state / "admission.lock").open("ab") as handle:
+		deadline = time.monotonic() + ACCOUNT_KEYS_ADMISSION_MAX
+		while not try_lock(handle):
+			if time.monotonic() > deadline:
+				raise WorkspaceError(
+					f"{handle.name} is still locked after "
+					f"{ACCOUNT_KEYS_ADMISSION_MAX:g} s"
+				)
+			time.sleep(0.05)
+		yield
+
+
+def account_keys_clients(ours, exe, live):
+	records = process_records()
+	if not any(record["pid"] == os.getpid() for record in records):
+		return None
+	clients = ("telegram", exe.stem.casefold())
+	shared = {}
+	holders = []
+	for record in records:
+		executable = record["executable"]
+		bundle = launcher_bundle(record)
+		if (
+			record["pid"] == os.getpid()
+			or (executable and same_path(executable, exe))
+			or (bundle is not None and exe.is_relative_to(bundle))
+		):
+			continue
+		client = executable
+		if (
+			Path(executable).stem.casefold() == "cmd"
+			and record["arguments"]
+			and Path(record["arguments"][0]).is_absolute()
+		):
+			client = record["arguments"][0]
+		if bundle is None:
+			workdir = effective_workdir(record["arguments"])
+		else:
+			text = record["command_line"]
+			launch = LAUNCHER_ARGUMENTS.search(text)
+			if (
+				launch is None
+				or text.count("/app_stdout.txt --stderr ") > 1
+				or text.count("/app_stderr.txt --args -testagent -noupdate") > 1
+			):
+				holders.append({
+					"exe": str(bundle),
+					"folder": None,
+					"pid": record["pid"],
+					"reason": "a client launch's workdir cannot be read",
+				})
+				continue
+			workdir = launch[2]
+		if workdir:
+			folder = Path(workdir)
+		elif bundle is not None:
+			folder = bundle.parent / PORTABLE_LIVE
+		elif client:
+			folder = portable_root_for(Path(client), None) / PORTABLE_LIVE
+		else:
+			continue
+		key = (folder, workdir is not None)
+		if folder.is_absolute() and same_path(folder, live):
+			why = "uses this run's live folder"
+		else:
+			if key not in shared:
+				shared[key] = client_holds_keys(ours, *key)
+			if shared[key]:
+				why = "uses the same account keys"
+			elif shared[key] is None and (
+				bundle is not None
+				or "-testagent" in record["arguments"]
+				or Path(executable).stem.casefold() in clients
+			):
+				why = "uses a folder that cannot be read safely"
+			else:
+				continue
+		holders.append({
+			"exe": client or None,
+			"folder": str(folder),
+			"pid": record["pid"],
+			"reason": f"a client {why}",
+		})
+	return holders
+
+
+def account_keys_holders(state, ours, exe, live, reserved):
+	records = [
+		(path, "a test-run with the turn")
+		for path in sorted(state.glob("claim-*.json"))
+	]
+	if not reserved:
+		records.append(
+			(state / "next-turn.json", "a waiting test-run with the next turn")
+		)
+	holders = []
+	for path, holder in records:
+		record = held_record(path)
+		if record is None:
+			continue
+		if account_keys_shared(ours, account_keys(Path(record["folder"]))):
+			why = "uses the same account keys"
+		elif same_path(record["exe"], exe):
+			why = "uses the same executable"
+		else:
+			continue
+		holders.append({**record, "reason": f"{holder} {why}"})
+	if holders:
+		return holders
+	return account_keys_clients(ours, exe, live)
+
+
+def account_keys_turn(portable, exe):
+	live = portable / PORTABLE_LIVE
+	started = time.monotonic()
+	met = {}
+	state = claim = next_turn = refused = None
+	try:
+		while True:
+			marked = (live / PORTABLE_MARKER).exists()
+			folder = live if marked else portable / PORTABLE_GOLDEN
+			ours = account_keys(folder)
+			if ours is None:
+				claim = contextlib.nullcontext()
+				break
+			if state is None:
+				state = account_keys_state()
+			ticket = {"exe": str(exe), "folder": str(folder), "pid": os.getpid()}
+			with account_keys_admission(state):
+				holders = account_keys_holders(
+					state, ours, exe, live, next_turn is not None
+				)
+				if holders is None:
+					refused = (
+						"the process table cannot be read, which never means "
+						"that no client holds the same account keys"
+					)
+				elif not holders:
+					claim = hold_record(state / f"claim-{os.getpid()}.json", ticket)
+				elif next_turn is None and not held_record(state / "next-turn.json"):
+					next_turn = hold_record(state / "next-turn.json", ticket)
+			for holder in holders or ():
+				key = (holder["pid"], holder["reason"])
+				if key not in met:
+					met[key] = holder
+					print(
+						f"test-run: waiting for pid {holder['pid']} "
+						f"({holder['exe']} on {holder['folder']}): "
+						f"{holder['reason']}",
+						file=sys.stderr,
+						flush=True,
+					)
+			if claim is not None or refused is not None:
+				break
+			if time.monotonic() - started >= ACCOUNT_KEYS_WAIT_MAX:
+				refused = (
+					"the same account keys are still held after "
+					f"{ACCOUNT_KEYS_WAIT_MAX:g} s; test-run never stops a "
+					"process it did not start"
+				)
+				break
+			time.sleep(ACCOUNT_KEYS_POLL_INTERVAL)
+	finally:
+		if next_turn is not None:
+			next_turn.close()
+	if not met and refused is None:
+		return claim, None
+	return claim, {
+		"refused": refused,
+		"seconds": round(time.monotonic() - started, 1),
+		"waited_for": list(met.values()),
+	}
 
 
 def command_test_run(args):
@@ -6339,6 +6839,28 @@ def command_test_run(args):
 		if args.wait_idle is not None
 		else None
 	)
+	claim, account_keys_wait = account_keys_turn(portable, exe)
+	if claim is None:
+		print(json.dumps({
+			"account_keys_wait": account_keys_wait,
+			"exe": str(exe),
+			"outcome": "not-launched",
+			"portable_root": str(portable),
+			"run_dir": str(run_dir),
+			"test_complete": False,
+			"verdict_hint": "not-launched",
+		}, indent=2, sort_keys=True))
+		return
+	with claim:
+		launch_test_run(
+			args, exe, run_dir, portable, host_load, extra_environment,
+			wait_idle, account_keys_wait,
+		)
+
+
+def launch_test_run(
+		args, exe, run_dir, portable, host_load, extra_environment, wait_idle,
+		account_keys_wait):
 	account = setup_test_account(portable)
 	stragglers = kill_processes_with_executable(exe)
 
@@ -6353,6 +6875,8 @@ def command_test_run(args):
 	else:
 		environment[LAUNCH_ACTIVATION_VARIABLE] = "1"
 	environment.update(extra_environment)
+	if args.activate or args.window:
+		environment["TDESKTOP_TEST_WINDOW"] = "native" if args.activate else args.window
 
 	cleared = (
 		clear_stale_crash_state(
@@ -6519,6 +7043,7 @@ def command_test_run(args):
 
 	report = {
 		"account": account,
+		"account_keys_wait": account_keys_wait,
 		"crash_report": str(working) if working.is_file() else None,
 		"crash_report_excerpt": (
 			working.read_text(encoding="utf-8", errors="replace")[:4000]
@@ -9142,6 +9667,10 @@ def parse_args():
 	project_switch.add_argument("--project", required=True)
 	project_switch.add_argument("--task")
 	project_switch.add_argument("--require", action="append", default=[])
+	project_switch.add_argument(
+		"--landed", action="append", default=[], metavar="COMMIT",
+		help="a local commit whose change the remote branches have in another form",
+	)
 	project_switch.set_defaults(handler=command_project_switch)
 
 	wip_save = subparsers.add_parser("wip-save")
@@ -9207,7 +9736,13 @@ def parse_args():
 	test_run.add_argument(
 		"--host-load-interval", type=float, default=HOST_LOAD_INTERVAL_DEFAULT
 	)
-	test_run.add_argument("--activate", action="store_true")
+	window = test_run.add_mutually_exclusive_group()
+	window.add_argument("--activate", action="store_true")
+	window.add_argument(
+		"--window", choices=("hidden", "native"),
+		help="Keep main windows off screen (macOS default) or show native windows. "
+		"Use --activate for actual OS focus.",
+	)
 	test_run.add_argument("--env", action="append")
 	test_run.add_argument("--keep-relaunched", type=float)
 	test_run.set_defaults(handler=command_test_run)

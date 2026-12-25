@@ -384,11 +384,12 @@ FormatPointer MakeFormatPointer(
 #endif
 		int64_t(*seek)(void *opaque, int64_t offset, int whence),
 		FormatSettings settings) {
+	const auto seekable = (seek != nullptr) && settings.seekable;
 	auto io = MakeIOPointer(opaque, read, write, seek);
 	if (!io) {
 		return {};
 	}
-	io->seekable = (seek != nullptr);
+	io->seekable = seekable;
 	auto result = avformat_alloc_context();
 	if (!result) {
 		LogError(u"avformat_alloc_context"_q);
@@ -415,7 +416,7 @@ FormatPointer MakeFormatPointer(
 		LogError(u"avformat_open_input"_q, error);
 		return {};
 	}
-	if (seek) {
+	if (seekable) {
 		result->flags |= AVFMT_FLAG_FAST_SEEK;
 	}
 

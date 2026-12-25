@@ -29,7 +29,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "ui/text/text_custom_emoji.h"
 #include "ui/text/text_utilities.h"
-#include "ui/color_int_conversion.h"
 
 #include "styles/style_dialogs.h"
 

@@ -382,6 +382,7 @@ struct LayoutContext {
 	bool editMode = false;
 	bool rtl = false;
 	bool hideEmptyQuoteAuthor = false;
+	bool blockFollows = false;
 	bool allowAsyncSyntaxHighlighting = true;
 	CodeBlockSyntaxHighlightTracker *syntaxHighlightTracker = nullptr;
 	CachedTextLeafPool *cachedTextLeafs = nullptr;

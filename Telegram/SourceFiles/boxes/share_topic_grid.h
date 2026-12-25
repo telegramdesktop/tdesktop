@@ -37,7 +37,7 @@ public:
 		Fn<Data::Thread*(not_null<PeerData*>)> selection,
 		bool list,
 		Fn<void(not_null<Data::Thread*>)> chosen,
-		Fn<void()> finished);
+		Fn<void()> closing);
 	~ShareTopicGrid();
 
 	void open(
@@ -68,6 +68,7 @@ private:
 	Data::SavedMessages *_monoforum = nullptr;
 	Data::CommunityInfo *_community = nullptr;
 	ShareTopicGrid *_nested = nullptr;
+	QPointer<ShareTopicGrid> _nestedGrid;
 	Fn<Data::Thread*(not_null<PeerData*>)> _selection;
 	Fn<bool(not_null<Data::Thread*>)> _allowed;
 	Fn<void(QString)> _setQuery;

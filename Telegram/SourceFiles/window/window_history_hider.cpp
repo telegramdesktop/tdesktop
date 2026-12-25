@@ -9,8 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "lang/lang_keys.h"
 #include "mainwidget.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/shadow.h"
 #include "ui/cached_round_corners.h"
 
 #include "styles/style_chat.h"

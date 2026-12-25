@@ -65,15 +65,20 @@ class Runner;
 //    |now| is the time every animation was evaluated at. The probe's
 //    destructor stops it on every return path.
 // 3. The action runs inside Test::Settle, with crl::now() stamped right
-//    before the action and right after its postponed calls were drained
-//    (|actionStarted|, |actionFinished|). A |handler| is invoked directly,
-//    handler->onClick(context), never through ActivateClickHandler(): inside
-//    a synchronous stage the call that one posts runs only after the stage
-//    returns, after every frame.
+//    before the action and right after its postponed calls were drained and
+//    the manager ticked once (|actionStarted|, |actionFinished|): that tick
+//    is the first update of what the action started. A |handler| is invoked
+//    directly, handler->onClick(context), never through
+//    ActivateClickHandler(): inside a synchronous stage the call that one
+//    posts runs only after the stage returns, after every frame.
 // 4. For each requested elapsed time, in order:
 //    - a requested time at or after a declared |animationEnd| (> 0) is a
 //      gate: one N/A row, no wait, no tick, no render;
-//    - the main thread sleeps in 1 ms steps until actionStarted + requested;
+//    - the main thread sleeps in 1 ms steps until actionStarted +
+//      requested, ticking the manager every 8 ms as its own timer would:
+//      Ui::Animations::Basic::skipBusyTime() doesn't count time without
+//      updates while an animation is starting, so a wait without ticks would
+//      hold it back;
 //    - Test::SettlePostponedCalls(): Manager::schedule() sets _scheduled and
 //      posts its callback with Ui::PostponeCall, and the drain runs it,
 //      clearing _scheduled. Read back: once that callback called
@@ -83,7 +88,7 @@ class Runner;
 //      drain before every tick covers both;
 //    - Core::App().animationManager().update(), once - the call the
 //      manager's own timer makes, and the only Manager call the helper
-//      makes;
+//      makes, here and in the ticks above;
 //    - a tick that did not call the probe is refused, manager-did-not-tick:
 //      a schedule callback still pending (under
 //      Manager::SetScheduleWithInvokeQueued(true) it is an InvokeQueued call
@@ -108,10 +113,11 @@ class Runner;
 // The render. Synchronous only: Test::GrabWidget / GrabRect, which are
 // QWidget::render. Never repaint(), whose QEvent::UpdateRequest can tick the
 // manager through crl::on_main_update_requests(), and never processEvents().
-// Keep it cheap - Run 4's per-frame capture moved its ticks - and save
-// images after the run. Because the render is QWidget::render and no paint
-// is awaited, it works the same in a minimized window or on a hidden
-// widget.
+// Keep it cheap - Run 4's per-frame capture moved its ticks, and a slow
+// render of a frame requested before 40 ms holds the animation back, as
+// above - and save images after the run. Because the render is
+// QWidget::render and no paint is awaited, it works the same in a minimized
+// window or on a hidden widget.
 //
 // For the caller:
 // - anim::Disabled() makes the first tick jump to the end: gate it;

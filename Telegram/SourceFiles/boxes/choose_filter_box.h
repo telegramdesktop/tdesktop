@@ -52,6 +52,12 @@ void FillChooseFilterMenu(
 	not_null<Ui::PopupMenu*> menu,
 	not_null<History*> history);
 
+void FillSelectedChatsFilterMenu(
+	not_null<Window::SessionController*> controller,
+	not_null<Ui::PopupMenu*> menu,
+	base::flat_set<not_null<History*>> histories,
+	Fn<void()> done);
+
 bool FillChooseFilterWithAdminedGroupsMenu(
 	not_null<Window::SessionController*> controller,
 	not_null<Ui::PopupMenu*> menu,
@@ -59,6 +65,13 @@ bool FillChooseFilterWithAdminedGroupsMenu(
 	std::shared_ptr<rpl::event_stream<>> listUpdates,
 	std::vector<not_null<PeerData*>> common,
 	std::shared_ptr<std::vector<PeerId>> collectCommon);
+
+[[nodiscard]] rpl::lifetime PrepareSelectedChatsDrag(
+	not_null<Window::SessionController*> controller,
+	FilterId source,
+	not_null<QMimeData*> data,
+	base::flat_set<not_null<History*>> histories,
+	Fn<void()> done);
 
 void SetupFilterDragAndDrop(
 	not_null<Ui::RpWidget*> outer,

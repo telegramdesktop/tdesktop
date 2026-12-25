@@ -375,10 +375,6 @@ void RendererPlatform::close() {
 	end();
 }
 
-const Remote::State &RendererPlatform::reportedState() const {
-	return _end.state();
-}
-
 uint64 RendererPlatform::lastDown() const {
 	return _downs;
 }

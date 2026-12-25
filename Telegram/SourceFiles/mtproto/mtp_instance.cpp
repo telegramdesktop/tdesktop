@@ -8,7 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtp_instance.h"
 
 #include "mtproto/details/mtproto_dcenter.h"
-#include "mtproto/details/mtproto_rsa_public_key.h"
 #include "mtproto/special_config_request.h"
 #include "mtproto/session.h"
 #include "mtproto/mtproto_config.h"
@@ -16,7 +15,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/config_loader.h"
 #include "mtproto/sender.h"
 #include "storage/localstorage.h"
-#include "calls/calls_instance.h"
 #include "main/main_account.h" // Account::configUpdated.
 #include "core/application.h"
 #include "core/core_settings.h"
@@ -87,6 +85,8 @@ public:
 	// Thread safe.
 	[[nodiscard]] QString deviceModel() const;
 	[[nodiscard]] QString systemVersion() const;
+	[[nodiscard]] crl::time connectTimeoutHint(DcId dcId) const;
+	void setConnectTimeoutHint(DcId dcId, crl::time timeout);
 
 	// Main thread.
 	void requestConfig();
@@ -245,6 +245,10 @@ private:
 	mutable QMutex _deviceModelMutex;
 	QString _customDeviceModel;
 
+	mutable QMutex _connectTimeoutHintsMutex;
+	base::flat_map<DcId, crl::time> _connectTimeoutHints;
+	crl::time _lastConnectTimeoutHint = 0;
+
 	rpl::variable<DcId> _mainDcId = Fields::kDefaultMainDc;
 	bool _mainDcIdForced = false;
 	base::flat_map<DcId, std::unique_ptr<Dcenter>> _dcenters;
@@ -381,6 +385,11 @@ Instance::Private::Private(
 		if (_configLoader) {
 			_configLoader->setProxyEnabled(_proxySettings.isEnabled());
 		}
+	}, _lifetime);
+
+	Core::App().proxyChanges(
+	) | rpl::on_next([=](const Core::Application::ProxyChange &) {
+		_httpUnixtimeLoader = nullptr;
 	}, _lifetime);
 }
 
@@ -553,7 +562,11 @@ void Instance::Private::badConfigurationError(const ProxyData &proxy) {
 }
 
 void Instance::Private::syncHttpUnixtime() {
-	if (base::unixtime::http_valid() || _httpUnixtimeLoader) {
+	// Only a fake-TLS MTProto proxy needs this request going around it.
+	if (base::unixtime::http_valid()
+		|| _httpUnixtimeLoader
+		|| (_proxySettings.isEnabled()
+			&& _proxySettings.selected().type != ProxyData::Type::Mtproto)) {
 		return;
 	}
 	_httpUnixtimeLoader = std::make_unique<SpecialConfigRequest>([=] {
@@ -677,22 +690,13 @@ void Instance::Private::cancel(mtpRequestId requestId) {
 
 	DEBUG_LOG(("MTP Info: Cancel request %1.").arg(requestId));
 	const auto shiftedDcId = queryRequestByDc(requestId);
-	auto msgId = mtpMsgId(0);
-	{
-		QWriteLocker locker(&_requestMapLock);
-		auto it = _requestMap.find(requestId);
-		if (it != _requestMap.end()) {
-			msgId = *(mtpMsgId*)(it->second->constData() + 4);
-			_requestMap.erase(it);
-		}
-	}
 	unregisterRequest(requestId);
 	for (auto &[dcId, waiters] : _authWaiters) {
 		waiters.erase(ranges::remove(waiters, requestId), end(waiters));
 	}
 	if (shiftedDcId) {
 		const auto session = getSession(std::abs(*shiftedDcId));
-		session->cancel(requestId, msgId);
+		session->cancel(requestId);
 	}
 
 	QMutexLocker locker(&_parserMapLock);
@@ -957,6 +961,22 @@ QString Instance::Private::systemVersion() const {
 	return _systemVersion;
 }
 
+crl::time Instance::Private::connectTimeoutHint(DcId dcId) const {
+	QMutexLocker lock(&_connectTimeoutHintsMutex);
+	const auto i = _connectTimeoutHints.find(dcId);
+	return (i != end(_connectTimeoutHints))
+		? std::max(i->second, _lastConnectTimeoutHint)
+		: _lastConnectTimeoutHint;
+}
+
+void Instance::Private::setConnectTimeoutHint(
+		DcId dcId,
+		crl::time timeout) {
+	QMutexLocker lock(&_connectTimeoutHintsMutex);
+	_connectTimeoutHints[dcId] = timeout;
+	_lastConnectTimeoutHint = timeout;
+}
+
 void Instance::Private::unpaused() {
 	for (const auto &[shiftedDcId, session] : _sessions) {
 		session->unpaused();
@@ -1078,12 +1098,11 @@ void Instance::Private::sendRequest(
 		request->after = getRequest(afterRequestId);
 
 		if (request->after) {
-			// Check if this after request is waiting in _dependentRequests.
-			// This happens if it was after some other request and failed
-			// to wait for it, but that other request is still processed.
-			QMutexLocker locker(&_dependentRequestsLock);
-			const auto i = _dependentRequests.find(afterRequestId);
-			if (i != end(_dependentRequests)) {
+			auto locker = QMutexLocker(&_dependentRequestsLock);
+			if (_dependentRequests.contains(afterRequestId)
+				|| ranges::any_of(_delayedRequests, [&](const auto &entry) {
+					return entry.first == afterRequestId;
+				})) {
 				_dependentRequests.emplace(requestId, afterRequestId);
 				return;
 			}
@@ -1120,6 +1139,28 @@ void Instance::Private::unregisterRequest(mtpRequestId requestId) {
 		toRemove.emplace(requestId);
 
 		QMutexLocker locker(&_dependentRequestsLock);
+		if (const auto parent = _dependentRequests.take(requestId)) {
+			auto reparented = std::vector<mtpRequestId>();
+			for (auto &[resendingId, afterId] : _dependentRequests) {
+				if (afterId == requestId) {
+					afterId = *parent;
+					reparented.push_back(resendingId);
+				}
+			}
+			locker.unlock();
+			QWriteLocker requestLocker(&_requestMapLock);
+			const auto parentIt = _requestMap.find(*parent);
+			const auto parentRequest = (parentIt == _requestMap.cend())
+				? SerializedRequest()
+				: parentIt->second;
+			for (const auto resendingId : reparented) {
+				const auto it = _requestMap.find(resendingId);
+				if (it != _requestMap.cend()) {
+					it->second->after = parentRequest;
+				}
+			}
+			return;
+		}
 
 		auto handling = 0;
 		do {
@@ -2232,6 +2273,14 @@ QString Instance::deviceModel() const {
 
 QString Instance::systemVersion() const {
 	return _private->systemVersion();
+}
+
+crl::time Instance::connectTimeoutHint(DcId dcId) const {
+	return _private->connectTimeoutHint(dcId);
+}
+
+void Instance::setConnectTimeoutHint(DcId dcId, crl::time timeout) {
+	_private->setConnectTimeoutHint(dcId, timeout);
 }
 
 void Instance::setUpdatesHandler(Fn<void(const Response&)> handler) {

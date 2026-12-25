@@ -254,7 +254,8 @@ public:
 
 	void connect(
 		not_null<Window::SessionController*> controller,
-		TonConnectLink link);
+		TonConnectLink link,
+		std::shared_ptr<Main::SessionShow> show);
 
 	[[nodiscard]] TonConnectRequests &requests();
 

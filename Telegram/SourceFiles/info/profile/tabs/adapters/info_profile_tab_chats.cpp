@@ -10,15 +10,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_messages_search.h"
 #include "base/timer.h"
 #include "data/data_saved_messages.h"
-#include "data/data_saved_sublist.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "dialogs/ui/chat_search_in.h"
 #include "dialogs/dialogs_inner_widget.h"
-#include "history/view/history_view_chat_section.h"
 #include "info/info_controller.h"
 #include "info/info_memento.h"
-#include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/ui_utility.h"
 
@@ -51,17 +48,14 @@ public:
 		}, host->lifetime());
 
 		_list->chosenRow() | rpl::on_next([=](Dialogs::ChosenRow row) {
+			auto params = Window::SectionShow(
+				Window::SectionShow::Way::Forward);
+			params.dropSameFromStack = true;
 			if (const auto sublist = row.key.sublist()) {
-				using namespace Window;
-				using namespace HistoryView;
-				auto params = SectionShow(SectionShow::Way::Forward);
-				params.dropSameFromStack = true;
-				_controller->showSection(
-					std::make_shared<ChatMemento>(ChatViewId{
-						.history = sublist->owningHistory(),
-						.sublist = sublist,
-					}),
-					params);
+				_controller->showSublist(sublist, ShowAtUnreadMsgId, params);
+			} else if (const auto id = row.message.fullId) {
+				params.highlight = Window::SearchHighlightId(_searchQuery);
+				_controller->showPeerHistory(id.peer, params, id.msg);
 			}
 		}, _list->lifetime());
 
@@ -161,6 +155,9 @@ private:
 	}
 
 	void searchReceived(const Api::FoundMessages &found) {
+		if (!_searchStarted) {
+			return;
+		}
 		const auto type = Dialogs::SearchRequestType{
 			.start = base::take(_searchFirstPage),
 			.peer = true,

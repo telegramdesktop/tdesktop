@@ -15,9 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rhi/rhi_renderer.h"
 #include "ui/rhi/rhi_shader.h"
 
-#include <QBackingStore>
 #include <QRhiWidget>
-#include <qpa/qplatformbackingstore.h>
 #include <rhi/qrhi.h>
 #endif
 
@@ -185,53 +183,6 @@ void Renderer::releaseResources() {
 
 } // namespace
 #endif
-
-bool CanShowRecordBubbleOverlay(QWidget *button) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) \
-	&& !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
-	if (!Ui::GL::WidgetsRhiEnabled()) {
-		return false;
-	}
-	const auto window = button->window();
-	const auto store = window->backingStore();
-	const auto handle = store ? store->handle() : nullptr;
-	const auto rhi = (handle && window->windowHandle())
-		? handle->rhi(window->windowHandle())
-		: nullptr;
-	if (!rhi || rhi->isDeviceLost()) {
-		return false;
-	}
-	// A topmost texture must yield to ordinary widgets above the button.
-	auto area = button->rect();
-	for (auto child = button; !child->isWindow();) {
-		const auto parent = child->parentWidget();
-		area.translate(child->pos());
-		area &= parent->rect();
-		if (area.isEmpty()
-			|| (!parent->mask().isEmpty()
-				&& !QRegion(area).subtracted(parent->mask()).isEmpty())) {
-			return false;
-		}
-		const auto &siblings = parent->children();
-		for (auto i = siblings.crbegin(); i != siblings.crend(); ++i) {
-			if (*i == child) {
-				break;
-			}
-			const auto above = qobject_cast<QWidget*>(*i);
-			if (above
-				&& above->isVisible()
-				&& !above->isWindow()
-				&& above->geometry().intersects(area)) {
-				return false;
-			}
-		}
-		child = parent;
-	}
-	return true;
-#else
-	return false;
-#endif
-}
 
 std::unique_ptr<Ui::RpWidgetWrap> CreateRecordBubbleOverlay(
 		QWidget *button,

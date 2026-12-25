@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/view/media_view_pip_raster.h"
 
+#include "ui/cached_round_corners.h"
 #include "ui/image/image_prepare.h"
 #include "ui/widgets/shadow.h"
 #include "ui/painter.h"
@@ -138,7 +139,8 @@ Pip::FrameRequest Pip::RendererSW::frameRequest(
 	auto result = FrameRequest();
 	result.outer = geometry.inner.size() * style::DevicePixelRatio();
 	result.resize = result.outer;
-	result.rounding = CornersMaskRef(CornersMask(ImageRoundRadius::Large));
+	result.rounding = CornersMaskRef(
+		Ui::CachedCornersMasks(st::roundRadiusLarge));
 	if (geometry.attached & (RectPart::Top | RectPart::Left)) {
 		result.rounding.p[kTopLeft] = nullptr;
 	}

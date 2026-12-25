@@ -8,9 +8,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/mac/touchbar/mac_touchbar_media_view.h"
 
 #include "base/platform/mac/base_utilities_mac.h" // Q2NSString()
-#include "media/audio/media_audio.h"
+#include "lang/lang_keys.h"
 #include "platform/mac/touchbar/mac_touchbar_common.h"
 #include "platform/mac/touchbar/mac_touchbar_controls.h"
+
 #include "styles/style_media_player.h"
 #include "styles/style_media_view.h"
 
@@ -19,8 +20,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #import <AppKit/NSTouchBar.h>
 
 using namespace TouchBar;
-using Delegate = Media::View::PlaybackControls::Delegate;
-using ItemType = Media::View::OverlayWidget::TouchBarItemType;
 
 namespace {
 
@@ -40,28 +39,24 @@ const auto kSeekItemIdentifier = @"seekBar";
 #pragma mark - MediaViewTouchBar
 
 @interface MediaViewTouchBar : NSTouchBar
-- (id)init:(not_null<Delegate*>)controlsDelegate
-	matchTitle:(NSString *)matchTitle
-	trackState:(rpl::producer<Media::Player::TrackState>)trackState
-	display:(rpl::producer<ItemType>)display
-	fullscreenToggled:(rpl::producer<bool>)fullscreenToggled;
+- (id)init:(rpl::producer<TrackSnapshot>)trackState
+		display:(rpl::producer<MediaDisplay>)display
+		fullscreenToggled:(rpl::producer<bool>)fullscreenToggled
+		commands:(MediaCommands)commands;
 @end
 
 @implementation MediaViewTouchBar {
 	rpl::lifetime _lifetime;
-	NSString *_matchTitle;
 }
 
-- (id)init:(not_null<Delegate*>)controlsDelegate
-		matchTitle:(NSString *)matchTitle
-		trackState:(rpl::producer<Media::Player::TrackState>)trackState
-		display:(rpl::producer<ItemType>)display
-		fullscreenToggled:(rpl::producer<bool>)fullscreenToggled {
+- (id)init:(rpl::producer<TrackSnapshot>)trackState
+		display:(rpl::producer<MediaDisplay>)display
+		fullscreenToggled:(rpl::producer<bool>)fullscreenToggled
+		commands:(MediaCommands)commands {
 	self = [super init];
 	if (!self) {
 		return self;
 	}
-	_matchTitle = [matchTitle copy];
 	const auto allocate = [](NSTouchBarItemIdentifier i) {
 		return [[NSCustomTouchBarItem alloc] initWithIdentifier:i];
 	};
@@ -74,17 +69,19 @@ const auto kSeekItemIdentifier = @"seekBar";
 			_lifetime,
 			[=](bool value) {
 				value
-					? controlsDelegate->playbackControlsPlay()
-					: controlsDelegate->playbackControlsPause();
+					? commands.play()
+					: commands.pause();
 			},
 			false,
 			rpl::duplicate(
 				trackState
-			) | rpl::map([](const auto &state) {
-				return (state.state == Media::Player::State::Playing);
-			}) | rpl::distinct_until_changed());
+			) | rpl::map([](const TrackSnapshot &state) {
+				return state.isPlaying();
+			}) | rpl::distinct_until_changed(),
+			commands.enterAppLoop);
 		playPause.view = button;
-		playPause.customizationLabel = @"Play/Pause";
+		playPause.customizationLabel = Platform::Q2NSString(
+			tr::lng_shortcuts_media_play_pause(tr::now));
 	}
 
 	auto *rotate = allocate(kRotateItemIdentifier);
@@ -92,9 +89,11 @@ const auto kSeekItemIdentifier = @"seekBar";
 		auto *button = CreateTouchBarButton(
 			[NSImage imageNamed:NSImageNameTouchBarRotateLeftTemplate],
 			_lifetime,
-			[=] { controlsDelegate->playbackControlsRotate(); });
+			[=] { commands.rotate(); },
+			commands.enterAppLoop);
 		rotate.view = button;
-		rotate.customizationLabel = @"Rotate";
+		rotate.customizationLabel = Platform::Q2NSString(
+			tr::lng_mac_touchbar_rotate(tr::now));
 	}
 
 	auto *fullscreen = allocate(kFullscreenItemIdentifier);
@@ -105,13 +104,15 @@ const auto kSeekItemIdentifier = @"seekBar";
 			_lifetime,
 			[=](bool value) {
 				value
-					? controlsDelegate->playbackControlsFromFullScreen()
-					: controlsDelegate->playbackControlsToFullScreen();
+					? commands.fromFullscreen()
+					: commands.toFullscreen();
 			},
 			true,
-			std::move(fullscreenToggled));
+			std::move(fullscreenToggled),
+			commands.enterAppLoop);
 		fullscreen.view = button;
-		fullscreen.customizationLabel = @"Fullscreen";
+		fullscreen.customizationLabel = Platform::Q2NSString(
+			tr::lng_mac_menu_fullscreen(tr::now));
 	}
 
 	auto *pip = allocate(kPipItemIdentifier);
@@ -121,9 +122,11 @@ const auto kSeekItemIdentifier = @"seekBar";
 				st::mediaviewPipButton.icon,
 				kCircleDiameter / 4 * 3),
 			_lifetime,
-			[=] { controlsDelegate->playbackControlsToPictureInPicture(); });
+			[=] { commands.toPictureInPicture(); },
+			commands.enterAppLoop);
 		pip.view = button;
-		pip.customizationLabel = @"Picture-in-Picture";
+		pip.customizationLabel = Platform::Q2NSString(
+			tr::lng_mac_touchbar_picture_in_picture(tr::now));
 	}
 
 	auto *trackPosition = CreateTouchBarTrackPosition(
@@ -134,12 +137,12 @@ const auto kSeekItemIdentifier = @"seekBar";
 		kSeekItemIdentifier,
 		_lifetime,
 		[=](bool touchUp, double value, double duration) {
-			const auto progress = value * duration;
-			touchUp
-				? controlsDelegate->playbackControlsSeekFinished(progress)
-				: controlsDelegate->playbackControlsSeekProgress(progress);
+			const auto progress
+				= static_cast<int64_t>(value * duration);
+			commands.seek(touchUp, progress);
 		},
-		std::move(trackState));
+		std::move(trackState),
+		commands.enterAppLoop);
 
 	self.templateItems = [NSSet setWithArray:@[
 		playPause,
@@ -149,10 +152,10 @@ const auto kSeekItemIdentifier = @"seekBar";
 		seekBar,
 		trackPosition]];
 
-	const auto items = [](ItemType type) {
+	const auto items = [](MediaDisplay type) {
 		switch (type) {
-		case ItemType::Photo: return @[kRotateItemIdentifier];
-		case ItemType::Video: return @[
+		case MediaDisplay::Photo: return @[kRotateItemIdentifier];
+		case MediaDisplay::Video: return @[
 			kRotateItemIdentifier,
 			kFullscreenItemIdentifier,
 			kPipItemIdentifier,
@@ -163,61 +166,69 @@ const auto kSeekItemIdentifier = @"seekBar";
 		};
 	};
 
-	std::move(
-		display
-	) | rpl::distinct_until_changed(
-	) | rpl::on_next([=](ItemType type) {
+	std::move(display) | rpl::distinct_until_changed(
+	) | rpl::on_next([=](MediaDisplay type) {
 		TouchBar::CustomEnterToCocoaEventLoop([=] {
 			self.defaultItemIdentifiers = items(type);
 		});
 	}, _lifetime);
 
-	[[NSNotificationCenter defaultCenter]
-		addObserver:self
-		selector:@selector(handleKeyWindowChanged:)
-		name:NSWindowDidBecomeKeyNotification
-		object:nil];
-
 	return self;
-}
-
-- (void)handleKeyWindowChanged:(NSNotification *)notification {
-	auto *window = (NSWindow *)notification.object;
-	if (!_matchTitle || ![[window title] isEqualToString:_matchTitle]) {
-		return;
-	}
-	if ([window touchBar] != self) {
-		[window setTouchBar:self];
-	}
-}
-
-- (void)dealloc {
-	[[NSNotificationCenter defaultCenter] removeObserver:self];
-	[_matchTitle release];
-	[super dealloc];
 }
 
 @end // @implementation MediaViewTouchBar
 
+@interface MediaTouchBarAnchor : NSView
+@property (retain) NSTouchBar *bar;
+@end
+
+@implementation MediaTouchBarAnchor
+
+- (void)viewWillMoveToWindow:(NSWindow*)window {
+	if (self.window.touchBar == _bar) {
+		self.window.touchBar = nil;
+	}
+	[super viewWillMoveToWindow:window];
+}
+
+- (void)viewDidMoveToWindow {
+	[super viewDidMoveToWindow];
+	self.window.touchBar = _bar;
+}
+
+- (void)dealloc {
+	[_bar release];
+	[super dealloc];
+}
+
+@end // @implementation MediaTouchBarAnchor
+
 namespace TouchBar {
 
 void SetupMediaViewTouchBar(
-		WId winId,
-		const QString &matchTitle,
-		not_null<Delegate*> controlsDelegate,
-		rpl::producer<Media::Player::TrackState> trackState,
-		rpl::producer<ItemType> display,
-		rpl::producer<bool> fullscreenToggled) {
-	auto *window = [reinterpret_cast<NSView*>(winId) window];
-	auto *title = Platform::Q2NSString(matchTitle);
-	CustomEnterToCocoaEventLoop([=] {
-		[window setTouchBar:[[[MediaViewTouchBar alloc]
-			init:std::move(controlsDelegate)
-			matchTitle:title
-			trackState:std::move(trackState)
-			display:std::move(display)
-			fullscreenToggled:std::move(fullscreenToggled)
-		] autorelease]];
+		rpl::producer<uintptr_t> winIds,
+		rpl::producer<TrackSnapshot> trackState,
+		rpl::producer<MediaDisplay> display,
+		rpl::producer<bool> fullscreenToggled,
+		MediaCommands commands,
+		rpl::lifetime &lifetime) {
+	auto *anchor = [[MediaTouchBarAnchor alloc] initWithFrame:NSZeroRect];
+	anchor.hidden = YES;
+	anchor.bar = [[[MediaViewTouchBar alloc]
+		init:std::move(trackState)
+		display:std::move(display)
+		fullscreenToggled:std::move(fullscreenToggled)
+		commands:std::move(commands)] autorelease];
+	std::move(winIds) | rpl::on_next([=](uintptr_t id) {
+		auto *view = reinterpret_cast<NSView*>(id);
+		if (anchor.superview != view) {
+			[anchor removeFromSuperview];
+			[view addSubview:anchor];
+		}
+	}, lifetime);
+	lifetime.add([=] {
+		[anchor removeFromSuperview];
+		[anchor release];
 	});
 }
 

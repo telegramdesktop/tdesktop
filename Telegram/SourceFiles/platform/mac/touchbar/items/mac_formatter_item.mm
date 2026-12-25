@@ -10,85 +10,44 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/platform/mac/base_utilities_mac.h"
 #include "lang/lang_keys.h"
 #include "platform/mac/touchbar/mac_touchbar_common.h"
+#include "ui/style/style_core.h"
+
+#include <array>
 
 #import <AppKit/NSCustomTouchBarItem.h>
 #import <AppKit/NSScrollView.h>
 #import <AppKit/NSSegmentedControl.h>
 
-#include <QtWidgets/QApplication>
-#include <QtWidgets/QTextEdit>
-
 namespace {
-
-constexpr auto kCommandBold = 0x010;
-constexpr auto kCommandItalic = 0x011;
-constexpr auto kCommandUnderline = 0x012;
-constexpr auto kCommandStrikeOut = 0x013;
-constexpr auto kCommandBlockquote = 0x014;
-constexpr auto kCommandMonospace = 0x015;
-constexpr auto kCommandClear = 0x016;
-constexpr auto kCommandLink = 0x017;
 
 const auto kPopoverFormatter = @"popoverInputFormatter";
 
-void SendKeyEvent(int command) {
-	auto *focused = qobject_cast<QTextEdit*>(QApplication::focusWidget());
-	if (!focused) {
-		return;
-	}
-	auto key = 0;
-	auto modifier = Qt::KeyboardModifiers(0) | Qt::ControlModifier;
-	switch (command) {
-	case kCommandBold:
-		key = Qt::Key_B;
-		break;
-	case kCommandItalic:
-		key = Qt::Key_I;
-		break;
-	case kCommandBlockquote:
-		key = Qt::Key_Period;
-		modifier |= Qt::ShiftModifier;
-		break;
-	case kCommandMonospace:
-		key = Qt::Key_M;
-		modifier |= Qt::ShiftModifier;
-		break;
-	case kCommandClear:
-		key = Qt::Key_N;
-		modifier |= Qt::ShiftModifier;
-		break;
-	case kCommandLink:
-		key = Qt::Key_K;
-		break;
-	case kCommandUnderline:
-		key = Qt::Key_U;
-		break;
-	case kCommandStrikeOut:
-		key = Qt::Key_X;
-		modifier |= Qt::ShiftModifier;
-		break;
-	}
-	QApplication::postEvent(
-		focused,
-		new QKeyEvent(QEvent::KeyPress, key, modifier));
-	QApplication::postEvent(
-		focused,
-		new QKeyEvent(QEvent::KeyRelease, key, modifier));
-}
+constexpr auto kFormatKinds = std::array{
+	TouchBar::FormatKind::Bold,
+	TouchBar::FormatKind::Italic,
+	TouchBar::FormatKind::Underline,
+	TouchBar::FormatKind::StrikeOut,
+	TouchBar::FormatKind::Blockquote,
+	TouchBar::FormatKind::Monospace,
+	TouchBar::FormatKind::Clear,
+	TouchBar::FormatKind::Link,
+};
 
 } // namespace
 
 #pragma mark - TextFormatPopover
 
 @implementation TextFormatPopover {
-	rpl::lifetime _lifetime;
+	Fn<void(TouchBar::FormatKind)> _applyFormat;
 }
 
-- (id)init:(NSTouchBarItemIdentifier)identifier {
+- (id)init:(NSTouchBarItemIdentifier)identifier
+		applyFormat:(Fn<void(TouchBar::FormatKind)>)applyFormat {
 	self = [super initWithIdentifier:identifier];
 	if (!self) {
 		return nil;
 	}
+	_applyFormat = applyFormat;
 
 	self.collapsedRepresentationImage = [NSImage
 		imageNamed:NSImageNameTouchBarTextItalicTemplate]; // autorelease];
@@ -134,9 +93,13 @@ void SendKeyEvent(int command) {
 }
 
 - (void)segmentClicked:(NSSegmentedControl*)sender {
-	const auto command = int(sender.selectedSegment) + kCommandBold;
+	const auto index = int(sender.selectedSegment);
 	sender.selectedSegment = -1;
-	SendKeyEvent(command);
+	if (_applyFormat
+		&& index >= 0
+		&& index < int(kFormatKinds.size())) {
+		_applyFormat(kFormatKinds[index]);
+	}
 
 	[self dismissPopover:nil];
 }

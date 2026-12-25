@@ -20,7 +20,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
-#include "ui/emoji_config.h"
 
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonArray>

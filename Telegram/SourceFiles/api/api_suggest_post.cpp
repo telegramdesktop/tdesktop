@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unixtime.h"
 #include "boxes/transfer_gift_box.h"
 #include "chat_helpers/message_field.h"
+#include "core/application.h"
 #include "core/click_handler_types.h"
 #include "data/components/credits.h"
 #include "data/data_changes.h"
@@ -24,13 +25,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "mainwindow.h"
+#include "mainwidget.h"
+#include "mtproto/mtproto_response.h"
 #include "settings/settings_credits_graphics.h"
-#include "ui/boxes/choose_date_time.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/boxes/emoji_stake_box.h" // InsufficientTonBox
 #include "ui/layers/generic_box.h"
-#include "ui/text/text_utilities.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/popup_menu.h"
 #include "window/window_session_controller.h"
@@ -76,7 +76,7 @@ void SendApproval(
 		session->api().applyUpdates(result);
 		finish();
 	}).fail([=](const MTP::Error &error) {
-		show->showToast(error.type());
+		MTP::ShowErrorFallback(show, error);
 		finish();
 	}).send();
 }
@@ -277,7 +277,7 @@ void SendDecline(
 		session->api().applyUpdates(result);
 		finish();
 	}).fail([=](const MTP::Error &error) {
-		show->showToast(error.type());
+		MTP::ShowErrorFallback(show, error);
 		finish();
 	}).send();
 }
@@ -496,18 +496,12 @@ void SuggestOfferForMessage(
 void SuggestApprovalPrice(
 		std::shared_ptr<Main::SessionShow> show,
 		not_null<HistoryItem*> item) {
-	const auto suggestion = item->Get<HistoryMessageSuggestion>();
-	if (!suggestion) {
+	const auto values = SuggestOptionsFromItem(item);
+	if (!values) {
 		return;
 	}
 	using namespace HistoryView;
-	SuggestOfferForMessage(show, item, {
-		.exists = uint32(1),
-		.priceWhole = uint32(suggestion->price.whole()),
-		.priceNano = uint32(suggestion->price.nano()),
-		.ton = uint32(suggestion->price.ton() ? 1 : 0),
-		.date = suggestion->date,
-	}, SuggestMode::Change);
+	SuggestOfferForMessage(show, item, values, SuggestMode::Change);
 }
 
 void ConfirmGiftSaleAccept(
@@ -532,6 +526,7 @@ void RespondToNoForwardsRequest(
 	if (request->requestId) {
 		return;
 	}
+	const auto show = controller->uiShow();
 	const auto id = item->fullId();
 	const auto session = &item->history()->session();
 	const auto peer = item->history()->peer;
@@ -553,7 +548,7 @@ void RespondToNoForwardsRequest(
 		session->api().applyUpdates(result);
 		finish();
 	}).fail([=](const MTP::Error &error) {
-		controller->showToast(error.type());
+		MTP::ShowErrorFallback(show, error);
 		finish();
 	}).send();
 }
@@ -635,7 +630,7 @@ std::shared_ptr<ClickHandler> SuggestChangesClickHandler(
 			return;
 		}
 		const auto menu = Ui::CreateChild<Ui::PopupMenu>(
-			window->widget(),
+			window->content(),
 			st::popupMenuWithIcons);
 		if (HistoryView::CanEditSuggestedMessage(item)) {
 			menu->addAction(tr::lng_suggest_menu_edit_message(tr::now), [=] {
@@ -643,8 +638,8 @@ std::shared_ptr<ClickHandler> SuggestChangesClickHandler(
 				if (!item) {
 					return;
 				}
-				const auto suggestion = item->Get<HistoryMessageSuggestion>();
-				if (!suggestion) {
+				const auto suggest = SuggestOptionsFromItem(item);
+				if (!suggest) {
 					return;
 				}
 				const auto history = item->history();
@@ -658,19 +653,14 @@ std::shared_ptr<ClickHandler> SuggestChangesClickHandler(
 					? item->sublistPeerId()
 					: PeerId();
 				const auto previewDraft = Data::WebPageDraft::FromItem(item);
+				Core::App().materializeLocalDrafts();
 				history->setLocalEditDraft(std::make_unique<Data::Draft>(
 					editData,
 					FullReplyTo{
 						.messageId = FullMsgId(history->peer->id, item->id),
 						.monoforumPeerId = monoforumPeerId,
 					},
-					SuggestOptions{
-						.exists = uint32(1),
-						.priceWhole = uint32(suggestion->price.whole()),
-						.priceNano = uint32(suggestion->price.nano()),
-						.ton = uint32(suggestion->price.ton() ? 1 : 0),
-						.date = suggestion->date,
-					},
+					suggest,
 					cursor,
 					previewDraft));
 				history->session().changes().entryUpdated(
@@ -692,6 +682,20 @@ std::shared_ptr<ClickHandler> SuggestChangesClickHandler(
 		}, &st::menuIconSchedule);
 		menu->popup(QCursor::pos());
 	});
+}
+
+SuggestOptions SuggestOptionsFromItem(not_null<HistoryItem*> item) {
+	const auto suggestion = item->Get<HistoryMessageSuggestion>();
+	if (!suggestion) {
+		return {};
+	}
+	return {
+		.exists = uint32(1),
+		.priceWhole = uint32(suggestion->price.whole()),
+		.priceNano = uint32(suggestion->price.nano()),
+		.ton = uint32(suggestion->price.ton() ? 1 : 0),
+		.date = suggestion->date,
+	};
 }
 
 void AddOfferToMessage(

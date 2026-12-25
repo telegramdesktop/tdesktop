@@ -487,7 +487,10 @@ void Polls::requestStats(
 	const auto item = _session->data().message(itemId);
 	const auto media = item ? item->media() : nullptr;
 	const auto poll = media ? media->poll() : nullptr;
-	if (!item || !item->isRegular() || !poll) {
+	if (!item
+		|| !item->isRegular()
+		|| !poll
+		|| !item->computeUnavailableReason().isEmpty()) {
 		if (fail) {
 			fail(QString());
 		}

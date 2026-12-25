@@ -19,13 +19,16 @@ class SandboxRemoteStream;
 
 namespace WidgetHelper {
 
+inline constexpr auto kHighlightMode = "highlight";
+
 [[nodiscard]] std::unique_ptr<twidget::SandboxRemoteStream> Adopt(
 	std::string_view token);
 [[nodiscard]] std::string Lockdown();
 [[nodiscard]] std::string Serve(
 	twidget::SandboxRemoteStream &stream,
 	const std::string &build,
-	const std::function<std::string()> &lockdown);
+	const std::function<std::string()> &lockdown,
+	bool highlight);
 
 [[noreturn]] void ServeService(
 	std::function<void(std::vector<std::string>)> run);

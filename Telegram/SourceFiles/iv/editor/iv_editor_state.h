@@ -153,7 +153,8 @@ public:
 	State(
 		std::shared_ptr<RichPage> richPage,
 		std::shared_ptr<Markdown::MediaRuntime> mediaRuntime,
-		RichMessageLimits limits = {});
+		RichMessageLimits limits = {},
+		bool draftOnly = false);
 
 	[[nodiscard]] const RichPage &richPage() const;
 	[[nodiscard]] const RichMessageLimits &limits() const;
@@ -780,13 +781,6 @@ private:
 	[[nodiscard]] auto normalizeActiveListItemSurface()
 	-> std::optional<ActiveListItemSurface>;
 	[[nodiscard]] ApplyResult applyActiveTextUnchecked(TextWithEntities text);
-	[[nodiscard]] ApplyResult applyActiveRawTextUnchecked(QString text);
-	[[nodiscard]] ApplyResult applyActiveTextWithLocalLimit(
-		TextWithEntities text);
-	[[nodiscard]] ApplyResult applyActiveRawTextWithLocalLimit(QString text);
-	[[nodiscard]] ApplyResult applySplitParagraphText(
-		const TextNodeDescriptor &descriptor,
-		std::vector<TextWithEntities> chunks);
 	[[nodiscard]] bool leafMutationKeepsTextNodes(
 		const TextNodeDescriptor &descriptor) const;
 	[[nodiscard]] bool updatePreparedActiveLeaf(
@@ -996,6 +990,7 @@ private:
 		= PreparedMutationKind::None;
 	std::optional<RichMessageLimitError> _lastLimitError;
 	std::optional<LeafPath> _temporaryDownParagraph;
+	bool _draftOnly = false;
 
 };
 

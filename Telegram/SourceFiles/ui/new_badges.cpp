@@ -13,7 +13,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_info.h"
 #include "styles/style_settings.h"
-#include "styles/style_window.h"
 
 namespace Ui {
 
@@ -71,18 +70,6 @@ not_null<Ui::RpWidget*> CreateNewBadge(
 		p.drawRoundedRect(badge->rect(), r, r);
 	}, badge->lifetime());
 	return badge;
-}
-
-void AddToRight(not_null<Ui::RpWidget*> parent) {
-	const auto badge = CreateNewBadge(parent, tr::lng_bot_side_menu_new());
-
-	parent->sizeValue(
-	) | rpl::on_next([=](QSize size) {
-		badge->moveToRight(
-			st::mainMenuButton.padding.right(),
-			(size.height() - badge->height()) / 2,
-			size.width());
-	}, badge->lifetime());
 }
 
 void AddAfterLabel(

@@ -15,13 +15,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "core/file_utilities.h"
-#include "data/data_channel.h"
-#include "data/data_chat.h"
 #include "data/data_chat_participant_status.h"
 #include "data/data_document.h"
 #include "data/data_download_manager.h"
 #include "data/data_file_click_handler.h"
-#include "data/data_file_origin.h"
 #include "data/data_forum_topic.h"
 #include "data/data_media_types.h"
 #include "data/data_peer_values.h"
@@ -47,7 +44,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/info_controller.h"
 #include "lang/lang_keys.h"
 #include "lang/lang_numbers_animation.h"
-#include "layout/layout_mosaic.h"
 #include "layout/layout_selection.h"
 #include "main/main_account.h"
 #include "main/main_app_config.h"
@@ -61,7 +57,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_style.h"
 #include "ui/controls/delete_message_context_action.h"
-#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
@@ -254,6 +249,24 @@ void ListWidget::start() {
 		) | rpl::on_next([this] {
 			restart();
 		}, lifetime());
+
+		if (dynamic_cast<Provider*>(_provider.get())
+			|| globalMediaProvider()) {
+			session().data().itemViewRefreshRequest(
+			) | rpl::on_next([=](not_null<const HistoryItem*> item) {
+				const auto layout = _provider->lookupLayout(item);
+				if (!layout
+					|| layout->getItem() != item
+					|| !LayoutAvailabilityChanged(layout)) {
+					return;
+				}
+				_contextMenu = nullptr;
+				_scrollTopState = ListScrollTopState();
+				_zoom = std::make_unique<ListZoom>(this);
+				restart();
+				update();
+			}, lifetime());
+		}
 
 		if (_provider->type() == Type::File) {
 			// For downloads manager.

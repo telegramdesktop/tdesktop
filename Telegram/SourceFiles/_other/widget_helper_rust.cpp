@@ -85,7 +85,8 @@ const uint8_t *LockDown(void *context, size_t *size) noexcept {
 std::string Serve(
 		twidget::SandboxRemoteStream &stream,
 		const std::string &build,
-		const std::function<std::string()> &lockdown) {
+		const std::function<std::string()> &lockdown,
+		bool highlight) {
 	const auto channel = tw_helper_stream{
 		.context = &stream,
 		.read = Read,
@@ -113,6 +114,7 @@ std::string Serve(
 		build.size(),
 		lockdown ? &locking : nullptr,
 		kTapped,
+		highlight,
 		&size);
 	auto result = reason
 		? std::string(reinterpret_cast<const char*>(reason), size)

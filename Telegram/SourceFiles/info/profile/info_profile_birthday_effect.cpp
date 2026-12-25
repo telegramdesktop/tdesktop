@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "apiwrap.h"
 #include "base/random.h"
-#include "base/weak_qptr.h"
 #include "chat_helpers/stickers_lottie.h"
 #include "data/stickers/data_stickers.h"
 #include "data/stickers/data_stickers_set.h"

@@ -291,8 +291,9 @@ void CFReleaser::operator()(CFTypeRef value) const {
 	};
 }
 
-[[nodiscard]] details::RequirementText BuiltRequirement() {
-	for (const auto &built : details::kBuiltDigests) {
+[[nodiscard]] details::RequirementText BuiltRequirement(
+		std::span<const details::BuiltDigest> digests) {
+	for (const auto &built : digests) {
 		if (std::string_view(built.architecture) == kArchitecture) {
 			return {
 				.text = u"cdhash H\"%1\""_q.arg(
@@ -345,7 +346,8 @@ QByteArray BundledPath(const char *relative) {
 
 RequirementText HelperRequirementText(
 		const QString &identifier,
-		const QByteArray &path) {
+		const QByteArray &path,
+		std::span<const BuiltDigest> digests) {
 	auto self = SecCodeRef();
 	const auto copied = SecCodeCopySelf(kSecCSDefaultFlags, &self);
 	const auto code = CFHolder<SecCodeRef>(self);
@@ -359,7 +361,7 @@ RequirementText HelperRequirementText(
 		&own);
 	const auto designated = CFHolder<SecRequirementRef>(own);
 	if (described == errSecCSUnsigned && RunningUnsigned(code.get())) {
-		return BuiltRequirement();
+		return BuiltRequirement(digests);
 	} else if (described != errSecSuccess) {
 		return {
 			.error = SecurityError(
@@ -398,7 +400,7 @@ RequirementText HelperRequirementText(
 		|| !CFNumberGetValue((CFNumberRef)flags, kCFNumberSInt64Type, &value)) {
 		return { .error = u"the signature of this build is unreadable"_q };
 	} else if (value & kSecCodeSignatureAdhoc) {
-		return BuiltRequirement();
+		return BuiltRequirement(digests);
 	}
 	return SignerRequirement(
 		identifier,
@@ -628,7 +630,8 @@ Launched Launch(const QStringList &arguments) {
 	}
 	auto text = details::HelperRequirementText(
 		QString::fromLatin1(details::kIdentifier),
-		path);
+		path,
+		details::kBuiltDigests);
 	if (!text.error.isEmpty()) {
 		return { .error = std::move(text.error) };
 	}

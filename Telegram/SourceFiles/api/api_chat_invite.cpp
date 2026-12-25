@@ -31,8 +31,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/premium_graphics.h"
 #include "ui/effects/premium_stars_colored.h"
 #include "ui/layers/generic_box.h"
-#include "ui/text/text_utilities.h"
-#include "ui/toast/toast.h"
 #include "ui/empty_userpic.h"
 #include "ui/rect.h"
 #include "ui/vertical_list.h"
@@ -405,7 +403,8 @@ void ConfirmSubscriptionBox(
 		state->api.emplace(&session->mtp());
 		state->loading.force_assign(true);
 
-		const auto done = [=](Settings::SmallBalanceResult result) {
+		const auto done = crl::guard(box, [=](
+				Settings::SmallBalanceResult result) {
 			if (result == Settings::SmallBalanceResult::Success
 				|| result == Settings::SmallBalanceResult::Already) {
 				sendCredits();
@@ -413,7 +412,7 @@ void ConfirmSubscriptionBox(
 				state->api = std::nullopt;
 				state->loading.force_assign(false);
 			}
-		};
+		});
 		Settings::MaybeRequestBalanceIncrease(
 			Main::MakeSessionShow(box->uiShow(), session),
 			amount,

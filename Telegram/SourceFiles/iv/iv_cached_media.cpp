@@ -41,7 +41,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "media/view/media_view_open_common.h"
 #include "storage/file_download.h"
-#include "styles/palette.h"
 #include "ui/image/image.h"
 #include "ui/text/text_entity.h"
 #include "ui/dynamic_image.h"

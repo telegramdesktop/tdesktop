@@ -291,8 +291,9 @@ Api::VideoCoverEdit MediaEditManager::videoCover() {
 	return {
 		.photo = photo,
 		.cleared = _coverCleared && !photo,
-		.refresh = [weak](Fn<void(PhotoData*)> done) {
-			if (const auto strong = weak.get()) {
+		.refresh = [weak, photo](Fn<void(PhotoData*)> done) {
+			const auto strong = weak.get();
+			if (strong && strong->photo() == photo) {
 				strong->reupload(std::move(done));
 			} else {
 				done(nullptr);

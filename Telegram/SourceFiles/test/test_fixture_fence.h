@@ -23,13 +23,29 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // recorded. Usage, matching limits, what the refused request's sender
 // observes and how a scenario ends it: docs/helpers/test_fixture_fence.md.
 //
-// The overlay hook, in mtproto/session.cpp. Include this header under
-// #ifdef _DEBUG with an "// OVERLAY." mark, and paste this at the start of
-// MTP::details::Session::sendPrepared, before its DEBUG_LOG and the send
-// map insertion, and AFTER Test::InterceptNotifyRequest and
-// Test::InterceptWalletRequest (and the optional wallet guard) when the
-// overlay uses them, so it inspects exactly the requests that would
-// otherwise enter the send map:
+// Install the fence before the first registration and keep it installed
+// until the process exits, Runner::onFinish included: Core::Quit() runs
+// after the scenario's finish, and the quit-time flushes (read metrics,
+// cloud drafts, paid reactions) can still name a fixture id after the
+// fixture is gone. FenceFixtureRequest has the request holder's signature,
+// so a setup stage installs it with no wrapper and nothing clears or
+// replaces it:
+//
+// 	Test::SetRequestHolder(&Test::FenceFixtureRequest);
+//
+// The shipped Test::HoldRequest() call it runs from is the first statement
+// of MTP::details::Session::sendPrepared in the product; the pasted
+// Test::InterceptNotifyRequest and Test::InterceptWalletRequest hooks go
+// above it, so they still run first.
+//
+// An overlay that needs the holder slot for another holder pastes the
+// fence instead, in mtproto/session.cpp, which also lasts until exit.
+// Include this header under #ifdef _DEBUG with an "// OVERLAY." mark, and
+// paste this after the Test::HoldRequest() call in sendPrepared, before
+// its DEBUG_LOG and the send map insertion, and AFTER the notify and
+// wallet hooks (and the optional wallet guard) when the overlay uses them,
+// so it inspects exactly the requests that would otherwise enter the send
+// map:
 //
 // #ifdef _DEBUG
 // 	if (Test::FenceFixtureRequest(_instance, request)) { // OVERLAY.
@@ -37,10 +53,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // 	}
 // #endif // _DEBUG
 //
-// The hook never answers or cancels: a refused request stays registered in
-// its MTP::Instance and is never written. Main thread only; nothing locks.
-// Everything here is defined only in a Debug build; its only caller outside
-// test/ is that overlay hunk under _DEBUG.
+// Either way the fence never answers or cancels: a refused request stays
+// registered in its MTP::Instance and is never written. Main thread only;
+// nothing locks. Everything here is defined only in a harness build
+// (_DEBUG or TDESKTOP_RELEASE_TEST_HARNESS); outside test/ only the pasted
+// overlay hunk, under _DEBUG, calls it.
 
 namespace Test {
 
@@ -82,7 +99,9 @@ enum class FixtureFenceState {
 	NothingInspected,
 };
 
-// NothingInspected when inspect() never ran (the hook is not pasted), else
+// NothingInspected when inspect() never ran: too little coverage to call
+// clean, whether the fence is not installed or no request came after a
+// setup-stage installation, which runs after the startup requests. Else
 // Refusals when any request was refused, else Clean. |observation| is
 // "state=<clean|refusals|nothing-inspected> inspected=<n> registered=<n>
 // refusals=<n> rows=[<row>; ...]" with the counts in HelperNumberFormat()

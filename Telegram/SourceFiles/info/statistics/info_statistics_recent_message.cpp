@@ -92,11 +92,14 @@ MessagePreview::MessagePreview(
 			.session = &item->history()->session(),
 			.repaint = [=] { update(); },
 		}));
-	if (item->media() && item->media()->hasSpoiler()) {
+	const auto media = item->computeUnavailableReason().isEmpty()
+		? item->media()
+		: nullptr;
+	if (media && media->hasSpoiler()) {
 		_spoiler = std::make_unique<Ui::SpoilerAnimation>([=] { update(); });
 	}
 	if (_preview.isNull()) {
-		if (const auto media = item->media()) {
+		if (media) {
 			if (const auto photo = media->photo()) {
 				_photoMedia = photo->createMediaView();
 				_photoMedia->wanted(Data::PhotoSize::Large, item->fullId());

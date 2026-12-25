@@ -9,9 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #import <AppKit/NSTouchBar.h>
 
-namespace Window {
-class Controller;
-} // namespace Window
+#include "platform/mac/touchbar/mac_touchbar_host.h"
 
 namespace TouchBar::Main {
 
@@ -23,6 +21,6 @@ const auto kPopoverPickerItemIdentifier = @"pickerButtons";
 
 API_AVAILABLE(macos(10.12.2))
 @interface TouchBarMain : NSTouchBar
-- (id)init:(not_null<Window::Controller*>)controller
+- (id)init:(TouchBar::RootHost)host
 	touchBarSwitches:(rpl::producer<>)touchBarSwitches;
 @end

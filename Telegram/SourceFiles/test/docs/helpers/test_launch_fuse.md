@@ -17,7 +17,7 @@ For an argument that carries a credential, such as a token URL, use the
 Declare and verify operating-system launches while refusing every real launch
 in test-agent mode.
 
-The five `Platform::File::Unsafe*` wrappers call
+The `Platform::File::Unsafe*` wrappers call
 `Test::BlockLaunch(function, argument)`. In a test run it records the launch in
 `BlockedLaunches()`, fires `launch_blocked` and refuses it: a launch declared
 in advance with `Test::ExpectBlockedLaunch(argument)` PASSes and consumes that

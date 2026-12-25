@@ -32,6 +32,8 @@ namespace {
 using namespace FFmpeg;
 
 constexpr auto kVideoTimeBase = AVRational{ 1, 1'000'000 };
+constexpr auto kRoundVideoFrameRate = 30;
+constexpr auto kRoundVideoBitrate = 1024 * 1024;
 constexpr auto kMinBitrate = 600'000;
 constexpr auto kMaxBitrate = 6'800'000;
 constexpr auto kWebmStickerCrf = 28;
@@ -160,7 +162,8 @@ struct ColorDescription {
 		ColorDescription color,
 		AVPixelFormat pixelFormat,
 		float64 avgFps,
-		Fn<bool(not_null<AVCodecContext*>)> setup) {
+		Fn<bool(not_null<AVCodecContext*>)> setup,
+		bool roundVideo = false) {
 	const auto stream = avformat_new_stream(output, encoderCodec);
 	if (!stream) {
 		LogError(u"avformat_new_stream"_q, u"video"_q);
@@ -175,22 +178,26 @@ struct ColorDescription {
 	encoder->codec_type = AVMEDIA_TYPE_VIDEO;
 	encoder->width = size.width();
 	encoder->height = size.height();
-	const auto rate = SanitizedFps(fps);
-	encoder->time_base = kVideoTimeBase;
-	// Without this libopenh264 reads time base and caps at 60 fps.
-	encoder->framerate = av_d2q(rate, 1000000);
-	encoder->pix_fmt = pixelFormat;
-	encoder->bit_rate = bitrate;
-	encoder->gop_size = int(base::SafeRound(rate));
-	encoder->color_range = color.range;
-	encoder->color_primaries = color.primaries;
-	encoder->color_trc = color.transfer;
-	encoder->colorspace = color.space;
-	if (setup && !setup(encoder.get())) {
-		return {};
-	}
-	if (output->oformat->flags & AVFMT_GLOBALHEADER) {
-		encoder->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+	if (roundVideo) {
+		SetupRoundVideoEncoder(encoder.get());
+	} else {
+		const auto rate = SanitizedFps(fps);
+		encoder->time_base = kVideoTimeBase;
+		// Without this libopenh264 reads time base and caps at 60 fps.
+		encoder->framerate = av_d2q(rate, 1000000);
+		encoder->pix_fmt = pixelFormat;
+		encoder->bit_rate = bitrate;
+		encoder->gop_size = int(base::SafeRound(rate));
+		encoder->color_range = color.range;
+		encoder->color_primaries = color.primaries;
+		encoder->color_trc = color.transfer;
+		encoder->colorspace = color.space;
+		if (setup && !setup(encoder.get())) {
+			return {};
+		}
+		if (output->oformat->flags & AVFMT_GLOBALHEADER) {
+			encoder->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+		}
 	}
 	auto error = AvErrorWrap(avcodec_open2(
 		encoder.get(),
@@ -219,7 +226,8 @@ struct ColorDescription {
 		QSize size,
 		int64 bitrate,
 		float64 fps,
-		ColorDescription color) {
+		ColorDescription color,
+		bool roundVideo = false) {
 	auto encoderCodec = avcodec_find_encoder_by_name("libopenh264");
 	if (!encoderCodec) {
 		encoderCodec = avcodec_find_encoder(AV_CODEC_ID_H264);
@@ -237,7 +245,8 @@ struct ColorDescription {
 		color,
 		AV_PIX_FMT_YUV420P,
 		0.,
-		nullptr);
+		nullptr,
+		roundVideo);
 }
 
 [[nodiscard]] bool SetupVp9StickerOptions(
@@ -2109,8 +2118,11 @@ struct TranscodeAttempt {
 
 // Range was measured in the edit list timeline, so it is dropped with it.
 [[nodiscard]] ReadPlan SampleTablePlan(VideoSource source) {
-	source.from = 0;
-	source.till = 0;
+	if (source.mode != VideoSource::Mode::RoundVideoPrefix
+		&& source.mode != VideoSource::Mode::RoundVideoSend) {
+		source.from = 0;
+		source.till = 0;
+	}
 	return {
 		.source = std::move(source),
 		.ignoreEditList = true,
@@ -2178,6 +2190,8 @@ struct TranscodeAttempt {
 		return {};
 	}
 	const auto webm = (source.mode == VideoSource::Mode::WebmSticker);
+	const auto roundVideo
+		= (source.mode == VideoSource::Mode::RoundVideoPrefix);
 	const auto audioId = (source.removeAudio || webm)
 		? -1
 		: av_find_best_stream(
@@ -2226,8 +2240,11 @@ struct TranscodeAttempt {
 
 	const auto from = std::max(source.from, crl::time(0));
 	const auto till = (source.till > from) ? source.till : crl::time(0);
-	const auto trimmed = (from > 0)
+	const auto trimmed = roundVideo
+		|| (from > 0)
 		|| (till > 0 && (!shownDuration || till < shownDuration));
+	const auto audioTrimmed = trimmed
+		|| (source.mode == VideoSource::Mode::RoundVideoSend);
 	if (oversized && !trimmed) {
 		return {};
 	}
@@ -2235,16 +2252,31 @@ struct TranscodeAttempt {
 		? (till - from)
 		: ((totalDuration > from) ? (totalDuration - from) : crl::time(0));
 
+	// A left trim alone ends the sound where the pictures end.
+	const auto delay = (inVideoStream->duration > 0
+		&& inVideoStream->start_time > 0)
+		? PtsToTime(inVideoStream->start_time, inVideoStream->time_base)
+		: crl::time(0);
+	const auto soundTill = till ? till : (shownDuration + delay);
+
 	// Only the audio track changes, so the frames are remuxed untouched
 	// instead of being decoded and encoded again at a quality loss.
 	const auto videoCodecId = inVideoStream->codecpar->codec_id;
+	const auto firstVideo = avformat_index_get_entry(inVideoStream, 0);
 	const auto copyVideo = !webm
 		&& !plan.bake
-		&& !trimmed
+		&& (roundVideo
+			? (!from
+				&& firstVideo
+				&& (firstVideo->flags & AVINDEX_KEYFRAME)
+				&& !inVideoStream->codecpar->video_delay)
+			: !trimmed)
 		&& !limiting
 		&& (plan.target == coded)
 		&& ((videoCodecId == AV_CODEC_ID_H264)
 			|| (videoCodecId == AV_CODEC_ID_HEVC));
+
+	const auto roundSend = (source.mode == VideoSource::Mode::RoundVideoSend);
 
 	auto decoder = CodecPointer();
 	if (!copyVideo) {
@@ -2327,12 +2359,25 @@ struct TranscodeAttempt {
 			: kWebmStickerCrf;
 		auto video = webm
 			? CreateVp9WebmEncoder(output.get(), target, color, crf, fps)
-			: CreateH264Encoder(output.get(), target, bitrate, fps, color);
+			: CreateH264Encoder(
+				output.get(),
+				target,
+				bitrate,
+				fps,
+				color,
+				roundVideo);
 		if (!video.codec) {
 			return {};
 		}
 		outVideoStream = video.stream;
 		encoder = std::move(video.codec);
+		if (roundVideo) {
+			// Recorder takes are appended to it as packets in this time base.
+			outVideoStream->time_base = inVideoStream->time_base;
+		}
+		if (!webm) {
+			outVideoStream->avg_frame_rate = encoder->framerate;
+		}
 		if (!plan.bake) {
 			CopyDisplayMatrix(inVideoStream, outVideoStream);
 		}
@@ -2409,7 +2454,8 @@ struct TranscodeAttempt {
 	auto fromRgb = SwscalePointer();
 	auto encodeFrame = MakeFramePointer();
 	auto decodedFrame = MakeFramePointer();
-	if (!encodeFrame || !decodedFrame) {
+	auto heldFrame = MakeFramePointer();
+	if (!encodeFrame || !decodedFrame || !heldFrame) {
 		return {};
 	}
 	encodeFrame->format = webm ? AV_PIX_FMT_YUVA420P : AV_PIX_FMT_YUV420P;
@@ -2441,6 +2487,7 @@ struct TranscodeAttempt {
 	auto lastMuxedDts = int64(AV_NOPTS_VALUE);
 	auto lastEmittedOut = crl::time(-1);
 	auto emitted = 0;
+	auto audioMuxed = false;
 	auto failed = false;
 	auto reachedEnd = false;
 	auto cover = QImage();
@@ -2468,28 +2515,40 @@ struct TranscodeAttempt {
 			auto got = AvErrorWrap(avcodec_receive_frame(
 				decoder.get(),
 				decodedFrame.get()));
-			if (got.code() == AVERROR(EAGAIN) || got.code() == AVERROR_EOF) {
+			const auto flushed = (got.code() == AVERROR_EOF);
+			if (got.code() == AVERROR(EAGAIN) || (flushed && !roundVideo)) {
 				return true;
-			} else if (got) {
+			} else if (got && !flushed) {
 				LogError(u"avcodec_receive_frame"_q, got);
 				failed = true;
 				return false;
 			}
 
-			const auto raw = (decodedFrame->best_effort_timestamp
+			auto raw = (decodedFrame->best_effort_timestamp
 				!= AV_NOPTS_VALUE)
 				? decodedFrame->best_effort_timestamp
 				: decodedFrame->pts;
-			const auto position = (raw != AV_NOPTS_VALUE)
+			auto position = (raw != AV_NOPTS_VALUE)
 				? PtsToTime(raw, inVideoStream->time_base)
 				: crl::time(-1);
-			if (position >= 0) {
-				if (position < from) {
-					continue;
-				} else if (till && position >= till) {
-					reachedEnd = true;
+			if (flushed || (till && position >= till)) {
+				reachedEnd = true;
+				if (emitted
+					|| !FrameHasData(heldFrame.get())
+					|| (flushed && inVideoStream->duration <= videoOrigin)) {
 					return true;
 				}
+				std::swap(decodedFrame, heldFrame);
+				raw = videoOrigin;
+				position = from;
+			} else if (position >= 0 && position < from) {
+				if (roundVideo) {
+					std::swap(decodedFrame, heldFrame);
+				}
+				continue;
+			} else if (position < 0 && roundVideo) {
+				failed = true;
+				return false;
 			}
 			const auto outPosition = (position >= 0)
 				? (position - from)
@@ -2632,7 +2691,8 @@ struct TranscodeAttempt {
 		}
 	};
 
-	while (!reachedEnd) {
+	// Audio still in range can be muxed after the first picture past it.
+	while (!reachedEnd || roundVideo) {
 		auto read = AvErrorWrap(av_read_frame(input.get(), packet));
 		if (read.code() == AVERROR_EOF) {
 			break;
@@ -2645,7 +2705,16 @@ struct TranscodeAttempt {
 		});
 
 		if (packet->stream_index == videoId) {
-			if (copyVideo) {
+			if (reachedEnd) {
+				continue;
+			} else if (copyVideo) {
+				if ((roundVideo || roundSend)
+					&& till
+					&& (PtsToTime(packet->pts, inVideoStream->time_base)
+						>= till)) {
+					reachedEnd = roundVideo;
+					continue;
+				}
 				av_packet_rescale_ts(
 					packet,
 					inVideoStream->time_base,
@@ -2700,7 +2769,7 @@ struct TranscodeAttempt {
 				return {};
 			}
 		} else if (packet->stream_index == audioId) {
-			if (trimmed) {
+			if (audioTrimmed) {
 				const auto stamp = (packet->pts != AV_NOPTS_VALUE)
 					? packet->pts
 					: packet->dts;
@@ -2708,9 +2777,11 @@ struct TranscodeAttempt {
 					const auto at = PtsToTime(
 						stamp,
 						inAudioStream->time_base);
-					if (at < from || (till && at >= till)) {
+					if (at < from || (soundTill && at >= soundTill)) {
 						continue;
 					}
+				} else if (roundVideo) {
+					return {};
 				}
 				if (packet->pts != AV_NOPTS_VALUE) {
 					packet->pts = std::max(
@@ -2741,6 +2812,7 @@ struct TranscodeAttempt {
 					LogError(u"av_interleaved_write_frame"_q, written);
 					return {};
 				}
+				audioMuxed = true;
 			}
 		}
 	}
@@ -2750,7 +2822,7 @@ struct TranscodeAttempt {
 		&& avcodec_send_packet(decoder.get(), nullptr) >= 0) {
 		drainDecoder();
 	}
-	if (failed || !emitted) {
+	if (failed || !emitted || (roundVideo && !audioMuxed)) {
 		return {};
 	}
 	if (!copyVideo && !writeEncoded(nullptr)) {
@@ -2815,6 +2887,13 @@ TranscodeResult TranscodeVideo(
 	return attempt.result;
 }
 
+void SetupRoundVideoEncoder(not_null<AVCodecContext*> encoder) {
+	encoder->time_base = kVideoTimeBase;
+	encoder->framerate = AVRational{ kRoundVideoFrameRate, 1 };
+	encoder->pix_fmt = AV_PIX_FMT_YUV420P;
+	encoder->bit_rate = kRoundVideoBitrate;
+}
+
 QSize TranscodedSize(const VideoSource &source, QSize displaySize) {
 	return displaySize.isEmpty()
 		? QSize()
@@ -2869,6 +2948,9 @@ Result Run(Job &&job, Fn<bool(float64)> progress) {
 			auto file = QFile(transcoded.path);
 			if (file.open(QIODevice::ReadOnly)) {
 				result.bytes = file.readAll();
+				if (result.bytes.size() != file.size()) {
+					result.bytes = QByteArray();
+				}
 			}
 			file.close();
 			QFile::remove(transcoded.path);

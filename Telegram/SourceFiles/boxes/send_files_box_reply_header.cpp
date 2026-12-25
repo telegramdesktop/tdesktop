@@ -18,7 +18,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "ui/chat/chat_style.h"
 #include "ui/effects/spoiler_mess.h"
 #include "ui/image/image.h"
 #include "ui/text/text_options.h"
@@ -53,7 +52,7 @@ ReplyPillHeader::ReplyPillHeader(
 
 	_cancel->setAccessibleName(tr::lng_cancel(tr::now));
 	_cancel->setClickedCallback([=] {
-		hideAnimated();
+		hideAnimated(true);
 	});
 
 	setShownMessage(_data->message(_replyTo.messageId));
@@ -80,7 +79,7 @@ ReplyPillHeader::ReplyPillHeader(
 
 ReplyPillHeader::~ReplyPillHeader() = default;
 
-rpl::producer<> ReplyPillHeader::closeRequests() const {
+rpl::producer<bool> ReplyPillHeader::closeRequests() const {
 	return _closeRequests.events();
 }
 
@@ -102,12 +101,12 @@ void ReplyPillHeader::setRoundedShapeBelow(bool value) {
 	update();
 }
 
-void ReplyPillHeader::hideAnimated() {
+void ReplyPillHeader::hideAnimated(bool dismissed) {
 	if (_hiding) {
 		return;
 	}
 	_hiding = true;
-	_closeRequests.fire({});
+	_closeRequests.fire_copy(dismissed);
 	_showAnimation.start(
 		[=] { animationCallback(); },
 		1.,

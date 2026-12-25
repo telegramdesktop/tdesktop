@@ -350,7 +350,11 @@ int ItemMessage::type() const {
 }
 
 bool ItemMessage::animated() const {
-	return _cutout && _clip && _clip->animated();
+	if (!_cutout || !_clip || !_clip->animated()) {
+		return false;
+	}
+	const auto &path = _clip->source()->path;
+	return path.isEmpty() || QFile::exists(path);
 }
 
 bool ItemMessage::hasContent() const {

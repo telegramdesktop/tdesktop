@@ -14,7 +14,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/launcher.h"
 #include "core/sandbox.h"
-#include "data/components/passkeys.h"
 #include "dialogs/ui/dialogs_layout.h"
 #include "dialogs/dialogs_entry.h"
 #include "dialogs/dialogs_widget.h"
@@ -25,7 +24,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/tabs/adapters/info_profile_tab_media.h"
 #include "info/profile/tabs/info_profile_tabs_host.h"
 #include "info/profile/info_profile_actions.h"
-#include "info/info_flexible_scroll.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
@@ -467,7 +465,6 @@ PreviewRow SetupExperimental(
 				kOptionUseNewChatView,
 				kOptionAutoScrollInactiveChat,
 				kModerateCommonGroups,
-				Info::kClassicProfileScroll,
 			}
 		},
 		{

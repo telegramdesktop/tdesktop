@@ -26,7 +26,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/layers/generic_box.h"
 #include "ui/toast/toast.h"
 #include "ui/vertical_list.h"
-#include "ui/wrap/padding_wrap.h"
 #include "ui/widgets/fields/password_input.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
@@ -37,7 +36,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_boxes.h"
 #include "styles/style_giveaway.h"
 #include "styles/style_layers.h"
-#include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 #include "styles/style_wallet.h"
 
@@ -433,6 +431,12 @@ void GateDerivation::run() {
 	return result;
 }
 
+[[nodiscard]] QString ForgottenPasscodeResultText() {
+	return Core::App().domain().local().hasPasscode()
+		? tr::lng_wallet_passcode_forgot_kept(tr::now)
+		: tr::lng_wallet_passcode_forgot_done(tr::now);
+}
+
 void DropForgottenPasscode(std::shared_ptr<Main::SessionShow> show) {
 	if (!show->valid()) {
 		return;
@@ -445,7 +449,7 @@ void DropForgottenPasscode(std::shared_ptr<Main::SessionShow> show) {
 			show->showToast(tr::lng_wallet_passcode_forgot_failed(tr::now));
 			return;
 		}
-		show->showToast(tr::lng_wallet_passcode_forgot_done(tr::now));
+		show->showToast(ForgottenPasscodeResultText());
 	});
 }
 

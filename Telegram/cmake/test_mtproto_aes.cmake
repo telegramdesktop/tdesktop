@@ -29,6 +29,7 @@ PRIVATE
     tdesktop::td_scheme
     desktop-app::lib_tl
     desktop-app::lib_base
+    desktop-app::lib_storage
     desktop-app::external_openssl
     desktop-app::external_zlib
 )

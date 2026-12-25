@@ -8,10 +8,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/mac/touchbar/mac_touchbar_controls.h"
 
 #include "base/platform/mac/base_utilities_mac.h" // Q2NSString()
-#include "core/sandbox.h" // Sandbox::customEnterFromEventLoop()
-#include "ui/text/format_values.h" // Ui::FormatDurationText()
-#include "media/audio/media_audio.h"
+#include "lang/lang_keys.h"
 #include "platform/mac/touchbar/mac_touchbar_common.h"
+#include "ui/text/format_values.h" // Ui::FormatDurationText()
 
 #import <AppKit/NSButton.h>
 #import <AppKit/NSCustomTouchBarItem.h>
@@ -58,7 +57,7 @@ inline NSString *FormatTime(TimeId time) {
 	rpl::lifetime _lifetime;
 }
 
-- (id)init:(rpl::producer< Media::Player::TrackState>)trackState {
+- (id)init:(rpl::producer<TrackSnapshot>)trackState {
 	self = [super init];
 	const auto textLength = _lifetime.make_state<rpl::variable<int>>(0);
 	_width = _height = 0;
@@ -68,12 +67,12 @@ inline NSString *FormatTime(TimeId time) {
 		rpl::duplicate(
 			trackState
 		) | rpl::map([](const auto &state) {
-			return state.position / 1000;
+			return state.positionMs / 1000;
 		}) | rpl::distinct_until_changed(),
 		std::move(
 			trackState
 		) | rpl::map([](const auto &state) {
-			return state.length / 1000;
+			return state.lengthMs / 1000;
 		}) | rpl::distinct_until_changed()
 	) | rpl::on_next([=](int position, int length) {
 		[_text setString:[NSString stringWithFormat:@"%@ / %@",
@@ -129,12 +128,12 @@ inline NSString *FormatTime(TimeId time) {
 namespace TouchBar {
 
 NSButton *CreateTouchBarButton(
-		// const style::icon &icon,
 		NSImage *image,
 		rpl::lifetime &lifetime,
-		Fn<void()> callback) {
+		Fn<void()> callback,
+		EnterAppLoop enterAppLoop) {
 	id block = [^{
-		Core::Sandbox::Instance().customEnterFromEventLoop(callback);
+		enterAppLoop(callback);
 	} copy];
 
 	NSButton* button = [NSButton
@@ -150,8 +149,13 @@ NSButton *CreateTouchBarButton(
 NSButton *CreateTouchBarButton(
 	const style::icon &icon,
 	rpl::lifetime &lifetime,
-	Fn<void()> callback) {
-	return CreateTouchBarButton(Icon(icon), lifetime, std::move(callback));
+	Fn<void()> callback,
+	EnterAppLoop enterAppLoop) {
+	return CreateTouchBarButton(
+		Icon(icon),
+		lifetime,
+		std::move(callback),
+		std::move(enterAppLoop));
 }
 
 NSButton *CreateTouchBarButtonWithTwoStates(
@@ -160,7 +164,8 @@ NSButton *CreateTouchBarButtonWithTwoStates(
 		rpl::lifetime &lifetime,
 		Fn<void(bool)> callback,
 		bool firstState,
-		rpl::producer<bool> stateChanged) {
+		rpl::producer<bool> stateChanged,
+		EnterAppLoop enterAppLoop) {
 	NSButton* button = [NSButton
 		buttonWithImage:(firstState ? icon2 : icon1)
 		target:nil
@@ -171,9 +176,7 @@ NSButton *CreateTouchBarButtonWithTwoStates(
 		const auto state = *isFirstState;
 		button.image = state ? icon1 : icon2;
 		*isFirstState = !state;
-		Core::Sandbox::Instance().customEnterFromEventLoop([=] {
-			callback(state);
-		});
+		enterAppLoop([=] { callback(state); });
 	} copy];
 
 	button.target = block;
@@ -197,25 +200,29 @@ NSButton *CreateTouchBarButtonWithTwoStates(
 		rpl::lifetime &lifetime,
 		Fn<void(bool)> callback,
 		bool firstState,
-		rpl::producer<bool> stateChanged) {
+		rpl::producer<bool> stateChanged,
+		EnterAppLoop enterAppLoop) {
 	return CreateTouchBarButtonWithTwoStates(
 		Icon(icon1),
 		Icon(icon2),
 		lifetime,
 		std::move(callback),
 		firstState,
-		std::move(stateChanged));
+		std::move(stateChanged),
+		std::move(enterAppLoop));
 }
 
 NSCustomTouchBarItem *CreateTouchBarSlider(
 		NSString *itemId,
 		rpl::lifetime &lifetime,
 		Fn<void(bool, double, double)> callback,
-		rpl::producer<Media::Player::TrackState> stateChanged) {
-	const auto lastDurationMs = lifetime.make_state<crl::time>(0);
+		rpl::producer<TrackSnapshot> stateChanged,
+		EnterAppLoop enterAppLoop) {
+	const auto lastDurationMs = lifetime.make_state<double>(0);
 
 	auto *item = [[NSCustomTouchBarItem alloc] initWithIdentifier:itemId];
-	item.customizationLabel = @"Seek Bar";
+	item.customizationLabel = Platform::Q2NSString(
+			tr::lng_mac_touchbar_seek_bar(tr::now));
 
 	auto *slider = [NSSlider sliderWithTarget:nil action:nil];
 	slider.minValue = 0.0f;
@@ -229,16 +236,16 @@ NSCustomTouchBarItem *CreateTouchBarSlider(
 		const auto touchUp = [event
 			touchesMatchingPhase:NSTouchPhaseEnded
 			inView:nil].count > 0;
-		Core::Sandbox::Instance().customEnterFromEventLoop([=] {
+		enterAppLoop([=] {
 			callback(touchUp, slider.doubleValue, *lastDurationMs);
 		});
 	} copy];
 
 	std::move(
 		stateChanged
-	) | rpl::on_next([=](const Media::Player::TrackState &state) {
-		const auto stop = Media::Player::IsStoppedOrStopping(state.state);
-		const auto duration = double(stop ? 0 : state.length);
+	) | rpl::on_next([=](const TrackSnapshot &state) {
+		const auto stop = state.isStoppedOrStopping();
+		const auto duration = double(stop ? 0 : state.lengthMs);
 		if (duration <= 0) {
 			slider.enabled = false;
 			slider.doubleValue = 0;
@@ -247,7 +254,7 @@ NSCustomTouchBarItem *CreateTouchBarSlider(
 			if (!slider.highlighted) {
 				const auto pos = stop
 					? 0
-					: std::max(state.position, int64(0));
+					: std::max(state.positionMs, int64_t(0));
 				slider.doubleValue = (pos / duration) * slider.maxValue;
 				*lastDurationMs = duration;
 			}
@@ -265,13 +272,14 @@ NSCustomTouchBarItem *CreateTouchBarSlider(
 
 NSCustomTouchBarItem *CreateTouchBarTrackPosition(
 		NSString *itemId,
-		rpl::producer<Media::Player::TrackState> stateChanged) {
+		rpl::producer<TrackSnapshot> stateChanged) {
 	auto *item = [[NSCustomTouchBarItem alloc] initWithIdentifier:itemId];
 	auto *trackPosition = [[[TrackPosition alloc]
 		init:std::move(stateChanged)] autorelease];
 
 	item.view = trackPosition;
-	item.customizationLabel = @"Track Position";
+	item.customizationLabel = Platform::Q2NSString(
+			tr::lng_mac_touchbar_track_position(tr::now));
 	return item;
 }
 

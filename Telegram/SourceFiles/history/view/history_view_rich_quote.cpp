@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_message.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "history/history_item_helpers.h"
 #include "history/history_message_selection.h"
 #include "iv/markdown/iv_markdown_article.h"
 #include "iv/iv_rich_page.h"
@@ -289,6 +290,7 @@ std::optional<Iv::BuiltRichQuote> RichQuoteForSelection(
 	const auto model = page ? page->quoteModel.get() : nullptr;
 	if (!model
 		|| (rich->page != item->richPage())
+		|| IsAnchoredEphemeral(item)
 		|| (&item->translatedText() != &item->originalText())) {
 		return std::nullopt;
 	}

@@ -12,7 +12,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_file_origin.h"
 #include "main/main_session.h"
 #include "mtproto/mtp_instance.h"
-#include "mtproto/mtproto_auth_key.h"
 #include "mtproto/mtproto_config.h"
 #include "storage/cache/storage_cache_types.h"
 

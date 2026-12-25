@@ -7,9 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "chat_helpers/message_field.h"
 
-#include "base/qt/qt_common_adapters.h"
-#include "base/event_filter.h"
-#include "base/qthelp_regex.h"
 #include "base/qthelp_url.h"
 #include "base/unixtime.h"
 #include "chat_helpers/emoji_suggestions_widget.h"
@@ -41,7 +38,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/buttons.h"
-#include "ui/widgets/popup_menu.h"
 #include "ui/widgets/shadow.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/basic_click_handlers.h"
@@ -141,6 +137,15 @@ constexpr auto kLinkProtocols = {
 //		&& IsGoodProtocol(protocolMatch.captured(1));
 //}
 
+[[nodiscard]] bool HasCustomEmojiTag(const TextWithTags::Tag &tag) {
+	for (const auto &part : TextUtilities::SplitTags(tag.id)) {
+		if (Ui::InputField::IsCustomEmojiLink(part)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 void EditLinkBox(
 		not_null<Ui::GenericBox*> box,
 		std::shared_ptr<Main::SessionShow> show,
@@ -173,9 +178,24 @@ void EditLinkBox(
 			content,
 			fieldSt,
 			Ui::InputField::Mode::SingleLine,
-			tr::lng_formatting_link_text(),
-			startText),
+			tr::lng_formatting_link_text()),
 		st::markdownLinkFieldPadding);
+	auto label = startText;
+	if (std::ranges::any_of(label.tags, HasCustomEmojiTag)) {
+		text->setCustomTextContext(
+			Core::TextContext({ .session = &show->session() }),
+			[] { return On(PowerSaving::kEmojiChat); },
+			[] { return On(PowerSaving::kChatSpoiler); });
+		for (auto &tag : label.tags) {
+			tag.id = TextUtilities::TagWithRemoved(
+				tag.id,
+				Ui::InputField::kTagBlockquoteCollapsed);
+		}
+		label.tags.removeIf([](const TextWithTags::Tag &tag) {
+			return tag.id.isEmpty();
+		});
+	}
+	text->setTextWithTags(label, Ui::InputField::HistoryAction::Clear);
 	text->setInstantReplaces(Ui::InstantReplaces::Default());
 	text->setInstantReplacesEnabled(
 		Core::App().settings().replaceEmojiValue(),
@@ -463,6 +483,14 @@ Fn<bool(
 				Fn<void(const TextWithTags &, const QString &)>>(
 					std::move(callback));
 			const auto savedText = std::make_shared<TextWithTags>(text);
+			const auto max = [] {
+				constexpr auto kMax = TimeId(2114380800);
+				constexpr auto kLimit = 1098 * 86400; // Server rejects later.
+
+				return TimeId(std::min(
+					int64(base::unixtime::now()) + kLimit,
+					int64(kMax)));
+			};
 			const auto showDateTimeBox = [=](TimeId time) {
 				const auto dateBox = std::make_shared<
 					base::weak_qptr<Ui::GenericBox>>();
@@ -484,7 +512,7 @@ Fn<bool(
 						},
 						.min = [] { return TimeId(1); },
 						.time = time,
-						.max = [] { return TimeId(2114380800); },
+						.max = max,
 					}));
 			};
 			if (existingDate > 0) {
@@ -502,7 +530,7 @@ Fn<bool(
 							base::unixtime::serialize(midday));
 					},
 					.minDate = QDate(1970, 1, 1),
-					.maxDate = QDate(2036, 12, 31),
+					.maxDate = base::unixtime::parse(max()).date(),
 				}));
 			}
 			return true;
@@ -1572,14 +1600,6 @@ TextSelection EditFieldSelection(
 		TextSelection selection) {
 	const auto data = text.text.constData();
 	const auto size = int(text.text.size());
-	const auto isCustomEmoji = [](const QString &id) {
-		for (const auto &tag : TextUtilities::SplitTags(id)) {
-			if (tag.startsWith(Ui::InputField::kCustomEmojiTagStart)) {
-				return true;
-			}
-		}
-		return false;
-	};
 	const auto fieldOffset = [&](int requested, bool isEnd) {
 		const auto offset = std::min(requested, size);
 		auto result = 0;
@@ -1588,7 +1608,7 @@ TextSelection EditFieldSelection(
 			auto length = 1;
 			auto collapsed = false;
 			for (const auto &tag : text.tags) {
-				if (tag.offset == p && isCustomEmoji(tag.id)) {
+				if (tag.offset == p && HasCustomEmojiTag(tag)) {
 					length = tag.length;
 					collapsed = true;
 					break;

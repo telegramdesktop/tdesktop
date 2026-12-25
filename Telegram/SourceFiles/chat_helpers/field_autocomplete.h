@@ -213,7 +213,7 @@ struct FieldAutocompleteDescriptor {
 	Fn<void()> stickerChoosing;
 	Fn<void(FileChosen&&)> stickerChosen;
 	Fn<void(TextWithTags)> setText;
-	Fn<void(QString)> sendBotCommand;
+	Fn<bool(QString)> sendBotCommand;
 	Fn<void(QString)> processShortcut;
 	Fn<bool(int)> moderateKeyActivateCallback;
 };

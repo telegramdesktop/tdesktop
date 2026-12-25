@@ -11,6 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "boxes/send_files_box.h"
 #include "chat_helpers/compose/compose_show.h"
+#include "core/application.h"
+#include "data/components/ephemeral_messages.h"
 #include "data/data_changes.h"
 #include "data/data_chat_participant_status.h"
 #include "data/data_peer.h"
@@ -65,6 +67,19 @@ void FillStashMenu(
 		&st::menuIconSend);
 }
 
+void KeepOlder(
+		not_null<History*> history,
+		Data::DraftKey key,
+		std::unique_ptr<Data::ComposeStash> older) {
+	if (!older) {
+		return;
+	} else if (const auto stash = history->composeStash(key)) {
+		stash->older = std::move(older);
+	} else {
+		history->setComposeStash(key, std::move(older));
+	}
+}
+
 } // namespace
 
 StashManager::StashManager(StashManagerDescriptor &&descriptor)
@@ -109,12 +124,12 @@ bool StashManager::applicable(const Data::ComposeStash &stash) const {
 	const auto history = _data.history();
 	return history
 		&& _data.allowed()
-		&& (_data.canSendTexts() || !stash.hasText())
-		&& (!stash.hasFiles()
-			|| !Data::FileRestrictionError(
+		&& (stash.hasFiles()
+			? !Data::FileRestrictionError(
 				history->peer,
 				stash.files,
-				std::nullopt));
+				std::nullopt)
+			: (_data.canSendTexts() || !stash.hasText()));
 }
 
 bool StashManager::checkApplicable(const Data::ComposeStash &stash) const {
@@ -124,6 +139,24 @@ bool StashManager::checkApplicable(const Data::ComposeStash &stash) const {
 		_data.filesError(stash.files);
 	}
 	return false;
+}
+
+FullMsgId StashManager::composerPrivateReplyId() const {
+	const auto peer = _data.history()->peer;
+	const auto id = _data.sendReply();
+	return ((peer->isChat() || peer->isMegagroup())
+		&& _data.session->ephemeralMessages().isEphemeralBotReply(id))
+		? id
+		: FullMsgId();
+}
+
+std::unique_ptr<Data::ComposeStash> StashManager::takeComposer() {
+	const auto privateReplyId = composerPrivateReplyId();
+	auto result = _data.take();
+	if (result && result->hasText()) {
+		result->privateReplyId = privateReplyId;
+	}
+	return result;
 }
 
 bool StashManager::canExchange() const {
@@ -143,44 +176,71 @@ bool StashManager::exchange() {
 		return false;
 	}
 	auto taken = history->takeComposeStash(key);
-	if (auto now = _data.take()) {
+	auto now = takeComposer();
+	if (taken && !applyStash(*taken)) {
+		restore(history, key, std::move(taken), std::move(now));
+		return true;
+	}
+	if (now) {
 		history->setComposeStash(key, std::move(now));
 	}
 	if (taken) {
-		applyStash(std::move(*taken));
+		KeepOlder(history, key, std::move(taken->older));
 	}
 	updateButton();
 	return true;
 }
 
-void StashManager::applyStash(Data::ComposeStash &&stash) {
-	auto files = std::move(stash.files);
-	_data.apply(std::move(stash));
-	if (!files.files.empty() || !files.filesToProcess.empty()) {
-		_openedBox = _data.openFiles(files);
-		if (!_openedBox) {
-			keepFiles(std::move(files));
-		}
+bool StashManager::applyStash(Data::ComposeStash &stash) {
+	const auto privateReplyId = stash.privateReplyId;
+	if (privateReplyId
+		&& (stash.draft.reply.messageId == privateReplyId)
+		&& !_data.session->ephemeralMessages().isEphemeralBotReply(
+			privateReplyId)) {
+		stash.draft.reply = {};
 	}
+	auto draft = stash.draft;
+	const auto caption = (stash.hasFiles() && !_data.canSendTexts())
+		? &stash.draft.textWithTags
+		: nullptr;
+	if (caption) {
+		draft.textWithTags = {};
+	}
+	_data.apply({ .draft = std::move(draft), .forward = stash.forward });
+	if (!stash.hasFiles()) {
+		return true;
+	}
+	_openedBox = _data.openFiles(stash.files, caption);
+	if (!_openedBox) {
+		return false;
+	}
+	if (privateReplyId) {
+		_openedBox->setStashedPrivateReplyId(privateReplyId);
+	}
+	if (!stash.pending.filesToProcess.empty()) {
+		_openedBox->addFiles(std::move(stash.pending));
+	}
+	return true;
 }
 
-void StashManager::keepFiles(Ui::PreparedList &&files) {
-	const auto history = _data.history();
-	const auto key = history ? _data.key() : Data::DraftKey::None();
-	if (!key) {
-		return;
-	} else if (const auto stash = history->composeStash(key)) {
-		stash->files = std::move(files);
-	} else {
-		auto created = std::make_unique<Data::ComposeStash>();
-		created->files = std::move(files);
-		history->setComposeStash(key, std::move(created));
+void StashManager::restore(
+		not_null<History*> history,
+		Data::DraftKey key,
+		std::unique_ptr<Data::ComposeStash> stash,
+		std::unique_ptr<Data::ComposeStash> kept) {
+	_data.take();
+	history->setComposeStash(key, std::move(stash));
+	if (kept) {
+		_data.apply(std::move(*kept));
 	}
+	updateButton();
 }
 
 void StashManager::remove() {
-	if (const auto history = _data.history()) {
-		history->setComposeStash(_data.key(), nullptr);
+	if (const auto stash = current()) {
+		_data.history()->setComposeStash(
+			_data.key(),
+			std::move(stash->older));
 	}
 	updateButton();
 }
@@ -192,33 +252,58 @@ void StashManager::sendStashed(Api::SendOptions options) {
 	if (!stashed || !_data.allowed() || !checkApplicable(*stashed)) {
 		return;
 	}
-	auto kept = _data.take();
+	auto kept = takeComposer();
 	auto taken = history->takeComposeStash(key);
+	const auto privateReplyId = taken->privateReplyId;
 	_openedBox = nullptr;
-	applyStash(std::move(*taken));
-	if (const auto box = _openedBox.data()) {
-		box->sendWithOptions(options);
-	} else {
+	if (!applyStash(*taken)) {
+		restore(history, key, std::move(taken), std::move(kept));
+		return;
+	}
+	const auto hadBox = (_openedBox != nullptr);
+	if (hadBox) {
+		_openedBox->sendWithOptions(options);
+	} else if (!privateReplyId
+		|| (composerPrivateReplyId() == privateReplyId)) {
 		_data.send(options);
+	} else {
+		restore(history, key, std::move(taken), std::move(kept));
+		return;
 	}
 	if (kept) {
-		if (auto unsent = _data.take()) {
-			if (const auto files = history->composeStash(key)) {
-				unsent->files = std::move(files->files);
-			}
-			history->setComposeStash(key, std::move(unsent));
+		const auto filesSent = hadBox && !_openedBox;
+		if (filesSent) {
+			_data.clearComposer();
 		}
-		_data.apply(std::move(*kept));
+		// The sent files will still cancel the same reply or the same offer.
+		const auto replyId = kept->draft.reply.messageId;
+		const auto sameReply = filesSent
+			&& replyId
+			&& (replyId == taken->draft.reply.messageId);
+		const auto sameOffer = filesSent
+			&& kept->draft.suggest
+			&& (kept->draft.suggest == taken->draft.suggest);
+		if (_openedBox || _data.hasContent() || sameReply || sameOffer) {
+			history->setComposeStash(key, std::move(kept));
+		} else {
+			_data.apply(std::move(*kept));
+		}
 	}
+	KeepOlder(history, key, std::move(taken->older));
 	updateButton();
 }
 
-bool StashManager::canTakeFromBox() const {
-	if (!_data.allowed()) {
-		return false;
-	}
-	const auto previous = current();
-	return !previous || applicable(*previous);
+void StashManager::setupBox(
+		not_null<SendFilesBox*> box,
+		Fn<void()> restoreText) {
+	box->setStashCallbacks(
+		crl::guard(this, [=] { return _data.allowed(); }),
+		crl::guard(this, [=](SendFilesStashed &&stashed) {
+			if (restoreText) {
+				restoreText();
+			}
+			takeFromBox(std::move(stashed));
+		}));
 }
 
 void StashManager::takeFromBox(SendFilesStashed &&stashed) {
@@ -236,7 +321,9 @@ void StashManager::takeFromBox(SendFilesStashed &&stashed) {
 		_data.suggest(),
 		MessageCursor(length, length, Ui::kQFixedMax),
 		Data::WebPageDraft());
+	result->pending.filesToProcess = base::take(stashed.list.filesToProcess);
 	result->files = std::move(stashed.list);
+	result->privateReplyId = stashed.privateReplyId;
 
 	const auto topicRootId = key.topicRootId();
 	const auto monoforumPeerId = key.monoforumPeerId();
@@ -248,15 +335,17 @@ void StashManager::takeFromBox(SendFilesStashed &&stashed) {
 	_data.session->api().saveCurrentDraftToCloud();
 	history->setComposeStash(key, std::move(result));
 
-	if (previous) {
-		const auto shared = std::shared_ptr<Data::ComposeStash>(
-			std::move(previous));
-		crl::on_main(this, [=] {
-			if (_data.allowed()) {
-				applyStash(std::move(*shared));
-			}
-		});
+	if (previous
+		&& applicable(*previous)
+		&& !_data.hasContent()
+		&& !Core::App().passcodeLocked()) {
+		if (applyStash(*previous)) {
+			previous = base::take(previous->older);
+		} else {
+			_data.take();
+		}
 	}
+	KeepOlder(history, key, std::move(previous));
 	updateButton();
 }
 

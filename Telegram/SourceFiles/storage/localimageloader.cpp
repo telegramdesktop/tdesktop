@@ -21,8 +21,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
-#include "editor/scene/scene.h"
-#include "editor/scene/scene_item_sticker.h"
 #include "editor/video/video_editor_common.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -30,11 +28,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lottie/lottie_animation.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
-#include "mainwindow.h"
 #include "media/audio/media_audio.h"
 #include "media/clip/media_clip_reader.h"
 #include "media/media_video_encode.h"
-#include "mtproto/facade.h"
+#include "media/media_video_frames.h"
 #include "storage/file_download.h"
 #include "storage/storage_folder_archive.h"
 #include "storage/storage_media_prepare.h"
@@ -164,19 +161,6 @@ struct PreparedFileThumbnail {
 		MTP_long(randomId),
 		MTP_string(caption.text),
 		sentEntities);
-}
-
-[[nodiscard]] std::vector<not_null<DocumentData*>> ExtractStickersFromScene(
-		not_null<const Ui::PreparedFileInformation::Image*> info) {
-	const auto allItems = info->modifications.paint->items();
-
-	return ranges::views::all(
-		allItems
-	) | ranges::views::filter([](const Editor::Scene::ItemPtr &i) {
-		return i->isVisible() && (i->type() == Editor::ItemSticker::Type);
-	}) | ranges::views::transform([](const Editor::Scene::ItemPtr &i) {
-		return static_cast<Editor::ItemSticker*>(i.get())->sticker();
-	}) | ranges::to_vector;
 }
 
 [[nodiscard]] QByteArray ComputePhotoJpegBytes(
@@ -331,7 +315,6 @@ void TaskQueueWorker::onTaskAdded() {
 	if (_inTaskAdded) return;
 	_inTaskAdded = true;
 
-	bool someTasksLeft = false;
 	do {
 		auto task = std::unique_ptr<Task>();
 		{
@@ -350,7 +333,6 @@ void TaskQueueWorker::onTaskAdded() {
 				QMutexLocker lockToProcess(&_queue->_tasksToProcessMutex);
 				if (_queue->_taskInProcessId == task->id()) {
 					_queue->_taskInProcessId = TaskId();
-					someTasksLeft = !_queue->_tasksToProcess.empty();
 
 					QMutexLocker lockToFinish(&_queue->_tasksToFinishMutex);
 					emitTaskProcessed = _queue->_tasksToFinish.empty();
@@ -360,11 +342,17 @@ void TaskQueueWorker::onTaskAdded() {
 			if (emitTaskProcessed) {
 				taskProcessed();
 			}
+		} else {
+			break;
 		}
 		QCoreApplication::processEvents();
-	} while (someTasksLeft && !thread()->isInterruptionRequested());
+	} while (!thread()->isInterruptionRequested());
 
 	_inTaskAdded = false;
+	// A nested processEvents() may have consumed stop()'s quit().
+	if (thread()->isInterruptionRequested()) {
+		thread()->quit();
+	}
 }
 
 SendingAlbum::SendingAlbum() : groupId(base::RandomValue<uint64>()) {
@@ -530,6 +518,19 @@ FileLoadTask::FileLoadTask(Args &&args)
 		|| _to.options.shortcutId
 		|| !_to.replaceMediaOf
 		|| IsServerMsgId(_to.replaceMediaOf));
+
+	if (_information) {
+		if (auto image = std::get_if<Ui::PreparedFileInformation::Image>(
+				&_information->media)) {
+			if (image->modifications.paint) {
+				const auto documents = Storage::ExtractStickersFromScene(
+					*image->modifications.paint);
+				_attachedStickers = documents
+					| ranges::views::transform(&DocumentData::mtpInput)
+					| ranges::to_vector;
+			}
+		}
+	}
 }
 
 FileLoadTask::FileLoadTask(VoiceArgs &&args)
@@ -958,6 +959,7 @@ void FileLoadTask::process(ProcessArgs &&args) {
 	auto document = MTP_documentEmpty(MTP_long(0));
 
 	if (isRound) {
+		_result->videoSource = _videoSource;
 		_information = readMediaInformation(u"video/mp4"_q);
 		if (auto video = std::get_if<Ui::PreparedFileInformation::Video>(
 			&_information->media)) {
@@ -973,7 +975,6 @@ void FileLoadTask::process(ProcessArgs &&args) {
 				flags |= MTPDdocumentAttributeVideo::Flag::f_supports_streaming;
 			}
 			if (_videoSource) {
-				_result->videoSource = _videoSource;
 				const auto duration = Media::Encode::TranscodedDuration(
 					*_videoSource,
 					video->duration);
@@ -981,6 +982,16 @@ void FileLoadTask::process(ProcessArgs &&args) {
 				const auto target = Media::Encode::TranscodedSize(
 					*_videoSource,
 					video->thumbnail.size());
+				if (_videoSource->from > 0) {
+					video->thumbnail = Media::Video::ExtractFrame(
+						_videoSource->path,
+						_videoSource->bytes,
+						_videoSource->from,
+						QSize(),
+						0,
+						nullptr,
+						_videoSource->till);
+				}
 				if (!target.isEmpty()) {
 					coverWidth = target.width();
 					coverHeight = target.height();
@@ -1027,6 +1038,29 @@ void FileLoadTask::process(ProcessArgs &&args) {
 		} else if (auto video = std::get_if<Ui::PreparedFileInformation::Video>(
 				&_information->media)) {
 			isVideo = true;
+			const auto from = video->modifications.from;
+			const auto till = Editor::CutTill(
+				video->modifications.till,
+				video->duration);
+			const auto cut = [&](crl::time time) {
+				return till
+					? (time < from || time >= till)
+					: (time >= 0 && time < from);
+			};
+			if (video->thumbnailPending || cut(video->thumbnailTime)) {
+				auto taken = crl::time(0);
+				auto frame = Media::Video::ExtractFrame(
+					_filepath,
+					_content,
+					video->modifications.cover,
+					video->thumbnail.size(),
+					till,
+					&taken);
+				if (!frame.isNull() && !cut(taken)) {
+					video->thumbnail = std::move(frame);
+					video->thumbnailTime = taken;
+				}
+			}
 			auto coverWidth = video->thumbnail.width();
 			auto coverHeight = video->thumbnail.height();
 			auto realSeconds = video->duration / 1000.;
@@ -1056,6 +1090,8 @@ void FileLoadTask::process(ProcessArgs &&args) {
 					{},
 					false);
 				source.bytes = _filepath.isEmpty() ? _content : QByteArray();
+				// Zero for a full length, a late track has pictures past it.
+				source.till = till;
 				const auto target = Media::Encode::TranscodedSize(
 					source,
 					video->thumbnail.size());
@@ -1066,6 +1102,10 @@ void FileLoadTask::process(ProcessArgs &&args) {
 					coverWidth = target.width();
 					coverHeight = target.height();
 					realSeconds = duration / 1000.;
+					if (cut(video->thumbnailTime)) {
+						_result->filesize = -1;
+						return;
+					}
 					video->thumbnail = Editor::ImageModified(
 						base::take(video->thumbnail),
 						video->modifications.geometry
@@ -1261,17 +1301,7 @@ void FileLoadTask::process(ProcessArgs &&args) {
 		_type = isRound ? SendMediaType::Round : SendMediaType::File;
 	}
 
-	if (_information) {
-		if (auto image = std::get_if<Ui::PreparedFileInformation::Image>(
-				&_information->media)) {
-			if (image->modifications.paint) {
-				const auto documents = ExtractStickersFromScene(image);
-				_result->attachedStickers = documents
-					| ranges::views::transform(&DocumentData::mtpInput)
-					| ranges::to_vector;
-			}
-		}
-	}
+	_result->attachedStickers = std::move(_attachedStickers);
 
 	_result->type = _type;
 	_result->filepath = _filepath;

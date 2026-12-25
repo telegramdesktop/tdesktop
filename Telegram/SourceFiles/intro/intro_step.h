@@ -59,8 +59,7 @@ public:
 		return *_account;
 	}
 
-	// It should not be called in StartWidget, in other steps it should be
-	// present and not changing.
+	// It should not be called in StartWidget.
 	[[nodiscard]] MTP::Sender &api() const;
 	void apiClear();
 

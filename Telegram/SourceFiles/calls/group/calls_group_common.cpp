@@ -20,8 +20,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/bot/starref/info_bot_starref_common.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "tde2e/tde2e_api.h"
-#include "tde2e/tde2e_integration.h"
 #include "ui/boxes/boost_box.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"

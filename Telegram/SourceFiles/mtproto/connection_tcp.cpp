@@ -415,7 +415,9 @@ void TcpConnection::socketConnected() {
 
 	auto buffer = preparePQFake(_checkNonce);
 
-	CONNECTION_LOG_INFO("Sending fake req_pq.");
+	CONNECTION_LOG_INFO(_checkForKeyCreation
+		? "Sending fake req_pq_multi."
+		: "Sending fake req_pq.");
 
 	_pingTime = crl::now();
 	sendData(std::move(buffer));
@@ -616,6 +618,9 @@ void TcpConnection::socketPacket(bytes::const_span bytes) {
 				_status = Status::Ready;
 				_connectedLifetime.destroy();
 				_pingTime = (crl::now() - _pingTime);
+				if (_checkForKeyCreation) {
+					_checkAnswer = res_pq;
+				}
 				connected();
 			} else {
 				CONNECTION_LOG_ERROR(

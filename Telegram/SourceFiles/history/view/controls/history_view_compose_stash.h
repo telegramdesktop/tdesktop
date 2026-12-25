@@ -48,8 +48,9 @@ struct StashManagerDescriptor {
 	Fn<std::unique_ptr<Data::ComposeStash>()> take;
 	Fn<void(Data::ComposeStash&&)> apply;
 	Fn<SuggestOptions()> suggest;
+	Fn<FullMsgId()> sendReply;
 	Fn<void()> clearComposer;
-	Fn<SendFilesBox*(Ui::PreparedList&)> openFiles;
+	Fn<SendFilesBox*(Ui::PreparedList&, const TextWithTags*)> openFiles;
 	Fn<bool(const Ui::PreparedList&)> filesError;
 	Fn<SendMenu::Details()> menuDetails;
 	Fn<void(Api::SendOptions)> send;
@@ -63,8 +64,9 @@ public:
 	[[nodiscard]] bool canExchange() const;
 	bool exchange();
 
-	[[nodiscard]] bool canTakeFromBox() const;
-	void takeFromBox(SendFilesStashed &&stashed);
+	void setupBox(
+		not_null<SendFilesBox*> box,
+		Fn<void()> restoreText = nullptr);
 
 	void updateButton();
 
@@ -72,10 +74,17 @@ private:
 	[[nodiscard]] Data::ComposeStash *current() const;
 	[[nodiscard]] bool applicable(const Data::ComposeStash &stash) const;
 	[[nodiscard]] bool checkApplicable(const Data::ComposeStash &stash) const;
-	void applyStash(Data::ComposeStash &&stash);
-	void keepFiles(Ui::PreparedList &&files);
+	[[nodiscard]] FullMsgId composerPrivateReplyId() const;
+	[[nodiscard]] std::unique_ptr<Data::ComposeStash> takeComposer();
+	[[nodiscard]] bool applyStash(Data::ComposeStash &stash);
+	void restore(
+		not_null<History*> history,
+		Data::DraftKey key,
+		std::unique_ptr<Data::ComposeStash> stash,
+		std::unique_ptr<Data::ComposeStash> kept);
 	void remove();
 	void sendStashed(Api::SendOptions options);
+	void takeFromBox(SendFilesStashed &&stashed);
 
 	const StashManagerDescriptor _data;
 	QPointer<SendFilesBox> _openedBox;

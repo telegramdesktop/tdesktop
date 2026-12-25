@@ -29,6 +29,7 @@ public:
 	void remove(not_null<PeerData*> peer);
 	void bump(not_null<PeerData*> peer);
 	void clear();
+	void refreshStatuses();
 
 	[[nodiscard]] QByteArray serialize() const;
 	void applyLocal(QByteArray serialized);
@@ -52,6 +53,7 @@ private:
 		Ui::PeerUserpicView> _chatOpenUserpicsCache;
 
 	rpl::event_stream<> _updates;
+	crl::time _nextStatusesRequest = 0;
 
 };
 

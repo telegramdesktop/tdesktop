@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/share_box.h"
 
 #include "api/api_premium.h"
+#include "api/api_sending.h"
 #include "apiwrap.h"
 #include "base/call_delayed.h"
 #include "base/qthelp_url.h"
@@ -75,8 +76,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 #include "styles/style_share_box.h"
 
-#include <QtGui/QGuiApplication>
 #include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
 
 namespace {
 constexpr auto kStoryRepostLottieStartDelay = crl::time(450);
@@ -352,6 +353,9 @@ void ShareBox::prepare() {
 		if (_topics) {
 			return;
 		}
+		if (_inner->topicGrid) {
+			_inner->topicGrid->finishClose();
+		}
 		const auto &[peer, anchor, chosen] = request;
 		const auto originalTop = scrollTop();
 		_recipientQuery = _select->getQuery();
@@ -373,8 +377,6 @@ void ShareBox::prepare() {
 				}
 			},
 			[=] {
-				_inner->topicGrid = nullptr;
-				_topics->deleteLater();
 				_topics = nullptr;
 				_destinationTitle = QString();
 				_select->setQuery(_recipientQuery);
@@ -515,11 +517,13 @@ int ShareBox::contentHeight() const {
 void ShareBox::updateScrollSkips() {
 	setInnerTopSkip(getTopScrollSkip(), true);
 	setInnerBottomSkip(getBottomScrollSkip());
-	if (_topics) {
-		const auto bottom = _topics->community() ? getBottomScrollSkip() : 0;
+	if (const auto grid = _inner ? _inner->topicGrid.data() : nullptr) {
+		const auto bottom = (!_topics || grid->community())
+			? getBottomScrollSkip()
+			: 0;
 		const auto area = rect().adjusted(0, _select->height(), 0, -bottom);
-		_topics->setHeaderHeight(getTopScrollSkip() - _select->height());
-		_topics->setGeometry(area);
+		grid->setHeaderHeight(getTopScrollSkip() - _select->height());
+		grid->setGeometry(area);
 	}
 }
 
@@ -801,7 +805,9 @@ void ShareBox::innerSelectedChanged(
 		bool checked) {
 	if (checked) {
 		addPeerToMultiSelect(thread);
-		_select->clearQuery();
+		if (!_topics || _topics->community()) {
+			_select->clearQuery();
+		}
 	} else {
 		_select->removeItem(thread->peer()->id.value);
 	}
@@ -2080,8 +2086,7 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 		MessageIdsList msgIds,
 		std::optional<TimeId> videoTimestamp) {
 	struct State final {
-		base::flat_set<mtpRequestId> requests;
-		mtpRequestId nextRequestKey = 0;
+		size_t pending = 0;
 		bool failed = false;
 	};
 	const auto state = std::make_shared<State>();
@@ -2091,7 +2096,7 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 			TextWithTags comment,
 			Api::SendOptions options,
 			Data::ForwardOptions forwardOptions) {
-		if (!state->requests.empty()) {
+		if (state->pending) {
 			return; // Share clicked already.
 		}
 		state->failed = false;
@@ -2146,6 +2151,19 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 		const auto showRecentForwardsToSelf = result.size() == 1
 			&& result.front()->peer()->isSelf()
 			&& history->session().premium();
+		state->pending = ranges.size() * result.size();
+		const auto finish = [=](bool success) {
+			state->failed |= !success;
+			if (!--state->pending && show->valid()) {
+				show->hideLayer();
+				if (!state->failed) {
+					ShowForwardedMessageToast(
+						show,
+						&history->session(),
+						donePhraseArgs);
+				}
+			}
+		};
 		for (const auto &thread : result) {
 			const auto peer = thread->peer();
 			const auto threadHistory = thread->owningHistory();
@@ -2176,33 +2194,9 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 				? nullptr
 				: thread->maybeSublistPeer();
 			const auto fromPeer = history->peer;
-			const auto requestDone = [=](
-					const MTPUpdates &updates,
-					mtpRequestId requestKey) {
-				if (showRecentForwardsToSelf) {
-					ApiWrap::ProcessRecentSelfForwards(
-						&threadHistory->session(),
-						updates,
-						peer->id,
-						history->peer->id);
-				}
-				state->requests.remove(requestKey);
-				if (state->requests.empty()) {
-					if (show->valid()) {
-						show->hideLayer();
-						if (!state->failed) {
-							ShowForwardedMessageToast(
-								show,
-								&history->session(),
-								donePhraseArgs);
-						}
-					}
-				}
-			};
 			const auto requestFail = [=](
 					const MTP::Error &error,
-					mtpRequestId requestKey) {
-				state->failed = true;
+					const MTP::Response &) {
 				const auto type = error.type();
 				if (type.startsWith(
 						u"ALLOW_PAYMENT_REQUIRED_"_q)) {
@@ -2217,27 +2211,29 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 							lt_user,
 							peer->name()));
 				}
-				state->requests.remove(requestKey);
-				if (state->requests.empty()) {
-					if (show->valid()) {
-						show->hideLayer();
-					}
-				}
+				finish(false);
 			};
 			for (const auto &range : ranges) {
-				const auto mtpMsgIds = ForwardRangeIds(
-					&history->session(),
-					range);
-				if (mtpMsgIds.isEmpty()) {
-					continue;
-				}
-				const auto msgCount = int(mtpMsgIds.size());
+				const auto msgCount = int(range.items.size());
 				const auto starsPaid = std::min(
 					options.starsApproved,
 					msgCount * peer->starsPerMessageChecked());
 				if (starsPaid) {
 					options.starsApproved -= starsPaid;
 				}
+				const auto item = range.items.front();
+				if (item->isSavedMusicItem()) {
+					auto action = Api::SendAction(effectiveThread, options);
+					action.options.starsApproved = starsPaid;
+					if (sublistPeer) {
+						action.replyTo.monoforumPeerId = sublistPeer->id;
+					}
+					Api::ForwardSavedMusic(action, item, finish);
+					continue;
+				}
+				const auto mtpMsgIds = ForwardRangeIds(
+					&history->session(),
+					range);
 				const auto sendFlags = commonSendFlags
 					| (ShouldSendSilent(peer, options)
 						? Flag::f_silent
@@ -2294,8 +2290,6 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 						MTP_long(starsPaid),
 						Api::SuggestToMTP(options.suggest));
 				};
-				const auto requestKey = ++state->nextRequestKey;
-				state->requests.insert(requestKey);
 				histories.sendPreparedMessage(
 					threadHistory,
 					FullReplyTo{ .topicRootId = topicRootId },
@@ -2303,21 +2297,16 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 					std::move(buildMessage),
 					[=](const MTPUpdates &updates,
 							const MTP::Response &) {
-						requestDone(updates, requestKey);
+						if (showRecentForwardsToSelf) {
+							ApiWrap::ProcessRecentSelfForwards(
+								&threadHistory->session(),
+								updates,
+								peer->id,
+								history->peer->id);
+						}
+						finish(true);
 					},
-					[=](const MTP::Error &error,
-							const MTP::Response &) {
-						requestFail(error, requestKey);
-					});
-			}
-		}
-		if (state->requests.empty()) {
-			if (show->valid()) {
-				show->hideLayer();
-				ShowForwardedMessageToast(
-					show,
-					&history->session(),
-					donePhraseArgs);
+					requestFail);
 			}
 		}
 	};

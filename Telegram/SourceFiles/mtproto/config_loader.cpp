@@ -236,6 +236,9 @@ void ConfigLoader::specialConfigLoaded(const MTPConfig &result) {
 
 void ConfigLoader::setProxyEnabled(bool value) {
 	_proxyEnabled = value;
+	if (_proxyEnabled) {
+		_specialLoader.reset();
+	}
 }
 
 } // namespace details

@@ -40,7 +40,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "overview/overview_layout_delegate.h"
 #include "storage/file_upload.h"
 #include "storage/localstorage.h"
-#include "ui/boxes/confirm_box.h"
 #include "ui/effects/round_checkbox.h"
 #include "ui/effects/spoiler_mess.h"
 #include "ui/image/image.h"
@@ -277,6 +276,16 @@ void ItemBase::paintCheckbox(
 	if (_check) {
 		_check->paint(p, position, _width, selected, context->selecting);
 	}
+}
+
+void ItemBase::paintBottomRightCheckbox(
+		QPainter &p,
+		bool selected,
+		const PaintContext *context) {
+	const auto checkDelta = st::overviewCheckSkip + st::overviewCheck.size;
+	const auto checkLeft = _width - checkDelta;
+	const auto checkTop = _height - checkDelta;
+	paintCheckbox(p, { checkLeft, checkTop }, selected, context);
 }
 
 const style::RoundCheckbox &ItemBase::checkboxStyle() const {
@@ -539,10 +548,7 @@ void Photo::paint(
 		icon.paint(p, _width - icon.width(), 0, _width);
 	}
 
-	const auto checkDelta = st::overviewCheckSkip + st::overviewCheck.size;
-	const auto checkLeft = _width - checkDelta;
-	const auto checkTop = _height - checkDelta;
-	paintCheckbox(p, { checkLeft, checkTop }, selected, context);
+	paintBottomRightCheckbox(p, selected, context);
 }
 
 bool Photo::elementsAnimating() const {
@@ -898,10 +904,7 @@ void Video::paint(
 	}
 	p.setOpacity(1);
 
-	const auto checkDelta = st::overviewCheckSkip + st::overviewCheck.size;
-	const auto checkLeft = _width - checkDelta;
-	const auto checkTop = _height - checkDelta;
-	paintCheckbox(p, { checkLeft, checkTop }, selected, context);
+	paintBottomRightCheckbox(p, selected, context);
 }
 
 bool Video::elementsAnimating() const {
@@ -1481,17 +1484,11 @@ Document::Document(
 		0);
 
 	if (withThumb()) {
-		if (_data->hasThumbnail()) {
-			_data->loadThumbnail(parent->fullId());
-			auto tw = style::ConvertScale(
-				_data->thumbnailLocation().width());
-			auto th = style::ConvertScale(
-				_data->thumbnailLocation().height());
-			if (tw > th) {
-				_thumbw = (tw * _st.fileThumbSize) / th;
-			} else {
-				_thumbw = _st.fileThumbSize;
-			}
+		_data->loadThumbnail(parent->fullId());
+		auto tw = style::ConvertScale(_data->thumbnailLocation().width());
+		auto th = style::ConvertScale(_data->thumbnailLocation().height());
+		if (tw > th) {
+			_thumbw = (tw * _st.fileThumbSize) / th;
 		} else {
 			_thumbw = _st.fileThumbSize;
 		}
@@ -1744,12 +1741,7 @@ void Document::paintThumbnail(
 		bool withExt) {
 	if (wthumb) {
 		ensureDataMediaCreated();
-		const auto good = _data->isSvgImage()
-			? _dataMedia->goodThumbnail()
-			: nullptr;
-		const auto thumbnail = good
-			? good
-			: _dataMedia->thumbnail();
+		const auto thumbnail = _dataMedia->thumbnail();
 		const auto blurred = _dataMedia->thumbnailInline();
 		if (thumbnail || blurred) {
 			if (_thumb.isNull() || (thumbnail && !_thumbLoaded)) {
@@ -2007,10 +1999,6 @@ void Document::ensureDataMediaCreated() const {
 	}
 	_dataMedia = _data->createMediaView();
 	_dataMedia->thumbnailWanted(parent()->fullId());
-	if (_data->isSvgImage()) {
-		_dataMedia->goodThumbnailWanted();
-		Data::DocumentMedia::CheckGoodThumbnail(_data);
-	}
 	delegate()->registerHeavyItem(this);
 }
 
@@ -2059,8 +2047,7 @@ bool Document::iconAnimated() const {
 }
 
 bool Document::withThumb() const {
-	return !songLayout()
-		&& (_data->hasThumbnail() || _data->isSvgImage());
+	return !songLayout() && _data->hasThumbnail();
 }
 
 bool Document::updateStatusText() {

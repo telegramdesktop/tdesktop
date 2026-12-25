@@ -114,7 +114,7 @@ struct PeerId {
 	}
 	template <uchar Shift>
 	constexpr PeerId(ChatIdType<Shift> id) noexcept
-	: value(id.bare | (BareId(Shift) << 48)) {
+	: value((id.bare & kChatTypeMask) | (BareId(Shift) << 48)) {
 	}
 	// This instead of explicit PeerId(BareId) allows to use both
 	// PeerId(uint64(..)) and PeerId(0).

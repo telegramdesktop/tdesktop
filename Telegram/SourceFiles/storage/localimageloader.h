@@ -340,6 +340,7 @@ private:
 	QByteArray _content;
 	std::unique_ptr<FileLoadTask> _videoCover;
 	std::unique_ptr<Ui::PreparedFileInformation> _information;
+	std::vector<MTPInputDocument> _attachedStickers;
 	crl::time _duration = 0;
 	VoiceWaveform _waveform;
 	SendMediaType _type;

@@ -60,6 +60,7 @@ public:
 		int limit,
 		Fn<bool(MsgId)> counts) const;
 	bool empty() const;
+	[[nodiscard]] bool anyOf(Fn<bool(MsgId)> check) const;
 
 private:
 	struct Slice {

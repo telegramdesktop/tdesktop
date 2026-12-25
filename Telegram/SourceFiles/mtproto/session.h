@@ -183,7 +183,7 @@ public:
 	void notifyDcConnectionInited();
 
 	void ping();
-	void cancel(mtpRequestId requestId, mtpMsgId msgId);
+	void cancel(mtpRequestId requestId);
 	int requestState(mtpRequestId requestId) const;
 	int getState() const;
 	QString transport() const;

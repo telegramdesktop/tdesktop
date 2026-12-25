@@ -216,6 +216,23 @@ void DropSentDraft(
 	draft->webpage = Data::WebPageDraft();
 }
 
+std::unique_ptr<Data::Draft> TakeHeldDraft(
+		not_null<History*> history,
+		Data::DraftKey key,
+		not_null<const Ui::InputField*> field) {
+	const auto draft = history->draft(key);
+	auto result = (draft && !draft->textWithTags.text.isEmpty())
+		? std::make_unique<Data::Draft>(*draft)
+		: nullptr;
+	history->clearDraft(key);
+	if (result) {
+		result->textWithTags = JoinDraftTexts(
+			result->textWithTags,
+			field->getTextWithTags());
+	}
+	return result;
+}
+
 VoiceLiveText::VoiceLiveText(
 	not_null<Ui::RpWidget*> parent,
 	std::shared_ptr<ChatHelpers::Show> show,

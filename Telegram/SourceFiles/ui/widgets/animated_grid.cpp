@@ -21,9 +21,11 @@ namespace Ui {
 namespace {
 
 constexpr auto kDuration = crl::time(560);
+constexpr auto kFadeIn = 0.22;
+constexpr auto kStagger = 0.06;
 
 float64 FadeProgress(float64 elapsed, bool opening, bool incoming) {
-	const auto duration = (opening && incoming) ? 0.22 : 0.15;
+	const auto duration = (opening && incoming) ? kFadeIn : 0.15;
 	return std::clamp(elapsed / duration, 0., 1.);
 }
 
@@ -57,7 +59,7 @@ void TransformCell(
 			std::max(std::abs(near.y()), std::abs(far.y())));
 		const auto length = std::hypot(offset.x(), offset.y());
 		const auto fraction = std::min(1., length / std::max(1., longest));
-		const auto delay = (opening ? fraction : 1. - fraction) * 0.06;
+		const auto delay = (opening ? fraction : 1. - fraction) * kStagger;
 		const auto t = std::max(0., elapsed - delay);
 		shift = offset * ((opening ? -1. : 2.8) * SpringRemaining(t, 0.82));
 		scale += (opening ? -0.8 : 0.35) * SpringRemaining(t, 0.66);
@@ -85,43 +87,43 @@ AnimatedGrid::AnimatedGrid(
 	QWidget *parent,
 	bool list,
 	int top,
-	Fn<void()> finished)
+	Fn<void()> closing)
 : RpWidget(parent)
 , _scroll(CreateChild<ScrollArea>(this, st::boxScroll))
 , _canvas(_scroll->setOwnedWidget(object_ptr<RpWidget>(this)))
 , _list(list)
 , _top(top)
-, _finished(std::move(finished)) {
+, _onClosing(std::move(closing)) {
 	_canvas->setMouseTracking(true);
 	_canvas->installEventFilter(this);
 	_canvas->paintOn([=](QPainter &p) {
 		const auto clip = rect().translated(0, _scroll->scrollTop());
-		paintCells(p, clip, 1.);
+		paintCells(p, clip);
 	});
 	paintOn([=](QPainter &p) {
 		p.save();
 		p.setOpacity(_progress);
 		p.fillRect(rect().adjusted(0, _headerHeight, 0, 0), st::boxBg);
 		if (_headerHeight) {
-			const auto time = _closing ? 1. - _progress : _progress;
-			const auto elapsed = time * kDuration / 1000.;
-			const auto fade = FadeProgress(elapsed, !_closing, _closing);
-			const auto visible = _closing ? fade : 1. - fade;
+			const auto elapsed = motionProgress() * kDuration / 1000.;
+			const auto fade = FadeProgress(
+				elapsed,
+				!_returnFrom,
+				_returnFrom > 0.);
+			const auto visible = _returnFrom ? fade : 1. - fade;
 			p.setOpacity(1. - visible * (1. - _progress));
 			p.fillRect(0, 0, width(), _headerHeight, st::boxBg);
 		}
 		p.restore();
-		if (!_scroll->isHidden()) {
-			return;
-		}
-		p.translate(0, -_scroll->scrollTop());
-		const auto clip = rect().translated(0, _scroll->scrollTop());
-		paintCells(p, clip, _progress);
 	});
 }
 
 AnimatedGrid *AnimatedGrid::childGrid() const {
 	return nullptr;
+}
+
+float64 AnimatedGrid::motionProgress() const {
+	return _returnFrom ? 1. - _progress / _returnFrom : _progress;
 }
 
 void AnimatedGrid::transformParentCell(
@@ -139,9 +141,9 @@ void AnimatedGrid::transformParentCell(
 			cell,
 			pivot,
 			bounds,
-			_closing ? 1. - _progress : _progress,
-			!_closing,
-			_closing);
+			motionProgress(),
+			!_returnFrom,
+			_returnFrom > 0.);
 	}
 }
 
@@ -163,34 +165,49 @@ void AnimatedGrid::prepareOpen(
 }
 
 void AnimatedGrid::closeGrid() {
-	if (!std::exchange(_closing, true)) {
-		if (!_progress && !_animation.animating()) {
-			hide();
-			_finished();
-		} else {
-			animate(false);
-		}
+	if (std::exchange(_closing, true)) {
+		return;
+	}
+	setAttribute(Qt::WA_TransparentForMouseEvents);
+	_onClosing();
+	if (!_progress) {
+		finishClose();
+	} else {
+		animate(false);
 	}
 }
 
+void AnimatedGrid::finishClose() {
+	_animation.stop();
+	hide();
+	deleteLater();
+}
+
 void AnimatedGrid::animate(bool opening) {
-	const auto from = _progress;
-	_anchor = mapFromGlobal(_globalAnchor());
-	_scroll->hide();
+	const auto reverse = !opening
+		&& (_progress * kDuration / 1000. < kFadeIn + kStagger);
+	if (!opening && !reverse) {
+		_returnFrom = _progress;
+	}
+	if (!reverse) {
+		_anchor = mapFromGlobal(_globalAnchor());
+	}
+	_scroll->show();
 	const auto tick = [=] {
 		_progress = _animation.value(opening ? 1. : 0.);
 		_updateParent();
+		_canvas->update();
 		update();
-		if (!_animation.animating()) {
-			if (_closing) {
-				hide();
-				_finished();
-			} else {
-				_scroll->show();
-			}
+		if (_closing && !_animation.animating()) {
+			finishClose();
 		}
 	};
-	_animation.start(tick, from, opening ? 1. : 0., kDuration, anim::linear);
+	_animation.start(
+		tick,
+		_progress,
+		opening ? 1. : 0.,
+		reverse ? crl::time(_progress * kDuration) : kDuration,
+		anim::linear);
 }
 
 void AnimatedGrid::resizeEvent(QResizeEvent *e) {
@@ -287,7 +304,7 @@ void AnimatedGrid::updateSelection() {
 	update();
 }
 
-void AnimatedGrid::paintCells(QPainter &p, QRect clip, float64 progress) {
+void AnimatedGrid::paintCells(QPainter &p, QRect clip) {
 	if (!itemCount()) {
 		paintEmpty(p, clip);
 		return;
@@ -305,16 +322,16 @@ void AnimatedGrid::paintCells(QPainter &p, QRect clip, float64 progress) {
 			child->transformParentCell(p, _canvas, cell);
 		}
 		if (_list) {
-			p.translate(width() * (1. - progress), 0);
-		} else if (progress < 1.) {
+			p.translate(width() * (1. - _progress), 0);
+		} else if (_progress < 1.) {
 			TransformCell(
 				p,
 				cell,
 				pivot,
 				clip,
-				_closing ? 1. - progress : progress,
-				!_closing,
-				!_closing);
+				motionProgress(),
+				!_returnFrom,
+				!_returnFrom);
 		}
 		paintCell(p, i, cell);
 		p.restore();

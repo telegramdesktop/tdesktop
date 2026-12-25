@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_file_click_handler.h"
 
+#include "chat_helpers/compose/compose_show.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "core/file_utilities.h"
@@ -16,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_photo.h"
 #include "data/data_session.h"
 #include "main/main_session.h"
+#include "window/window_session_controller.h"
 
 FileClickHandler::FileClickHandler(FullMsgId context)
 : _context(context) {
@@ -93,7 +95,7 @@ void DocumentSaveClickHandler::Save(
 		// If we call file dialog synchronously, it will stop
 		// background thread timers from working which would
 		// stop audio playback in voice chats / live streams.
-		if (mode != Mode::ToNewFile && data->saveFromData()) {
+		if (mode != Mode::ToNewFile && data->saveFromDataSilent()) {
 			if (started) {
 				started();
 			}
@@ -107,11 +109,15 @@ void DocumentSaveClickHandler::Save(
 		const auto filename = filepath.isEmpty()
 			? QString()
 			: fileinfo.fileName();
+		const auto weak = base::make_weak(&data->session());
 		const auto savename = DocumentFileNameForSave(
 			data,
 			(mode == Mode::ToNewFile),
 			filename,
 			filedir);
+		if (!weak) {
+			return;
+		}
 		if (!savename.isEmpty()) {
 			data->save(origin, savename);
 			if (started) {
@@ -179,7 +185,13 @@ void DocumentOpenWithClickHandler::Open(
 			? v::get<FullMsgId>(origin.data)
 			: FullMsgId();
 		File::OpenWith(path, crl::guard(session, [=] {
-			Data::LaunchWithWarning(path, session->data().message(itemId));
+			const auto resolve = ChatHelpers::ResolveWindowDefault();
+			if (const auto controller = resolve(session)) {
+				Data::LaunchWithWarning(
+					controller->uiShow(),
+					path,
+					session->data().message(itemId));
+			}
 		}));
 	} else {
 		DocumentSaveClickHandler::Save(

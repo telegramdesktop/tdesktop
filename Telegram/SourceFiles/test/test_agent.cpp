@@ -9,15 +9,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #if defined _DEBUG || defined TDESKTOP_RELEASE_TEST_HARNESS
 
+#include "base/platform/base_platform_info.h"
 #include "base/options.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/version.h"
+#include "settings.h"
 #include "storage/localstorage.h"
 #include "test/test_log.h"
 #include "ui/style/style_core_scale.h"
 #include "wallet/wallet_address.h"
-#include "settings.h"
 
 #include <QtCore/QDir>
 #include <QtCore/QFile>
@@ -315,7 +316,7 @@ constexpr auto kAppNapHoldOptions
 // exits: normal completion, a stage timeout, the watchdog, the quit fuse, a
 // test-run kill and a crash alike. Ending it in Runner::onFinish would end it
 // before the drain and the quit teardown.
-auto AppNapActivity = (void*)nullptr;
+[[maybe_unused]] auto AppNapActivity = (void*)nullptr;
 
 // Runs on the main thread inside the Cocoa event loop (the InvokeQueued of
 // Sandbox::launchApplication() that calls Application::run()), so the event
@@ -387,6 +388,22 @@ void ApplyAppNapHold() {
 
 bool Active() {
 	return cTestAgent();
+}
+
+void PrepareWindow(not_null<QWidget*> window) {
+	if (!Active()) {
+		return;
+	}
+	const auto mode = qEnvironmentVariable("TDESKTOP_TEST_WINDOW");
+	const auto hidden = (mode == u"hidden"_q)
+		|| (mode != u"native"_q && Platform::IsMac());
+	if (hidden) {
+		window->setAttribute(Qt::WA_DontShowOnScreen);
+	}
+	const auto applied = hidden
+		? u"hidden (use --window native for QPA mouse or exposure)"_q
+		: u"native"_q;
+	Note(u"TDESKTOP_TEST_WINDOW=[%1] applied: %2"_q.arg(mode, applied));
 }
 
 bool ApplyStartupOverrides() {
@@ -561,6 +578,9 @@ namespace Test {
 
 bool Active() {
 	return false;
+}
+
+void PrepareWindow(not_null<QWidget*> window) {
 }
 
 bool ApplyStartupOverrides() {

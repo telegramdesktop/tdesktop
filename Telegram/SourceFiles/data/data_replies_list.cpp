@@ -1012,4 +1012,17 @@ bool RepliesList::canDeleteMyTopic() const {
 	return true;
 }
 
+bool RepliesList::hasNonServiceMessage() const {
+	const auto owner = &_history->owner();
+	const auto peerId = _history->peer->id;
+	for (const auto &id : _list) {
+		if (const auto item = owner->message(peerId, id)) {
+			if (!item->isService() && item->topicRootId() == _rootId) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 } // namespace Data

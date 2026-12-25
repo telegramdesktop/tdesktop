@@ -16,12 +16,13 @@ Deterministic elapsed-time animation frames. Read the contract below and the sou
 chosen elapsed times after one synchronous action, or a `ClickHandler` invoked
 directly with its context, never through `ActivateClickHandler()`. The action
 runs inside `Test::Settle` with `crl::now()` stamped right before the action
-and right after its postponed calls were drained (`actionStarted` /
-`actionFinished`); then, for each strictly increasing requested time, the main
-thread sleeps in 1 ms steps until that many milliseconds after
-`actionStarted`, the postponed calls are drained,
-`Core::App().animationManager().update()` runs once - the helper's only
-manager call - proven by a probe `Ui::Animations::Basic` of the helper's own,
+and right after its postponed calls were drained and the manager ticked once
+(`actionStarted` / `actionFinished`); then, for each strictly increasing
+requested time, the main thread sleeps in 1 ms steps until that many
+milliseconds after `actionStarted`, ticking the manager every 8 ms as the app
+does, the postponed calls are drained,
+`Core::App().animationManager().update()` runs once more - the frame's own
+tick - proven by a probe `Ui::Animations::Basic` of the helper's own,
 whose received time is the tick, and a synchronous caller render follows. Each
 frame reports its reached elapsed bounds `[tick - actionFinished, tick -
 actionStarted]`. A requested time at or after the declared `animationEnd`, or
@@ -68,13 +69,16 @@ transitions sampled at the next 50 ms runner tick were already over. A
 times in milliseconds after the action, an optional `animationEnd` and a
 synchronous `render`. The helper starts a probe `Ui::Animations::Basic` of
 its own, runs the action inside `Test::Settle` with `crl::now()` stamped
-right before the action and right after its postponed calls were drained,
-and calls a handler's `onClick(context)` directly, never through
-`ActivateClickHandler()`, whose `crl::on_main` call would run only after the
-stage returned. For each time it sleeps on the main thread until then,
-drains the postponed calls — `Manager::update()` skips while the manager's
-own `schedule()` callback is pending, and the drain runs it — calls
-`Core::App().animationManager().update()` once, its only manager call, and
+right before the action and right after its postponed calls were drained and
+the manager ticked once, and calls a handler's `onClick(context)` directly,
+never through `ActivateClickHandler()`, whose `crl::on_main` call would run
+only after the stage returned. For each time it sleeps on the main thread
+until then, with a manager tick every 8 ms (time without updates doesn't
+count while an animation is starting, so request the first frame at 40 ms or
+later when its render is slow), drains the postponed calls —
+`Manager::update()` skips while the manager's own `schedule()` callback is
+pending, and the drain runs it — calls
+`Core::App().animationManager().update()` once more for the frame, and
 renders. The probe proves each tick and supplies its time: a tick that did
 not reach it is refused as `manager-did-not-tick`, a render that did as
 `render-advanced-the-manager`, each a `TEST_RESULT: FAIL: fixture gate:

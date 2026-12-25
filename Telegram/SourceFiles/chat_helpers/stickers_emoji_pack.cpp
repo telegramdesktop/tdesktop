@@ -15,7 +15,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/core_settings.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/data_document.h"
-#include "data/data_file_origin.h"
 #include "data/data_session.h"
 #include "history/view/media/history_view_sticker.h"
 #include "history/view/history_view_element.h"
@@ -24,7 +23,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lottie/lottie_common.h"
 #include "lottie/lottie_single_player.h"
 #include "main/main_session.h"
-#include "ui/image/image.h"
 #include "ui/text/text_isolated_emoji.h"
 #include "ui/emoji_config.h"
 #include "ui/rect.h"
@@ -195,7 +193,7 @@ std::shared_ptr<LargeEmojiImage> EmojiPack::image(EmojiPtr emoji) {
 	const auto raw = result.get();
 	const auto weak = base::make_weak(_session);
 	raw->load = [=] {
-		Core::App().emojiImageLoader().with([=](
+		Core::App().emojiImages().loader().with([=](
 				const EmojiImageLoader &loader) {
 			crl::on_main(weak, [
 				=,

@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "boxes/star_gift_onchain_buy_box.h"
 #include "data/data_star_gift.h"
 
 namespace Info::PeerGifts {
@@ -58,7 +59,10 @@ void AddResaleGiftsList(
 	not_null<VerticalLayout*> container,
 	Data::ResaleGiftsDescriptor descriptor,
 	const ResaleGiftsOptions &options,
-	Fn<void(std::shared_ptr<Data::UniqueGift>)> bought = nullptr,
-	Fn<void(int)> countChanged = nullptr);
+	Fn<bool(
+		std::shared_ptr<Data::UniqueGift>,
+		StartOnchainCraftDeposit)> bought = nullptr,
+	Fn<void(int)> countChanged = nullptr,
+	Fn<bool(std::shared_ptr<Data::UniqueGift>)> refused = nullptr);
 
 } // namespace Ui

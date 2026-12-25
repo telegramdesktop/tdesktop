@@ -24,7 +24,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/tooltip.h"
 #include "ui/wrap/fade_wrap.h"
 #include "ui/painter.h"
-#include "ui/qt_object_factory.h"
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
 

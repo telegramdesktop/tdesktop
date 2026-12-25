@@ -15,7 +15,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/compose/compose_show.h"
 #include "data/data_session.h"
 #include "data/data_star_gift.h"
-#include "lang/lang_keys.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "mtproto/sender.h"
@@ -350,6 +349,7 @@ void ApplySale(const SaleCompletion &completion) {
 		.slug = gift->slug,
 		.action = Data::GiftUpdate::Action::ResaleChange,
 		.listingChanged = (completion.kind != SaleKind::Change),
+		.offSale = (completion.kind == SaleKind::Unlist),
 	});
 	if (const auto box = completion.priceBox.get()) {
 		box->closeBox();

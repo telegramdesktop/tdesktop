@@ -146,6 +146,18 @@ source task" is not enough. For a request without a source task, choose the
 project of the area it touches: an existing project whose code, plan, prior
 tasks or slug cover that area, otherwise a new one.
 
+The API layer a request needs decides its project before area or continuity
+does. When a request needs scheme that the `api.tl` on `private/alpha` lacks,
+because it names a newer layer or uses a constructor or method only a newer
+layer has, route it to the `layer<N>` project of that layer. Its tasks run on
+`private/layer<N>`, which carries the owner's commits "Update API scheme to
+layer N." and "Fix build after API scheme update to layer N." on top of
+`private/alpha`. Create the project when it is missing, with a `project.md`
+like the other `layer<N>` projects', and never ask the owner to choose: a
+branch cut from `private/alpha` cannot build such a task. Keep the request in
+an existing feature project only when that project's `private/<slug>` branch
+already has the layer. Name the feature area in the receipt.
+
 A release batch of unrelated regressions goes to the projects of the areas each
 fix touches, not to one catch-all such as `fixes` or `misc`. Group requests
 into one task only when they form one cohesive, independently testable

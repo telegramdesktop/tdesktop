@@ -19,6 +19,10 @@ namespace Dialogs {
 class Entry;
 } // namespace Dialogs
 
+namespace Window {
+class SessionController;
+} // namespace Window
+
 namespace HistoryView::Controls {
 
 struct DraftBinding {
@@ -47,5 +51,12 @@ private:
 	Data::DraftKey _renewKey = Data::DraftKey::None();
 
 };
+
+[[nodiscard]] bool NormalDraftFree(
+	const DraftBinding &binding,
+	Window::SessionController *window);
+[[nodiscard]] bool SavesThroughHistory(
+	const DraftBinding &binding,
+	Window::SessionController *window);
 
 } // namespace HistoryView::Controls

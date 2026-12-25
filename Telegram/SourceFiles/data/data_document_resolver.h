@@ -16,6 +16,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 class DocumentData;
 class HistoryItem;
 
+namespace ChatHelpers {
+class Show;
+} // namespace ChatHelpers
+
 namespace Core {
 class Settings;
 struct LaunchType;
@@ -54,9 +58,11 @@ struct ImageOpenCheck {
 	HistoryItem *item);
 
 void LaunchWithWarning(
+	std::shared_ptr<ChatHelpers::Show> show,
 	const QString &name,
 	HistoryItem *item,
-	Fn<void()> launched = nullptr);
+	Fn<void()> launched = nullptr,
+	bool dark = false);
 
 base::binary_guard ReadBackgroundImageAsync(
 	not_null<Data::DocumentMedia*> media,
@@ -65,11 +71,13 @@ base::binary_guard ReadBackgroundImageAsync(
 
 void ResolveDocument(
 	Window::SessionController *controller,
+	std::shared_ptr<ChatHelpers::Show> show,
 	not_null<DocumentData*> document,
 	HistoryItem *item,
 	MsgId topicRootId,
 	PeerId monoforumPeerId,
 	bool showDrawButton,
-	Fn<void()> opened = nullptr);
+	Fn<void()> opened = nullptr,
+	bool dark = false);
 
 } // namespace Data

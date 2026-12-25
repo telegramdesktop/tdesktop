@@ -73,7 +73,9 @@ struct StoriesSource {
 	[[nodiscard]] int unreadCount() const;
 	[[nodiscard]] StoryIdDates toOpen() const;
 
-	friend inline bool operator==(StoriesSource, StoriesSource) = default;
+	friend inline bool operator==(
+		const StoriesSource&,
+		const StoriesSource&) = default;
 };
 
 enum class NoStory : uchar {
@@ -365,6 +367,9 @@ private:
 	void applyExpired(FullStoryId id);
 	void applyRemovedFromActive(FullStoryId id);
 	void applyDeletedFromSources(PeerId id, StorySourcesList list);
+	void refreshSourceInfo(
+		StorySourcesList list,
+		const StoriesSourceInfo &info);
 	void removeDependencyStory(not_null<Story*> story);
 	void sort(StorySourcesList list);
 	bool bumpReadTill(PeerId peerId, StoryId maxReadTill);
@@ -452,7 +457,7 @@ private:
 	std::unordered_map<PeerId, Albums> _albums;
 	rpl::event_stream<StoryAlbumIdsKey> _albumIdsChanged;
 
-	base::flat_set<PeerId> _markReadPending;
+	base::flat_map<PeerId, StoryId> _markReadPending;
 	base::Timer _markReadTimer;
 	base::flat_set<PeerId> _markReadRequests;
 	base::flat_map<

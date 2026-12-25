@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "media/media_video_encode.h"
 
 #include <QtCore/QBuffer>
 #include <QtGui/QImageReader>
@@ -72,11 +73,12 @@ void StickerSetCover::useImage(const QImage &image) {
 		return;
 	}
 	constexpr auto kSide = 100;
-	const auto scaled = image.scaled(
+	auto scaled = image.scaled(
 		kSide,
 		kSide,
 		Qt::KeepAspectRatio,
 		Qt::SmoothTransformation);
+	scaled.setDevicePixelRatio(1);
 	auto cover = QImage(kSide, kSide, QImage::Format_ARGB32_Premultiplied);
 	cover.fill(Qt::transparent);
 	{
@@ -111,8 +113,83 @@ void StickerSetCover::useImage(const QImage &image) {
 	_upload->startDocument(ready, failed);
 }
 
-void StickerSetCover::selectEmoji(DocumentId id) {
+void StickerSetCover::selectDocument(DocumentId id) {
 	save(MTPInputDocument(), id);
+}
+
+void StickerSetCover::useAnimated(const QByteArray &bytes) {
+	if (_upload || _request || bytes.isEmpty()) {
+		return;
+	}
+	constexpr auto kMaxBytes = int64(24 * 1024);
+	const auto session = &_show->session();
+	crl::async([=] {
+		auto source = Media::Encode::VideoSource();
+		source.bytes = bytes;
+		source.mode = Media::Encode::VideoSource::Mode::WebmSticker;
+		source.exactSize = QSize(100, 100);
+		source.fpsLimit = 15.;
+		source.till = crl::time(3000);
+		source.removeAudio = true;
+		auto result = Media::Encode::RunWebmSticker(
+			std::move(source),
+			kMaxBytes);
+		const auto finish = [=, result = std::move(result)]() mutable {
+			if (result.empty() || result.bytes.size() > kMaxBytes) {
+				_show->showToast(tr::lng_bad_video(tr::now));
+				return;
+			}
+			_upload = std::make_unique<Api::StickerUpload>(
+				session,
+				_set,
+				std::move(result.bytes),
+				result.dimensions,
+				QString(),
+				Data::StickersType::Stickers,
+				result.duration);
+			const auto ready = [=](MTPInputDocument document) {
+				_upload = nullptr;
+				save(document, std::nullopt);
+			};
+			const auto failed = [=](QString error) {
+				_upload = nullptr;
+				_show->showToast(error.isEmpty()
+					? tr::lng_attach_failed(tr::now)
+					: error);
+			};
+			_upload->startDocument(ready, failed);
+		};
+		crl::on_main(crl::guard(this, finish));
+	});
+}
+
+void StickerSetCover::useTgs(
+		const QByteArray &bytes,
+		QSize dimensions) {
+	if (_upload || _request || bytes.isEmpty()) {
+		return;
+	}
+	_upload = std::make_unique<Api::StickerUpload>(
+		&_show->session(),
+		_set,
+		bytes,
+		dimensions,
+		QString(),
+		Data::StickersType::Stickers,
+		crl::time(0),
+		QString(),
+		u"application/x-tgsticker"_q);
+	const auto ready = [=](MTPInputDocument document) {
+		_upload = nullptr;
+		save(document, std::nullopt);
+	};
+	const auto failed = [=](QString error) {
+		_upload = nullptr;
+		_show->showToast(error.isEmpty()
+			? tr::lng_attach_failed(tr::now)
+			: error);
+	};
+	_upload->startDocument(ready, failed);
 }
 
 void StickerSetCover::save(
