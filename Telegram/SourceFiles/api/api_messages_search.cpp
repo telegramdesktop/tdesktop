@@ -50,6 +50,9 @@ constexpr auto kSearchPerPage = 50;
 	if (request.from) {
 		result += '\n' + QString::number(request.from->id.value);
 	}
+	if (request.savedPeer) {
+		result += u"\nsaved"_q + QString::number(request.savedPeer->id.value);
+	}
 	for (const auto &tag : request.tags) {
 		result += '\n';
 		if (const auto customId = tag.custom()) {
@@ -124,7 +127,9 @@ void MessagesSearch::searchRequest() {
 		using Flag = MTPmessages_Search::Flag;
 		const auto from = _request.from;
 		const auto fromPeer = _history->peer->isUser() ? nullptr : from;
-		const auto savedPeer = _history->peer->isSelf() ? from : nullptr;
+		const auto savedPeer = _history->peer->isSelf()
+			? from
+			: _request.savedPeer;
 		_requestId = _history->session().api().request(MTPmessages_Search(
 			MTP_flags((fromPeer ? Flag::f_from_id : Flag())
 				| (savedPeer ? Flag::f_saved_peer_id : Flag())

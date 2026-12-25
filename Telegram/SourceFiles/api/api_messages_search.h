@@ -40,6 +40,7 @@ public:
 		std::vector<Data::ReactionId> tags;
 		MsgId topMsgId;
 		SearchFilter filter = SearchFilter::NoFilter;
+		PeerData *savedPeer = nullptr;
 
 		friend inline bool operator==(
 			const Request &,

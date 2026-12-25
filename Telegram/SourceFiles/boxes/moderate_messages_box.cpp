@@ -221,7 +221,12 @@ ModerateOptions CalculateModerateOptions(const ModerateReactionEntry &reaction) 
 				state->index++;
 				repeat(repeat);
 			});
-			search->searchMessages({ .from = peer });
+			search->searchMessages({
+				.from = peer,
+				.savedPeer = history->peer->isMonoforum()
+					? peer.get()
+					: nullptr,
+			});
 		};
 		consumer.put_next({});
 		send(send);
