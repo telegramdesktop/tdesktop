@@ -178,8 +178,10 @@ Api::ReadMetricTag ListDelegate::listReadMetricTag(
 }
 
 WindowListDelegate::WindowListDelegate(
-	not_null<Window::SessionController*> window)
-: _window(window) {
+	not_null<Window::SessionController*> window,
+	PlainMode plainMode)
+: _window(window)
+, _plainMode(plainMode) {
 }
 
 not_null<Window::SessionController*> WindowListDelegate::listWindow() {

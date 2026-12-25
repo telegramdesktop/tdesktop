@@ -335,7 +335,7 @@ ChatWidget::ChatWidget(
 	not_null<Window::SessionController*> controller,
 	ChatViewId id)
 : Window::SectionWidget(parent, controller, id.history->peer)
-, WindowListDelegate(controller)
+, WindowListDelegate(controller, PlainMode::Supported)
 , _history(id.history)
 , _peer(_history->peer)
 , _id(id)

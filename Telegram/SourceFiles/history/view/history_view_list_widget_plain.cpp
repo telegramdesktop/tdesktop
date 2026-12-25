@@ -38,17 +38,14 @@ constexpr auto kPlainRunLimitMinutes = 5;
 } // namespace
 
 rpl::producer<bool> WindowListDelegate::listBubblelessIncomingValue() {
-	switch (listContext()) {
-	case Context::History:
-	case Context::Replies:
-	case Context::Pinned:
-	case Context::Monoforum:
-	case Context::SavedSublist:
-	case Context::ScheduledTopic:
-		return Core::App().settings().plainModeValue();
-	default:
-		return ListDelegate::listBubblelessIncomingValue();
-	}
+	return (_plainMode == PlainMode::Supported)
+		? Core::App().settings().plainModeValue()
+		: ListDelegate::listBubblelessIncomingValue();
+}
+
+bool WindowListDelegate::plain() const {
+	return (_plainMode == PlainMode::Supported)
+		&& Core::App().settings().plainMode();
 }
 
 void WindowListDelegate::applyChatStyle(
@@ -56,7 +53,7 @@ void WindowListDelegate::applyChatStyle(
 	_chatStyleApplied = true;
 	_window->setChatStyleTheme(
 		theme,
-		(Core::App().settings().plainMode()
+		(plain()
 			? Ui::ChatSurface::Page
 			: Ui::ChatSurface::Wallpaper));
 }
@@ -99,7 +96,7 @@ void WindowListDelegate::updateBottomShadow(
 		base::unique_qptr<Ui::PlainShadow> &shadow,
 		not_null<Window::SectionWidget*> section,
 		QRect scroll) const {
-	if (!Core::App().settings().plainMode()) {
+	if (!plain()) {
 		shadow = nullptr;
 		return;
 	} else if (!shadow) {

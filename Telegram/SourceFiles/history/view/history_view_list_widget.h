@@ -268,7 +268,14 @@ public:
 
 class WindowListDelegate : public ListDelegate {
 public:
-	explicit WindowListDelegate(not_null<Window::SessionController*> window);
+	enum class PlainMode : uchar {
+		Unsupported,
+		Supported,
+	};
+
+	explicit WindowListDelegate(
+		not_null<Window::SessionController*> window,
+		PlainMode plainMode = PlainMode::Unsupported);
 
 	not_null<Window::SessionController*> listWindow() override;
 	not_null<QWidget*> listEmojiInteractionsParent() override;
@@ -317,7 +324,10 @@ protected:
 		QRect scroll) const;
 
 private:
+	[[nodiscard]] bool plain() const;
+
 	const not_null<Window::SessionController*> _window;
+	const PlainMode _plainMode = PlainMode::Unsupported;
 	bool _chatStyleApplied = false;
 
 };

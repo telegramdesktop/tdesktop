@@ -144,7 +144,7 @@ PinnedWidget::PinnedWidget(
 	not_null<Data::Thread*> thread,
 	std::shared_ptr<PinnedThreadLifetime> threadLifetime)
 : Window::SectionWidget(parent, controller, thread->peer())
-, WindowListDelegate(controller)
+, WindowListDelegate(controller, PlainMode::Supported)
 , _thread(thread->migrateToOrMe())
 , _history(thread->owningHistory())
 , _migratedPeer(thread->asHistory()
