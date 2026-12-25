@@ -91,8 +91,9 @@ void SessionController::showDrawToReplyFilesBox(
 		Ui::PreparedList &&list) {
 	const auto replyItem = session().data().message(replyTo);
 	if (replyItem
-		&& replyItem->isEphemeral()
-		&& !CanReplyToEphemeral(replyItem)) {
+		&& (IsAnchoredEphemeral(replyItem)
+			|| (replyItem->isEphemeral()
+				&& !CanReplyToEphemeral(replyItem)))) {
 		replyTo = FullMsgId();
 	}
 	const auto weak = base::make_weak(thread);
@@ -166,11 +167,10 @@ void SessionController::sendDrawToReplyFiles(
 		: SendMediaType::File;
 	auto action = Api::SendAction(thread, options);
 	action.clearDraft = false;
-	action.replyTo = {
-		.messageId = replyTo,
-		.topicRootId = thread->topicRootId(),
-		.monoforumPeerId = thread->monoforumPeerId(),
-	};
+	action.replyTo.monoforumPeerId = thread->monoforumPeerId();
+	if (replyTo) {
+		action.replyTo.messageId = replyTo;
+	}
 	auto &api = session().api();
 	auto sent = false;
 	for (auto &group : bundle->groups) {

@@ -6768,6 +6768,10 @@ auto ListWidget::replyToMessageRequested() const
 void ListWidget::replyToMessageRequestNotify(
 		FullReplyTo to,
 		bool forceAnotherChat) {
+	const auto item = session().data().message(to.messageId);
+	if (item && IsAnchoredEphemeral(item)) {
+		return;
+	}
 	if (!to.quote.empty() || to.richQuote) {
 		clearTextSelection();
 	}
@@ -6796,8 +6800,7 @@ void ListWidget::replyNextMessage(FullMsgId fullId, bool next) {
 	const auto reply = [&](Element *view) {
 		if (view) {
 			const auto newFullId = view->data()->fullId();
-			if (!view->data()->isRegular()
-				&& !CanReplyToEphemeral(view->data())) {
+			if (!CanReplyToItem(view->data())) {
 				return replyNextMessage(newFullId, next);
 			}
 			replyToMessageRequestNotify({ newFullId });

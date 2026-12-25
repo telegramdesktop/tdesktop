@@ -4898,7 +4898,7 @@ void ApiWrap::sendRichMessage(
 			action.replyTo,
 			summary.text);
 	if (!ephemeral) {
-		StripEphemeralReply(_session, action.replyTo);
+		StripEphemeralReply(action);
 	}
 	const auto newId = FullMsgId(
 		peer->id,
@@ -5030,7 +5030,7 @@ void ApiWrap::sendRichMessage(
 		return;
 	}
 
-	StripEphemeralReply(_session, action.replyTo);
+	StripEphemeralReply(action);
 
 	auto starsPaid = std::min(
 		peer->starsPerMessageChecked(),
@@ -5213,7 +5213,10 @@ void ApiWrap::sendMessage(
 			history->clearCloudDraft(draftTopicRootId, draftMonoforumPeerId);
 		}
 		return;
-	} else if (Api::SendDice(message)) {
+	}
+	StripEphemeralReply(message.action);
+	action.replyTo = message.action.replyTo;
+	if (Api::SendDice(message)) {
 		report(true);
 		return;
 	}
@@ -5600,7 +5603,7 @@ void ApiWrap::sendInlineResult(
 		SendAction action,
 		std::optional<MsgId> localMessageId,
 		Fn<void(bool)> done) {
-	StripEphemeralReply(_session, action.replyTo);
+	StripEphemeralReply(action);
 	sendAction(action);
 
 	const auto history = action.history;

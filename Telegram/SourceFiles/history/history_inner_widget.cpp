@@ -770,7 +770,8 @@ void HistoryInner::setupSwipeReplyAndBack() {
 				data.cursorPosition,
 				view);
 			const auto canSendReply = CanSendReply(item);
-			const auto canReply = (canSendReply || item->allowsForward());
+			const auto canReply = !IsAnchoredEphemeral(item)
+				&& (canSendReply || item->allowsForward());
 			if (!canReply) {
 				return true;
 			}
@@ -3372,9 +3373,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 	};
 
 	const auto addReplyAction = [&](HistoryItem *item) {
-		if (!item
-			|| (!item->isRegular() && !CanReplyToEphemeral(item))
-			|| IsAnchoredEphemeral(item)) {
+		if (!item || !CanReplyToItem(item)) {
 			return;
 		}
 		const auto canSendReply = CanSendReply(item);

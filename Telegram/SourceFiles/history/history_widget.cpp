@@ -3304,6 +3304,13 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 			_replyEditMsg = _replyTo
 				? session().data().message(_replyTo.messageId)
 				: nullptr;
+			if (_replyEditMsg && IsAnchoredEphemeral(_replyEditMsg)) {
+				_replyEditMsg = nullptr;
+				_replyTo = {
+					.topicRootId = _replyTo.topicRootId,
+					.monoforumPeerId = _replyTo.monoforumPeerId,
+				};
+			}
 			if (_replyEditMsg) {
 				updateReplyEditText(_replyEditMsg);
 				updateReplyToName();
@@ -8960,6 +8967,10 @@ void HistoryWidget::itemRemoved(not_null<const HistoryItem*> item) {
 
 void HistoryWidget::itemEdited(not_null<HistoryItem*> item) {
 	if (item.get() == _replyEditMsg) {
+		if (_replyTo && !_editMsgId && IsAnchoredEphemeral(item)) {
+			cancelReply();
+			return;
+		}
 		updateReplyEditTexts(true);
 	}
 }
@@ -10057,8 +10068,7 @@ bool HistoryWidget::replyToPreviousMessage() {
 	const auto skipLocal = [](HistoryView::Element *from) {
 		auto view = from;
 		while (view
-			&& view->data()->isLocal()
-			&& !CanReplyToEphemeral(view->data())) {
+			&& !CanReplyToItem(view->data())) {
 			view = view->previousDisplayedInBlocks();
 		}
 		return view;
@@ -10103,8 +10113,7 @@ bool HistoryWidget::replyToNextMessage() {
 		if (const auto view = item->mainView()) {
 			auto next = view->nextDisplayedInBlocks();
 			while (next
-				&& next->data()->isLocal()
-				&& !CanReplyToEphemeral(next->data())) {
+				&& !CanReplyToItem(next->data())) {
 				next = next->nextDisplayedInBlocks();
 			}
 			if (next) {
@@ -11142,7 +11151,9 @@ void HistoryWidget::restoreFieldText(
 
 void HistoryWidget::replyToMessage(FullReplyTo id) {
 	if (const auto item = session().data().message(id.messageId)) {
-		if (CanSendReply(item) && !base::IsCtrlPressed()) {
+		if (IsAnchoredEphemeral(item)) {
+			return;
+		} else if (CanSendReply(item) && !base::IsCtrlPressed()) {
 			replyToMessage(item, id);
 		} else if (item->allowsForward()) {
 			const auto show = controller()->uiShow();
@@ -11212,8 +11223,7 @@ void HistoryWidget::processReply(bool passive) {
 		return;
 	}
 	cancelSuggestPost();
-	if (!_processingReplyItem->isRegular()
-		&& !CanReplyToEphemeral(_processingReplyItem)) {
+	if (!CanReplyToItem(_processingReplyItem)) {
 		return processCancel();
 	} else if (const auto forum = _peer->forum()
 		; forum && _processingReplyItem->history() == _history) {

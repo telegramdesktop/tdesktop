@@ -2036,7 +2036,7 @@ void ChatWidget::setupSwipeReplyAndBack() {
 		const auto item = _inner->lookupItemByPoint(
 			data.cursorPosition,
 			view);
-		if (!can(item)) {
+		if (IsAnchoredEphemeral(item) || !can(item)) {
 			return result;
 		}
 

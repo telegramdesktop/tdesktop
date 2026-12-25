@@ -479,6 +479,9 @@ void FieldHeader::init() {
 			} else if (externalReply.messageId == fullId) {
 				_replyToExternal = {};
 			}
+		} else if (realReply.messageId == fullId
+			&& IsAnchoredEphemeral(update.item)) {
+			_replyCancelled.fire({});
 		} else if (update.item == _shownMessage) {
 			updateShownMessageText();
 		}
@@ -1088,6 +1091,10 @@ void FieldHeader::cancelSuggestPost() {
 }
 
 void FieldHeader::replyToMessage(FullReplyTo id) {
+	const auto item = _data->message(id.messageId);
+	if (item && IsAnchoredEphemeral(item)) {
+		id = {};
+	}
 	id.monoforumPeerId = 0;
 	_replyTo = id;
 }

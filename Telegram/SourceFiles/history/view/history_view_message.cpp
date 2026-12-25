@@ -6122,6 +6122,7 @@ bool Message::displayFastReply() const {
 
 	return hasFastReply()
 		&& data()->isRegular()
+		&& !IsAnchoredEphemeral(data())
 		&& canSendAnything()
 		&& !delegate()->elementInSelectionMode(this).inSelectionMode;
 }

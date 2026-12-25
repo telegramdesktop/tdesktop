@@ -846,6 +846,12 @@ bool IsAnchoredEphemeral(not_null<const HistoryItem*> item) {
 	return session.ephemeralMessages().anchored(item);
 }
 
+bool CanReplyToItem(not_null<const HistoryItem*> item) {
+	return item->isRegular()
+		? !IsAnchoredEphemeral(item)
+		: CanReplyToEphemeral(item);
+}
+
 std::vector<ForwardRange> CollectForwardRanges(
 		const std::vector<not_null<HistoryItem*>> &items) {
 	auto ordered = items;
@@ -899,13 +905,28 @@ bool ShowEphemeralReplyTextOnlyError(
 	return true;
 }
 
-void StripEphemeralReply(
-		not_null<Main::Session*> session,
-		FullReplyTo &replyTo) {
-	const auto item = session->data().message(replyTo.messageId);
-	if (item && item->isEphemeral()) {
-		replyTo.messageId = FullMsgId();
+void StripEphemeralReply(Api::SendAction &action) {
+	auto &replyTo = action.replyTo;
+	const auto history = action.history;
+	const auto item = history->owner().message(replyTo.messageId);
+	if (!item || (!item->isEphemeral() && !IsAnchoredEphemeral(item))) {
+		return;
 	}
+	const auto itemRootId = (history->isForum()
+		&& item->history() == history
+		&& item->topicRootId() != Data::ForumTopic::kGeneralId)
+		? item->topicRootId()
+		: MsgId();
+	const auto rootId = replyTo.topicRootId
+		? replyTo.topicRootId
+		: itemRootId;
+	replyTo = {
+		.messageId = (rootId
+			? FullMsgId(history->peer->id, rootId)
+			: FullMsgId()),
+		.topicRootId = replyTo.topicRootId,
+		.monoforumPeerId = replyTo.monoforumPeerId,
+	};
 }
 
 bool CanRetryPaidMedia(

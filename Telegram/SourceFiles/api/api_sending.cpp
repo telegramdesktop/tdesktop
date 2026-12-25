@@ -1016,7 +1016,7 @@ MTPmessages_SendMedia::Flags PrepareSendMedia(
 		not_null<Main::Session*> session,
 		SendAction &action,
 		int &starsPaid) {
-	StripEphemeralReply(session, action.replyTo);
+	StripEphemeralReply(action);
 	session->api().sendAction(action);
 
 	const auto history = action.history;

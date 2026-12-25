@@ -2196,7 +2196,9 @@ void HistoryItem::clearSavedMedia() {
 }
 
 bool HistoryItem::definesReplyKeyboard() const {
-	if (const auto markup = Get<HistoryMessageReplyMarkup>()) {
+	if (IsAnchoredEphemeral(this)) {
+		return false;
+	} else if (const auto markup = Get<HistoryMessageReplyMarkup>()) {
 		if (markup->data.flags & ReplyMarkupFlag::Inline) {
 			return (markup->data.flags & ReplyMarkupFlag::ForceReply);
 		}

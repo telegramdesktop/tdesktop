@@ -151,6 +151,7 @@ void RequestDependentMessageStory(
 [[nodiscard]] bool LookupReplyIsTopicPost(HistoryItem *replyTo);
 [[nodiscard]] bool CanReplyToEphemeral(not_null<const HistoryItem*> item);
 [[nodiscard]] bool IsAnchoredEphemeral(not_null<const HistoryItem*> item);
+[[nodiscard]] bool CanReplyToItem(not_null<const HistoryItem*> item);
 
 struct ForwardRange {
 	std::vector<not_null<HistoryItem*>> items;
@@ -165,9 +166,7 @@ struct ForwardRange {
 	std::shared_ptr<ChatHelpers::Show> show,
 	not_null<Main::Session*> session,
 	FullMsgId replyToId);
-void StripEphemeralReply(
-	not_null<Main::Session*> session,
-	FullReplyTo &replyTo);
+void StripEphemeralReply(Api::SendAction &action);
 [[nodiscard]] bool CanRetryPaidMedia(
 	not_null<Main::Session*> session,
 	const FullReplyTo &original,
