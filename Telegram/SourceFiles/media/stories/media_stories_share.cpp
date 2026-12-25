@@ -81,7 +81,15 @@ namespace Media::Stories {
 		? Fn<void()>(std::move(copyCallback))
 		: Fn<void()>();
 	auto countMessagesCallback = [=](const TextWithTags &comment) {
-		return (shareJustLink || comment.text.isEmpty()) ? 1 : 2;
+		if (!shareJustLink) {
+			return 1 + CountSharedTextParts(session, comment);
+		}
+		const auto story = resolve();
+		return story
+			? CountSharedTextParts(
+				session,
+				ShareLinkText(session->api().directStoryLink(story), comment))
+			: 0;
 	};
 	auto submitCallback = [=](
 			std::vector<not_null<Data::Thread*>> &&result,
@@ -106,22 +114,14 @@ namespace Media::Stories {
 		} else if (!checkPaid()) {
 			return;
 		} else if (shareJustLink) {
-			const auto url = session->api().exportDirectStoryLink(story);
-			if (!comment.text.isEmpty()) {
-				comment.text = url + "\n" + comment.text;
-				const auto add = url.size() + 1;
-				for (auto &tag : comment.tags) {
-					tag.offset += add;
-				}
-			} else {
-				comment.text = url;
-			}
+			const auto text = ShareLinkText(
+				session->api().exportDirectStoryLink(story),
+				std::move(comment));
 			auto &api = show->session().api();
 			for (const auto &thread : result) {
 				auto message = Api::MessageToSend(
-					Api::SendAction(thread, options));
-				message.textWithTags = comment;
-				message.action.clearDraft = false;
+					Api::SendAction::FromOutsideChat(thread, options));
+				message.textWithTags = text;
 				api.sendMessage(std::move(message));
 			}
 			show->showToast(tr::lng_share_done(tr::now));
@@ -132,11 +132,12 @@ namespace Media::Stories {
 		const auto api = &story->session().api();
 		auto &histories = story->owner().histories();
 		for (const auto &thread : result) {
-			const auto action = Api::SendAction(thread, options);
+			const auto action = Api::SendAction::FromOutsideChat(
+				thread,
+				options);
 			if (!comment.text.isEmpty()) {
 				auto message = Api::MessageToSend(action);
 				message.textWithTags = comment;
-				message.action.clearDraft = false;
 				api->sendMessage(std::move(message));
 			}
 			const auto session = &thread->session();

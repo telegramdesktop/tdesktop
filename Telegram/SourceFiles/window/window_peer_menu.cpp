@@ -3750,8 +3750,12 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 		for (const auto &peer : state->box->collectSelectedRows()) {
 			perMessage += peer->starsPerMessageChecked();
 		}
+		if (!perMessage) {
+			state->starsToSend = 0;
+			return;
+		}
 		state->starsToSend = perMessage
-			* countMessages(field->getTextWithTags());
+			* countMessages(field->getTextWithAppliedMarkdown());
 	};
 
 	comment->hide(anim::type::instant);

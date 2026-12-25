@@ -208,6 +208,8 @@ public:
 		bool forceNonPublicLink = false,
 		std::optional<TimeId> videoTimestamp = {});
 	QString exportDirectStoryLink(not_null<Data::Story*> item);
+	[[nodiscard]] QString directStoryLink(
+		not_null<Data::Story*> story) const;
 
 	enum class InitialDialogs {
 		Waiting,

@@ -65,12 +65,17 @@ struct SendAction {
 		not_null<Data::Thread*> thread,
 		SendOptions options = SendOptions());
 
+	[[nodiscard]] static SendAction FromOutsideChat(
+		not_null<Data::Thread*> thread,
+		SendOptions options = SendOptions());
+
 	not_null<History*> history;
 	SendOptions options;
 	FullReplyTo replyTo;
 	bool clearDraft = true;
 	bool generateLocal = true;
 	bool keepReply = false;
+	bool fromOutsideChat = false;
 	MsgId replaceMediaOf = 0;
 
 	[[nodiscard]] MTPInputReplyTo mtpReplyTo() const;

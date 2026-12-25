@@ -197,6 +197,9 @@ struct SendingErrorRequest {
 [[nodiscard]] int ComputeSendingMessagesCount(
 	not_null<History*> history,
 	const SendingErrorRequest &request);
+[[nodiscard]] int CountSharedTextParts(
+	not_null<Main::Session*> session,
+	const TextWithTags &text);
 [[nodiscard]] Data::SendError GetErrorForSending(
 	not_null<PeerData*> peer,
 	SendingErrorRequest request);

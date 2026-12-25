@@ -92,6 +92,9 @@ void FastShareLink(
 	std::shared_ptr<Main::SessionShow> show,
 	const QString &url,
 	ShareBoxStyleOverrides st = {});
+[[nodiscard]] TextWithTags ShareLinkText(
+	const QString &link,
+	TextWithTags comment);
 [[nodiscard]] base::weak_qptr<Ui::BoxContent> FastShareImage(
 	std::shared_ptr<Main::SessionShow> show,
 	QImage image,

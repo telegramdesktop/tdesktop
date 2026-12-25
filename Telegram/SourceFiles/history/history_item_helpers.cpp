@@ -56,6 +56,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/controls/ton_common.h"
 #include "ui/text/format_values.h"
+#include "ui/text/text_options.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/item_text_options.h"
@@ -119,6 +120,31 @@ void SendDisplacedVoice(
 		action);
 }
 
+[[nodiscard]] int CountTextParts(
+		not_null<Main::Session*> session,
+		const TextWithTags &text,
+		int32 prepareFlags,
+		bool trimAtCuts) {
+	auto result = 0;
+	auto sending = TextWithEntities();
+	auto left = TextWithEntities{
+		text.text,
+		TextUtilities::ConvertTextTagsToEntities(text.tags)
+	};
+	const auto messageLengthLimit = Data::PremiumLimits(
+		session
+	).messageLengthCurrent();
+	TextUtilities::PrepareForSending(left, prepareFlags);
+
+	while (TextUtilities::CutPart(sending, left, messageLengthLimit)) {
+		if (trimAtCuts) {
+			TextUtilities::Trim(left);
+		}
+		++result;
+	}
+	return result;
+}
+
 } // namespace
 
 int ComputeSendingMessagesCount(
@@ -128,29 +154,30 @@ int ComputeSendingMessagesCount(
 	if (request.richMessage) {
 		++result;
 	} else if (request.text && !request.text->empty()) {
-		auto sending = TextWithEntities();
-		auto left = TextWithEntities{
-			request.text->text,
-			TextUtilities::ConvertTextTagsToEntities(request.text->tags)
-		};
-		auto prepareFlags = Ui::ItemTextOptions(
+		const auto prepareFlags = Ui::ItemTextOptions(
 			history,
 			history->session().user()).flags;
-		const auto messageLengthLimit = Data::PremiumLimits(
-			&history->session()
-		).messageLengthCurrent();
-		TextUtilities::PrepareForSending(left, prepareFlags);
-
-		while (TextUtilities::CutPart(sending, left, messageLengthLimit)) {
-			++result;
-		}
-		if (!result) {
-			++result;
-		}
+		result = std::max(
+			CountTextParts(
+				&history->session(),
+				*request.text,
+				prepareFlags,
+				false),
+			1);
 	}
 	return result
 		+ (request.story ? 1 : 0)
 		+ (request.forward ? int(request.forward->size()) : 0);
+}
+
+int CountSharedTextParts(
+		not_null<Main::Session*> session,
+		const TextWithTags &text) {
+	return CountTextParts(
+		session,
+		text,
+		Ui::ItemTextBotDefaultOptions().flags,
+		true);
 }
 
 Data::SendError GetErrorForSending(

@@ -924,9 +924,13 @@ void ShareBox::computeStarsCount() {
 	for (const auto &thread : _inner->selected()) {
 		perMessage += thread->peer()->starsPerMessageChecked();
 	}
+	if (!perMessage) {
+		_starsToSend = 0;
+		return;
+	}
 	const auto messagesCount = _descriptor.countMessagesCallback
 		? _descriptor.countMessagesCallback(_comment
-			? _comment->entity()->getTextWithTags()
+			? _comment->entity()->getTextWithAppliedMarkdown()
 			: TextWithTags())
 		: 0;
 	_starsToSend = perMessage * messagesCount;
@@ -2076,7 +2080,8 @@ ShareBox::CountMessagesCallback ShareBox::DefaultForwardCountMessages(
 		MessageIdsList msgIds) {
 	return [=](const TextWithTags &comment) {
 		const auto items = history->owner().idsToItems(msgIds);
-		return int(items.size()) + (comment.empty() ? 0 : 1);
+		return int(items.size())
+			+ CountSharedTextParts(&history->session(), comment);
 	};
 }
 
@@ -2183,9 +2188,10 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 
 			if (!comment.text.isEmpty()) {
 				auto message = Api::MessageToSend(
-					Api::SendAction(effectiveThread, options));
+					Api::SendAction::FromOutsideChat(
+						effectiveThread,
+						options));
 				message.textWithTags = comment;
-				message.action.clearDraft = false;
 				api.sendMessage(std::move(message));
 			}
 
@@ -2512,7 +2518,9 @@ void FastShareLink(
 		});
 	};
 	auto countMessagesCallback = [=](const TextWithTags &comment) {
-		return 1;
+		return CountSharedTextParts(
+			&show->session(),
+			ShareLinkText(url, comment));
 	};
 	auto submitCallback = [=](
 			std::vector<not_null<::Data::Thread*>> &&result,
@@ -2538,21 +2546,12 @@ void FastShareLink(
 		}
 
 		*sending = true;
-		if (!comment.text.isEmpty()) {
-			comment.text = url + "\n" + comment.text;
-			const auto add = url.size() + 1;
-			for (auto &tag : comment.tags) {
-				tag.offset += add;
-			}
-		} else {
-			comment.text = url;
-		}
+		const auto text = ShareLinkText(url, std::move(comment));
 		auto &api = show->session().api();
 		for (const auto &thread : result) {
 			auto message = Api::MessageToSend(
-				Api::SendAction(thread, options));
-			message.textWithTags = comment;
-			message.action.clearDraft = false;
+				Api::SendAction::FromOutsideChat(thread, options));
+			message.textWithTags = text;
 			api.sendMessage(std::move(message));
 		}
 		if (*box) {
@@ -2582,14 +2581,26 @@ void FastShareLink(
 		anim::type::normal);
 }
 
+TextWithTags ShareLinkText(const QString &link, TextWithTags comment) {
+	if (comment.empty()) {
+		return { link };
+	}
+	comment.text = link + "\n" + comment.text;
+	const auto add = link.size() + 1;
+	for (auto &tag : comment.tags) {
+		tag.offset += add;
+	}
+	return comment;
+}
+
 base::weak_qptr<Ui::BoxContent> FastShareImage(
 		std::shared_ptr<Main::SessionShow> show,
 		QImage image,
 		const QString &caption) {
 	const auto box = std::make_shared<base::weak_qptr<Ui::BoxContent>>();
 	const auto sending = std::make_shared<bool>();
-	const auto countMessages = [](const TextWithTags &comment) {
-		return comment.empty() ? 1 : 2;
+	const auto countMessages = [=](const TextWithTags &comment) {
+		return 1 + CountSharedTextParts(&show->session(), comment);
 	};
 	auto submitCallback = [=](
 			std::vector<not_null<::Data::Thread*>> &&result,
@@ -2617,8 +2628,7 @@ base::weak_qptr<Ui::BoxContent> FastShareImage(
 		*sending = true;
 		auto &api = show->session().api();
 		for (const auto &thread : result) {
-			auto action = Api::SendAction(thread, options);
-			action.clearDraft = false;
+			auto action = Api::SendAction::FromOutsideChat(thread, options);
 			if (!comment.empty()) {
 				auto message = Api::MessageToSend(action);
 				message.textWithTags = comment;

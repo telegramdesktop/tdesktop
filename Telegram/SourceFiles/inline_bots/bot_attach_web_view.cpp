@@ -2118,7 +2118,7 @@ void WebViewInstance::botSendPreparedMessage(
 				bot->session().api().sendInlineResult(
 					bot,
 					parsed.get(),
-					Api::SendAction(thread, options),
+					Api::SendAction::FromOutsideChat(thread, options),
 					std::nullopt,
 					done);
 			}

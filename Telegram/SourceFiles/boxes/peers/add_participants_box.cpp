@@ -712,9 +712,8 @@ void InviteForbiddenController::send(
 
 			const auto history = to->owner().history(to);
 			auto message = Api::MessageToSend(
-				Api::SendAction(history, copy));
+				Api::SendAction::FromOutsideChat(history, copy));
 			message.textWithTags = { link };
-			message.action.clearDraft = false;
 			api.sendMessage(std::move(message));
 		}
 		auto text = (list.size() == 1)

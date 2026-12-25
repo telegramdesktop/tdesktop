@@ -112,6 +112,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/emoji_stake_box.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/controls/ton_common.h"
+#include "ui/text/text_options.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/item_text_options.h"
@@ -996,11 +997,10 @@ QString ApiWrap::exportDirectMessageLink(
 	return current + addedTimestamp;
 }
 
-QString ApiWrap::exportDirectStoryLink(not_null<Data::Story*> story) {
+QString ApiWrap::directStoryLink(not_null<Data::Story*> story) const {
 	const auto storyId = story->fullId();
-	const auto peer = story->peer();
 	const auto fallback = [&] {
-		const auto base = peer->username();
+		const auto base = story->peer()->username();
 		const auto id = story->call()
 			? u"live"_q
 			: QString::number(storyId.story);
@@ -1008,9 +1008,13 @@ QString ApiWrap::exportDirectStoryLink(not_null<Data::Story*> story) {
 		return session().createInternalLinkFull(query);
 	};
 	const auto i = _unlikelyStoryLinks.find(storyId);
-	const auto current = (i != end(_unlikelyStoryLinks))
-		? i->second
-		: fallback();
+	return (i != end(_unlikelyStoryLinks)) ? i->second : fallback();
+}
+
+QString ApiWrap::exportDirectStoryLink(not_null<Data::Story*> story) {
+	const auto storyId = story->fullId();
+	const auto peer = story->peer();
+	const auto current = directStoryLink(story);
 	request(MTPstories_ExportStoryLink(
 		peer->input(),
 		MTP_int(story->id())
@@ -4165,7 +4169,9 @@ void ApiWrap::finishForwarding(const SendAction &action, bool forward) {
 	const auto history = action.history;
 	const auto topicRootId = action.replyTo.topicRootId;
 	const auto monoforumPeerId = action.replyTo.monoforumPeerId;
-	auto toForward = (forward && !action.replyTo.storyId)
+	auto toForward = (forward
+		&& !action.fromOutsideChat
+		&& !action.replyTo.storyId)
 		? history->resolveForwardDraft(topicRootId, monoforumPeerId)
 		: Data::ResolvedForwardDraft();
 	if (!toForward.items.empty()) {
@@ -5167,9 +5173,10 @@ void ApiWrap::sendMessage(
 		textWithTags.text,
 		TextUtilities::ConvertTextTagsToEntities(textWithTags.tags)
 	};
-	auto prepareFlags = Ui::ItemTextOptions(
-		history,
-		_session->user()).flags;
+	auto prepareFlags = (action.fromOutsideChat
+		&& action.options.starsApproved > 0)
+		? Ui::ItemTextBotDefaultOptions().flags
+		: Ui::ItemTextOptions(history, _session->user()).flags;
 	TextUtilities::PrepareForSending(left, prepareFlags);
 
 	auto lastMessage = (HistoryItem*)nullptr;
@@ -5556,7 +5563,8 @@ void ApiWrap::sendInlineResult(
 		? action.replyTo.topicRootId
 		: 0;
 	const auto monoforumPeerId = action.replyTo.monoforumPeerId;
-	const auto clearCloudDraft = !action.replyTo.storyId;
+	const auto clearCloudDraft = !action.fromOutsideChat
+		&& !action.replyTo.storyId;
 
 	using SendFlag = MTPmessages_SendInlineBotResult::Flag;
 	auto flags = NewMessageFlags(peer);

@@ -40,6 +40,15 @@ SendAction::SendAction(
 	replyTo.topicRootId = replyTo.messageId.msg;
 }
 
+SendAction SendAction::FromOutsideChat(
+		not_null<Data::Thread*> thread,
+		SendOptions options) {
+	auto result = SendAction(thread, options);
+	result.clearDraft = false;
+	result.fromOutsideChat = true;
+	return result;
+}
+
 SendOptions DefaultSendWhenOnlineOptions() {
 	auto result = SendOptions{ .scheduled = kScheduledUntilOnlineTimestamp };
 	if (base::IsCtrlPressed()) {

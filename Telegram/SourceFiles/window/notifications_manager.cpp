@@ -1673,7 +1673,8 @@ void Manager::notificationReplied(
 		? sublist->sublistPeer()->id
 		: id.contextId.monoforumPeerId;
 
-	auto message = Api::MessageToSend(Api::SendAction(history));
+	auto message = Api::MessageToSend(
+		Api::SendAction::FromOutsideChat(history));
 	message.textWithTags = reply;
 	const auto replyToId = (id.msgId > 0 && !history->peer->isUser()
 		&& id.msgId != topicRootId)
@@ -1686,7 +1687,6 @@ void Manager::notificationReplied(
 		.topicRootId = topic ? topic->rootId() : 0,
 		.monoforumPeerId = monoforumPeerId,
 	};
-	message.action.clearDraft = false;
 	history->session().api().sendMessage(std::move(message));
 
 	if (item && item->isUnreadMention() && !item->isIncomingUnreadMedia()) {
