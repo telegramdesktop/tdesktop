@@ -170,7 +170,8 @@ void AddBusinessRecipientsSelector(
 		*data = std::move(now);
 	};
 	const auto &current = data->current();
-	const auto all = current.allButExcluded || current.included.empty();
+	const auto all = current.allButExcluded
+		|| (!includeWithExcluded && current.included.empty());
 	const auto group = std::make_shared<Ui::RadiobuttonGroup>(
 		all ? kAllExcept : kSelectedOnly);
 	container->add(
@@ -226,7 +227,8 @@ void AddBusinessRecipientsSelector(
 							end(data.included.list));
 					}
 				}
-				if (!value.empty()) {
+				if (!value.empty()
+					&& (data.allButExcluded || !includeWithExcluded)) {
 					data.included = {};
 				}
 				data.excluded = std::move(value);
@@ -317,7 +319,9 @@ void AddBusinessRecipientsSelector(
 	SetupBusinessChatsPreview(includeInner, included);
 	included->value(
 	) | rpl::on_next([=](const Data::BusinessChats &value) {
-		if (value.empty() && group->current() == kSelectedOnly) {
+		if (!includeWithExcluded
+			&& value.empty()
+			&& group->current() == kSelectedOnly) {
 			group->setValue(kAllExcept);
 		}
 	}, lifetime);
@@ -329,7 +333,10 @@ void AddBusinessRecipientsSelector(
 	includeWrap->finishAnimating();
 
 	group->setChangedCallback([=](int value) {
-		if (value == kSelectedOnly && data->current().included.empty()) {
+		if (data->current().allButExcluded == (value == kAllExcept)) {
+			return;
+		} else if (value == kSelectedOnly
+			&& data->current().included.empty()) {
 			group->setValue(kAllExcept);
 			addIncluded();
 			return;
@@ -338,6 +345,12 @@ void AddBusinessRecipientsSelector(
 			data.allButExcluded = (value == kAllExcept);
 		});
 	});
+	data->changes(
+	) | rpl::on_next([=] {
+		group->setValue(data->current().allButExcluded
+			? kAllExcept
+			: kSelectedOnly);
+	}, lifetime);
 	lifetime.add([=] {
 		group->setChangedCallback(nullptr);
 	});

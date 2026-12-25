@@ -64,6 +64,13 @@ enum class PreviewActionKind {
 	return Data::ChatbotsPermission::ViewMessages;
 }
 
+[[nodiscard]] Data::BusinessRecipients InitialRecipients(
+		const Data::ChatbotsSettings &settings) {
+	return settings.bot
+		? settings.recipients // may be empty, a bot without any chats
+		: Data::BusinessRecipients::MakeValid(settings.recipients);
+}
+
 class Chatbots final : public Section<Chatbots> {
 public:
 	Chatbots(
@@ -680,7 +687,7 @@ void Chatbots::setupContent() {
 	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
 	const auto current = controller()->session().data().chatbots().current();
 
-	_recipients = Data::BusinessRecipients::MakeValid(current.recipients);
+	_recipients = InitialRecipients(current);
 	_permissions = current.permissions;
 	_committedBot = current.bot;
 	_committedRecipients = _recipients.current();
@@ -920,7 +927,7 @@ void Chatbots::applyCloudSettings(
 }
 
 void Chatbots::applySettings(const Data::ChatbotsSettings &settings) {
-	_recipients = Data::BusinessRecipients::MakeValid(settings.recipients);
+	_recipients = InitialRecipients(settings);
 	_permissions = settings.permissions;
 	_committedRecipients = _recipients.current();
 	_committedPermissions = _permissions.current();
