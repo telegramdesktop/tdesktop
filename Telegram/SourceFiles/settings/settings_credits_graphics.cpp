@@ -731,6 +731,7 @@ void FillCreditOptions(
 				&& (minimumCredits > CreditsAmount(options.back().credits)))
 			? CreditsAmount()
 			: minimumCredits;
+		auto hasExtended = false;
 		for (auto i = 0; i < options.size(); i++) {
 			const auto &option = options[i];
 			if (CreditsAmount(option.credits) < minCredits) {
@@ -744,6 +745,7 @@ void FillCreditOptions(
 				if (!option.extended) {
 					return buttons->add(std::move(owned));
 				}
+				hasExtended = true;
 				const auto wrap = buttons->add(
 					object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
 						buttons,
@@ -823,6 +825,7 @@ void FillCreditOptions(
 			});
 			Ui::ToggleChildrenVisibility(button, true);
 		}
+		showMoreWrap->toggle(hasExtended, anim::type::instant);
 
 		// Footer.
 		{
