@@ -178,8 +178,6 @@ struct StickersListWidget::Sticker {
 	QImage savedFrame;
 	QSize savedFrameFor;
 	QImage premiumLock;
-
-	void ensureMediaCreated();
 };
 
 struct StickersListWidget::Set {
@@ -196,6 +194,8 @@ struct StickersListWidget::Set {
 	Set &operator=(Set &&other);
 	~Set();
 
+	[[nodiscard]] Sticker &stickerWithMedia(int index);
+
 	uint64 id = 0;
 	Data::StickersSet *set = nullptr;
 	DocumentData *thumbnailDocument = nullptr;
@@ -211,6 +211,7 @@ struct StickersListWidget::Set {
 
 	int count = 0;
 	bool externalLayout = false;
+	bool hasHeavyData = false;
 };
 
 auto StickersListWidget::PrepareStickers(
@@ -250,11 +251,14 @@ StickersListWidget::Set &StickersListWidget::Set::operator=(
 	Set &&other) = default;
 StickersListWidget::Set::~Set() = default;
 
-void StickersListWidget::Sticker::ensureMediaCreated() {
-	if (documentMedia) {
-		return;
+StickersListWidget::Sticker &StickersListWidget::Set::stickerWithMedia(
+		int index) {
+	auto &sticker = stickers[index];
+	if (!sticker.documentMedia) {
+		sticker.documentMedia = sticker.document->createMediaView();
+		hasHeavyData = true;
 	}
-	documentMedia = document->createMediaView();
+	return sticker;
 }
 
 StickersListWidget::StickersListWidget(
@@ -1630,6 +1634,10 @@ void StickersListWidget::takeHeavyData(
 }
 
 void StickersListWidget::takeHeavyData(Set &to, Set &from) {
+	if (!from.hasHeavyData) {
+		return;
+	}
+	to.hasHeavyData = true;
 	to.lottiePlayer = std::move(from.lottiePlayer);
 	to.lottieLifetime = std::move(from.lottieLifetime);
 	auto &toList = to.stickers;
@@ -2005,8 +2013,7 @@ void StickersListWidget::paintSearchShortcutIcon(
 	if (set.stickers.empty()) {
 		return;
 	}
-	auto &sticker = set.stickers.front();
-	sticker.ensureMediaCreated();
+	const auto &sticker = set.stickerWithMedia(0);
 	const auto document = sticker.document;
 	const auto media = sticker.documentMedia.get();
 	media->thumbnailWanted(document->stickerSetOrigin());
@@ -2374,12 +2381,17 @@ void StickersListWidget::checkVisibleLottie() {
 }
 
 void StickersListWidget::clearHeavyIn(Set &set, bool clearSavedFrames) {
+	if (!base::take(set.hasHeavyData)) {
+		return;
+	}
 	const auto player = base::take(set.lottiePlayer);
 	const auto lifetime = base::take(set.lottieLifetime);
 	for (auto &sticker : set.stickers) {
 		if (clearSavedFrames) {
 			sticker.savedFrame = QImage();
 			sticker.savedFrameFor = QSize();
+		} else if (!sticker.savedFrame.isNull()) {
+			set.hasHeavyData = true;
 		}
 		sticker.webm = nullptr;
 		sticker.lottie = nullptr;
@@ -2657,8 +2669,7 @@ void StickersListWidget::paintSticker(
 		bool paused,
 		bool selected,
 		bool deleteSelected) {
-	auto &sticker = set.stickers[index];
-	sticker.ensureMediaCreated();
+	auto &sticker = set.stickerWithMedia(index);
 	const auto document = sticker.document;
 	const auto &media = sticker.documentMedia;
 	if (!document->sticker()) {
@@ -3661,6 +3672,7 @@ void StickersListWidget::refreshSearchSets() {
 			skipPremium);
 		if (!elements.empty()) {
 			entry.lottiePlayer = nullptr;
+			entry.hasHeavyData = false;
 			entry.stickers = std::move(elements);
 		}
 		entry.thumbnailDocument = set->lookupThumbnailDocument();
