@@ -47,6 +47,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/attach/attach_extensions.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
+#include "ui/effects/animation_value_f.h"
+#include "ui/effects/animations.h"
+#include "ui/effects/premium_3d_support.h"
 #include "ui/effects/radial_animation.h"
 #include "ui/image/image.h"
 #include "ui/layers/generic_box.h"
@@ -87,6 +90,7 @@ using namespace Builder;
 const auto kSchemesList = Window::Theme::EmbeddedThemes();
 constexpr auto kCustomColorButtonParts = 7;
 constexpr auto kChatStyleLinesOpacity = 0.6;
+constexpr auto kChatStyleSlideDuration = crl::time(400);
 constexpr auto kChatStyleLines = std::array{
 	std::array{ 0.35, 1., 0.7 },
 	std::array{ 0.3, 0.9, 0.7 },
@@ -817,6 +821,22 @@ void BuildCloudThemesSection(SectionBuilder &builder) {
 	return st::settingsChatStyleOutlineSkip + st::settingsThemeOutlineWidth;
 }
 
+[[nodiscard]] int ChatStylePillWidth(const QString &text) {
+	const auto &padding = st::settingsChatStyleLabelPadding;
+	return padding.left() + st::semiboldFont->width(text) + padding.right();
+}
+
+[[nodiscard]] int ChatStylePillHeight() {
+	const auto &padding = st::settingsChatStyleLabelPadding;
+	return padding.top() + st::semiboldFont->height + padding.bottom();
+}
+
+[[nodiscard]] float64 ChatStyleSlideProgress(
+		float64 delta,
+		float64 progress) {
+	return delta * Ui::Premium::CubicBezier(0.25, 0.1, 0.25, 1., progress);
+}
+
 class ChatStyleCard final : public Ui::AbstractButton {
 public:
 	using Ui::AbstractButton::AbstractButton;
@@ -837,7 +857,6 @@ void ChatStyleCard::setActive(bool active) {
 	}
 	_active = active;
 	accessibilityStateChanged({ .checked = true });
-	update();
 }
 
 bool ChatStyleCard::active() const {
@@ -853,32 +872,35 @@ Ui::AccessibilityState ChatStyleCard::accessibilityState() const {
 
 void PaintChatStyleCard(
 		QPainter &p,
-		int width,
+		QRect card,
 		bool bubbles,
-		bool active,
-		const QString &label) {
-	auto hq = PainterHighQualityEnabler(p);
-
+		float64 emphasis) {
 	const auto size = st::settingsChatStylePreviewSize;
-	const auto ring = ChatStyleRing();
-	const auto field = QRect(QPoint((width - size.width()) / 2, ring), size);
+	const auto field = QRect(
+		QPoint(
+			card.x() + (card.width() - size.width()) / 2,
+			card.y() + ChatStyleRing()),
+		size);
 	const auto radius = st::settingsChatStylePreviewRadius;
-	if (active) {
+	if (emphasis > 0.) {
 		const auto outline = st::settingsThemeOutlineWidth;
 		const auto shift = st::settingsChatStyleOutlineSkip + outline / 2.;
 		auto pen = st::windowBgActive->p;
 		pen.setWidthF(outline);
+		p.setOpacity(emphasis);
 		p.setPen(pen);
 		p.setBrush(Qt::NoBrush);
 		p.drawRoundedRect(
 			QRectF(field).marginsAdded({ shift, shift, shift, shift }),
 			radius + shift,
 			radius + shift);
+		p.setOpacity(1.);
 	}
 	p.setPen(Qt::NoPen);
-	p.setBrush(active
-		? (bubbles ? st::lightButtonBgRipple : st::lightButtonBgOver)
-		: (bubbles ? st::windowBgRipple : st::windowBgOver));
+	p.setBrush(anim::brush(
+		bubbles ? st::windowBgRipple : st::windowBgOver,
+		bubbles ? st::lightButtonBgRipple : st::lightButtonBgOver,
+		emphasis));
 	p.drawRoundedRect(field, radius, radius);
 
 	const auto &padding = st::settingsChatStylePadding;
@@ -903,7 +925,10 @@ void PaintChatStyleCard(
 		- padding.top()
 		- padding.bottom()
 		- 2 * bubbleHeight;
-	const auto &lineColor = active ? st::windowBgActive : st::windowSubTextFg;
+	const auto lineBrush = anim::brush(
+		st::windowSubTextFg,
+		st::windowBgActive,
+		emphasis);
 	auto top = field.y() + padding.top();
 	for (const auto &lengths : kChatStyleLines) {
 		if (bubbles) {
@@ -926,7 +951,7 @@ void PaintChatStyleCard(
 			p.drawEllipse(dotLeft, top + bubbleHeight - dot, dot, dot);
 		}
 		p.setOpacity(kChatStyleLinesOpacity);
-		p.setBrush(lineColor);
+		p.setBrush(lineBrush);
 		if (!bubbles) {
 			p.drawEllipse(dotLeft, top + (bubbleHeight - dot) / 2, dot, dot);
 		}
@@ -941,65 +966,73 @@ void PaintChatStyleCard(
 		p.setOpacity(1.);
 		top += bubbleHeight + rowSkip;
 	}
-
-	const auto &font = st::semiboldFont;
-	const auto &labelPadding = st::settingsChatStyleLabelPadding;
-	const auto pillWidth = labelPadding.left()
-		+ font->width(label)
-		+ labelPadding.right();
-	const auto pill = QRect(
-		(width - pillWidth) / 2,
-		field.y() + field.height() + ring + st::settingsChatStyleLabelSkip,
-		pillWidth,
-		labelPadding.top() + font->height + labelPadding.bottom());
-	if (active) {
-		p.setBrush(st::windowBgActive);
-		p.drawRoundedRect(pill, pill.height() / 2., pill.height() / 2.);
-	}
-	p.setFont(font);
-	p.setPen(active ? st::windowFgActive : st::windowBoldFg);
-	p.drawText(
-		pill.x() + labelPadding.left(),
-		pill.y() + labelPadding.top() + font->ascent,
-		label);
 }
 
-[[nodiscard]] not_null<Ui::AbstractButton*> CreateChatStyleCard(
+void PaintChatStyleLabels(
+		QPainter &p,
+		not_null<const ChatStyleCard*> plain,
+		not_null<const ChatStyleCard*> bubbles,
+		float64 progress) {
+	const auto plainLabel = plain->accessibleName();
+	const auto bubblesLabel = bubbles->accessibleName();
+	const auto height = ChatStylePillHeight();
+	const auto pillRect = [&](QRect card, const QString &label) {
+		const auto width = ChatStylePillWidth(label);
+		return QRect(
+			card.x() + (card.width() - width) / 2,
+			card.y() + card.height() - height,
+			width,
+			height);
+	};
+	const auto from = pillRect(plain->geometry(), plainLabel);
+	const auto to = pillRect(bubbles->geometry(), bubblesLabel);
+	const auto &padding = st::settingsChatStyleLabelPadding;
+	const auto &font = st::semiboldFont;
+	const auto baseline = from.y() + padding.top() + font->ascent;
+	const auto paintLabels = [&](const style::color &color) {
+		p.setPen(color);
+		p.drawText(from.x() + padding.left(), baseline, plainLabel);
+		p.drawText(to.x() + padding.left(), baseline, bubblesLabel);
+	};
+	auto pill = QPainterPath();
+	pill.addRoundedRect(
+		anim::interpolatedRectF(from, to, progress),
+		height / 2.,
+		height / 2.);
+	auto outside = QPainterPath();
+	outside.addRect(plain->geometry().united(bubbles->geometry()));
+	outside.addPath(pill);
+
+	p.setFont(font);
+	p.fillPath(pill, st::windowBgActive);
+	p.save();
+	p.setClipPath(outside);
+	paintLabels(st::windowBoldFg);
+	p.setClipPath(pill);
+	paintLabels(st::windowFgActive);
+	p.restore();
+}
+
+[[nodiscard]] not_null<ChatStyleCard*> CreateChatStyleCard(
 		not_null<Ui::RpWidget*> parent,
 		bool bubbles) {
 	const auto result = Ui::CreateChild<ChatStyleCard>(parent.get());
 	result->setIsListItem(true);
-	const auto label = result->lifetime().make_state<QString>();
 	(bubbles
 		? tr::lng_settings_chat_style_bubbles()
 		: tr::lng_settings_chat_style_plain()
 	) | rpl::on_next([=](const QString &text) {
-		const auto &padding = st::settingsChatStyleLabelPadding;
 		const auto footprint = st::settingsChatStylePreviewSize.width()
 			+ 2 * ChatStyleRing();
-		const auto pillWidth = padding.left()
-			+ st::semiboldFont->width(text)
-			+ padding.right();
-		*label = text;
 		result->setAccessibleName(text);
-		result->resize(std::max(footprint, pillWidth), parent->height());
-		result->update();
-	}, result->lifetime());
-	Core::App().settings().plainModeValue() | rpl::on_next([=](bool plain) {
-		result->setActive(plain != bubbles);
+		result->resize(
+			std::max(footprint, ChatStylePillWidth(text)),
+			parent->height());
+		parent->update();
 	}, result->lifetime());
 	result->setClickedCallback([=] {
 		Core::App().settings().setPlainMode(!bubbles);
 	});
-	result->paintRequest() | rpl::on_next([=] {
-		auto p = QPainter(result);
-		PaintChatStyleCard(
-			p,
-			result->width(),
-			bubbles,
-			result->active(),
-			*label);
-	}, result->lifetime());
 	return result;
 }
 
@@ -1007,13 +1040,10 @@ void PaintChatStyleCard(
 		not_null<Ui::VerticalLayout*> container) {
 	const auto ring = ChatStyleRing();
 	const auto size = st::settingsChatStylePreviewSize;
-	const auto &labelPadding = st::settingsChatStyleLabelPadding;
 	const auto height = size.height()
 		+ 2 * ring
 		+ st::settingsChatStyleLabelSkip
-		+ labelPadding.top()
-		+ st::semiboldFont->height
-		+ labelPadding.bottom();
+		+ ChatStylePillHeight();
 	auto result = object_ptr<Ui::FixedHeightWidget>(container, height);
 	const auto raw = result.data();
 	const auto plain = CreateChatStyleCard(raw, false);
@@ -1028,6 +1058,32 @@ void PaintChatStyleCard(
 		plain->moveToLeft(width / 2 - shift - plainWidth / 2, 0, width);
 		bubbles->moveToLeft(width / 2 + shift - bubblesWidth / 2, 0, width);
 	}, raw->lifetime());
+
+	const auto slide = raw->lifetime().make_state<Ui::Animations::Simple>();
+	const auto &settings = Core::App().settings();
+	settings.plainModeValue() | rpl::combine_previous(
+		settings.plainMode()
+	) | rpl::on_next([=](bool wasPlain, bool isPlain) {
+		plain->setActive(isPlain);
+		bubbles->setActive(!isPlain);
+		if (wasPlain != isPlain) {
+			slide->start(
+				[=] { raw->update(); },
+				wasPlain ? 0. : 1.,
+				isPlain ? 0. : 1.,
+				kChatStyleSlideDuration,
+				ChatStyleSlideProgress,
+				Ui::Animations::Simple::Tracking::None);
+		}
+	}, raw->lifetime());
+
+	raw->paintOn([=](QPainter &p) {
+		auto hq = PainterHighQualityEnabler(p);
+		const auto progress = slide->value(bubbles->active() ? 1. : 0.);
+		PaintChatStyleCard(p, plain->geometry(), false, 1. - progress);
+		PaintChatStyleCard(p, bubbles->geometry(), true, progress);
+		PaintChatStyleLabels(p, plain, bubbles, progress);
+	});
 	return result;
 }
 
