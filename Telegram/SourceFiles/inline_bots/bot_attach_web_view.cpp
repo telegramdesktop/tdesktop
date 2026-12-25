@@ -2030,157 +2030,188 @@ void WebViewInstance::botInvokeCustomMethod(
 void WebViewInstance::botSendPreparedMessage(
 		Ui::BotWebView::SendPreparedMessageRequest request) {
 	const auto bot = _bot;
-	const auto id = request.id;
-	const auto panel = _panel.get();
-	const auto weak = base::make_weak(panel);
 	const auto callback = request.callback;
-	if (!panel) {
+	if (!_panel) {
 		callback(u"UNKNOWN_ERROR"_q);
 		return;
 	}
-	const auto show = uiShow();
 	_api.request(MTPmessages_GetPreparedInlineMessage(
 		bot->inputUser(),
 		MTP_string(request.id)
 	)).done([=](const MTPmessages_PreparedInlineMessage &result) {
-		const auto panel = weak.get();
 		const auto &data = result.data();
 		bot->owner().processUsers(data.vusers());
 		const auto parsed = std::shared_ptr<Result>(Result::Create(
 			&bot->session(),
 			data.vquery_id().v,
 			data.vresult()));
-		if (!parsed || !panel) {
+		if (!parsed) {
 			callback(u"UNKNOWN_ERROR"_q);
 			return;
 		}
 		const auto types = PeerTypesFromMTP(data.vpeer_types());
-		const auto history = bot->owner().history(bot->session().user());
-		const auto item = parsed->makeMessage(history, {
-			.id = bot->owner().nextNonHistoryEntryId(),
-			.flags = MessageFlag::FakeHistoryItem,
-			.from = bot->session().userPeerId(),
-			.date = base::unixtime::now(),
-			.viaBotId = peerToUser(bot->id),
-		});
-		struct State {
-			base::weak_qptr<Ui::BoxContent> preview;
-			base::weak_qptr<Ui::BoxContent> choose;
-			rpl::event_stream<not_null<Data::Thread*>> recipient;
-			Fn<void(Api::SendOptions)> send;
-			SendPaymentHelper sendPayment;
-			bool sent = false;
+		auto webPageRequest = parsed->webPageRequest();
+		if (!webPageRequest) {
+			confirmPreparedMessage(parsed, types, callback);
+			return;
+		}
+		_api.request(
+			std::move(*webPageRequest)
+		).done([=](const MTPmessages_WebPagePreview &result) {
+			const auto &data = result.data();
+			bot->owner().processUsers(data.vusers());
+			bot->owner().processChats(data.vchats());
+			parsed->applyWebPage(data.vmedia());
+			confirmPreparedMessage(parsed, types, callback);
+		}).fail([=] {
+			parsed->applyWebPage(MTP_messageMediaEmpty());
+			confirmPreparedMessage(parsed, types, callback);
+		}).send();
+	}).fail([=] { callback(u"MESSAGE_EXPIRED"_q); }).send();
+}
+
+void WebViewInstance::confirmPreparedMessage(
+		std::shared_ptr<Result> parsed,
+		PeerTypes types,
+		Fn<void(QString)> callback) {
+	const auto bot = _bot;
+	const auto panel = _panel.get();
+	if (!panel) {
+		callback(u"UNKNOWN_ERROR"_q);
+		return;
+	}
+	const auto show = uiShow();
+	const auto history = bot->owner().history(bot->session().user());
+	auto fields = HistoryItemCommonFields{
+		.id = bot->owner().nextNonHistoryEntryId(),
+		.flags = MessageFlag::FakeHistoryItem | MessageFlag::Outgoing,
+		.from = bot->session().userPeerId(),
+		.date = base::unixtime::now(),
+		.viaBotId = peerToUser(bot->id),
+	};
+	const auto item = parsed->makeMessage(history, std::move(fields));
+	struct State {
+		base::weak_qptr<Ui::BoxContent> preview;
+		base::weak_qptr<Ui::BoxContent> choose;
+		rpl::event_stream<not_null<Data::Thread*>> recipient;
+		Fn<void(Api::SendOptions)> send;
+		SendPaymentHelper sendPayment;
+		bool sent = false;
+	};
+	const auto state = std::make_shared<State>();
+	auto recipient = state->recipient.events();
+	const auto send = [=](
+			std::vector<not_null<Data::Thread*>> list,
+			Api::SendOptions options) {
+		if (state->sent) {
+			return;
+		}
+		state->sent = true;
+		const auto failed = std::make_shared<int>();
+		const auto count = int(list.size());
+		const auto weak1 = state->preview;
+		const auto weak2 = state->choose;
+		const auto close = [=] {
+			if (const auto strong = weak1.get()) {
+				strong->closeBox();
+			}
+			if (const auto strong = weak2.get()) {
+				strong->closeBox();
+			}
 		};
-		const auto state = std::make_shared<State>();
-		auto recipient = state->recipient.events();
-		const auto send = [=](
-				std::vector<not_null<Data::Thread*>> list,
-				Api::SendOptions options) {
-			if (state->sent) {
+		const auto done = [=](bool success) {
+			if (*failed < 0) {
 				return;
 			}
-			state->sent = true;
-			const auto failed = std::make_shared<int>();
-			const auto count = int(list.size());
-			const auto weak1 = state->preview;
-			const auto weak2 = state->choose;
-			const auto close = [=] {
-				if (const auto strong = weak1.get()) {
-					strong->closeBox();
+			if (success) {
+				*failed = -1;
+				if (const auto strong2 = weak2.get()) {
+					strong2->showToast({ tr::lng_share_done(tr::now) });
+				} else if (const auto strong1 = weak1.get()) {
+					strong1->showToast({ tr::lng_share_done(tr::now) });
 				}
-				if (const auto strong = weak2.get()) {
-					strong->closeBox();
-				}
-			};
-			const auto done = [=](bool success) {
-				if (*failed < 0) {
-					return;
-				}
-				if (success) {
-					*failed = -1;
-					if (const auto strong2 = weak2.get()) {
-						strong2->showToast({ tr::lng_share_done(tr::now) });
-					} else if (const auto strong1 = weak1.get()) {
-						strong1->showToast({ tr::lng_share_done(tr::now) });
-					}
-					base::call_delayed(Ui::Toast::kDefaultDuration, close);
-					callback(QString());
-				} else if (++*failed == count) {
-					close();
-					callback(u"MESSAGE_SEND_FAILED"_q);
-				}
-			};
-			for (const auto &thread : list) {
-				bot->session().api().sendInlineResult(
-					bot,
-					parsed.get(),
-					Api::SendAction::FromOutsideChat(thread, options),
-					std::nullopt,
-					done);
+				base::call_delayed(Ui::Toast::kDefaultDuration, close);
+				callback(QString());
+			} else if (++*failed == count) {
+				close();
+				callback(u"MESSAGE_SEND_FAILED"_q);
 			}
 		};
-		auto box = Box(PreparedPreviewBox, item, std::move(recipient), [=] {
-			if (state->sent) {
-				return;
+		for (const auto &thread : list) {
+			bot->session().api().sendInlineResult(
+				bot,
+				parsed.get(),
+				Api::SendAction::FromOutsideChat(thread, options),
+				std::nullopt,
+				done);
+		}
+	};
+	const auto choose = [=] {
+		if (state->sent) {
+			return;
+		}
+		const auto chosen = [=](not_null<Data::Thread*> thread) {
+			if (!Data::CanSend(thread, ChatRestriction::SendInline)) {
+				panel->showToast({
+					tr::lng_restricted_send_inline_all(tr::now),
+				});
+				return false;
 			}
-			const auto chosen = [=](not_null<Data::Thread*> thread) {
-				if (!Data::CanSend(thread, ChatRestriction::SendInline)) {
-					panel->showToast({
-						tr::lng_restricted_send_inline_all(tr::now),
-					});
-					return false;
-				}
-				state->recipient.fire_copy(thread);
-				return true;
-			};
-			auto box = Window::PrepareChooseRecipientBox(
-				&bot->session(),
-				chosen,
-				tr::lng_inline_switch_choose(),
-				nullptr,
-				types,
-				send);
-			state->choose = box.data();
-			panel->showBox(std::move(box));
-		}, [=](not_null<Data::Thread*> thread) {
-			const auto weak = base::make_weak(thread);
-			state->send = [=](Api::SendOptions options) {
-				const auto strong = weak.get();
-				if (!strong) {
-					state->send = nullptr;
-					return;
-				}
-				const auto withPaymentApproved = [=](int stars) {
-					if (const auto onstack = state->send) {
-						auto copy = options;
-						copy.starsApproved = stars;
-						onstack(copy);
-					}
-				};
-				const auto checked = state->sendPayment.check(
-					show,
-					strong->peer(),
-					options,
-					1,
-					withPaymentApproved);
-				if (!checked) {
-					return;
-				}
-				[[maybe_unused]] const auto ongoing = base::take(state->send);
-				send({ strong }, options);
-			};
-			state->send({});
-		});
-		box->boxClosing() | rpl::on_next([=] {
-			if (!state->sent) {
-				callback("USER_DECLINED");
-			}
-		}, box->lifetime());
-		state->preview = box.data();
+			state->recipient.fire_copy(thread);
+			return true;
+		};
+		auto box = Window::PrepareChooseRecipientBox(
+			&bot->session(),
+			chosen,
+			tr::lng_inline_switch_choose(),
+			nullptr,
+			types,
+			send);
+		state->choose = box.data();
 		panel->showBox(std::move(box));
-	}).fail([=] {
-		callback(u"MESSAGE_EXPIRED"_q);
-	}).send();
+	};
+	const auto sendTo = [=](not_null<Data::Thread*> thread) {
+		const auto weak = base::make_weak(thread);
+		state->send = [=](Api::SendOptions options) {
+			const auto strong = weak.get();
+			if (!strong) {
+				state->send = nullptr;
+				return;
+			}
+			const auto withPaymentApproved = [=](int stars) {
+				if (const auto onstack = state->send) {
+					auto copy = options;
+					copy.starsApproved = stars;
+					onstack(copy);
+				}
+			};
+			const auto checked = state->sendPayment.check(
+				show,
+				strong->peer(),
+				options,
+				1,
+				withPaymentApproved);
+			if (!checked) {
+				return;
+			}
+			[[maybe_unused]] const auto ongoing = base::take(state->send);
+			send({ strong }, options);
+		};
+		state->send({});
+	};
+	auto box = Box(
+		PreparedPreviewBox,
+		item,
+		std::move(recipient),
+		choose,
+		sendTo);
+	box->boxClosing() | rpl::on_next([=] {
+		if (!state->sent) {
+			callback("USER_DECLINED");
+		}
+	}, box->lifetime());
+	state->preview = box.data();
+	panel->showBox(std::move(box));
 }
 
 void WebViewInstance::botRequestChat(

@@ -116,6 +116,14 @@ PreviewWrap::PreviewWrap(
 		}
 	}, lifetime());
 
+	_history->owner().viewResizeRequest(
+	) | rpl::filter([=](not_null<Element*> view) {
+		return (view == _item.get()) && (width() >= st::msgMinWidth);
+	}) | rpl::on_next([=] {
+		resizeTo(width());
+		update();
+	}, lifetime());
+
 	_history->session().downloaderTaskFinished() | rpl::on_next([=] {
 		update();
 	}, lifetime());

@@ -208,7 +208,10 @@ std::shared_ptr<Result> Result::Create(
 			session,
 			qs(data.vmessage()),
 			Api::EntitiesFromMTP(session, data.ventities().value_or_empty()),
-			data.is_no_webpage());
+			Data::WebPageDraft{
+				.invert = data.is_invert_media(),
+				.removed = data.is_no_webpage(),
+			});
 	}, [&](const MTPDbotInlineMessageRichMessage &data) {
 		result->sendData = std::make_unique<internal::SendRichMessage>(
 			session,
@@ -278,7 +281,13 @@ std::shared_ptr<Result> Result::Create(
 			session,
 			qs(data.vmessage()),
 			Api::EntitiesFromMTP(session, data.ventities().value_or_empty()),
-			false);
+			Data::WebPageDraft{
+				.url = qs(data.vurl()),
+				.forceLargeMedia = data.is_force_large_media(),
+				.forceSmallMedia = data.is_force_small_media(),
+				.invert = data.is_invert_media(),
+				.manual = data.is_manual(),
+			});
 	}, [&](const MTPDbotInlineMessageWidget &data) {
 		result->sendData = std::make_unique<internal::SendWidget>(
 			session,
@@ -410,6 +419,15 @@ not_null<HistoryItem*> Result::makeMessage(
 Data::SendError Result::getErrorOnSend(not_null<History*> history) const {
 	return sendData->getErrorOnSend(this, history).value_or(
 		Data::RestrictionError(history->peer, ChatRestriction::SendInline));
+}
+
+auto Result::webPageRequest() const
+-> std::optional<MTPmessages_GetWebPagePreview> {
+	return sendData->webPageRequest();
+}
+
+void Result::applyWebPage(const MTPMessageMedia &media) {
+	sendData->applyWebPage(media);
 }
 
 std::optional<Data::LocationPoint> Result::getLocationPoint() const {

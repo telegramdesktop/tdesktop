@@ -79,6 +79,10 @@ public:
 	[[nodiscard]] Data::SendError getErrorOnSend(
 		not_null<History*> history) const;
 
+	[[nodiscard]] auto webPageRequest() const
+	-> std::optional<MTPmessages_GetWebPagePreview>;
+	void applyWebPage(const MTPMessageMedia &media);
+
 	// interface for Layout:: usage
 	std::optional<Data::LocationPoint> getLocationPoint() const;
 	QString getLayoutTitle() const;
