@@ -628,8 +628,55 @@ void Histories::requestGroupAround(not_null<HistoryItem*> item) {
 			_chatListGroupRequests.erase(i);
 		}
 	}
+	const auto requestId = sendGroupAroundRequest(item, [=](
+			const MTPmessages_Messages *result) {
+		if (result) {
+			_owner->processExistingMessages(
+				history->peer->asChannel(),
+				*result);
+		}
+		_chatListGroupRequests.remove(key);
+		if (result) {
+			history->migrateToOrMe()->applyChatListGroup(
+				history->peer->id,
+				*result);
+		}
+	});
+	_chatListGroupRequests.emplace(
+		key,
+		ChatListGroupRequest{ .aroundId = id, .requestId = requestId });
+}
+
+void Histories::loadGroup(not_null<HistoryItem*> item, Fn<void()> done) {
+	const auto groupId = item->groupId().raw();
+	sendGroupAroundRequest(item, [=](const MTPmessages_Messages *result) {
+		if (result) {
+			result->match([](const MTPDmessages_messagesNotModified &) {
+			}, [&](const auto &data) {
+				_owner->processUsers(data.vusers());
+				_owner->processChats(data.vchats());
+				auto list = QVector<MTPMessage>();
+				for (const auto &message : data.vmessages().v) {
+					if (message.type() == mtpc_message
+						&& (message.c_message().vgrouped_id().value_or_empty()
+							== groupId)) {
+						list.push_back(message);
+					}
+				}
+				_owner->processMessages(list, NewMessageType::Existing);
+			});
+		}
+		done();
+	});
+}
+
+int Histories::sendGroupAroundRequest(
+		not_null<HistoryItem*> item,
+		Fn<void(const MTPmessages_Messages*)> done) {
+	const auto history = item->history();
+	const auto id = item->id;
 	constexpr auto kMaxAlbumCount = 10;
-	const auto requestId = sendRequest(history, RequestType::History, [=](
+	return sendRequest(history, RequestType::History, [=](
 			Fn<void()> finish) {
 		return session().api().request(MTPmessages_GetHistory(
 			history->peer->input(),
@@ -641,22 +688,13 @@ void Histories::requestGroupAround(not_null<HistoryItem*> item) {
 			MTP_int(0), // min_id
 			MTP_long(0) // hash
 		)).done([=](const MTPmessages_Messages &result) {
-			_owner->processExistingMessages(
-				history->peer->asChannel(),
-				result);
-			_chatListGroupRequests.remove(key);
-			history->migrateToOrMe()->applyChatListGroup(
-				history->peer->id,
-				result);
+			done(&result);
 			finish();
 		}).fail([=] {
-			_chatListGroupRequests.remove(key);
+			done(nullptr);
 			finish();
 		}).send();
 	});
-	_chatListGroupRequests.emplace(
-		key,
-		ChatListGroupRequest{ .aroundId = id, .requestId = requestId });
 }
 
 void Histories::sendPendingReadInbox(not_null<History*> history) {

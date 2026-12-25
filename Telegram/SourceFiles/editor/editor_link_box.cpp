@@ -12,6 +12,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/timer.h"
 #include "chat_helpers/compose/compose_show.h"
 #include "data/data_document.h"
+#include "data/data_groups.h"
+#include "data/data_histories.h"
 #include "data/data_session.h"
 #include "data/data_web_page.h"
 #include "editor/editor_link_pill.h"
@@ -158,7 +160,7 @@ public:
 	[[nodiscard]] rpl::producer<Resolved> resolved() const;
 
 private:
-	void resolveMessage();
+	void resolveMessage(bool groupRequested = false);
 	void resolveWebpage();
 	void finish(Resolved result);
 
@@ -195,19 +197,25 @@ rpl::producer<Resolved> LinkResolver::resolved() const {
 	return _resolved.events();
 }
 
-void LinkResolver::resolveMessage() {
+void LinkResolver::resolveMessage(bool groupRequested) {
 	const auto generation = _generation;
-	const auto item = _search.lookup(_url, crl::guard(this, [=] {
-		if (generation == _generation) {
-			resolveMessage();
-		}
-	}));
+	const auto resume = [=](bool requested) {
+		return crl::guard(this, [=] {
+			if (generation == _generation) {
+				resolveMessage(requested);
+			}
+		});
+	};
+	const auto item = _search.lookup(_url, resume(groupRequested));
 	if (!item) {
 		return;
-	} else if (*item && CanRenderMessage(*item)) {
-		finish({ .messageId = MessageToRender(*item)->fullId() });
-	} else {
+	} else if (!*item || !CanRenderMessage(*item)) {
 		resolveWebpage();
+	} else if (!groupRequested
+		&& _session->data().groups().isGroupOfOne(*item)) {
+		_session->data().histories().loadGroup(*item, resume(true));
+	} else {
+		finish({ .messageId = MessageToRender(*item)->fullId() });
 	}
 }
 

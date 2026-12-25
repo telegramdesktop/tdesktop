@@ -88,6 +88,7 @@ public:
 	void requestFakeChatListMessage(not_null<History*> history);
 
 	void requestGroupAround(not_null<HistoryItem*> item);
+	void loadGroup(not_null<HistoryItem*> item, Fn<void()> done);
 
 	void deleteMessages(
 		not_null<History*> history,
@@ -224,6 +225,9 @@ private:
 	void postponeRequestDialogEntries();
 
 	void sendDialogRequests();
+	int sendGroupAroundRequest(
+		not_null<HistoryItem*> item,
+		Fn<void(const MTPmessages_Messages*)> done);
 	void reportPendingDeliveries();
 
 	[[nodiscard]] bool isCreatingTopic(
