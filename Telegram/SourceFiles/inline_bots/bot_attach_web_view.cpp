@@ -1789,7 +1789,6 @@ void WebViewInstance::botHandleMenuButton(
 		if (!bot->session().windows().empty()) {
 			const auto window = bot->session().windows().front();
 			window->showPeerHistory(bot);
-			window->window().activate();
 		}
 		break;
 	case Button::RemoveFromMenu:
