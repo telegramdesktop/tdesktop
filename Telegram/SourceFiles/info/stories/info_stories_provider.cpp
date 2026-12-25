@@ -269,7 +269,11 @@ rpl::producer<not_null<BaseLayout*>> Provider::layoutRemoved() {
 }
 
 BaseLayout *Provider::lookupLayout(const HistoryItem *item) {
-	return nullptr;
+	if (!item || !isMyItem(item)) {
+		return nullptr;
+	}
+	const auto i = _layouts.find(StoryIdFromMsgId(item->id));
+	return (i != end(_layouts)) ? i->second.item.get() : nullptr;
 }
 
 bool Provider::isMyItem(not_null<const HistoryItem*> item) {
@@ -279,7 +283,9 @@ bool Provider::isMyItem(not_null<const HistoryItem*> item) {
 bool Provider::isAfter(
 		not_null<const HistoryItem*> a,
 		not_null<const HistoryItem*> b) {
-	return (a->id < b->id);
+	const auto first = lookupLayout(a);
+	const auto second = lookupLayout(b);
+	return first && second && (first->position() > second->position());
 }
 
 void Provider::storyRemoved(not_null<Data::Story*> story) {
@@ -414,23 +420,18 @@ void Provider::applyDragSelection(
 		bool skipFrom,
 		not_null<const HistoryItem*> tillItem,
 		bool skipTill) {
-	const auto fromId = fromItem->id - (skipFrom ? 1 : 0);
-	const auto tillId = tillItem->id - (skipTill ? 0 : 1);
-	for (auto i = selected.begin(); i != selected.end();) {
-		const auto itemId = i->first->id;
-		if (itemId > fromId || itemId <= tillId) {
-			i = selected.erase(i);
-		} else {
-			++i;
-		}
+	selected.clear();
+	const auto from = lookupLayout(fromItem);
+	const auto till = lookupLayout(tillItem);
+	if (!from || !till) {
+		return;
 	}
-	for (auto &layoutItem : _layouts) {
-		const auto storyId = layoutItem.first;
-		const auto id = StoryIdToMsgId(storyId);
-		if (id <= fromId && id > tillId) {
-			const auto i = _items.find(storyId);
-			Assert(i != end(_items));
-			const auto item = i->second.get();
+	const auto first = from->position() + (skipFrom ? 1 : 0);
+	const auto last = till->position() - (skipTill ? 1 : 0);
+	for (const auto &[id, layout] : _layouts) {
+		const auto position = layout.item->position();
+		if (position >= first && position <= last) {
+			const auto item = layout.item->getItem();
 			ChangeItemSelection(
 				selected,
 				item,

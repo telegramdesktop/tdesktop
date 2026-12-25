@@ -2393,7 +2393,7 @@ void ListWidget::updateDragSelection() {
 	}
 	const auto already = hasSelectedItems() ? int(_selected.size()) : 0;
 	const auto available = _selectedLimit - already;
-	if (_controller->isDownloads()
+	if ((_controller->isDownloads() || _controller->storiesPeer())
 		&& _sections.size() == 1
 		&& int(_sections.front().items().size())
 			> std::min(int(MaxSelectedItems), available)) {
