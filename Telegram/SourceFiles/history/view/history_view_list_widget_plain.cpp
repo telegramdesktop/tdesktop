@@ -185,7 +185,8 @@ bool ListWidget::continuePlainRun(
 		&& (previous->hasOutLayout() == out)
 		&& (out
 			|| (inTime
-				&& (previous->hasPlainReply() == next->hasPlainReply())));
+				&& !previous->hasPlainReply()
+				&& !next->hasPlainReply()));
 	if (!result) {
 		run.startMinute = minute;
 	}
