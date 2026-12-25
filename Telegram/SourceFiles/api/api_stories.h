@@ -55,10 +55,14 @@ struct SendStoryPhoto {
 struct StoryMusicFile {
 	QString path;
 	QByteArray content;
+	QString name;
 	QString title;
 	QString performer;
 	QImage cover;
 	crl::time duration = 0;
+	crl::time from = 0;
+	// Zero means the whole track.
+	crl::time till = 0;
 };
 
 struct SendStoryVideo {
@@ -199,6 +203,7 @@ private:
 		uint64 id,
 		Media::Encode::TranscodeResult &&result,
 		bool hasAudio);
+	void cutMusic(not_null<Upload*> upload);
 	void encodeJob(
 		not_null<Upload*> upload,
 		std::shared_ptr<Media::Encode::Job> job,

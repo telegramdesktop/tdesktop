@@ -365,6 +365,13 @@ struct ColorDescription {
 
 	auto options = (AVDictionary*)nullptr;
 	av_dict_set(&options, "movflags", "faststart", 0);
+	if (const auto brand = av_dict_get(
+			input->metadata,
+			"major_brand",
+			nullptr,
+			0)) {
+		av_dict_set(&options, "brand", brand->value, 0);
+	}
 	const auto header = AvErrorWrap(avformat_write_header(output, &options));
 	av_dict_free(&options);
 	if (header) {
@@ -486,6 +493,7 @@ public:
 		AVSampleFormat format,
 		int rate);
 	[[nodiscard]] bool mixInto(AVFrame *frame, int64 pts);
+	[[nodiscard]] bool mixed() const;
 
 private:
 	[[nodiscard]] bool decodeMore();
@@ -520,6 +528,7 @@ private:
 	bool _eof = false;
 	bool _flushed = false;
 	bool _skipSeeded = false;
+	bool _mixed = false;
 
 };
 
@@ -905,6 +914,7 @@ bool MusicMixer::mixInto(AVFrame *frame, int64 pts) {
 		return false;
 	}
 	_consumed += take;
+	_mixed = true;
 	const auto offset = int(from - pts);
 	const auto channels = std::min(
 		_layout.nb_channels,
@@ -919,6 +929,10 @@ bool MusicMixer::mixInto(AVFrame *frame, int64 pts) {
 		}
 	}
 	return true;
+}
+
+bool MusicMixer::mixed() const {
+	return _mixed;
 }
 
 class AudioTranscoder final {
@@ -1204,6 +1218,7 @@ public:
 		not_null<AVFormatContext*> output,
 		crl::time position);
 	[[nodiscard]] bool finish(not_null<AVFormatContext*> output);
+	[[nodiscard]] bool mixedMusic() const;
 
 private:
 	CodecPointer _encoder;
@@ -1320,6 +1335,10 @@ bool SilentAudioWriter::writeUntil(
 
 bool SilentAudioWriter::finish(not_null<AVFormatContext*> output) {
 	return EncodeAndWrite(_encoder.get(), _stream, output, nullptr);
+}
+
+bool SilentAudioWriter::mixedMusic() const {
+	return ranges::any_of(_music, &MusicMixer::mixed);
 }
 
 [[nodiscard]] QSize EntityFrameSize(const AnimatedEntity &entity) {
@@ -2970,6 +2989,45 @@ Result Run(Job &&job, Fn<bool(float64)> progress) {
 			job.bitrate,
 			std::move(progress));
 	});
+}
+
+QByteArray CutMusic(const MusicTrack &track) {
+	const auto duration = track.till - track.from;
+	if (duration <= 0) {
+		return {};
+	}
+	auto result = WriteBytesWrap();
+	auto output = MakeWriteFormatPointer(
+		static_cast<void*>(&result),
+		nullptr,
+		&WriteBytesWrap::Write,
+		&WriteBytesWrap::Seek,
+		"mp4"_q);
+	if (!output) {
+		return {};
+	}
+	av_opt_set(output->priv_data, "brand", "M4A ", 0);
+	auto writer = SilentAudioWriter();
+	if (!writer.init(output.get(), duration, { track })) {
+		return {};
+	}
+	auto error = AvErrorWrap(avformat_write_header(output.get(), nullptr));
+	if (error) {
+		LogError(u"avformat_write_header"_q, error, u"music"_q);
+		return {};
+	}
+	if (!writer.writeUntil(output.get(), duration)
+		|| !writer.finish(output.get())
+		|| !writer.mixedMusic()) {
+		return {};
+	}
+	error = AvErrorWrap(av_write_trailer(output.get()));
+	if (error) {
+		LogError(u"av_write_trailer"_q, error, u"music"_q);
+		return {};
+	}
+	auto faststart = MoveMoovToFrontBytes(result.content);
+	return faststart.isEmpty() ? result.content : faststart;
 }
 
 Result RunWebmSticker(

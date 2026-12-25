@@ -719,6 +719,10 @@ void Stories::start(not_null<Upload*> upload) {
 		}
 	}, [&](SendStoryVideo &data) {
 		if (data.music && !upload->music) {
+			if (data.music->till) {
+				cutMusic(upload);
+				return;
+			}
 			upload->uploadingMusic = true;
 			prepareFile(
 				upload,
@@ -857,6 +861,44 @@ void Stories::transcodeVideo(not_null<Upload*> upload) {
 	});
 }
 
+void Stories::cutMusic(not_null<Upload*> upload) {
+	const auto id = upload->id;
+	const auto generation = upload->generation;
+	const auto &music = *std::get<SendStoryVideo>(*upload->story.media).music;
+	crl::async([
+		=,
+		weak = base::make_weak(this),
+		track = Media::Encode::MusicTrack{
+			.path = music.path,
+			.bytes = music.content,
+			.from = music.from,
+			.till = music.till,
+		}
+	]() mutable {
+		auto bytes = Media::Encode::CutMusic(track);
+		crl::on_main(weak, [=, bytes = std::move(bytes)]() mutable {
+			const auto upload = find(id);
+			if (!upload || upload->generation != generation) {
+				return;
+			} else if (bytes.isEmpty()) {
+				failed(upload, u"PREPARE_FAILED"_q);
+				return;
+			}
+			auto &music = *std::get<SendStoryVideo>(
+				*upload->story.media).music;
+			if (!music.path.isEmpty()) {
+				music.name = QFileInfo(music.path).completeBaseName()
+					+ u".m4a"_q;
+			}
+			music.path = QString();
+			music.content = std::move(bytes);
+			music.duration = music.till - music.from;
+			music.from = music.till = 0;
+			start(upload);
+		});
+	});
+}
+
 void Stories::encodeJob(
 		not_null<Upload*> upload,
 		std::shared_ptr<Media::Encode::Job> job,
@@ -984,6 +1026,7 @@ void Stories::prepareFile(
 				FullReplyTo(),
 				MsgId()),
 			.sendLargePhotos = true,
+			.displayName = music ? music->name : QString(),
 		},
 		[=](std::shared_ptr<FilePrepareResult> result) {
 			const auto strong = weak.get();

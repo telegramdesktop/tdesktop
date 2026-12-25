@@ -422,6 +422,21 @@ void SetupStoryEditorClose(
 		: audio.title;
 }
 
+[[nodiscard]] Api::StoryMusicFile StoryMusic(
+		const Editor::AudioTrack &audio) {
+	const auto played = std::min(audio.length(), Api::kStoryVideoMaxDuration);
+	return {
+		.path = audio.path,
+		.content = audio.content,
+		.title = StoryAudioTitle(audio),
+		.performer = audio.performer,
+		.cover = audio.cover,
+		.duration = audio.duration,
+		.from = audio.from,
+		.till = (played < audio.duration) ? (audio.from + played) : 0,
+	};
+}
+
 [[nodiscard]] Api::SendStoryMedia StoryPhotoMedia(
 		QImage composed,
 		const QImage &image,
@@ -485,14 +500,7 @@ void SetupStoryEditorClose(
 	auto music = std::optional<Api::StoryMusicFile>();
 	if (const auto audio = mods.paint ? mods.paint->audio() : nullptr) {
 		if (!audio->empty() && audio->volume > 0.) {
-			music = Api::StoryMusicFile{
-				.path = audio->path,
-				.content = audio->content,
-				.title = StoryAudioTitle(*audio),
-				.performer = audio->performer,
-				.cover = audio->cover,
-				.duration = audio->duration,
-			};
+			music = StoryMusic(*audio);
 		}
 	}
 	return Api::SendStoryVideo{
@@ -1708,13 +1716,15 @@ void EditStory(
 					&& !setup.storyAudio.empty()
 					&& (*found)->music()
 					&& (!video || !video->music);
-				const auto &original = setup.storyAudio.path;
+				const auto original = StoryMusic(setup.storyAudio);
 				if (fromSource
 					&& video
 					&& video->music
 					&& (*found)->music()
-					&& !original.isEmpty()
-					&& video->music->path == original) {
+					&& !original.path.isEmpty()
+					&& video->music->path == original.path
+					&& video->music->from == original.from
+					&& video->music->till == original.till) {
 					video->music.reset();
 				}
 				session->api().stories().send({

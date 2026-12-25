@@ -161,6 +161,9 @@ struct TranscodeResult {
 
 [[nodiscard]] Result Run(Job &&job, Fn<bool(float64)> progress = nullptr);
 
+// Only the part [from, till) as an m4a file.
+[[nodiscard]] QByteArray CutMusic(const MusicTrack &track);
+
 // Retries with harder quality ceilings until the result fits maxBytes.
 [[nodiscard]] Result RunWebmSticker(
 	VideoSource source,
