@@ -254,24 +254,26 @@ AbstractChartView::HeightLimits BarChartView::heightLimits(
 			chartData,
 			xIndices);
 	}
-	_cachedHeightLimits = {};
-	if (_cachedHeightLimits.ySum.empty()) {
-		_cachedHeightLimits.ySum.reserve(chartData.x.size());
-
-		auto maxValueFull = ChartValue(0);
-		for (auto i = 0; i < chartData.x.size(); i++) {
-			auto sum = ChartValue(0);
-			for (const auto &line : chartData.lines) {
-				if (linesFilterController()->isEnabled(line.id)) {
-					sum += line.y[i];
-				}
-			}
-			_cachedHeightLimits.ySum.push_back(sum);
-			maxValueFull = std::max(sum, maxValueFull);
+	const auto filter = linesFilterController();
+	auto enabled = std::vector<int>();
+	enabled.reserve(chartData.lines.size());
+	for (auto i = 0; i != chartData.lines.size(); ++i) {
+		if (filter->isEnabled(chartData.lines[i].id)) {
+			enabled.push_back(i);
 		}
-
-		_cachedHeightLimits.ySumSegmentTree = SegmentTree(
-			_cachedHeightLimits.ySum);
+	}
+	if (!_cachedHeightLimits.ySumSegmentTree
+		|| _cachedHeightLimits.enabled != enabled) {
+		auto sums = std::vector<ChartValue>(chartData.x.size());
+		for (const auto index : enabled) {
+			const auto &values = chartData.lines[index].y;
+			for (auto i = 0; i != sums.size(); ++i) {
+				sums[i] += values[i];
+			}
+		}
+		const auto maxValueFull = std::max(ranges::max(sums), ChartValue(1));
+		_cachedHeightLimits.enabled = std::move(enabled);
+		_cachedHeightLimits.ySumSegmentTree = SegmentTree(std::move(sums));
 		_cachedHeightLimits.full = { 0., float64(maxValueFull) };
 	}
 	const auto max = std::max(

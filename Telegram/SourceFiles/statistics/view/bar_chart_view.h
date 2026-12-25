@@ -49,7 +49,7 @@ private:
 
 	struct {
 		Limits full;
-		std::vector<ChartValue> ySum;
+		std::vector<int> enabled;
 		SegmentTree ySumSegmentTree;
 	} _cachedHeightLimits;
 
