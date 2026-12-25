@@ -33,7 +33,6 @@ void SegmentTree::build(ChartValue v, int from, int size) {
 	_heap[v].to = (from + size - 1);
 
 	if (size == 1) {
-		_heap[v].sum = _array[from];
 		_heap[v].max = _array[from];
 		_heap[v].min = _array[from];
 	} else {
@@ -41,14 +40,13 @@ void SegmentTree::build(ChartValue v, int from, int size) {
 		build(2 * v, from, size / 2);
 		build(2 * v + 1, from + size / 2, size - size / 2);
 
-		_heap[v].sum = _heap[2 * v].sum + _heap[2 * v + 1].sum;
 		// max = max of the children.
 		_heap[v].max = std::max(_heap[2 * v].max, _heap[2 * v + 1].max);
 		_heap[v].min = std::min(_heap[2 * v].min, _heap[2 * v + 1].min);
 	}
 }
 
-ChartValue SegmentTree::rMaxQ(int from, int to) {
+ChartValue SegmentTree::rMaxQ(int from, int to) const {
 	if (_array.size() < kMinArraySize) {
 		auto max = ChartValue(0);
 		from = std::max(from, 0);
@@ -61,30 +59,24 @@ ChartValue SegmentTree::rMaxQ(int from, int to) {
 	return rMaxQ(1, from, to);
 }
 
-ChartValue SegmentTree::rMaxQ(ChartValue v, int from, int to) {
+ChartValue SegmentTree::rMaxQ(ChartValue v, int from, int to) const {
 	const auto &n = _heap[v];
-	// If you did a range update that contained this node,
-	// you can infer the Min value without going down the tree.
-	if (n.pendingVal && contains(n.from, n.to, from, to)) {
-		return n.pendingVal.value;
-	}
 
 	if (contains(from, to, n.from, n.to)) {
-		return _heap[v].max;
+		return n.max;
 	}
 
 	if (intersects(from, to, n.from, n.to)) {
-		propagate(v);
-		const auto leftMin = rMaxQ(2 * v, from, to);
-		const auto rightMin = rMaxQ(2 * v + 1, from, to);
+		const auto leftMax = rMaxQ(2 * v, from, to);
+		const auto rightMax = rMaxQ(2 * v + 1, from, to);
 
-		return std::max(leftMin, rightMin);
+		return std::max(leftMax, rightMax);
 	}
 
 	return 0;
 }
 
-ChartValue SegmentTree::rMinQ(int from, int to) {
+ChartValue SegmentTree::rMinQ(int from, int to) const {
 	if (_array.size() < kMinArraySize) {
 		auto min = std::numeric_limits<ChartValue>::max();
 		from = std::max(from, 0);
@@ -97,20 +89,14 @@ ChartValue SegmentTree::rMinQ(int from, int to) {
 	return rMinQ(1, from, to);
 }
 
-ChartValue SegmentTree::rMinQ(ChartValue v, int from, int to) {
+ChartValue SegmentTree::rMinQ(ChartValue v, int from, int to) const {
 	const auto &n = _heap[v];
-	// If you did a range update that contained this node,
-	// you can infer the Min value without going down the tree.
-	if (n.pendingVal && contains(n.from, n.to, from, to)) {
-		return n.pendingVal.value;
-	}
 
 	if (contains(from, to, n.from, n.to)) {
-		return _heap[v].min;
+		return n.min;
 	}
 
 	if (intersects(from, to, n.from, n.to)) {
-		propagate(v);
 		const auto leftMin = rMinQ(2 * v, from, to);
 		const auto rightMin = rMinQ(2 * v + 1, from, to);
 
@@ -118,25 +104,6 @@ ChartValue SegmentTree::rMinQ(ChartValue v, int from, int to) {
 	}
 
 	return std::numeric_limits<ChartValue>::max();
-}
-
-void SegmentTree::propagate(ChartValue v) {
-	auto &n = _heap[v];
-
-	if (n.pendingVal) {
-		const auto value = n.pendingVal.value;
-		n.pendingVal = {};
-		change(_heap[2 * v], value);
-		change(_heap[2 * v + 1], value);
-	}
-}
-
-void SegmentTree::change(SegmentTree::Node &n, ChartValue value) {
-	n.pendingVal = { value, true };
-	n.sum = n.size() * value;
-	n.max = value;
-	n.min = value;
-	_array[n.from] = value;
 }
 
 bool SegmentTree::contains(int from1, int to1, int from2, int to2) const {
