@@ -808,7 +808,7 @@ void PeerPhoto::requestUserPhotos(
 		MTP_int(0),
 		MTP_long(afterId),
 		MTP_int(kSharedMediaLimit)
-	)).done([this, user](const MTPphotos_Photos &result) {
+	)).done([this, user, afterId](const MTPphotos_Photos &result) {
 		_userPhotosRequests.remove(user);
 
 		auto fullCount = result.match([](const MTPDphotos_photos &d) {
@@ -840,6 +840,14 @@ void PeerPhoto::requestUserPhotos(
 			}
 		}
 
+		if (!afterId) {
+			_session->storage().add(Storage::UserPhotosSetNewest(
+				peerToUser(user->id),
+				std::move(photoIds),
+				fullCount
+			));
+			return;
+		}
 		_session->storage().add(Storage::UserPhotosAddSlice(
 			peerToUser(user->id),
 			std::move(photoIds),
