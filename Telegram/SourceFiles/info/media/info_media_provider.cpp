@@ -685,6 +685,10 @@ bool Provider::allowSaveFileAs(
 	return item->allowsForward();
 }
 
+bool Provider::allowSaveSelected() const {
+	return (_type != Type::Link);
+}
+
 QString Provider::showInFolderPath(
 		not_null<const HistoryItem*> item,
 		not_null<DocumentData*> document) {

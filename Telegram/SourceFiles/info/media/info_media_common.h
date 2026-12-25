@@ -170,6 +170,9 @@ public:
 	[[nodiscard]] virtual bool allowSaveFileAs(
 		not_null<const HistoryItem*> item,
 		not_null<DocumentData*> document) = 0;
+	[[nodiscard]] virtual bool allowSaveSelected() const {
+		return false;
+	}
 	[[nodiscard]] virtual QString showInFolderPath(
 		not_null<const HistoryItem*> item,
 		not_null<DocumentData*> document) = 0;
