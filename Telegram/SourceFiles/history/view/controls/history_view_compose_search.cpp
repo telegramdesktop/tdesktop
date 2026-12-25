@@ -54,6 +54,12 @@ using SearchRequest = Api::MessagesSearchMerged::Request;
 	return false;
 }
 
+[[nodiscard]] PeerListRowId SearchRowId(FullMsgId id) {
+	return PeerListRowId(peerIsChannel(id.peer)
+		? id.msg.bare
+		: (id.msg - ServerMaxMsgId).bare);
+}
+
 class Row final : public PeerListRow {
 public:
 	explicit Row(std::unique_ptr<Dialogs::FakeRow> fakeRow);
@@ -71,7 +77,7 @@ private:
 Row::Row(std::unique_ptr<Dialogs::FakeRow> fakeRow)
 : PeerListRow(
 	fakeRow->searchInChat().history()->peer,
-	fakeRow->item()->fullId().msg.bare)
+	SearchRowId(fakeRow->item()->fullId()))
 , _fakeRow(std::move(fakeRow)) {
 }
 
@@ -113,7 +119,7 @@ public:
 	void loadMoreRows() override;
 
 	void setContent(PeerListContent *content);
-	void addItems(const MessageIdsList &ids, bool clear);
+	void addItems(gsl::span<const FullMsgId> ids, bool clear);
 	void setQuery(const QString &query);
 
 	[[nodiscard]] rpl::producer<FullMsgId> showItemRequests() const;
@@ -142,7 +148,7 @@ Main::Session &ListController::session() const {
 void ListController::prepare() {
 	_history->owner().itemRemoved(
 	) | rpl::on_next([=](not_null<const HistoryItem*> item) {
-		const auto id = PeerListRowId(item->fullId().msg.bare);
+		const auto id = SearchRowId(item->fullId());
 		const auto row = delegate()->peerListFindRow(id);
 		if (row && static_cast<Row*>(row)->fakeRow()->item() == item) {
 			delegate()->peerListRemoveRow(row);
@@ -214,7 +220,7 @@ rpl::producer<> ListController::resetScrollRequests() const {
 	return _resetScrollRequests.events();
 }
 
-void ListController::addItems(const MessageIdsList &ids, bool clear) {
+void ListController::addItems(gsl::span<const FullMsgId> ids, bool clear) {
 	if (clear) {
 		_resetScrollRequests.fire({});
 		for (auto i = 0; i != delegate()->peerListFullRowsCount();) {
@@ -1038,8 +1044,9 @@ ComposeSearch::Inner::Inner(
 	}, _topBar->lifetime());
 
 	_apiSearch.nextFounds(
-	) | rpl::on_next([=] {
-		_list.controller->addItems(_apiSearch.messages().messages, false);
+	) | rpl::on_next([=](int from) {
+		const auto ids = gsl::make_span(_apiSearch.messages().messages);
+		_list.controller->addItems(ids.subspan(from), false);
 		if (_pendingJump.data.token == _apiSearch.messages().nextToken) {
 			// Activating a search result may switch the chat.
 			_pendingJump.jumps.fire_copy(_pendingJump.data.index);

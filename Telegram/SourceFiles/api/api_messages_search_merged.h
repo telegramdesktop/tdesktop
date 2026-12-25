@@ -36,7 +36,7 @@ public:
 	[[nodiscard]] const Request &request() const;
 
 	[[nodiscard]] rpl::producer<> newFounds() const;
-	[[nodiscard]] rpl::producer<> nextFounds() const;
+	[[nodiscard]] rpl::producer<int> nextFounds() const;
 
 private:
 	void addFound(const FoundMessages &data);
@@ -53,7 +53,7 @@ private:
 	bool _isFull = false;
 
 	rpl::event_stream<> _newFounds;
-	rpl::event_stream<> _nextFounds;
+	rpl::event_stream<int> _nextFounds;
 
 	rpl::lifetime _lifetime;
 
