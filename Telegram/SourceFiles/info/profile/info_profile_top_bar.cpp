@@ -617,8 +617,10 @@ TopBar::TopBar(
 		update();
 	}, lifetime());
 
+	style::PaletteChanged(
+	) | rpl::on_next([=] { updateCollectibleStatus(); }, lifetime());
+
 	rpl::merge(
-		style::PaletteChanged(),
 		_peer->session().data().giftUpdates() | rpl::filter([=](
 				const Data::GiftUpdate &update) {
 			if (update.action == Data::GiftUpdate::Action::Pin) {
@@ -840,7 +842,6 @@ void TopBar::updateCollectibleStatus() {
 		setupAnimatedPattern();
 	} else {
 		_animatedPoints.clear();
-		_pinnedToTopGifts.clear();
 	}
 	const auto verifiedFg = [&]() -> std::optional<QColor> {
 		if (collectible) {
