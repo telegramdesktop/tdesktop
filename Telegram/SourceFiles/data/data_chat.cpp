@@ -109,7 +109,8 @@ bool ChatData::anyoneCanAddMembers() const {
 }
 
 void ChatData::setName(const QString &newName) {
-	updateNameDelayed(newName.isEmpty() ? name() : newName, {}, {});
+	const auto single = TextUtilities::SingleLine(newName);
+	updateNameDelayed(single.isEmpty() ? name() : single, {}, {});
 }
 
 void ChatData::applyEditAdmin(not_null<UserData*> user, bool isAdmin) {

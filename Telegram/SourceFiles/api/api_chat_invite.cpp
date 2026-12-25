@@ -10,7 +10,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_credits.h"
 #include "apiwrap.h"
 #include "boxes/premium_limits_box.h"
+#include "boxes/send_credits_box.h"
 #include "core/application.h"
+#include "core/ui_integration.h"
 #include "data/components/credits.h"
 #include "data/data_channel.h"
 #include "data/data_file_origin.h"
@@ -31,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/premium_graphics.h"
 #include "ui/effects/premium_stars_colored.h"
 #include "ui/layers/generic_box.h"
+#include "ui/widgets/buttons.h"
 #include "ui/empty_userpic.h"
 #include "ui/rect.h"
 #include "ui/vertical_list.h"
@@ -84,7 +87,7 @@ struct ChatInvite {
 	}
 	const auto photo = session->data().processPhoto(data.vphoto());
 	return {
-		.title = qs(data.vtitle()),
+		.title = TextUtilities::SingleLine(qs(data.vtitle())),
 		.about = data.vabout().value_or_empty(),
 		.photo = (photo->isNull() ? nullptr : photo.get()),
 		.participantsCount = data.vparticipants_count().v,
@@ -200,7 +203,7 @@ void ConfirmSubscriptionBox(
 	box->setWidth(st::boxWideWidth);
 	const auto amount = data->vsubscription_pricing()->data().vamount().v;
 	const auto formId = data->vsubscription_form_id()->v;
-	const auto name = qs(data->vtitle());
+	const auto name = TextUtilities::SingleLine(qs(data->vtitle()));
 	const auto maybePhoto = session->data().processPhoto(data->vphoto());
 	const auto photo = maybePhoto->isNull() ? nullptr : maybePhoto.get();
 
@@ -210,7 +213,7 @@ void ConfirmSubscriptionBox(
 		QImage frame;
 
 		std::optional<MTP::Sender> api;
-		Ui::RpWidget* saveButton = nullptr;
+		Ui::RoundButton* saveButton = nullptr;
 		rpl::variable<bool> loading;
 	};
 	const auto state = box->lifetime().make_state<State>();
@@ -395,8 +398,7 @@ void ConfirmSubscriptionBox(
 		}
 	};
 
-	auto confirmText = tr::lng_channel_invite_subscription_button();
-	state->saveButton = box->addButton(std::move(confirmText), [=] {
+	state->saveButton = box->addButton(rpl::single(QString()), [=] {
 		if (state->api) {
 			return;
 		}
@@ -419,6 +421,13 @@ void ConfirmSubscriptionBox(
 			Settings::SmallBalanceSubscription{ .name = name },
 			done);
 	});
+	state->saveButton->setContext(Core::TextContext({ .session = session }));
+	state->saveButton->setText(tr::lng_credits_box_out_subscription_confirm(
+		lt_count,
+		rpl::single(amount) | tr::to_count(),
+		lt_emoji,
+		rpl::single(Ui::CreditsEmojiSmall()),
+		tr::rich));
 
 	if (const auto saveButton = state->saveButton) {
 		using namespace Info::Statistics;

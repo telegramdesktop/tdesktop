@@ -135,7 +135,8 @@ void ChannelData::setPhoto(const MTPChatPhoto &photo) {
 void ChannelData::setName(
 		const QString &newName,
 		const QString &newUsername) {
-	updateNameDelayed(newName.isEmpty() ? name() : newName, {}, newUsername);
+	const auto single = TextUtilities::SingleLine(newName);
+	updateNameDelayed(single.isEmpty() ? name() : single, {}, newUsername);
 }
 
 void ChannelData::setUsername(const QString &username) {
