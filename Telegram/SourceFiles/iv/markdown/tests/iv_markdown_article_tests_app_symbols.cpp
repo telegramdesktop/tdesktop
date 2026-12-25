@@ -11,7 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "lang/lang_keys.h"
 
-// WHY: layout links these app entries; tests use generated English and never click or paint.
+// WHY: layout links these app entries, tests use English and never click.
 namespace Lang::details {
 
 QString Current(ushort key) {
@@ -37,3 +37,11 @@ HistoryItem *Session::message(FullMsgId itemId) const {
 }
 
 } // namespace Data
+
+namespace crl {
+
+rpl::producer<> on_main_update_requests() {
+	return rpl::never<>();
+}
+
+} // namespace crl

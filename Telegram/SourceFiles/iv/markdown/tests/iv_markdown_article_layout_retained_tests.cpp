@@ -7,7 +7,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "iv/markdown/tests/iv_markdown_article_layout_tests.h"
 #include "iv/markdown/iv_markdown_article_layout_structure.h"
+#include "iv/markdown/iv_markdown_media_block.h"
+#include "iv/markdown/iv_markdown_theme.h"
 #include "lang/lang_text_entity.h"
+#include "ui/chat/chat_style.h"
+#include "ui/chat/chat_theme.h"
+#include "ui/effects/animations.h"
+
+#include "styles/style_iv.h"
 
 namespace Iv::Markdown::Tests {
 namespace {
@@ -44,6 +51,116 @@ struct AcceptedCase {
 	QStringList expected;
 	int cap = 0;
 };
+
+class PaintHookBlock final : public MediaBlock {
+public:
+	explicit PaintHookBlock(Fn<void()> hook);
+
+	uint64 stableId() const override;
+	int resizeGetHeight(int width) override;
+	void setGeometry(QRect geometry) override;
+	QRect geometry() const override;
+	int firstLineBaseline() const override;
+	void paint(
+		QPainter &p,
+		const MarkdownArticlePaintContext &context) const override;
+	ClickHandlerPtr linkAt(QPoint point) const override;
+	MediaActivation activationAt(QPoint point) const override;
+	MediaBlockSelectionData selectionData() const override;
+
+private:
+	const Fn<void()> _hook;
+	QRect _geometry;
+
+};
+
+class PaintHookRuntime final
+	: public MediaRuntime
+	, public HostedMediaBlockFactory
+	, public std::enable_shared_from_this<PaintHookRuntime> {
+public:
+	explicit PaintHookRuntime(Fn<void()> hook);
+
+	std::shared_ptr<Ui::DynamicImage> resolveInlineImage(
+		uint64 documentId,
+		QSize size) const override;
+	std::shared_ptr<PhotoRuntime> resolvePhoto(
+		uint64 photoId) const override;
+	auto hostedMediaBlockFactory() const
+	-> std::shared_ptr<HostedMediaBlockFactory> override;
+	std::shared_ptr<MediaBlock> createVideo(
+		const PreparedVideoBlockData &prepared) const override;
+
+private:
+	const Fn<void()> _hook;
+
+};
+
+PaintHookBlock::PaintHookBlock(Fn<void()> hook) : _hook(std::move(hook)) {
+}
+
+uint64 PaintHookBlock::stableId() const {
+	return 1;
+}
+
+int PaintHookBlock::resizeGetHeight(int width) {
+	return 90;
+}
+
+void PaintHookBlock::setGeometry(QRect geometry) {
+	_geometry = geometry;
+}
+
+QRect PaintHookBlock::geometry() const {
+	return _geometry;
+}
+
+int PaintHookBlock::firstLineBaseline() const {
+	return 0;
+}
+
+void PaintHookBlock::paint(
+		QPainter &p,
+		const MarkdownArticlePaintContext &context) const {
+	_hook();
+}
+
+ClickHandlerPtr PaintHookBlock::linkAt(QPoint point) const {
+	return nullptr;
+}
+
+MediaActivation PaintHookBlock::activationAt(QPoint point) const {
+	return {};
+}
+
+MediaBlockSelectionData PaintHookBlock::selectionData() const {
+	return {};
+}
+
+PaintHookRuntime::PaintHookRuntime(Fn<void()> hook)
+: _hook(std::move(hook)) {
+}
+
+std::shared_ptr<Ui::DynamicImage> PaintHookRuntime::resolveInlineImage(
+		uint64 documentId,
+		QSize size) const {
+	return nullptr;
+}
+
+std::shared_ptr<PhotoRuntime> PaintHookRuntime::resolvePhoto(
+		uint64 photoId) const {
+	return nullptr;
+}
+
+auto PaintHookRuntime::hostedMediaBlockFactory() const
+-> std::shared_ptr<HostedMediaBlockFactory> {
+	return std::const_pointer_cast<PaintHookRuntime>(shared_from_this());
+}
+
+std::shared_ptr<MediaBlock> PaintHookRuntime::createVideo(
+		const PreparedVideoBlockData &prepared) const {
+	return std::make_shared<PaintHookBlock>(_hook);
+}
 
 [[nodiscard]] RichPage::Block ParagraphBlock(const QString &text) {
 	return MakeBlock(BlockKind::Paragraph, text);
@@ -764,6 +881,68 @@ void ExpectAccepted(Expect &expect, const AcceptedCase &entry) {
 	return expect.result();
 }
 
+[[nodiscard]] QString RetainedRelayoutInPaint() {
+	auto expect = Expect();
+	auto animations = Ui::Animations::Manager();
+	auto painted = 0;
+	auto article = MarkdownArticle(st::defaultMarkdown);
+	const auto runtime = std::make_shared<PaintHookRuntime>([&] {
+		if (!painted++) {
+			article.invalidateLayout();
+			article.resizeGetHeight(320);
+		}
+	});
+	auto blocks = std::vector<RichPage::Block>{
+		{
+			.kind = BlockKind::Video,
+			.width = 160,
+			.height = 90,
+			.documentId = 2,
+		},
+		ParagraphBlock(u"After the video"_q),
+		ParagraphBlock(u"One more"_q),
+	};
+	auto items = std::vector<RichPage::ListItem>{
+		MakeItem(QString(), std::move(blocks)),
+		MakeItem(u"Second item"_q),
+	};
+	const auto page = MakePage({
+		{ .kind = BlockKind::List, .listItems = std::move(items) },
+		ParagraphBlock(u"After the list"_q),
+		ParagraphBlock(u"The last one, long enough to take several lines "
+			"when the article becomes narrower"_q),
+	});
+	auto prepared = TryPrepareNativeInstantView({
+		.richPage = std::make_shared<const RichPage>(page),
+		.mediaRuntime = runtime,
+	});
+	expect.flag(u"supported"_q, prepared.supported(), true);
+	if (!prepared.supported()) {
+		return expect.result();
+	}
+	article.setContent(std::move(prepared.content));
+	const auto width = 600;
+	const auto height = article.resizeGetHeight(width);
+	expect.flag(u"wide"_q, article.lastLayoutWidth() > 320, true);
+
+	const auto theme = CreateStandaloneChatTheme();
+	const auto style = std::make_unique<Ui::ChatStyle>(
+		style::main_palette::get());
+	style->apply(theme.get());
+	auto image = QImage(width, height, QImage::Format_ARGB32_Premultiplied);
+	image.fill(Qt::transparent);
+	auto p = QPainter(&image);
+	const auto rect = QRect(0, 0, width, height);
+	const auto context = MarkdownArticlePaintContext(
+		theme->preparePaintContext(style.get(), rect, rect, rect, false));
+	article.paint(p, context);
+	expect.number(u"painted once"_q, painted, 1);
+	expect.flag(u"relaid out"_q, article.lastLayoutWidth() <= 320, true);
+	article.paint(p, context);
+	expect.number(u"painted again"_q, painted, 2);
+	return expect.result();
+}
+
 } // namespace
 
 std::vector<Check> RetainedLayoutChecks() {
@@ -772,6 +951,7 @@ std::vector<Check> RetainedLayoutChecks() {
 		{ u"layout.retained-inline-button-cap"_q, RetainedInlineButtonCap },
 		{ u"layout.retained-declines"_q, RetainedDeclines },
 		{ u"layout.retained-accepted"_q, RetainedAccepted },
+		{ u"layout.retained-relayout-in-paint"_q, RetainedRelayoutInPaint },
 	};
 }
 

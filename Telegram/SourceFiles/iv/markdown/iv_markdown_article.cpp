@@ -4659,6 +4659,7 @@ void MarkdownArticle::Impl::paint(
 		_revealLineCounts = {};
 	}
 	local.textPalette = &textPalette;
+	_blocksPainted = true; // painting may relayout, keep these blocks alive
 	PaintBlocks(
 		p,
 		_blocks,
@@ -4670,7 +4671,6 @@ void MarkdownArticle::Impl::paint(
 		st,
 		local);
 	_retainedBlocks.clear();
-	_blocksPainted = true;
 }
 
 MarkdownArticleHitTestResult MarkdownArticle::Impl::hitTestSegments(
