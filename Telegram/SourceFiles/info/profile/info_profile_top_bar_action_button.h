@@ -57,6 +57,9 @@ private:
 	void finishAnimating();
 
 	QString _text;
+	QString _elidedText;
+	style::font _labelFont;
+	int _labelWidth = 0;
 	std::unique_ptr<Lottie::Icon> _lottie;
 	const style::icon *_icon = nullptr;
 

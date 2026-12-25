@@ -114,7 +114,11 @@ void TopBarActionButton::finishAnimating() {
 }
 
 void TopBarActionButton::setText(const QString &text) {
+	if (_text == text) {
+		return;
+	}
 	_text = text;
+	_labelFont = {};
 	update();
 }
 
@@ -236,13 +240,13 @@ void TopBarActionButton::paintEvent(QPaintEvent *e) {
 
 	const auto available = textRect.width()
 		- 2 * st::infoProfileTopBarActionButtonTextPadding;
-	const auto font = FittingFont(_text, available);
-	p.setFont(font);
-	const auto elidedText = font->elided(
-		_text,
-		available,
-		Qt::ElideMiddle);
-	p.drawText(textRect, elidedText, style::al_top);
+	if (!_labelFont || _labelWidth != available) {
+		_labelWidth = available;
+		_labelFont = FittingFont(_text, available);
+		_elidedText = _labelFont->elided(_text, available, Qt::ElideMiddle);
+	}
+	p.setFont(_labelFont);
+	p.drawText(textRect, _elidedText, style::al_top);
 }
 
 void TopBarActionButton::onStateChanged(
