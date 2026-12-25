@@ -3151,6 +3151,7 @@ void ComposeControls::init() {
 	) | rpl::on_next([=](const auto &id) {
 		unregisterDraftSources();
 		updateSendButtonType();
+		updateAttachBotsMenu();
 		if (_history && updateSendAsButton(nullptr)) {
 			updateControlsVisibility();
 			updateControlsGeometry(_wrap->size());
@@ -6232,6 +6233,7 @@ void ComposeControls::updateAttachBotsMenu() {
 	if (!_features.attachBotsMenu
 		|| !_features.attachments
 		|| !_history
+		|| isEditingMessage()
 		|| !_sendActionFactory
 		|| !_regularWindow
 		|| (_mode != Mode::Normal)) {
