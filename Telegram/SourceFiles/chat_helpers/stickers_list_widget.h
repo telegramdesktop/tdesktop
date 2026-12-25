@@ -512,6 +512,7 @@ private:
 	std::vector<Set> _searchSets;
 	std::vector<Set> _searchShortcutSets;
 	int _featuredSetsCount = 0;
+	int _featuredSetsVersion = 0;
 	std::vector<bool> _custom;
 	std::vector<EmojiPtr> _cornerEmoji;
 	base::flat_set<not_null<DocumentData*>> _favedStickersMap;
@@ -524,6 +525,7 @@ private:
 
 	mtpRequestId _officialRequestId = 0;
 	int _officialOffset = 0;
+	bool _officialAllLoaded = false;
 
 	Section _section = Section::Stickers;
 	const bool _isMasks;

@@ -525,7 +525,7 @@ void StickersListWidget::checkVisibleFeatured(
 }
 
 void StickersListWidget::preloadMoreOfficial() {
-	if (_officialRequestId) {
+	if (_officialRequestId || _officialAllLoaded) {
 		return;
 	}
 	_officialRequestId = _api.request(MTPmessages_GetOldFeaturedStickers(
@@ -535,10 +535,13 @@ void StickersListWidget::preloadMoreOfficial() {
 	)).done([=](const MTPmessages_FeaturedStickers &result) {
 		_officialRequestId = 0;
 		result.match([&](const MTPDmessages_featuredStickersNotModified &d) {
+			_officialAllLoaded = true;
 			LOG(("Api Error: messages.featuredStickersNotModified."));
 		}, [&](const MTPDmessages_featuredStickers &data) {
 			const auto &list = data.vsets().v;
 			_officialOffset += list.size();
+			_officialAllLoaded = list.empty()
+				|| (_officialOffset >= data.vcount().v);
 			for (int i = 0, l = list.size(); i != l; ++i) {
 				const auto set = session().data().stickers().feedSet(
 					list[i]);
@@ -555,7 +558,7 @@ void StickersListWidget::preloadMoreOfficial() {
 		});
 		resizeToWidth(width());
 		repaintItems();
-	}).send();
+	}).fail([=] { _officialRequestId = 0; }).send();
 }
 
 void StickersListWidget::readVisibleFeatured(
@@ -3627,13 +3630,24 @@ void StickersListWidget::refreshMySets() {
 }
 
 void StickersListWidget::refreshFeaturedSets() {
+	const auto &stickers = session().data().stickers();
+	if (_featuredSetsVersion != stickers.featuredSetsVersion()) {
+		_featuredSetsVersion = stickers.featuredSetsVersion();
+		if (const auto id = base::take(_officialRequestId)) {
+			_api.request(id).cancel();
+		}
+		_officialOffset = 0;
+		_officialAllLoaded = false;
+		_officialSets.clear();
+		_featuredSetsCount = 0;
+	}
 	auto wasFeaturedSetsCount = base::take(_featuredSetsCount);
 	auto wereOfficial = base::take(_officialSets);
 	_officialSets.reserve(
-		session().data().stickers().featuredSetsOrder().size()
+		stickers.featuredSetsOrder().size()
 		+ wereOfficial.size()
 		- wasFeaturedSetsCount);
-	for (const auto setId : session().data().stickers().featuredSetsOrder()) {
+	for (const auto setId : stickers.featuredSetsOrder()) {
 		const auto externalLayout = true;
 		appendSet(
 			_officialSets,
@@ -3643,7 +3657,7 @@ void StickersListWidget::refreshFeaturedSets() {
 	}
 	_featuredSetsCount = _officialSets.size();
 	if (wereOfficial.size() > wasFeaturedSetsCount) {
-		const auto &sets = session().data().stickers().sets();
+		const auto &sets = stickers.sets();
 		const auto from = begin(wereOfficial) + wasFeaturedSetsCount;
 		const auto till = end(wereOfficial);
 		for (auto i = from; i != till; ++i) {

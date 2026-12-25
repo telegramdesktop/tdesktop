@@ -184,6 +184,9 @@ public:
 	[[nodiscard]] StickersSetsOrder &emojiSetsOrderRef() {
 		return _emojiSetsOrder;
 	}
+	[[nodiscard]] int featuredSetsVersion() const {
+		return _featuredSetsVersion;
+	}
 	[[nodiscard]] const StickersSetsOrder &featuredSetsOrder() const {
 		return _featuredSetsOrder;
 	}
@@ -345,6 +348,7 @@ private:
 	StickersSetsOrder _maskSetsOrder;
 	StickersSetsOrder _emojiSetsOrder;
 	StickersSetsOrder _featuredSetsOrder;
+	int _featuredSetsVersion = 0;
 	StickersSetsOrder _featuredEmojiSetsOrder;
 	StickersSetsOrder _archivedSetsOrder;
 	StickersSetsOrder _archivedMaskSetsOrder;

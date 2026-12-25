@@ -1276,6 +1276,7 @@ void Stickers::featuredSetsReceived(
 	setLastFeaturedUpdate(crl::now());
 	result.match([](const MTPDmessages_featuredStickersNotModified &) {
 	}, [&](const MTPDmessages_featuredStickers &data) {
+		++_featuredSetsVersion;
 		featuredReceived(data, StickersType::Stickers);
 	});
 }
