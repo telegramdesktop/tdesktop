@@ -788,7 +788,12 @@ base::weak_qptr<Ui::RpWidget> Credits::createPinnedToTop(
 					/ (content->maximumHeight() - content->minimumHeight());
 				return (1. - ratio / 0.35);
 			}));
-		controller()->session().credits().load(true);
+		auto &credits = controller()->session().credits();
+		if (isCurrency) {
+			credits.tonLoad();
+		} else {
+			credits.load(true);
+		}
 		rpl::combine(
 			balance->sizeValue(),
 			content->sizeValue()
