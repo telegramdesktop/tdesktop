@@ -27,7 +27,9 @@ DoubleLineRatios::DoubleLineRatios(bool isDouble) {
 }
 
 void DoubleLineRatios::init(const Data::StatisticalChart &chartData) {
-	if (chartData.lines.size() != 2) {
+	if (chartData.lines.size() != 2
+		|| !chartData.lines.front().maxValue
+		|| !chartData.lines.back().maxValue) {
 		first = 1.;
 		second = 1.;
 	} else {
@@ -93,6 +95,10 @@ AbstractChartView::HeightLimits DefaultHeightLimits(
 	if (maxValue == minValue) {
 		maxValue = chartData.maxValue;
 		minValue = chartData.minValue;
+	}
+	if (maxValueFull == minValueFull) {
+		maxValueFull = chartData.maxValue;
+		minValueFull = chartData.minValue;
 	}
 	return {
 		.full = Limits{ float64(minValueFull), float64(maxValueFull) },

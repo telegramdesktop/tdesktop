@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "info/channel_statistics/earn/earn_format.h"
 #include "lang/lang_keys.h"
+#include "statistics/view/abstract_chart_view.h"
 #include "statistics/chart_lines_filter_controller.h"
 #include "statistics/statistics_common.h"
 #include "statistics/statistics_graphics.h"
@@ -68,15 +69,11 @@ void ChartRulersView::setChartData(
 		_leftLineId = chartData.lines.front().id;
 		_rightLineId = chartData.lines.back().id;
 
-		const auto firstMax = chartData.lines.front().maxValue;
-		const auto secondMax = chartData.lines.back().maxValue;
-		if (firstMax > secondMax) {
-			_isLeftLineScaled = false;
-			_scaledLineRatio = firstMax / float64(secondMax);
-		} else {
-			_isLeftLineScaled = true;
-			_scaledLineRatio = secondMax / float64(firstMax);
-		}
+		auto ratios = DoubleLineRatios(true);
+		ratios.init(chartData);
+		_isLeftLineScaled = (ratios.ratio(_leftLineId) > 1.);
+		_scaledLineRatio = ratios.ratio(
+			_isLeftLineScaled ? _leftLineId : _rightLineId);
 	}
 }
 
