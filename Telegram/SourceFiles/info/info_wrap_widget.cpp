@@ -177,6 +177,9 @@ void WrapWidget::subscribeToThreadDestroyed() {
 				const auto parent = _controller->parentController();
 				if (CloseWindowRootedAt(parent, topic)) {
 					return;
+				} else if (!parent->windowId().hasChatsList()) {
+					showHistoryAfterThreadDestroyed(topic->history());
+					return;
 				}
 				parent->showBackFromStack(
 					Window::SectionShow(
@@ -194,6 +197,10 @@ void WrapWidget::subscribeToThreadDestroyed() {
 		) | rpl::on_next([=] {
 			const auto parent = _controller->parentController();
 			if (CloseWindowRootedAt(parent, sublist)) {
+				return;
+			} else if (_wrap.current() == Wrap::Narrow
+				&& !parent->windowId().hasChatsList()) {
+				showHistoryAfterThreadDestroyed(sublist->owningHistory());
 				return;
 			}
 			auto keep = base::take(_threadDestroyedLifetime);

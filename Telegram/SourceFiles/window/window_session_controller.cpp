@@ -2656,8 +2656,8 @@ void SessionController::setActiveChatEntry(Dialogs::RowDescriptor row) {
 	}
 	const auto wasHistory = was.key.history();
 	const auto nowHistory = row.key.history();
+	_activeHistoryLifetime.destroy();
 	if (wasHistory && wasHistory != nowHistory) {
-		_activeHistoryLifetime.destroy();
 		wasHistory->setFakeUnreadWhileOpened(false);
 		_invitePeekTimer.cancel();
 	}
@@ -2686,6 +2686,20 @@ void SessionController::setActiveChatEntry(Dialogs::RowDescriptor row) {
 		pushToChatEntryHistory(row);
 	}
 	checkInvitePeek();
+
+	const auto topic = row.key.topic();
+	const auto sublist = row.key.sublist();
+	if (topic || sublist) {
+		const auto clear = [=] { setActiveChatEntry(Dialogs::Key()); };
+		session().changes().entryUpdates(
+			row.key.entry(),
+			Data::EntryUpdate::Flag::Destroyed
+		) | rpl::on_next(clear, _activeHistoryLifetime);
+		auto destroyed = topic
+			? topic->forum()->destroyed()
+			: sublist->parent()->destroyed();
+		std::move(destroyed) | rpl::on_next(clear, _activeHistoryLifetime);
+	}
 }
 
 void SessionController::checkInvitePeek() {
