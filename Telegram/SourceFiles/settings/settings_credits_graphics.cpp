@@ -625,34 +625,26 @@ void FillCreditOptions(
 			object_ptr<Ui::VerticalLayout>(container)));
 	const auto content = options->entity();
 
-	const auto singleStarWidth = Ui::GenerateStars(
-		st::creditsTopupButton.height,
-		1).width() / style::DevicePixelRatio();
-
 	struct StarsState {
 		base::flat_map<int, QImage> cache;
 		rpl::variable<bool> ready = false;
 	};
 	const auto starsState = content->lifetime().make_state<StarsState>();
-	const auto weak = base::make_weak(content);
-	crl::async([=]() mutable {
-		constexpr auto kPreloadCount = 10;
-		auto cache = base::flat_map<int, QImage>();
-		for (auto i = 1; i <= kPreloadCount; ++i) {
-			cache[i] = Ui::GenerateStars(st::creditsTopupButton.height, i);
-		}
-		crl::on_main(weak, [=, result = std::move(cache)]() mutable {
-			starsState->cache = std::move(result);
-			starsState->ready = true;
-		});
-	});
-
-	const auto loadingContainer = content->add(
-		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
-			content,
-			object_ptr<Ui::VerticalLayout>(content)));
-	loadingContainer->toggle(true, anim::type::instant);
 	const auto fillLoading = [=] {
+		const auto height = st::creditsTopupButton.height;
+		const auto weak = base::make_weak(content);
+		crl::async([=] {
+			constexpr auto kPreloadCount = 10;
+			auto cache = base::flat_map<int, QImage>();
+			for (auto i = 1; i <= kPreloadCount; ++i) {
+				cache[i] = Ui::GenerateStars(height, i);
+			}
+			crl::on_main(weak, [=, result = std::move(cache)]() mutable {
+				starsState->cache = std::move(result);
+				starsState->ready = true;
+			});
+		});
+
 		Ui::AddSkip(content, st::settingsPremiumOptionsPadding.top());
 		if (subtitle) {
 			Ui::AddSubsectionTitle(
@@ -733,7 +725,7 @@ void FillCreditOptions(
 			: st::creditsTopupButton;
 		const auto diffBetweenTextAndStar = st.padding.left()
 			- st.iconLeft
-			- int(singleStarWidth * 1.5);
+			- int(st.height * 1.5);
 		const auto buttonHeight = st.height + rect::m::sum::v(st.padding);
 		const auto minCredits = (!options.empty()
 				&& (minimumCredits > CreditsAmount(options.back().credits)))

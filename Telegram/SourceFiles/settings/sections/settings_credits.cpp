@@ -156,9 +156,6 @@ private:
 
 	QWidget *_parent = nullptr;
 
-	QImage _star;
-	QImage _balanceStar;
-
 	base::unique_qptr<Ui::FadeWrap<Ui::IconButton>> _back;
 	base::unique_qptr<Ui::IconButton> _close;
 	rpl::variable<bool> _backToggles;
@@ -181,13 +178,7 @@ Credits::Credits(
 	not_null<Window::SessionController*> controller,
 	CreditsType type)
 : Section(parent, controller)
-, _creditsType(type)
-, _star(Ui::GenerateStars(st::creditsTopupButton.height, 1))
-, _balanceStar((_creditsType == CreditsType::Ton)
-		? Ui::Earn::IconCurrencyTwoTone(
-			st::tonFieldIconSize,
-			st::currencyFg->c)
-		: Ui::GenerateStars(st::creditsBalanceStarHeight, 1)) {
+, _creditsType(type) {
 	controller->session().giftBoxStickersPacks().tonLoad();
 	setupContent();
 	if (_creditsType == CreditsType::Ton) {
