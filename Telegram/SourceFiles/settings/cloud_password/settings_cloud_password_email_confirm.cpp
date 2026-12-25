@@ -248,7 +248,8 @@ void EmailConfirm::setupContent() {
 									lt_duration,
 									Ui::FormatResetCloudPasswordIn(left))));
 							setStepData(StepData());
-							showBack();
+							// Finish assigning _requestLifetime first.
+							crl::on_main(this, [=] { showBack(); });
 						}
 					});
 				});

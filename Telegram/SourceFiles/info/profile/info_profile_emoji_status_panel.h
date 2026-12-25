@@ -84,9 +84,9 @@ private:
 		EmojiStatusId statusId,
 		Ui::MessageSendingAnimationFrom from);
 
+	QPointer<QWidget> _panelButton; // Outlives _panel for its hide callback.
 	base::unique_qptr<ChatHelpers::TabbedPanel> _panel;
 	Fn<QColor()> _customTextColor;
-	QPointer<QWidget> _panelButton;
 	std::unique_ptr<Ui::EmojiFlyAnimation> _animation;
 	rpl::event_stream<CustomChosen> _someCustomChosen;
 	Data::CustomEmojiSizeTag _animationSizeTag = {};
