@@ -72,14 +72,6 @@ private:
 	void savePieTextParts(const PaintContext &c);
 	void applyParts(const std::vector<PiePartData::Part> &parts);
 
-	struct SelectedPoints final {
-		int lastXIndex = -1;
-		Limits lastHeightLimits;
-		Limits lastXLimits;
-		float64 xPoint = 0.;
-	};
-	SelectedPoints _selectedPoints;
-
 	struct Transition {
 		struct TransitionLine {
 			QPointF start;

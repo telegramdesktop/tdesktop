@@ -171,7 +171,9 @@ void BarChartView::paintSelectedXIndex(
 			const auto &line = c.chartData.lines[i];
 			const auto lineAlpha = linesFilter->alpha(line.id);
 			const auto useCache = isSameToken
-				|| (lineAlpha < 1. && !linesFilter->isEnabled(line.id));
+				|| (lineAlpha < 1.
+					&& _selectedPoints.lastRect == c.rect
+					&& !linesFilter->isEnabled(line.id));
 			if (!useCache) {
 				// Calculate.
 				const auto x = _lastSelectedXIndex;
@@ -179,14 +181,10 @@ void BarChartView::paintSelectedXIndex(
 					/ float64(c.heightLimits.max - c.heightLimits.min);
 				const auto yPoint = (1. - yPercentage) * c.rect.height();
 
-				const auto column = QRectF(
-					leftStart + (x - localStart) * w,
-					c.rect.height() - 0 - yPoint,
-					w,
-					yPoint);
-				const auto xPoint = column.left() + column.width() / 2.;
-				_selectedPoints.points[line.id] = QPointF(xPoint, yPoint)
-					+ c.rect.topLeft();
+				const auto xPoint = leftStart + (x - localStart + 0.5) * w;
+				_selectedPoints.points[line.id] = QPointF(
+					xPoint,
+					c.rect.y() + yPoint);
 			}
 
 			if (!linePainted && lineAlpha) {
@@ -194,7 +192,7 @@ void BarChartView::paintSelectedXIndex(
 					p,
 					p.opacity() * progress * kRulerLineAlpha);
 				const auto lineRect = QRectF(
-					begin(_selectedPoints.points)->second.x()
+					_selectedPoints.points[line.id].x()
 						- (st::lineWidth / 2.),
 					c.rect.y(),
 					st::lineWidth,
@@ -209,6 +207,7 @@ void BarChartView::paintSelectedXIndex(
 			p.drawEllipse(_selectedPoints.points[line.id], r, r);
 		}
 		_selectedPoints.lastXIndex = selectedXIndex;
+		_selectedPoints.lastRect = c.rect;
 		_selectedPoints.lastHeightLimits = c.heightLimits;
 		_selectedPoints.lastXLimits = c.xPercentageLimits;
 	}

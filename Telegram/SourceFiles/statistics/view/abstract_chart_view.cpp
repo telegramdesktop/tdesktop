@@ -16,6 +16,7 @@ namespace Statistic {
 
 bool CachedSelectedPoints::isSame(int x, const PaintContext &c) const {
 	return (lastXIndex == x)
+		&& (lastRect == c.rect)
 		&& (lastHeightLimits.min == c.heightLimits.min)
 		&& (lastHeightLimits.max == c.heightLimits.max)
 		&& (lastXLimits.min == c.xPercentageLimits.min)

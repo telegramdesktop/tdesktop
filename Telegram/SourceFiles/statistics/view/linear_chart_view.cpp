@@ -140,7 +140,9 @@ void LinearChartView::paintSelectedXIndex(
 	for (const auto &line : c.chartData.lines) {
 		const auto lineAlpha = linesFilter->alpha(line.id);
 		const auto useCache = isSameToken
-			|| (lineAlpha < 1. && !linesFilter->isEnabled(line.id));
+			|| (lineAlpha < 1.
+				&& _selectedPoints.lastRect == c.rect
+				&& !linesFilter->isEnabled(line.id));
 		if (!useCache) {
 			// Calculate.
 			const auto r = _cachedLineRatios.ratio(line.id);
@@ -159,7 +161,7 @@ void LinearChartView::paintSelectedXIndex(
 				p,
 				p.opacity() * progress * kRulerLineAlpha);
 			const auto lineRect = QRectF(
-				begin(_selectedPoints.points)->second.x()
+				_selectedPoints.points[line.id].x()
 					- (st::lineWidth / 2.),
 				c.rect.y(),
 				st::lineWidth,
@@ -174,6 +176,7 @@ void LinearChartView::paintSelectedXIndex(
 		p.drawEllipse(_selectedPoints.points[line.id], r, r);
 	}
 	_selectedPoints.lastXIndex = selectedXIndex;
+	_selectedPoints.lastRect = c.rect;
 	_selectedPoints.lastHeightLimits = c.heightLimits;
 	_selectedPoints.lastXLimits = c.xPercentageLimits;
 }

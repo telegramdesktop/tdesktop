@@ -30,6 +30,7 @@ struct CachedSelectedPoints final {
 	[[nodiscard]] bool isSame(int x, const PaintContext &c) const;
 
 	int lastXIndex = -1;
+	QRect lastRect;
 	Limits lastHeightLimits;
 	Limits lastXLimits;
 	base::flat_map<int, QPointF> points;

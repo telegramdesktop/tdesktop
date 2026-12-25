@@ -866,39 +866,20 @@ void StackLinearChartView::paintSelectedXIndex(
 	if ((selectedXIndex < 0) || c.footer) {
 		return;
 	}
-	const auto xPercentageLimits = _transition.zoomedOutXPercentage;
-	p.setBrush(st::boxBg);
-	const auto i = selectedXIndex;
-	const auto isSameToken = (_selectedPoints.lastXIndex == selectedXIndex)
-		&& (_selectedPoints.lastHeightLimits.min == c.heightLimits.min)
-		&& (_selectedPoints.lastHeightLimits.max == c.heightLimits.max)
-		&& (_selectedPoints.lastXLimits.min == xPercentageLimits.min)
-		&& (_selectedPoints.lastXLimits.max == xPercentageLimits.max);
-	{
-		const auto useCache = isSameToken;
-		if (!useCache) {
-			// Calculate.
-			const auto xPoint = c.rect.width()
-				* ((c.chartData.xPercentage[i] - xPercentageLimits.min)
-					/ (xPercentageLimits.max - xPercentageLimits.min));
-			_selectedPoints.xPoint = xPoint;
-		}
-
-		{
-			[[maybe_unused]] const auto o = ScopedPainterOpacity(
-				p,
-				p.opacity() * progress * kRulerLineAlpha);
-			const auto lineRect = QRectF(
-				_selectedPoints.xPoint - (st::lineWidth / 2.),
-				c.rect.y(),
-				st::lineWidth,
-				c.rect.height());
-			p.fillRect(lineRect, st::boxTextFg);
-		}
-	}
-	_selectedPoints.lastXIndex = selectedXIndex;
-	_selectedPoints.lastHeightLimits = c.heightLimits;
-	_selectedPoints.lastXLimits = xPercentageLimits;
+	const auto limits = _transition.zoomedOutXPercentage;
+	const auto x = c.rect.width() * InterpolationRatio(
+		limits.min,
+		limits.max,
+		c.chartData.xPercentage[selectedXIndex]);
+	auto opacity = ScopedPainterOpacity(
+		p,
+		p.opacity() * progress * kRulerLineAlpha);
+	const auto lineRect = QRectF(
+		x - (st::lineWidth / 2.),
+		c.rect.y(),
+		st::lineWidth,
+		c.rect.height());
+	p.fillRect(lineRect, st::boxTextFg);
 }
 
 int StackLinearChartView::findXIndexByPosition(
