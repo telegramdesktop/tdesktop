@@ -119,10 +119,10 @@ private:
 	void trackItemSession(not_null<const HistoryItem*> item);
 
 	[[nodiscard]] Media::BaseLayout *getLayout(
-		Element element,
+		const Element &element,
 		not_null<Overview::Layout::Delegate*> delegate);
 	[[nodiscard]] std::unique_ptr<Media::BaseLayout> createLayout(
-		Element element,
+		const Element &element,
 		not_null<Overview::Layout::Delegate*> delegate);
 
 	const not_null<AbstractController*> _controller;
@@ -130,10 +130,10 @@ private:
 	std::vector<Element> _elements;
 	std::optional<int> _fullCount;
 	base::flat_set<not_null<const HistoryItem*>> _downloading;
-	base::flat_set<not_null<const HistoryItem*>> _downloaded;
+	std::unordered_set<not_null<const HistoryItem*>> _downloaded;
 	int _storiesAddToAlbumId = 0;
 
-	std::vector<Element> _addPostponed;
+	std::unordered_map<not_null<const HistoryItem*>, Element> _addPostponed;
 
 	std::unordered_map<
 		not_null<const HistoryItem*>,
