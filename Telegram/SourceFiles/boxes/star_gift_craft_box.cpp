@@ -2113,7 +2113,7 @@ void MakeCraftContent(
 					|| !result.manageId.isUser()) {
 					return;
 				}
-				MoveCraftedGiftToWallet(window, box, result);
+				MoveCraftedGiftToWallet(window, result);
 			});
 		}
 

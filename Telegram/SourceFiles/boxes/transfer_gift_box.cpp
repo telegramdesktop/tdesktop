@@ -1600,33 +1600,25 @@ void RequestWithGiftPassword(
 
 void MoveCraftedGiftToWallet(
 		not_null<Window::SessionController*> window,
-		not_null<Ui::BoxContent*> confirmation,
 		const Data::GiftUpgradeResult &result) {
 	const auto show = window->uiShow();
 	const auto keepOnProfile = result.saved
 		&& window->session().local().readPref<bool>(
 			kGiftMoveKeepOnProfilePref,
 			true);
-	const auto refused = [=] {
-		if (show->valid()) {
-			show->showToast(tr::lng_gift_craft_return_failed(tr::now));
-		}
-	};
-	auto step = MoveToWalletStep(
+	const auto step = MoveToWalletStep(
 		window,
 		result.info.unique,
 		result.manageId,
 		keepOnProfile,
 		std::make_shared<MoveState>(),
 		nullptr);
-	step.failed = [=](const MTP::Error &error) {
-		if (!MTP::IgnoreError(error)) {
-			refused();
+	const auto password = QByteArray(); // Not asked right after a craft.
+	step.send(password, step.succeeded, [=](const MTP::Error &error) {
+		if (!MTP::IgnoreError(error) && show->valid()) {
+			show->showToast(tr::lng_gift_craft_return_failed(tr::now));
 		}
-	};
-	step.dismissed = refused;
-	step.closeOnFail = true;
-	RequestWithGiftPassword(window, confirmation, std::move(step));
+	});
 }
 
 void ShowTransferToBox(

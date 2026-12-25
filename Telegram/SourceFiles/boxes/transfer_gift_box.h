@@ -167,5 +167,4 @@ void RequestWithGiftPassword(
 	GiftPasswordStep step);
 void MoveCraftedGiftToWallet(
 	not_null<Window::SessionController*> window,
-	not_null<Ui::BoxContent*> confirmation,
 	const Data::GiftUpgradeResult &result);
