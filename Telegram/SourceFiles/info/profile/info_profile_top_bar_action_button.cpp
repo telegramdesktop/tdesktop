@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/ripple_animation.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
+#include "ui/ui_utility.h"
 
 #include "styles/style_info.h"
 #include "styles/style_layers.h"
@@ -91,10 +92,11 @@ void TopBarActionButton::toggle(bool state) {
 	const auto &lottie = _toggleState ? _onLottie : _offLottie;
 	setupLottie(lottie);
 	_lottie->animate([=] {
-		update();
 		if (_lottie->frameIndex() == _lottie->framesCount() - 1) {
-			_icon = _toggleState ? _onIcon : _offIcon;
-			_lottie.reset();
+			// The icon still uses itself after this callback.
+			Ui::PostponeCall(_lottie.get(), [=] { finishAnimating(); });
+		} else {
+			update();
 		}
 	}, 0, _lottie->framesCount() - 1);
 }

@@ -869,9 +869,10 @@ void DeleteContactNote(
 		addAction({
 			.text = tr::lng_delete_note(tr::now),
 			.handler = [=] {
-				DeleteContactNote(user, [=](const QString &error) {
+				const auto failed = [=](const QString &error) {
 					controller->showToast(error);
-				});
+				};
+				DeleteContactNote(user, crl::guard(controller, failed));
 			},
 			.isAttention = true,
 		});

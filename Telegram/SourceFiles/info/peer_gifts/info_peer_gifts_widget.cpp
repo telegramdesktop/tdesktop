@@ -1815,11 +1815,11 @@ void InnerWidget::fillMenu(const Ui::Menu::MenuCallback &addAction) {
 	const auto canManage = _peer->canManageGifts();
 	const auto descriptor = _descriptor.current();
 	const auto filter = descriptor.filter;
-	const auto change = [=](Fn<void(Filter&)> update) {
+	const auto change = crl::guard(this, [=](Fn<void(Filter&)> update) {
 		auto now = _descriptor.current();
 		update(now.filter);
 		_descriptorChanges.fire(std::move(now));
-	};
+	});
 
 	const auto collectionId = descriptor.collectionId;
 	if (!collectionId) {
@@ -1835,7 +1835,7 @@ void InnerWidget::fillMenu(const Ui::Menu::MenuCallback &addAction) {
 		if (canManage && !_addingToCollectionId) {
 			const auto peer = _peer;
 			const auto weak = base::make_weak(_window);
-			addAction(tr::lng_gift_collection_add(tr::now), [=] {
+			const auto add = crl::guard(this, [=] {
 				if (const auto strong = weak.get()) {
 					const auto added = [=](MTPStarGiftCollection result) {
 						collectionAdded(result);
@@ -1847,16 +1847,23 @@ void InnerWidget::fillMenu(const Ui::Menu::MenuCallback &addAction) {
 						Data::SavedStarGiftId(),
 						crl::guard(this, added)));
 				}
-			}, &st::menuIconAddToFolder);
+			});
+			addAction(
+				tr::lng_gift_collection_add(tr::now),
+				add,
+				&st::menuIconAddToFolder);
 		}
 	} else if (canManage) {
-		addAction(tr::lng_gift_collection_add_button(tr::now), [=] {
-			editCollectionGifts(collectionId);
-		}, &st::menuIconGiftPremium);
+		const auto add = [=] { editCollectionGifts(collectionId); };
+		const auto remove = [=] { confirmDeleteCollection(collectionId); };
+		addAction(
+			tr::lng_gift_collection_add_button(tr::now),
+			crl::guard(this, add),
+			&st::menuIconGiftPremium);
 
 		addAction({
 			.text = tr::lng_gift_collection_delete(tr::now),
-			.handler = [=] { confirmDeleteCollection(collectionId); },
+			.handler = crl::guard(this, remove),
 			.icon = &st::menuIconDeleteAttention,
 			.isAttention = true,
 		});
