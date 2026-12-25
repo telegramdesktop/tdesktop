@@ -41,6 +41,12 @@ struct Proxy {
 	QString argument;
 	bool json = false;
 };
+struct Folders {
+	QStringList args;
+	QString account;
+	bool full = false;
+	bool json = false;
+};
 struct Cleanup {};
 struct FixPrevious {};
 struct Open {
@@ -52,6 +58,7 @@ using Action = std::variant<
 	ShowSettings,
 	Quit,
 	Proxy,
+	Folders,
 	Cleanup,
 	FixPrevious,
 	Open>;
@@ -63,6 +70,7 @@ struct Launch {
 
 struct Help {
 	bool proxy = false;
+	bool folders = false;
 };
 struct Version {};
 struct InstallUpdate {
@@ -88,6 +96,7 @@ enum class Error {
 	InvalidInstall,
 	InvalidHelper,
 	InvalidProxy,
+	InvalidFolders,
 };
 
 struct ParseError {

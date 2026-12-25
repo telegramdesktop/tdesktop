@@ -732,6 +732,8 @@ PRIVATE
     core/cli/cli_output.h
     core/cli/cli_parser.cpp
     core/cli/cli_parser.h
+    core/cli/cli_folders.cpp
+    core/cli/cli_folders.h
     core/cli/cli_proxy.cpp
     core/cli/cli_proxy.h
     core/cli/cli_restart.cpp
@@ -743,8 +745,12 @@ PRIVATE
     platform/platform_cli.h
     core/click_handler_types.cpp
     core/click_handler_types.h
+    core/control/cli_control.cpp
+    core/control/cli_control.h
     core/control/external_control.cpp
     core/control/external_control.h
+    core/control/folders_control.cpp
+    core/control/folders_control.h
     core/core_cloud_password.cpp
     core/core_cloud_password.h
     core/core_screenshot_protection.cpp

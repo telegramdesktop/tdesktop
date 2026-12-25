@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/timer.h"
 #include "boxes/connection_box.h"
 #include "boxes/stacked_box_actions.h"
+#include "core/control/folders_control.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "main/main_account.h"
@@ -126,10 +127,10 @@ void RequestEnableAutomation() {
 			box,
 			u"An external program is trying to control "
 			u"Telegram Desktop over the local socket — read open "
-			u"windows and activate them, change the proxy, the theme "
-			u"and lock the app.\n\nEnable local "
-			u"automation? While it is on, anything running under your "
-			u"user account can control the app."_q,
+			u"windows and activate them, change the proxy and theme, "
+			u"lock the app, read chat IDs and edit synced chat folders.\n\n"
+			u"Enable local automation? While it is on, anything running "
+			u"under your user account can control the app."_q,
 			[=] {
 				box->closeBox();
 				if (!Core::App().passcodeLocked()) {
@@ -825,6 +826,8 @@ QByteArray HandleExternalControl(
 		return HandleCycle();
 	} else if (command == u"lock"_q) {
 		return HandleLock();
+	} else if (command.startsWith(u"folder"_q)) {
+		return HandleFoldersControl(command, context, std::move(reply));
 	} else if (command == u"proxies"_q) {
 		return HandleProxyList();
 	} else if (command == u"proxy-status"_q) {

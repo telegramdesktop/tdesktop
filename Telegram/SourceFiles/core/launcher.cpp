@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/concurrent_timer.h"
 #include "base/options.h"
 #include "core/cli/cli_activation.h"
+#include "core/cli/cli_folders.h"
 #include "core/cli/cli_output.h"
 #include "core/cli/cli_proxy.h"
 #include "core/crash_reports.h"
@@ -388,7 +389,9 @@ int Launcher::exec() {
 	if (const auto error = std::get_if<Cli::ParseError>(&request)) {
 		return Cli::PrintError(*error);
 	} else if (const auto help = std::get_if<Cli::Help>(&request)) {
-		return Cli::PrintHelp(help->proxy);
+		return help->folders
+			? Cli::PrintFoldersHelp()
+			: Cli::PrintHelp(help->proxy);
 	} else if (std::holds_alternative<Cli::Version>(request)) {
 		return Cli::PrintVersion();
 	}
@@ -413,12 +416,17 @@ int Launcher::exec() {
 		return psFixPrevious();
 	}
 
-	if (const auto proxy = std::get_if<Cli::Proxy>(&_launch.action)) {
+	const auto proxy = std::get_if<Cli::Proxy>(&_launch.action);
+	const auto folders = std::get_if<Cli::Folders>(&_launch.action);
+	if (proxy || folders) {
 		auto argc = 1;
 		char empty[] = "";
 		char *argv[] = { _argc ? _argv[0] : empty, nullptr };
 		auto app = QCoreApplication(argc, argv);
-		return Cli::RunProxy(*proxy, _launch.options.workingDirectory);
+		const auto &directory = _launch.options.workingDirectory;
+		return folders
+			? Cli::RunFolders(*folders, directory)
+			: Cli::RunProxy(*proxy, directory);
 	}
 
 	// Before Logs::start(), which is where the working directory gets

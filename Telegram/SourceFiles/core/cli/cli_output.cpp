@@ -137,7 +137,9 @@ template <bool ProxyHelp>
 			Key::NoUpdate,
 			Key::Debug,
 		});
-	section("Actions", { Key::Settings, Key::Proxy, Key::Quit });
+	section(
+		"Actions",
+		{ Key::Settings, Key::Proxy, Key::Folders, Key::Quit });
 	text += '\n';
 	heading("Examples");
 	text += "  Telegram --start-in-tray\n"

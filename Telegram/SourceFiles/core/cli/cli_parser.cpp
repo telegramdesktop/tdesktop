@@ -97,6 +97,8 @@ namespace {
 	case Error::BackgroundConflict:
 		return u"Run this action without --autostart or --start-in-tray."_q;
 	case Error::InvalidInstall: return CommandUsage(Key::InstallUpdate);
+	case Error::InvalidFolders:
+		return u"Invalid folder arguments."_q;
 	case Error::InvalidProxy:
 		return u"Invalid proxy action or argument."_q;
 	case Error::InvalidHelper: return CommandUsage(Key::WebviewHelper);
@@ -178,16 +180,21 @@ namespace {
 ParseResult ParseArguments(const QStringList &arguments) {
 	auto help = false;
 	auto proxyHelp = false;
+	auto folderHelp = false;
 	for (const auto &argument : arguments) {
 		if (argument == u"--"_q || argument == u"-sendpath"_q) {
 			break;
 		}
 		help |= (argument == u"--help"_q || argument == u"-h"_q);
+		folderHelp |= (argument == u"--folders"_q);
 		proxyHelp |= (argument == u"--proxy"_q);
 	}
-	if (help && proxyHelp) {
+	if (help && folderHelp) {
+		return Help{ .folders = true };
+	} else if (help && proxyHelp) {
 		return Help{ .proxy = true };
 	}
+	auto folders = Folders();
 	auto result = Launch();
 	auto &options = result.options;
 	auto targets = QStringList();
@@ -254,6 +261,8 @@ ParseResult ParseArguments(const QStringList &arguments) {
 				return ParseError{ Error::TooLong, index };
 			} else if (has(key)) {
 				return ParseError{ Error::DuplicateOption, index };
+			} else if (key == Key::Account) {
+				folders.account = value;
 			} else if (const auto error = SetValue(options, key, value)) {
 				return ParseError{ *error, index };
 			}
@@ -273,7 +282,16 @@ ParseResult ParseArguments(const QStringList &arguments) {
 					return ParseError{ Error::Conflict, index };
 				}
 				action = key;
-				if (key == Key::Proxy) {
+				if (key == Key::Folders) {
+					while (i + 1 < arguments.size()
+						&& (!arguments[i + 1].startsWith('-')
+							|| arguments[i + 1] == u"-"_q)) {
+						folders.args.push_back(arguments[++i]);
+					}
+					if (folders.args.empty()) {
+						return Help{ .folders = true };
+					}
+				} else if (key == Key::Proxy) {
 					if (index == arguments.size()) {
 						return Help{ .proxy = true };
 					}
@@ -288,7 +306,10 @@ ParseResult ParseArguments(const QStringList &arguments) {
 		}
 		seen.set(int(key));
 	}
-	if (has(Key::Json) && action != Key::Proxy) {
+	if (action != Key::Folders
+		&& (has(Key::Account)
+			|| has(Key::Full)
+			|| (has(Key::Json) && action != Key::Proxy))) {
 		return ParseError{ Error::Conflict };
 	}
 	options.testAgent = has(Key::TestAgent);
@@ -304,6 +325,22 @@ ParseResult ParseArguments(const QStringList &arguments) {
 	} else if (action != Key::Unknown) {
 		if (options.autoStart || options.startInTray) {
 			return ParseError{ Error::BackgroundConflict };
+		} else if (action == Key::Folders) {
+			folders.json = has(Key::Json);
+			folders.full = has(Key::Full);
+			for (const auto key : {
+					Key::Folders,
+					Key::Account,
+					Key::Full,
+					Key::Json,
+					Key::WorkDir,
+				}) {
+				seen.reset(int(key));
+			}
+			if (seen.any()) {
+				return ParseError{ Error::InvalidFolders };
+			}
+			result.action = std::move(folders);
 		} else if (action == Key::Proxy) {
 			std::get<Proxy>(result.action).json = has(Key::Json);
 			seen.reset(int(Key::Proxy));
@@ -332,6 +369,8 @@ QString ErrorText(ParseError error) {
 		+ u" Try %1.\n"_q.arg(
 			(error.error == Error::InvalidProxy)
 				? u"--proxy --help"_q
+				: (error.error == Error::InvalidFolders)
+				? u"--folders --help"_q
 				: OptionName(Key::Help));
 }
 
@@ -367,6 +406,8 @@ QString LogSummary(const Launch &launch) {
 		parts << u"open(%1)"_q.arg(open->targets.size());
 	} else if (std::holds_alternative<Quit>(action)) {
 		parts << u"quit"_q;
+	} else if (std::holds_alternative<Folders>(action)) {
+		parts << u"folders"_q;
 	} else if (std::holds_alternative<Proxy>(action)) {
 		parts << u"proxy"_q;
 	} else if (std::holds_alternative<ShowSettings>(action)) {
