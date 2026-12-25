@@ -24,7 +24,10 @@ ResolvingConnection::ResolvingConnection(
 	ConnectionPointer &&child)
 : AbstractConnection(thread, proxy)
 , _instance(instance)
-, _timeoutTimer([=] { handleError(kErrorCodeOther); }) {
+, _timeoutTimer([=] {
+	timedOut();
+	handleError(kErrorCodeOther);
+}) {
 	setChild(std::move(child));
 	if (proxy.resolvedExpireAt < crl::now()) {
 		const auto host = proxy.host;
@@ -61,6 +64,11 @@ void ResolvingConnection::setChild(ConnectionPointer &&child) {
 		&AbstractConnection::receivedSome,
 		this,
 		&ResolvingConnection::receivedSome);
+	connect(
+		_child,
+		&AbstractConnection::syncTimeRequest,
+		this,
+		&ResolvingConnection::syncTimeRequest);
 	connect(
 		_child,
 		&AbstractConnection::error,
@@ -243,6 +251,12 @@ void ResolvingConnection::connectToServer(
 		protocolSecret,
 		protocolDcId);
 	CONNECTION_LOG_INFO("Resolving connected a child: " + _child->debugId());
+}
+
+void ResolvingConnection::timedOut() {
+	if (_child) {
+		_child->timedOut();
+	}
 }
 
 bool ResolvingConnection::isConnected() const {

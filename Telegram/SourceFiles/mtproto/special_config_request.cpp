@@ -371,7 +371,7 @@ void SpecialConfigRequest::handleHeaderUnixtime(
 	}
 	base::unixtime::http_update(parsed.toSecsSinceEpoch());
 	if (_timeDoneCallback) {
-		_timeDoneCallback();
+		base::take(_timeDoneCallback)();
 	}
 }
 
@@ -380,6 +380,9 @@ void SpecialConfigRequest::requestFinished(
 		not_null<QNetworkReply*> reply) {
 	handleHeaderUnixtime(reply);
 	const auto result = finalizeRequest(reply);
+	if (_timeDoneCallback && _attempts.empty() && _requests.empty()) {
+		base::take(_timeDoneCallback)();
+	}
 	if (!_callback || result.isEmpty()) {
 		return;
 	}
