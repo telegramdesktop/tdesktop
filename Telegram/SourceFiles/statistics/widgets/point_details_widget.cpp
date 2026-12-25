@@ -301,8 +301,8 @@ int PointDetailsWidget::xIndex() const {
 }
 
 void PointDetailsWidget::setXIndex(int xIndex) {
-	_xIndex = xIndex;
 	if (xIndex < 0) {
+		_xIndex = -1;
 		return;
 	}
 	if (xIndex >= _chartData.x.size()) {
@@ -311,6 +311,10 @@ void PointDetailsWidget::setXIndex(int xIndex) {
 			.arg(_chartData.x.size() - 1));
 		xIndex = _chartData.x.size() - 1;
 	}
+	if (_xIndex == xIndex) {
+		return;
+	}
+	_xIndex = xIndex;
 	{
 		constexpr auto kOneDay = 3600 * 24 * 1000;
 		const auto timestamp = _chartData.x[xIndex];
