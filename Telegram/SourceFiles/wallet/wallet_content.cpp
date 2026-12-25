@@ -8835,7 +8835,6 @@ void WalletSendBox(
 		discardOrigin();
 		box->closeBox();
 		window->showPeerHistory(started.message.peer);
-		window->window().activate();
 	};
 	state->continueSend = [=] {
 		if (!state->sending.current()
