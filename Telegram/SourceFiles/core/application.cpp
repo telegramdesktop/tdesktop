@@ -102,6 +102,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/cached_round_corners.h"
 #include "ui/power_saving.h"
 #include "ui/screen_reader_mode.h"
+#include "ui/webview_helpers.h"
 #include "wallet/wallet_panel.h"
 #include "webrtc/webrtc_environment.h"
 #include "webview/webview_interface.h"
@@ -1534,7 +1535,9 @@ bool Application::skipGuardedEnter(not_null<QKeyEvent*> e) {
 		return false;
 	}
 	const auto focus = QApplication::focusWidget();
-	if (focus && focus->inherits("QQuickWidget")) {
+	if (focus
+		&& Ui::IsWebview(focus)
+		&& !focus->inherits("QWindowContainer")) {
 		return false; // the Linux web view takes its keys through Qt
 	}
 	const auto now = crl::now();

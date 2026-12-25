@@ -10,6 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Ui {
 namespace {
 
+constexpr auto kWebviewProperty = "tdesktopWebview";
+
 [[nodiscard]] QByteArray Serialize(const QColor &qt) {
 	if (qt.alpha() == 255) {
 		return '#'
@@ -58,6 +60,14 @@ QByteArray EscapeForScriptString(QByteArray value) {
 		.replace('\\', "\\\\")
 		.replace('"', "\\\"")
 		.replace('\'', "\\\'");
+}
+
+void MarkWebview(not_null<QWidget*> widget) {
+	widget->setProperty(kWebviewProperty, true);
+}
+
+bool IsWebview(not_null<const QWidget*> widget) {
+	return widget->property(kWebviewProperty).toBool();
 }
 
 } // namespace Ui

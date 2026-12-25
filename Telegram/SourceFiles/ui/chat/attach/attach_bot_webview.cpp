@@ -37,6 +37,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rect.h"
 #include "ui/round_rect.h"
 #include "ui/ui_utility.h"
+#include "ui/webview_helpers.h"
 #include "webview/webview_dialog.h"
 #include "webview/webview_embed.h"
 #include "webview/webview_interface.h"
@@ -2289,6 +2290,7 @@ bool Panel::createWebview(const Webview::ThemeParams &params) {
 		}
 		return false;
 	}
+	MarkWebview(raw->widget());
 
 #if !defined Q_OS_WIN && !defined Q_OS_MACOS
 	if (!_externalShell) {

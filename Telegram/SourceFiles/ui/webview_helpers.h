@@ -19,4 +19,7 @@ namespace Ui {
 [[nodiscard]] QByteArray EscapeForAttribute(QByteArray value);
 [[nodiscard]] QByteArray EscapeForScriptString(QByteArray value);
 
+void MarkWebview(not_null<QWidget*> widget);
+[[nodiscard]] bool IsWebview(not_null<const QWidget*> widget);
+
 } // namespace Ui

@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/labels.h"
 #include "ui/wrap/padding_wrap.h"
 #include "ui/cached_round_corners.h"
+#include "ui/webview_helpers.h"
 #include "webview/webview_data_stream_memory.h"
 #include "webview/webview_embed.h"
 #include "webview/webview_interface.h"
@@ -537,6 +538,7 @@ void EmbedOverlay::ensureWebview() {
 		showWebviewError();
 		return;
 	}
+	Ui::MarkWebview(widget);
 	widget->hide();
 	QObject::connect(widget, &QObject::destroyed, this, [=] {
 		if (_webviewGeneration != generation

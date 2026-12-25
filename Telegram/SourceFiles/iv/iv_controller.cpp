@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/basic_click_handlers.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
+#include "ui/webview_helpers.h"
 #include "webview/webview_embed.h"
 #include "webview/webview_interface.h"
 
@@ -314,6 +315,7 @@ void Controller::createWebview(const Webview::StorageId &storageId) {
 		showWebviewError();
 		return;
 	}
+	Ui::MarkWebview(widget);
 
 	QObject::connect(widget, &QObject::destroyed, [=] {
 		if (!_webview) {
