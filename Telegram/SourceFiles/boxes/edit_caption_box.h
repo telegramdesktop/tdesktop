@@ -7,8 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "history/history_item_helpers.h"
+#include "boxes/video_editor_hint.h"
 #include "history/view/controls/history_view_compose_media_edit_manager.h"
+#include "history/history_item_helpers.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/layers/box_content.h"
 
@@ -158,6 +159,7 @@ private:
 	mtpRequestId _saveRequestId = 0;
 
 	base::Timer _checkChangedTimer;
+	VideoEditorHint _videoEditorHint;
 	bool _isPhoto = false;
 	bool _isVideo = false;
 	bool _asFile = false;

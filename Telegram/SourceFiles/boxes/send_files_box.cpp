@@ -1772,6 +1772,7 @@ void SendFilesBox::pushBlock(int from, int till) {
 			if (!_sendWay.current().sendImagesAsPhotos()) {
 				return;
 			}
+			_videoEditorHint.opened(&show->session());
 			Editor::OpenWithPreparedVideoFile(
 				this,
 				show,
@@ -2384,10 +2385,7 @@ void SendFilesBox::setupSendWayControls() {
 		captionResized();
 	}, lifetime());
 
-	_hintLabel.create(
-		this,
-		tr::lng_edit_photo_editor_hint(tr::now),
-		st::editMediaHintLabel);
+	_hintLabel.create(this, st::editMediaHintLabel);
 }
 
 bool SendFilesBox::checkWithWay(Ui::SendFilesWay way, bool silent) const {
@@ -2420,10 +2418,17 @@ void SendFilesBox::updateSendWayControls() {
 		? tr::lng_send_as_documents(tr::now)
 		: tr::lng_send_as_documents_one(tr::now));
 
-	_hintLabel->setVisible(
-		_show->session().settings().photoEditorHintShown()
-			? _list.canHaveEditorHintLabel()
-			: false);
+	const auto session = &_show->session();
+	auto hint = _sendWay.current().sendImagesAsPhotos()
+		? _videoEditorHint.text(session, _list)
+		: QString();
+	if (hint.isEmpty()
+		&& session->settings().photoEditorHintShown()
+		&& _list.canHaveEditorHintLabel()) {
+		hint = tr::lng_edit_photo_editor_hint(tr::now);
+	}
+	_hintLabel->setText(hint);
+	_hintLabel->setVisible(!hint.isEmpty());
 }
 
 void SendFilesBox::setupCaption() {

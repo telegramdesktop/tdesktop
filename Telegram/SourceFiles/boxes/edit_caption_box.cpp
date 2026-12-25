@@ -715,22 +715,21 @@ void EditCaptionBox::setInitialText() {
 }
 
 void EditCaptionBox::setupControls() {
-	auto hintLabelToggleOn = _previewRebuilds.events_starting_with(
-		{}
-	) | rpl::map([=] {
-		return _isPhoto
-			&& !_asFile
-			&& _controller->session().settings().photoEditorHintShown();
-	});
-
-	_controls->add(object_ptr<Ui::SlideWrap<Ui::FlatLabel>>(
-		this,
-		object_ptr<Ui::FlatLabel>(
+	const auto hint = _controls->add(
+		object_ptr<Ui::SlideWrap<Ui::FlatLabel>>(
 			this,
-			tr::lng_edit_photo_editor_hint(tr::now),
-			st::editMediaHintLabel),
-		st::editMediaLabelMargins)
-	)->toggleOn(std::move(hintLabelToggleOn), anim::type::instant);
+			object_ptr<Ui::FlatLabel>(this, st::editMediaHintLabel),
+			st::editMediaLabelMargins));
+	_previewRebuilds.events_starting_with({}) | rpl::on_next([=] {
+		const auto session = &_controller->session();
+		const auto text = _asFile
+			? QString()
+			: (_isPhoto && session->settings().photoEditorHintShown())
+			? tr::lng_edit_photo_editor_hint(tr::now)
+			: _videoEditorHint.text(session, _preparedList);
+		hint->entity()->setText(text);
+		hint->toggle(!text.isEmpty(), anim::type::instant);
+	}, hint->lifetime());
 
 	_controls->add(object_ptr<Ui::SlideWrap<Ui::Checkbox>>(
 		this,
@@ -883,6 +882,7 @@ void EditCaptionBox::setupPhotoEditorEventHandler() {
 		}
 		if (!_preparedList.files.empty()
 			&& _preparedList.files.front().canEditVideo()) {
+			_videoEditorHint.opened(&controller->session());
 			Editor::OpenWithPreparedVideoFile(
 				this,
 				controller->uiShow(),
