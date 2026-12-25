@@ -69,6 +69,7 @@ public:
 	bool allowSaveFileAs(
 		not_null<const HistoryItem*> item,
 		not_null<DocumentData*> document) override;
+	bool allowSaveSelected() const override;
 	QString showInFolderPath(
 		not_null<const HistoryItem*> item,
 		not_null<DocumentData*> document) override;

@@ -127,20 +127,26 @@ void DocumentSaveClickHandler::Save(
 	}));
 }
 
+void DocumentSaveClickHandler::TrackLoading(
+		FullMsgId itemId,
+		not_null<DocumentData*> document) {
+	if (document->loading() && !document->loadingFilePath().isEmpty()) {
+		if (const auto item = document->owner().message(itemId)) {
+			Core::App().downloadManager().addLoading({
+				.item = item,
+				.document = document,
+			});
+		}
+	}
+}
+
 void DocumentSaveClickHandler::SaveAndTrack(
 		FullMsgId itemId,
 		not_null<DocumentData*> document,
 		Mode mode,
 		Fn<void()> started) {
 	Save(itemId ? itemId : Data::FileOrigin(), document, mode, [=] {
-		if (document->loading() && !document->loadingFilePath().isEmpty()) {
-			if (const auto item = document->owner().message(itemId)) {
-				Core::App().downloadManager().addLoading({
-					.item = item,
-					.document = document,
-				});
-			}
-		}
+		TrackLoading(itemId, document);
 		if (started) {
 			started();
 		}
