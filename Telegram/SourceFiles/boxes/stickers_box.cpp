@@ -719,16 +719,40 @@ void StickersBox::prepare() {
 		addButton(tr::lng_cancel(), [=] { closeBox(); });
 	} else if (_section == Section::ArchivedNotice) {
 		const auto show = _show;
+		const auto weakSession = base::make_weak(_session);
 		const auto type = _attachedType;
-		if (type == Data::StickersType::Masks || show->canResolveWindow()) {
+		const auto validShowNow = (show
+			&& show->valid()
+			&& (&show->session() == _session.get()));
+		if ((type == Data::StickersType::Masks)
+			|| (validShowNow && show->canResolveWindow())
+			|| (_session->existingWindow() != nullptr)) {
 			addLeftButton(tr::lng_menu_settings(), [=] {
 				closeBox();
+				const auto session = weakSession.get();
+				if (!session) {
+					return;
+				}
+				const auto validShow = (show
+					&& show->valid()
+					&& (&show->session() == session))
+					? show
+					: nullptr;
+				const auto fallbackWindow = session->existingWindow();
 				if (type == Data::StickersType::Masks) {
-					show->showBox(Box<StickersBox>(
-						show,
-						StickersBox::Section::Archived,
-						true));
-				} else if (const auto window = show->resolveWindow()) {
+					const auto targetShow = validShow
+						? validShow
+						: (fallbackWindow ? fallbackWindow->uiShow() : nullptr);
+					if (targetShow) {
+						targetShow->showBox(Box<StickersBox>(
+							targetShow,
+							StickersBox::Section::Archived,
+							true));
+					}
+				} else if (const auto window = (validShow
+						&& validShow->canResolveWindow())
+					? validShow->resolveWindow()
+					: fallbackWindow) {
 					window->showSettings((type == Data::StickersType::Emoji)
 						? Settings::ArchivedEmojiPacksId()
 						: Settings::ArchivedStickersId());
@@ -2223,7 +2247,20 @@ void StickersBox::Inner::mouseReleaseEvent(QMouseEvent *e) {
 		const auto selectedIndex = IndexOf(_selected);
 		const auto showSetByRow = [&](const Row &row) {
 			setSelected(SelectedRow());
-			_show->showBox(Box<StickerSetBox>(_show, row.set));
+			const auto validShow = (_show
+				&& _show->valid()
+				&& (&_show->session() == _session.get()))
+				? _show
+				: nullptr;
+			const auto fallbackWindow = validShow
+				? nullptr
+				: _session->existingWindow();
+			const auto targetShow = validShow
+				? validShow
+				: (fallbackWindow ? fallbackWindow->uiShow() : nullptr);
+			if (targetShow) {
+				targetShow->showBox(Box<StickerSetBox>(targetShow, row.set));
+			}
 		};
 		if (selectedIndex >= 0 && !_inDragArea) {
 			const auto row = _rows[selectedIndex].get();

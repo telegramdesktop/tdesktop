@@ -1694,8 +1694,9 @@ void Updates::applyUpdates(
 					? owner.message(sent.peerId, d.vid().v)
 					: nullptr;
 			};
-			if (const auto id = owner.messageIdByRandomId(randomId)) {
-				const auto local = owner.message(id);
+			const auto sentId = owner.messageIdByRandomId(randomId);
+			if (sentId) {
+				const auto local = owner.message(sentId);
 				if (local && local->isScheduled()) {
 					session().scheduledMessages().sendNowSimpleMessage(
 						d,
@@ -1704,6 +1705,10 @@ void Updates::applyUpdates(
 			}
 			const auto wasAlready = (lookupMessage() != nullptr);
 			feedUpdate(MTP_updateMessageID(d.vid(), MTP_long(randomId))); // ignore real date
+			if (const auto peerId = sent.peerId ? sent.peerId : sentId.peer) {
+				_session->data().takeLocallySentMessage(
+					FullMsgId(peerId, d.vid().v));
+			}
 			if (const auto item = lookupMessage()) {
 				_session->data().fillMessagePeers(item->fullId(), d);
 				item->applySentMessage(sent.text, d, wasAlready);
@@ -1806,12 +1811,18 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 						id.peer,
 						newId);
 					if (existing && !local->mainView()) {
+						session().data().stickers().checkSavedGif(
+							existing,
+							true);
 						const auto history = local->history();
 						Tgw::MoveStorage(local, existing);
 						local->destroy();
 						history->requestChatListMessage();
 					} else {
 						if (existing) {
+							session().data().stickers().checkSavedGif(
+								existing,
+								true);
 							existing->destroy();
 						} else {
 							// Not the server-side date, but close enough.
@@ -1820,6 +1831,10 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 								local->date());
 						}
 						local->setRealId(newId);
+						if (!existing) {
+							session().data().registerLocallySentMessage(
+								local->fullId());
+						}
 						if (const auto topic = local->topic()) {
 							topic->applyMaybeLast(local);
 						}

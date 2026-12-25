@@ -258,6 +258,8 @@ public:
 	[[nodiscard]] auto windows() const
 		-> const base::flat_set<not_null<Window::SessionController*>> &;
 	[[nodiscard]] rpl::producer<> windowAdded() const;
+	[[nodiscard]] Window::SessionController *existingWindow(
+		PeerData *forPeer = nullptr) const;
 	[[nodiscard]] Window::SessionController *tryResolveWindow(
 		PeerData *forPeer = nullptr) const;
 

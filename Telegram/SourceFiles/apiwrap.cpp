@@ -1963,6 +1963,7 @@ void ApiWrap::saveStickerSets(
 			setDisenableRequests.insert(requestId);
 
 			set->flags &= ~Flag::Archived;
+			_session->data().stickers().adjustArchivedCount(type, -1);
 			writeArchived = true;
 		}
 		orderRef.push_back(setId);

@@ -618,6 +618,7 @@ void Session::clear() {
 	base::take(_nonChannelMessages);
 	_messageByRandomId.clear();
 	_sentMessagesData.clear();
+	_locallySentMessageIds.clear();
 	cSetRecentStickers(RecentStickerPack());
 	HistoryView::Element::ClearGlobal();
 	_contactsNoChatsList.clear();
@@ -3148,7 +3149,9 @@ bool Session::updateExistingMessage(const MTPDmessage &data) {
 	existing->applySentMessage(data);
 	const auto result = (existing->mainView() != nullptr);
 	if (result) {
-		stickers().checkSavedGif(existing, true);
+		const auto showLimitToast = takeLocallySentMessage(
+			existing->fullId());
+		stickers().checkSavedGif(existing, showLimitToast);
 	}
 	session().changes().messageUpdated(
 		existing,
@@ -3519,6 +3522,7 @@ void Session::removeDependencyMessage(not_null<HistoryItem*> item) {
 void Session::unregisterMessage(not_null<HistoryItem*> item) {
 	const auto peerId = item->history()->peer->id;
 	const auto itemId = item->id;
+	_locallySentMessageIds.remove(item->fullId());
 	_itemRemoved.fire_copy(item);
 	session().changes().messageUpdated(
 		item,
@@ -3678,6 +3682,16 @@ void Session::unregisterMessageSentData(uint64 randomId) {
 Session::SentData Session::messageSentData(uint64 randomId) const {
 	const auto i = _sentMessagesData.find(randomId);
 	return (i != end(_sentMessagesData)) ? i->second : SentData();
+}
+
+void Session::registerLocallySentMessage(FullMsgId itemId) {
+	if (itemId) {
+		_locallySentMessageIds.emplace(itemId);
+	}
+}
+
+bool Session::takeLocallySentMessage(FullMsgId itemId) {
+	return itemId ? _locallySentMessageIds.remove(itemId) : false;
 }
 
 HistoryItem *Session::addNewMessage(

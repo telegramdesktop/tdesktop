@@ -1335,6 +1335,9 @@ void StickerSetBox::Inner::installDone(
 	_setFlags &= ~SetFlag::Archived;
 	_setFlags |= SetFlag::Installed;
 	auto it = sets.find(_setId);
+	const auto wasArchivedInCache = (it != sets.cend())
+		? !!(it->second->flags & SetFlag::Archived)
+		: !!wasArchived;
 	if (it == sets.cend()) {
 		it = sets.emplace(
 			_setId,
@@ -1351,6 +1354,9 @@ void StickerSetBox::Inner::installDone(
 	} else {
 		it->second->flags = _setFlags;
 		it->second->installDate = _setInstallDate;
+	}
+	if (wasArchivedInCache) {
+		stickers.adjustArchivedCount(type, -1);
 	}
 	const auto set = it->second.get();
 	set->thumbnailDocumentId = _setThumbnailDocumentId;
