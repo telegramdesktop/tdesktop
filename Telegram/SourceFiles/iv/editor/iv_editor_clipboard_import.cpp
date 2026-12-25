@@ -213,7 +213,15 @@ constexpr auto kMaxDataUriHeaderLength = 256;
 	const auto separator = [](QChar ch) {
 		return (ch == u'/') || (ch == u'\\');
 	};
+#ifdef Q_OS_WIN
+	const auto drive = (path.size() > 2) ? path[0].toLower() : QChar();
+	return (drive < u'a')
+		|| (drive > u'z')
+		|| (path[1] != u':')
+		|| !separator(path[2]);
+#else // Q_OS_WIN
 	return (path.size() > 1) && separator(path[0]) && separator(path[1]);
+#endif // Q_OS_WIN
 }
 
 [[nodiscard]] std::optional<ImportedLocalMedia> ResolveLocalMedia(
