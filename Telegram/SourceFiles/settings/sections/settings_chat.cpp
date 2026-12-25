@@ -817,6 +817,40 @@ void BuildCloudThemesSection(SectionBuilder &builder) {
 	return st::settingsChatStyleOutlineSkip + st::settingsThemeOutlineWidth;
 }
 
+class ChatStyleCard final : public Ui::AbstractButton {
+public:
+	using Ui::AbstractButton::AbstractButton;
+
+	void setActive(bool active);
+	[[nodiscard]] bool active() const;
+
+	Ui::AccessibilityState accessibilityState() const override;
+
+private:
+	bool _active = false;
+
+};
+
+void ChatStyleCard::setActive(bool active) {
+	if (_active == active) {
+		return;
+	}
+	_active = active;
+	accessibilityStateChanged({ .checked = true });
+	update();
+}
+
+bool ChatStyleCard::active() const {
+	return _active;
+}
+
+Ui::AccessibilityState ChatStyleCard::accessibilityState() const {
+	auto result = AbstractButton::accessibilityState();
+	result.checkable = true;
+	result.checked = _active;
+	return result;
+}
+
 void PaintChatStyleCard(
 		QPainter &p,
 		int width,
@@ -933,31 +967,26 @@ void PaintChatStyleCard(
 [[nodiscard]] not_null<Ui::AbstractButton*> CreateChatStyleCard(
 		not_null<Ui::RpWidget*> parent,
 		bool bubbles) {
-	struct State {
-		QString label;
-		bool active = false;
-	};
-	const auto result = Ui::CreateChild<Ui::AbstractButton>(parent.get());
+	const auto result = Ui::CreateChild<ChatStyleCard>(parent.get());
 	result->setIsListItem(true);
-	const auto state = result->lifetime().make_state<State>();
+	const auto label = result->lifetime().make_state<QString>();
 	(bubbles
 		? tr::lng_settings_chat_style_bubbles()
 		: tr::lng_settings_chat_style_plain()
-	) | rpl::on_next([=](const QString &label) {
+	) | rpl::on_next([=](const QString &text) {
 		const auto &padding = st::settingsChatStyleLabelPadding;
 		const auto footprint = st::settingsChatStylePreviewSize.width()
 			+ 2 * ChatStyleRing();
 		const auto pillWidth = padding.left()
-			+ st::semiboldFont->width(label)
+			+ st::semiboldFont->width(text)
 			+ padding.right();
-		state->label = label;
-		result->setAccessibleName(label);
+		*label = text;
+		result->setAccessibleName(text);
 		result->resize(std::max(footprint, pillWidth), parent->height());
 		result->update();
 	}, result->lifetime());
 	Core::App().settings().plainModeValue() | rpl::on_next([=](bool plain) {
-		state->active = (plain != bubbles);
-		result->update();
+		result->setActive(plain != bubbles);
 	}, result->lifetime());
 	result->setClickedCallback([=] {
 		Core::App().settings().setPlainMode(!bubbles);
@@ -968,8 +997,8 @@ void PaintChatStyleCard(
 			p,
 			result->width(),
 			bubbles,
-			state->active,
-			state->label);
+			result->active(),
+			*label);
 	}, result->lifetime());
 	return result;
 }
