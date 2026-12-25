@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "apiwrap.h"
 #include "data/data_peer.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 
@@ -144,7 +146,12 @@ rpl::producer<bool> AgentProviders::isAgentBotValue(
 		not_null<PeerData*> peer) const {
 	Expects(&peer->session() == _session);
 
-	return _session->appConfig().value(
+	return rpl::merge(
+		_session->appConfig().value(),
+		_session->data().userIsBotChanges(
+		) | rpl::filter([=](not_null<UserData*> user) {
+			return (user.get() == peer.get());
+		}) | rpl::to_empty
 	) | rpl::map([=] {
 		return isAgentBot(peer);
 	}) | rpl::distinct_until_changed();

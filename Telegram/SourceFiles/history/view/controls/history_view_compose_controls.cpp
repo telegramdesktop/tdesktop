@@ -1487,10 +1487,12 @@ ComposeControls::ComposeControls(
 	if (descriptor.agentChat) {
 		const auto connect = [=] {
 			const auto bot = _history ? _history->peer->asUser() : nullptr;
-			const auto window = _show->resolveWindow();
-			if (bot && window) {
-				_show->show(Box(Info::Profile::AgentConnectBox, window, bot));
+			if (!bot || !_regularWindow || _agentConnectBox) {
+				return;
 			}
+			auto box = Box(Info::Profile::AgentConnectBox, _regularWindow, bot);
+			_agentConnectBox = box.data();
+			_regularWindow->show(std::move(box));
 		};
 		std::move(
 			descriptor.agentChat

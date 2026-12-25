@@ -82,6 +82,7 @@ struct PreparedList;
 struct SendStarButtonState;
 class ReactionFlyAnimation;
 class ChatStyle;
+class BoxContent;
 } // namespace Ui
 
 namespace Ui::Emoji {
@@ -647,6 +648,7 @@ private:
 	base::unique_qptr<Ui::IconButton> _botKeyboardShow;
 	base::unique_qptr<Ui::IconButton> _botKeyboardHide;
 	base::unique_qptr<Controls::AgentModelPill> _agentPill;
+	QPointer<Ui::BoxContent> _agentConnectBox;
 	rpl::variable<bool> _botCommandStartExtraGuard = true;
 
 	std::unique_ptr<InlineBots::Layout::Widget> _inlineResults;
