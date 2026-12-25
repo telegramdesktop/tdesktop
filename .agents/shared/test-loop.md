@@ -716,18 +716,21 @@ command, environment, exit-code, log, artifact and control evidence.
     has no Dock icon and no menu bar from its start to its end (`type="UIElement"`), so that no
     click in the Dock can bring the client to the front. The copy lies beside the bundle
     (`Telegram-test-run-hidden.app` for `Telegram.app`), so the client finds the same portable and
-    golden folders. It differs by `LSUIElement` in its `Info.plist` and by a new ad hoc signature
-    of the outer bundle. `test-run` makes it after the straggler kill, keeps it for the next runs
-    and makes it again when a file of the bundle was added, removed or changed (path, mode, size
-    and modification time). It takes about as much disk space as the main executable, which the
-    signature writes anew. Making it counts toward none of `--deadline`, `--quiet` or
-    `duration_seconds`; the scan macOS makes of a new executable before its first instruction
-    counts toward all three. A bundle with `LSUIElement` already true is launched as it is. The
-    copy of an unsigned bundle is signed ad hoc. A bundle signed with a certificate or for the App
-    Sandbox is not copied, because another signer changes how the client checks its widget helper,
-    and a container remembers its first signer: set `LSUIElement` before signing such a bundle, or
-    pass `--window native`. Do the same for a bundle that was damaged on purpose, for example with
-    a nested helper that cannot be read or has no signature. When the copy cannot be made,
+    golden folders. It differs by `LSUIElement` in its `Info.plist`, by a new ad hoc signature
+    of the outer bundle and, when the build left `Contents/Helpers/crashpad_handler` unsigned, as
+    it does on an Intel Mac, by an ad hoc signature of that file. `test-run` makes it after the
+    straggler kill, keeps it for the next runs and makes it again when a file of the bundle was
+    added, removed or changed (path, mode, size and modification time). It takes about as much
+    disk space as the main executable, which the signature writes anew. Making it counts toward
+    none of `--deadline`, `--quiet` or `duration_seconds`; the scan macOS makes of a new
+    executable before its first instruction counts toward all three. A bundle with `LSUIElement`
+    already true is launched as it is. The copy of an unsigned bundle is signed ad hoc. A bundle
+    signed with a certificate or for the App Sandbox is not copied, because another signer changes
+    how the client checks its widget helper, and a container remembers its first signer: set
+    `LSUIElement` before signing such a bundle, or pass `--window native`. Do the same for a bundle
+    that was damaged on purpose, for example with a nested helper that cannot be read or has no
+    signature. An unsigned crash handler is the exception: it is the only nested code the copy
+    signs. When the copy cannot be made,
     `test-run` refuses before the launch, prints the error on stderr, exits non-zero and emits no
     JSON. `--window native`, or `TDESKTOP_TEST_WINDOW=native` in the environment, launches the
     bundle itself. The report's `exe` is the `EXE` that was asked for and `launched_exe` the

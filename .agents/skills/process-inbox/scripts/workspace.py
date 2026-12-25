@@ -4274,6 +4274,11 @@ def hidden_launch_bundle(bundle):
 	partial = copy.with_suffix(".partial")
 	run_macos_tool("/bin/cp", "-cR", str(bundle), str(partial))
 	(partial / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
+	handler = partial / "Contents" / "Helpers" / "crashpad_handler"
+	if handler.exists() and subprocess.run(
+		[MACOS_CODESIGN_TOOL, "-d", str(handler)], stderr=subprocess.DEVNULL,
+	).returncode:
+		run_macos_tool(MACOS_CODESIGN_TOOL, "--sign", "-", str(handler))
 	run_macos_tool(
 		MACOS_CODESIGN_TOOL, "--force", "--sign", "-",
 		"--preserve-metadata=identifier,entitlements,flags", str(partial),

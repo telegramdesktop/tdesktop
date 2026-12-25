@@ -122,6 +122,8 @@ mkdir -p "${TASK_DIR:?}/.local" &&
   cp -c -R out/Debug/Telegram.app "$clone" &&
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $id" \
     -c "Add :LSUIElement bool true" "$clone/Contents/Info.plist" &&
+  handler="$clone/Contents/Helpers/crashpad_handler" &&
+  { codesign -d "$handler" 2>/dev/null || codesign --sign - "$handler"; } &&
   codesign --force --sign - \
     --preserve-metadata=entitlements,flags,runtime "$clone" &&
   codesign --verify "$clone" &&
@@ -135,6 +137,9 @@ that path as `$clone` below. `codesign -dvv "$clone"` shows
 `Set :CFBundleName` to it, as the mark task did. With `LSUIElement` true
 `test-run` launches the clone itself, without a Dock icon; without it, it
 would launch a second copy that it makes beside the clone, with the same id.
+The crash handler is signed first when it has no signature, because an Intel
+build leaves it unsigned and `codesign` refuses a bundle with unsigned code
+inside.
 
 Each leg gets its own ignored `.local/` sandbox whose
 `test_TelegramForcePortable` is a `cp -R` copy of the golden; a UN leg adds

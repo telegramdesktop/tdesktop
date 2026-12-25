@@ -4971,6 +4971,36 @@ class MechanicsTest(unittest.TestCase):
 			self.assertFalse(copy.with_suffix(".partial").exists())
 
 	@needs_macos
+	def test_the_hidden_copy_signs_an_unsigned_crash_handler(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			bundle, _ = make_signed_bundle(Path(temporary).resolve() / "out")
+			helpers = Path("Contents", "Helpers")
+			handler = helpers / "crashpad_handler"
+			compile_c_fixture(bundle / handler, SLEEPER_SOURCE)
+			subprocess.run(
+				["/usr/bin/codesign", "--remove-signature", str(bundle / handler)],
+				check=True,
+			)
+			original = bundle_files(bundle)
+			copy = workspace.hidden_launch_bundle(bundle)
+			self.assertEqual(copy, workspace.hidden_copy_of(bundle))
+			subprocess.run(
+				["/usr/bin/codesign", "--verify", "--deep", "--strict", str(copy)],
+				check=True,
+			)
+			self.assertEqual(
+				(copy / helpers / "Helper").read_bytes(),
+				(bundle / helpers / "Helper").read_bytes(),
+			)
+			self.assertEqual(bundle_files(bundle), original)
+
+			sign_fixture(bundle / handler)
+			self.assertEqual(workspace.hidden_launch_bundle(bundle), copy)
+			self.assertEqual(
+				(copy / handler).read_bytes(), (bundle / handler).read_bytes(),
+			)
+
+	@needs_macos
 	def test_test_cleanup_ends_and_deletes_the_hidden_copy(self):
 		with tempfile.TemporaryDirectory() as temporary:
 			debug = Path(temporary).resolve() / "out"
