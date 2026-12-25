@@ -1242,6 +1242,10 @@ void Uploader::uploadCoverAsPhoto(
 		FullMsgId videoId,
 		UploadedMedia &&cover) {
 	const auto coverId = cover.fullId;
+	const auto refused = [=](const QString &error) {
+		failed(coverId);
+		_api->sendUploadedFail(videoId, error);
+	};
 	_api->request(MTPmessages_UploadMedia(
 		MTP_flags(0),
 		MTPstring(), // business_connection_id
@@ -1256,7 +1260,7 @@ void Uploader::uploadCoverAsPhoto(
 		result.match([&](const MTPDmessageMediaPhoto &data) {
 			const auto photo = data.vphoto();
 			if (!photo || photo->type() != mtpc_photo) {
-				failed(coverId);
+				refused(u"MEDIA_EMPTY"_q);
 				return;
 			}
 			const auto &fields = photo->c_photo();
@@ -1270,10 +1274,10 @@ void Uploader::uploadCoverAsPhoto(
 				}
 			}
 		}, [&](const auto &) {
-			failed(coverId);
+			refused(u"MEDIA_EMPTY"_q);
 		});
-	}).fail([=] {
-		failed(coverId);
+	}).fail([=](const MTP::Error &error) {
+		refused(error.type());
 	}).send();
 }
 

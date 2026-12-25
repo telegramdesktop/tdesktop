@@ -4840,6 +4840,24 @@ void ApiWrap::sendUploadedDocument(
 	}
 }
 
+void ApiWrap::sendUploadedFail(FullMsgId localId, const QString &error) {
+	const auto item = _session->data().message(localId);
+	if (!item || !item->isSending()) {
+		return;
+	}
+	if (const auto groupId = item->groupId()) {
+		if (const auto album = _sendingAlbums.take(groupId.raw())) {
+			Api::FailAlbumUpload(_session, album->get(), error);
+		}
+	} else {
+		sendMessageFail(
+			error,
+			item->history()->peer,
+			base::RandomValue<uint64>(),
+			localId);
+	}
+}
+
 void ApiWrap::cancelLocalItem(not_null<HistoryItem*> item) {
 	Expects(item->isSending());
 
@@ -5708,15 +5726,6 @@ void ApiWrap::uploadAlbumMedia(
 		return;
 	}
 	const auto localId = item->fullId();
-	const auto failed = [=](const QString &error) {
-		const auto item = _session->data().message(localId);
-		if (!item || !item->isSending()) {
-			return;
-		}
-		if (const auto album = _sendingAlbums.take(groupId.raw())) {
-			Api::FailAlbumUpload(_session, album->get(), error);
-		}
-	};
 	request(MTPmessages_UploadMedia(
 		MTP_flags(0),
 		MTPstring(), // business_connection_id
@@ -5742,7 +5751,7 @@ void ApiWrap::uploadAlbumMedia(
 			const auto &data = result.c_messageMediaPhoto();
 			const auto photo = data.vphoto();
 			if (!photo || photo->type() != mtpc_photo) {
-				failed(u"MEDIA_EMPTY"_q);
+				sendUploadedFail(localId, u"MEDIA_EMPTY"_q);
 				return;
 			}
 			const auto &fields = photo->c_photo();
@@ -5765,7 +5774,7 @@ void ApiWrap::uploadAlbumMedia(
 			const auto &data = result.c_messageMediaDocument();
 			const auto document = data.vdocument();
 			if (!document || document->type() != mtpc_document) {
-				failed(u"MEDIA_EMPTY"_q);
+				sendUploadedFail(localId, u"MEDIA_EMPTY"_q);
 				return;
 			}
 			const auto &fields = document->c_document();
@@ -5798,7 +5807,7 @@ void ApiWrap::uploadAlbumMedia(
 		} break;
 		}
 	}).fail([=](const MTP::Error &error) {
-		failed(error.type());
+		sendUploadedFail(localId, error.type());
 	}).send();
 }
 
@@ -6019,7 +6028,6 @@ void ApiWrap::sendMultiPaidMedia(
 		| (starsPaid ? Flag::f_allow_paid_stars : Flag(0));
 
 	auto &histories = history->owner().histories();
-	const auto itemId = item->fullId();
 	album->sent = true;
 	histories.sendPreparedMessage(
 		history,
@@ -6060,9 +6068,11 @@ void ApiWrap::sendMultiPaidMedia(
 		}
 		if (done) done(true);
 	}, [=](const MTP::Error &error, const MTP::Response &response) {
-		_sendingAlbums.remove(groupId);
+		const auto album = _sendingAlbums.take(groupId);
 		if (done) done(false);
-		sendMessageFail(error, peer, randomId, itemId);
+		if (album) {
+			Api::FailAlbumUpload(_session, album->get(), error.type());
+		}
 	});
 }
 

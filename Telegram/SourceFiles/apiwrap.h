@@ -449,6 +449,7 @@ public:
 		FullMsgId localId,
 		Api::RemoteFileInfo file,
 		Api::SendOptions options);
+	void sendUploadedFail(FullMsgId localId, const QString &error);
 
 	void cancelLocalItem(not_null<HistoryItem*> item);
 
