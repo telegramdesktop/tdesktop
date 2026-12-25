@@ -113,6 +113,8 @@ private:
 	std::unique_ptr<RoundPainter> _roundPainter;
 
 	float64 _opacity = 1.;
+	float64 _progress = 0.;
+	bool _frameDirty = true;
 
 	QPixmap _shadow;
 	bool _down = false;

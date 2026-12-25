@@ -1360,6 +1360,8 @@ PRIVATE
     history/view/media/history_view_unsupported_widget.h
     history/view/media/history_view_userpic_suggestion.cpp
     history/view/media/history_view_userpic_suggestion.h
+    history/view/media/history_view_video_message_layout.cpp
+    history/view/media/history_view_video_message_layout.h
     history/view/media/history_view_video_message_line.cpp
     history/view/media/history_view_video_message_line.h
     history/view/media/history_view_video_message_seek.cpp

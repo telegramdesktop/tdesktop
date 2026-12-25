@@ -253,6 +253,7 @@ public:
 				showInMediaView);
 		}
 	}
+	QRect elementViewport(not_null<const Element*> view) override;
 	bool elementScrollToLocalY(
 			not_null<const Element*> view,
 			int localTop) override {
@@ -367,6 +368,11 @@ public:
 	}
 
 };
+
+QRect HistoryMainElementDelegate::elementViewport(
+		not_null<const Element*> view) {
+	return _widget ? _widget->elementViewport(view) : QRect();
+}
 
 HistoryInner::HistoryInner(
 	not_null<HistoryWidget*> historyWidget,
@@ -5982,6 +5988,15 @@ int HistoryInner::itemTop(const Element *view) const {
 			? migratedTop()
 			: -2);
 	return (top < 0) ? top : (top + view->y() + view->block()->y());
+}
+
+QRect HistoryInner::elementViewport(not_null<const Element*> view) const {
+	const auto top = itemTop(view);
+	return (top < 0) ? QRect() : QRect(
+		0,
+		_visibleAreaTop - top,
+		width(),
+		_visibleAreaBottom - _visibleAreaTop);
 }
 
 bool HistoryInner::scrollToElementLocalY(

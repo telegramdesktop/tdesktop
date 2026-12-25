@@ -1442,22 +1442,27 @@ bool Instance::isPlaying(AudioMsgId::Type type) const {
 	return false;
 }
 
+bool Instance::roundVideoActive(not_null<HistoryItem*> item) const {
+	const auto &streamed = _voiceData.streamed;
+	return streamed
+		&& !streamed->clearing
+		&& !streamed->videoSize.isEmpty()
+		&& streamed->id.contextId() == item->fullId()
+		&& (&streamed->id.audio()->session() == &item->history()->session());
+}
+
 Streaming::Instance *Instance::roundVideoStreamed(HistoryItem *item) const {
-	if (!item) {
+	if (!item || !roundVideoActive(item)) {
 		return nullptr;
-	} else if (const auto data = getData(AudioMsgId::Type::Voice)) {
-		if (const auto streamed = data->streamed.get()) {
-			if (streamed->id.contextId() == item->fullId()
-				&& (&streamed->id.audio()->session()
-					== &item->history()->session())) {
-				const auto player = &streamed->instance.player();
-				if (player->ready() && !player->videoSize().isEmpty()) {
-					return &streamed->instance;
-				}
-			}
-		}
 	}
-	return nullptr;
+	const auto instance = &_voiceData.streamed->instance;
+	return (instance->ready() && !instance->player().videoSize().isEmpty())
+		? instance
+		: nullptr;
+}
+
+rpl::producer<float64> Instance::roundVideoProgress() const {
+	return _roundVideoProgress.events();
 }
 
 Streaming::Instance *Instance::roundVideoPreview(
@@ -1503,6 +1508,7 @@ void Instance::emitUpdate(AudioMsgId::Type type, CheckCallback check) {
 			&& data->current.audio()->isVideoMessage();
 		if (_roundPlaying != activelyPlayingRound) {
 			_roundPlaying = activelyPlayingRound;
+			requestRoundVideoRepaint();
 			Core::App().floatPlayerToggleGifsPaused(activelyPlayingRound);
 		}
 		if (type == AudioMsgId::Type::Song) {
@@ -1578,21 +1584,29 @@ void Instance::handleStreamingUpdate(
 
 	v::match(update.data, [&](const Information &update) {
 		if (!update.video.size.isEmpty()) {
+			const auto once = IsViewOnceRound(data->streamed->id);
 			data->streamed->progress.setValueChangedCallback([=](
-					float64,
+					float64 value,
 					float64) {
-				requestRoundVideoRepaint();
+				if (once) {
+					requestRoundVideoRepaint();
+				} else {
+					_roundVideoProgress.fire_copy(std::min(value, 1.));
+				}
 			});
 			// Applying a seek restarts the player without a size change.
 			if (data->streamed->videoSize != update.video.size) {
 				data->streamed->videoSize = update.video.size;
 				requestRoundVideoResize();
+			} else {
+				requestRoundVideoRepaint();
 			}
 		}
 		emitUpdate(data->type);
 	}, [&](PreloadedVideo) {
 		//emitUpdate(data->type, [](AudioMsgId) { return true; });
 	}, [&](UpdateVideo) {
+		requestRoundVideoRepaint();
 		if (IsViewOnceRound(data->streamed->id)) {
 			const auto document = data->streamed->id.audio();
 			document->owner().markMediaRead(document);

@@ -49,6 +49,7 @@ namespace HistoryView {
 class Photo;
 class Reply;
 class TranscribeButton;
+class VideoMessageLayout;
 class VideoMessageSeek;
 
 using TtlRoundPaintCallback = Fn<void(
@@ -248,7 +249,7 @@ private:
 	void updateStatusText() const;
 	[[nodiscard]] QSize sizeForAspectRatio() const;
 
-	void validateRoundingMask(QSize size) const;
+	[[nodiscard]] QRect thumbRect() const;
 
 	[[nodiscard]] bool downloadInCorner() const;
 	void drawCornerStatus(
@@ -286,7 +287,7 @@ private:
 		int topAdded = 0;
 	} _ephemeral;
 	mutable QImage _thumbCache;
-	mutable QImage _roundingMask;
+	std::unique_ptr<VideoMessageLayout> _roundLayout;
 	mutable crl::time _videoPosition = 0;
 	std::shared_ptr<VoiceSeekClickHandler> _seekl;
 	std::unique_ptr<VideoMessageSeek> _roundSeek;

@@ -313,7 +313,8 @@ void VideoMessageSeek::paintShadow(
 		QPainter &p,
 		QRect rthumb,
 		float64 shown) const {
-	validateShadow(rthumb.size());
+	const auto side = std::min(rthumb.width(), st::maxVideoMessageSize);
+	validateShadow(QSize(side, side));
 	p.setOpacity(shown);
 	p.drawImage(rthumb, _shadow);
 	p.setOpacity(1.);

@@ -2810,6 +2810,14 @@ SelectionModeResult ListWidget::elementInSelectionMode(
 	return inSelectionMode();
 }
 
+QRect ListWidget::elementViewport(not_null<const Element*> view) {
+	return QRect(
+		0,
+		_visibleTop - itemTop(view),
+		width(),
+		_visibleBottom - _visibleTop);
+}
+
 bool ListWidget::elementIntersectsRange(
 		not_null<const Element*> view,
 		int from,

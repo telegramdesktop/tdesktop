@@ -571,6 +571,7 @@ public:
 	Context elementContext() override;
 	bool elementUnderCursor(not_null<const Element*> view) override;
 	SelectionModeResult elementInSelectionMode(const Element *view) override;
+	QRect elementViewport(not_null<const Element*> view) override;
 	bool elementIntersectsRange(
 		not_null<const Element*> view,
 		int from,

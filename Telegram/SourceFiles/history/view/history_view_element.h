@@ -141,6 +141,9 @@ public:
 		not_null<DocumentData*> document,
 		FullMsgId context,
 		bool showInMediaView = false) = 0;
+	[[nodiscard]] virtual QRect elementViewport(not_null<const Element*>) {
+		return {};
+	}
 	virtual bool elementScrollToLocalY(
 		not_null<const Element*> view,
 		int localTop) = 0;
@@ -521,6 +524,7 @@ public:
 
 	void addVerticalMargins(int top, int bottom);
 
+	void mediaHeightChanged(int delta);
 	void setPendingResize();
 	[[nodiscard]] bool pendingResize() const;
 	[[nodiscard]] bool isUnderCursor() const;

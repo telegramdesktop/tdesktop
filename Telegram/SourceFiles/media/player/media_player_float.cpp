@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document.h"
 #include "data/data_session.h"
 #include "history/view/media/history_view_media.h"
+#include "history/view/media/history_view_video_message_layout.h"
 #include "history/view/media/history_view_video_message_line.h"
 #include "history/view/media/history_view_video_message_shape.h"
 #include "history/view/history_view_element.h"
@@ -177,6 +178,21 @@ Float::Float(
 	_roundPainter = std::make_unique<RoundPainter>(item);
 	prepareShadow(std::nullopt);
 
+	instance()->roundVideoProgress(
+	) | rpl::on_next([=](float64 value) {
+		if (value != _progress && isVisible() && getPlayback()) {
+			const auto previous = std::exchange(_progress, value);
+			const auto inner = getInnerRect();
+			const auto dirty = _roundPainter->drawn()
+				? inner
+				: HistoryView::VideoMessageProgressRect(
+					inner,
+					previous,
+					value);
+			update(dirty);
+		}
+	}, lifetime());
+
 	document->session().data().itemRepaintRequest(
 	) | rpl::on_next([this](auto item) {
 		if (_item == item) {
@@ -318,9 +334,10 @@ void Float::paintEvent(QPaintEvent *e) {
 
 	const auto inner = getInnerRect();
 	const auto wasDrawn = _roundPainter ? _roundPainter->drawn() : Drawn();
-	if (!(_roundPainter && _roundPainter->fillFrame(inner.size()))
-		&& _toggleCallback) {
-		_toggleCallback(false);
+	if (_roundPainter && base::take(_frameDirty)) {
+		if (!_roundPainter->fillFrame(inner.size()) && _toggleCallback) {
+			_toggleCallback(false);
+		}
 	}
 	const auto drawn = _roundPainter ? _roundPainter->drawn() : Drawn();
 	const auto pixelScale = inner.width() * style::DevicePixelRatio() / 2.;
@@ -337,6 +354,7 @@ void Float::paintEvent(QPaintEvent *e) {
 
 	const auto playback = getPlayback();
 	const auto progress = playback ? playback->value() : 1.;
+	_progress = progress;
 	if (progress > 0.) {
 		auto pen = st::historyVideoMessageProgressFg->p;
 		//auto was = p.pen();
@@ -391,6 +409,7 @@ bool Float::hasFrame() const {
 }
 
 void Float::repaintItem() {
+	_frameDirty = true;
 	update();
 	if (hasFrame() && _toggleCallback) {
 		_toggleCallback(true);

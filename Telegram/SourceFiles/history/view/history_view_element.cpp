@@ -1587,6 +1587,11 @@ void Element::addVerticalMargins(int top, int bottom) {
 	}
 }
 
+void Element::mediaHeightChanged(int delta) {
+	adjustHeight(delta);
+	history()->viewHeightAdjusted(this, delta);
+}
+
 void Element::setPendingResize() {
 	_flags |= Flag::NeedsResize;
 	if (_context == Context::History) {

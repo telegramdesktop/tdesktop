@@ -277,6 +277,7 @@ public:
 	[[nodiscard]] int itemTop(const HistoryItem *item) const;
 	[[nodiscard]] int itemTop(const Element *view) const;
 	[[nodiscard]] Element *viewByItem(const HistoryItem *item) const;
+	[[nodiscard]] QRect elementViewport(not_null<const Element*> view) const;
 	bool scrollToElementLocalY(
 		not_null<const Element*> view,
 		int localTop);
