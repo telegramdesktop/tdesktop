@@ -254,7 +254,9 @@ public:
 	void recountIsImage();
 	[[nodiscard]] bool supportsStreaming() const;
 	void setNotSupportsStreaming();
-	void setDataAndCache(const QByteArray &data);
+	void setDataAndCache(
+		const QByteArray &data,
+		std::optional<uint8> tag = std::nullopt);
 	bool checkWallPaperProperties();
 	[[nodiscard]] bool isWallPaper() const;
 	[[nodiscard]] bool isPatternWallPaper() const;

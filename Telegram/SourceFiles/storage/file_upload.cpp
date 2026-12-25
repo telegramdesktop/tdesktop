@@ -356,7 +356,12 @@ void Uploader::upload(
 					std::move(file->goodThumbnailBytes),
 					Data::kImageCacheTag));
 		}
-		if (!preparing && !file->content.isEmpty()) {
+		const auto wallpaper = (file->type == SendMediaType::ThemeFile)
+			&& document->isImage();
+		if (wallpaper) {
+			document->forceToCache(true);
+			document->setDataAndCache(file->content, Data::kImageCacheTag);
+		} else if (!preparing && !file->content.isEmpty()) {
 			document->setDataAndCache(file->content);
 		}
 		if (!preparing
@@ -365,6 +370,7 @@ void Uploader::upload(
 			document->setLocation(Core::FileLocation(file->filepath));
 		} else if (!preparing
 			&& !file->content.isEmpty()
+			&& !wallpaper
 			&& !document->saveToCache()
 			&& !document->forbidsFileSave()
 			&& !document->useStreamingLoader()
@@ -381,9 +387,6 @@ void Uploader::upload(
 						Core::FileLocation(path));
 				}
 			}
-		}
-		if (file->type == SendMediaType::ThemeFile) {
-			document->checkWallPaperProperties();
 		}
 		if (file->videoCover) {
 			session().data().processPhoto(

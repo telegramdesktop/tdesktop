@@ -905,7 +905,9 @@ void DocumentData::validateLottieSticker() {
 	}
 }
 
-void DocumentData::setDataAndCache(const QByteArray &data) {
+void DocumentData::setDataAndCache(
+		const QByteArray &data,
+		std::optional<uint8> tag) {
 	if (const auto media = activeMediaView()) {
 		media->setBytes(data);
 	}
@@ -914,7 +916,7 @@ void DocumentData::setDataAndCache(const QByteArray &data) {
 			cacheKey(),
 			Storage::Cache::Database::TaggedValue(
 				base::duplicate(data),
-				cacheTag()));
+				tag.value_or(cacheTag())));
 	}
 }
 

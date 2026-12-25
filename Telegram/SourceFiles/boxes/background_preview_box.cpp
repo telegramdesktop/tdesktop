@@ -594,6 +594,7 @@ void BackgroundPreviewBox::uploadForPeer(bool both) {
 		session->mainDcId(),
 		_paper.localThumbnail()->original());
 	const auto documentId = ready->id;
+	const auto media = session->data().document(documentId)->createMediaView();
 	_uploadId = FullMsgId(
 		session->userPeerId(),
 		session->data().nextLocalMessageId());
@@ -642,6 +643,7 @@ void BackgroundPreviewBox::uploadForPeer(bool both) {
 			});
 			if (const auto paper = Data::WallPaper::Create(session, result)) {
 				setExistingForPeer(*paper, both);
+				session->data().keepAlive(media); // Till the chat takes it.
 			}
 		})).send();
 	}, _uploadLifetime);

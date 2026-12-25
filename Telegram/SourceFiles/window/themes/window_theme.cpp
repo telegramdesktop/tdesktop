@@ -683,7 +683,6 @@ void ChatBackground::checkUploadWallPaper() {
 	}
 
 	const auto ready = PrepareWallPaper(_session->mainDcId(), _original);
-	const auto documentId = ready->id;
 	_wallPaperUploadId = FullMsgId(
 		_session->userPeerId(),
 		_session->data().nextLocalMessageId());
@@ -696,6 +695,7 @@ void ChatBackground::checkUploadWallPaper() {
 		if (data.fullId != _wallPaperUploadId) {
 			return;
 		}
+		const auto documentId = data.id;
 		_wallPaperUploadId = FullMsgId();
 		_wallPaperRequestId = _session->api().request(
 			MTPaccount_UploadWallPaper(
