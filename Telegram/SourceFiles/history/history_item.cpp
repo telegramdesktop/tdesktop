@@ -5295,7 +5295,7 @@ void HistoryItem::createComponents(CreateConfig &&config) {
 	}
 	const auto requiresMonoforumPeer = _history->peer->amMonoforumAdmin();
 	if (!isBusinessShortcut()
-		&& !isScheduled()
+		&& (!isScheduled() || requiresMonoforumPeer)
 		&& (_history->peer->isSelf()
 			|| config.savedSublistPeer
 			|| requiresMonoforumPeer)) {

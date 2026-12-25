@@ -75,9 +75,7 @@ void ChooseContactRecipient(
 			return;
 		}
 		for (const auto &thread : threads) {
-			auto action = Api::SendAction(thread, options);
-			action.clearDraft = false;
-			send(action, comment);
+			send(Api::SendAction::FromOutsideChat(thread, options), comment);
 		}
 		if (*box) {
 			(*box)->closeBox();
