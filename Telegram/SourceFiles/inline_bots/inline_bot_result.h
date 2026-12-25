@@ -91,7 +91,7 @@ public:
 	~Result();
 
 private:
-	void createGame(not_null<Main::Session*> session);
+	[[nodiscard]] not_null<GameData*> createGame() const;
 	MTPWebDocument adjustAttributes(const MTPWebDocument &document);
 	MTPVector<MTPDocumentAttribute> adjustAttributes(
 		const MTPVector<MTPDocumentAttribute> &document,
@@ -128,7 +128,6 @@ private:
 	QString _content_url;
 	DocumentData *_document = nullptr;
 	PhotoData *_photo = nullptr;
-	GameData *_game = nullptr;
 
 	std::unique_ptr<HistoryMessageMarkupData> _replyMarkup;
 

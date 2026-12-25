@@ -187,10 +187,9 @@ std::shared_ptr<Result> Result::Create(
 				LOG(("Inline Error: No 'photo' in media-auto, type=photo."));
 			}
 		} else if (result->_type == Type::Game) {
-			result->createGame(session);
 			result->sendData = std::make_unique<internal::SendGame>(
 				session,
-				result->_game);
+				result->createGame());
 		} else {
 			if (result->_document) {
 				result->sendData = std::make_unique<internal::SendFile>(
@@ -446,13 +445,9 @@ QString Result::getLayoutDescription() const {
 Result::~Result() {
 }
 
-void Result::createGame(not_null<Main::Session*> session) {
-	if (_game) {
-		return;
-	}
-
+not_null<GameData*> Result::createGame() const {
 	const auto gameId = base::RandomValue<GameId>();
-	_game = session->data().game(
+	return _session->data().game(
 		gameId,
 		0,
 		QString(),
