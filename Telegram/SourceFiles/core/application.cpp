@@ -1908,6 +1908,7 @@ void Application::closeWindow(not_null<Window::Controller*> window) {
 	if (_savedWindows) {
 		_savedWindows->windowClosed(window);
 	}
+	window->hideSettingsAndLayer(anim::type::instant);
 	const auto stackIt = ranges::find(_windowStack, window);
 	const auto nextFromStack = _windowStack.empty()
 		? nullptr
