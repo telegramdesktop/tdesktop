@@ -1488,7 +1488,7 @@ void InnerWidget::editCollectionGifts(int id) {
 				return;
 			}
 			state->saving = true;
-			const auto session = &_window->session();
+			const auto session = &changes.peer->session();
 			using Flag = MTPpayments_UpdateStarGiftCollection::Flag;
 			session->api().request(
 				MTPpayments_UpdateStarGiftCollection(
@@ -1497,7 +1497,7 @@ void InnerWidget::editCollectionGifts(int id) {
 						| (remove.isEmpty()
 							? Flag()
 							: Flag::f_delete_stargift)),
-					_peer->input(),
+					changes.peer->input(),
 					MTP_int(id),
 					MTPstring(),
 					MTP_vector<MTPInputSavedStarGift>(remove),
