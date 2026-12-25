@@ -27,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/emoji_interactions.h"
 #include "chat_helpers/stickers_dice_pack.h"
 #include "core/application.h"
+#include "data/business/data_business_chatbots.h"
 #include "data/business/data_shortcut_messages.h"
 #include "data/components/credits.h"
 #include "data/components/ephemeral_messages.h"
@@ -2404,7 +2405,11 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 		const auto &d = update.c_updatePeerSettings();
 		const auto peerId = peerFromMTP(d.vpeer());
 		if (const auto peer = session().data().peerLoaded(peerId)) {
+			const auto was = peer->businessBot();
 			peer->setBarSettings(d.vsettings());
+			if (was != peer->businessBot()) {
+				session().data().chatbots().reload();
+			}
 		}
 	} break;
 

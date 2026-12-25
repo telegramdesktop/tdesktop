@@ -613,10 +613,10 @@ Chatbots::Chatbots(
 			loading->setDisabled(false);
 		}
 	}, lifetime());
+	chatbots->reload(); // all of it is saved back, don't show a stale one
 	chatbots->value() | rpl::on_next([=](const auto &settings) {
 		applyCloudSettings(settings, loading);
 	}, lifetime());
-	chatbots->preload();
 }
 
 Chatbots::~Chatbots() {
