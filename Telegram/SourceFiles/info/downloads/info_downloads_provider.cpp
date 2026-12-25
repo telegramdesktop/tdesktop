@@ -367,7 +367,11 @@ rpl::producer<not_null<BaseLayout*>> Provider::layoutRemoved() {
 }
 
 BaseLayout *Provider::lookupLayout(const HistoryItem *item) {
-	return nullptr;
+	if (!item) {
+		return nullptr;
+	}
+	const auto i = _layouts.find(item);
+	return (i != end(_layouts)) ? i->second.item.get() : nullptr;
 }
 
 bool Provider::isMyItem(not_null<const HistoryItem*> item) {
