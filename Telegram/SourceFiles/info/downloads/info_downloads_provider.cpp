@@ -258,6 +258,21 @@ void Provider::remove(not_null<const HistoryItem*> item) {
 	refreshPostponed(false);
 }
 
+void Provider::removeSession(not_null<Main::Session*> session) {
+	auto items = std::vector<not_null<const HistoryItem*>>();
+	for (const auto list : { &_elements, &_addPostponed }) {
+		for (const auto &element : *list) {
+			if (&element.item->history()->session() == session) {
+				items.push_back(element.item);
+			}
+		}
+	}
+	for (const auto &item : items) {
+		remove(item);
+	}
+	_trackedSessions.remove(session);
+}
+
 void Provider::refreshPostponed(bool added) {
 	if (added) {
 		_postponedRefreshSort = true;
@@ -298,7 +313,7 @@ void Provider::trackItemSession(not_null<const HistoryItem*> item) {
 
 	session->account().sessionChanges(
 	) | rpl::take(1) | rpl::on_next([=] {
-		_trackedSessions.remove(session);
+		removeSession(session);
 	}, lifetime);
 }
 

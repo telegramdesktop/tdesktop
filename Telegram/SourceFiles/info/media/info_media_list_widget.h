@@ -262,6 +262,7 @@ private:
 	void invalidateGlobalMediaSliceView();
 	void markStoryMsgsSelected();
 	void trackSession(not_null<Main::Session*> session);
+	void sessionEnded();
 
 	[[nodiscard]] SelectedItems collectSelectedItems() const;
 	[[nodiscard]] MessageIdsList collectSelectedIds() const;

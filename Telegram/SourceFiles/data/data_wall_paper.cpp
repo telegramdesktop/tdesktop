@@ -457,6 +457,12 @@ WallPaper WallPaper::withoutImageData() const {
 	return result;
 }
 
+WallPaper WallPaper::withoutDocument() const {
+	auto result = *this;
+	result._document = nullptr;
+	return result;
+}
+
 std::optional<WallPaper> WallPaper::Create(
 		not_null<Main::Session*> session,
 		const MTPWallPaper &data) {

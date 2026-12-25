@@ -905,10 +905,22 @@ void ListWidget::trackSession(not_null<Main::Session*> session) {
 	}
 	auto &lifetime = _trackedSessions.emplace(session).first->second;
 	subscribeToSession(session, lifetime);
+	const auto foreign = (session != &this->session());
 	session->account().sessionChanges(
 	) | rpl::take(1) | rpl::on_next([=] {
 		_trackedSessions.remove(session);
+		if (foreign) {
+			sessionEnded();
+		}
 	}, lifetime);
+}
+
+void ListWidget::sessionEnded() {
+	_contextMenu = nullptr; // closing it updates the mouse state
+	_contextItem = nullptr;
+	mouseActionCancel();
+	_overState = {};
+	clearSelected();
 }
 
 void ListWidget::markStoryMsgsSelected() {

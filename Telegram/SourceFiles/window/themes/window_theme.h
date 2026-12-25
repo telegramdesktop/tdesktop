@@ -293,6 +293,7 @@ private:
 		= Data::details::UninitializedWallPaper();
 	QImage _originalForRevert;
 	bool _tileForRevert = false;
+	rpl::lifetime _paperDocumentLifetime;
 
 	std::vector<AdjustableColor> _adjustableColors;
 	FullMsgId _wallPaperUploadId;

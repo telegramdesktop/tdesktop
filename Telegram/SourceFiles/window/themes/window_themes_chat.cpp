@@ -215,6 +215,10 @@ void ApplyChatThemeWallPaper(
 	load->media = document->createMediaView();
 	document->save(paper.fileOrigin(), QString());
 	const auto raw = load.get();
+	document->owner().sessionDataAboutToBeCleared(
+	) | rpl::take(1) | rpl::on_next([] {
+		LoadingWallPaper() = nullptr;
+	}, raw->lifetime);
 	const auto weak = base::make_weak(controller);
 	const auto finish = [=] {
 		if (LoadingWallPaper().get() != raw || !weak) {

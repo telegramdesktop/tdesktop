@@ -115,6 +115,7 @@ private:
 	void performAdd();
 	void addElementNow(Element &&element);
 	void remove(not_null<const HistoryItem*> item);
+	void removeSession(not_null<Main::Session*> session);
 	void trackItemSession(not_null<const HistoryItem*> item);
 
 	[[nodiscard]] Media::BaseLayout *getLayout(

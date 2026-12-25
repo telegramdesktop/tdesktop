@@ -79,6 +79,7 @@ public:
 		std::vector<QColor> colors) const;
 	[[nodiscard]] WallPaper withParamsFrom(const WallPaper &other) const;
 	[[nodiscard]] WallPaper withoutImageData() const;
+	[[nodiscard]] WallPaper withoutDocument() const;
 
 	[[nodiscard]] static std::optional<WallPaper> Create(
 		not_null<Main::Session*> session,

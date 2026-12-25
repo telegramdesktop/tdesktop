@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/zlib_help.h"
 #include "boxes/background_box.h"
 #include "core/application.h"
+#include "data/data_document.h"
 #include "data/data_document_resolver.h"
 #include "data/data_session.h"
 #include "lang/lang_keys.h"
@@ -860,6 +861,16 @@ void ChatBackground::setPrepared(
 
 void ChatBackground::setPaper(const Data::WallPaper &paper) {
 	_paper = paper.withoutImageData();
+	const auto document = _paper.document();
+	if (!document) {
+		return; // _paperForRevert may still need the current subscription
+	}
+	_paperForRevert = _paperForRevert.withoutDocument();
+	_paperDocumentLifetime = document->owner().sessionDataAboutToBeCleared(
+	) | rpl::take(1) | rpl::on_next([=] {
+		_paper = _paper.withoutDocument();
+		_paperForRevert = _paperForRevert.withoutDocument();
+	});
 }
 
 bool ChatBackground::adjustPaletteRequired() {
