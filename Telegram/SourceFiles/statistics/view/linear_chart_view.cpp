@@ -86,8 +86,10 @@ void LinearChartView::paint(QPainter &p, const PaintContext &c) {
 		auto &cache = caches[line.id];
 
 		const auto isSameToken = (cache.lastToken == cacheToken);
-		if ((isSameToken && cache.hq)
-			|| (p.opacity() < 1. && !linesFilter->isEnabled(line.id))) {
+		const auto fading = (p.opacity() < 1.)
+			&& !linesFilter->isEnabled(line.id);
+		if (cache.color == line.color
+			&& ((isSameToken && cache.hq) || fading)) {
 			p.drawImage(c.rect.topLeft(), cache.image);
 			continue;
 		}
@@ -116,6 +118,7 @@ void LinearChartView::paint(QPainter &p, const PaintContext &c) {
 		}
 		p.drawImage(c.rect.topLeft(), image);
 		cache.lastToken = cacheToken;
+		cache.color = line.color;
 		cache.image = std::move(image);
 	}
 	p.setOpacity(opacity);

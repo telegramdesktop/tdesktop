@@ -23,6 +23,7 @@ public:
 	};
 
 	void fillButtons(const std::vector<ButtonData> &buttonsData);
+	void setButtonColor(int index, const QColor &color);
 
 	void resizeToWidth(int outerWidth);
 

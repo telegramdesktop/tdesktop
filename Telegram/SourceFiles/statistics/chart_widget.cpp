@@ -252,7 +252,7 @@ private:
 	Ui::Animations::Simple _moveCenterAnimation;
 	bool _draggedAfterPress = false;
 
-	const QPen _sidePen;
+	QPen _sidePen;
 
 	float64 _width = 0.;
 	float64 _widthBetweenSides = 0.;
@@ -276,6 +276,12 @@ ChartWidget::Footer::Footer(not_null<Ui::RpWidget*> parent)
 	st::statisticsChartLineWidth,
 	Qt::SolidLine,
 	Qt::RoundCap) {
+	style::PaletteChanged(
+	) | rpl::on_next([=] {
+		_sidePen.setColor(st::premiumButtonFg->c);
+		update();
+	}, lifetime());
+
 	sizeValue(
 	) | rpl::take(2) | rpl::on_next([=](const QSize &s) {
 		const auto current = xPercentageLimits();
@@ -839,6 +845,15 @@ ChartWidget::ChartWidget(not_null<Ui::RpWidget*> parent)
 	) | rpl::on_next([=] {
 		if (_chartData) {
 			FillLineColorsByKey(_chartData);
+			_rulersView.refreshColors(_chartData);
+			if (_filterButtons) {
+				for (auto i = 0; i != _chartData.lines.size(); ++i) {
+					_filterButtons->setButtonColor(
+						i,
+						_chartData.lines[i].color);
+				}
+			}
+			_chartArea->update();
 		}
 	}, lifetime());
 	setupChartArea();

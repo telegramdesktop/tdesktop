@@ -137,6 +137,15 @@ PointDetailsWidget::PointDetailsWidget(
 , _chartData(chartData)
 , _textStyle(st::statisticsDetailsPopupStyle)
 , _headerStyle(st::statisticsDetailsPopupHeaderStyle) {
+	style::PaletteChanged(
+	) | rpl::on_next([=] {
+		_valueIcon = QImage();
+		if (_xIndex >= 0) {
+			setXIndex(std::exchange(_xIndex, -1));
+			update();
+		}
+	}, lifetime());
+
 	if (zoomEnabled) {
 		rpl::single(rpl::empty_value()) | rpl::then(
 			style::PaletteChanged()

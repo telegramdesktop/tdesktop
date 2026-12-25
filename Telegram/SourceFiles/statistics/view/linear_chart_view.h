@@ -79,6 +79,7 @@ private:
 
 	struct Cache final {
 		QImage image;
+		QColor color;
 		CacheToken lastToken;
 		bool hq = false;
 	};

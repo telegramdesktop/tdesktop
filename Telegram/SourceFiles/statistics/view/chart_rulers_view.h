@@ -27,6 +27,7 @@ public:
 		const Data::StatisticalChart &chartData,
 		ChartViewType type,
 		std::shared_ptr<LinesFilterController> linesFilter);
+	void refreshColors(const Data::StatisticalChart &chartData);
 
 	void paintRulers(QPainter &p, const QRect &r);
 
