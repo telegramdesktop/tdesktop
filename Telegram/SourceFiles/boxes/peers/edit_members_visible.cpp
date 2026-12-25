@@ -65,8 +65,21 @@ namespace {
 			container,
 			tr::lng_profile_hide_participants_about());
 
-		button->toggledValue(
-		) | rpl::on_next([=](bool toggled) {
+		button->addClickHandler([=] {
+			const auto toggled = button->toggled();
+			const auto saved = [=] {
+				if (toggled) {
+					megagroup->addFlags(ChannelDataFlag::ParticipantsHidden);
+				} else {
+					megagroup->removeFlags(
+						ChannelDataFlag::ParticipantsHidden);
+				}
+			};
+			const auto refused = crl::guard(button, [=] {
+				state->toggled.fire(
+					(megagroup->flags()
+						& ChannelDataFlag::ParticipantsHidden) != 0);
+			});
 			megagroup->session().api().request(
 				MTPchannels_ToggleParticipantsHidden(
 					megagroup->inputChannel(),
@@ -74,8 +87,15 @@ namespace {
 				)
 			).done([=](const MTPUpdates &result) {
 				megagroup->session().api().applyUpdates(result);
+				saved();
+			}).fail([=](const MTP::Error &error) {
+				if (error.type() == u"CHAT_NOT_MODIFIED"_q) {
+					saved();
+				} else {
+					refused();
+				}
 			}).send();
-		}, button->lifetime());
+		});
 	}
 
 	return result;

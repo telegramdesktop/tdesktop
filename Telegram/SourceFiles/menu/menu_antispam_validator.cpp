@@ -93,8 +93,8 @@ object_ptr<Ui::RpWidget> AntiSpamValidator::createButton() const {
 		UpdateFlag::Members | UpdateFlag::Admins
 	) | rpl::on_next(updateLocked, button->lifetime());
 	updateLocked();
-	button->toggledValue(
-	) | rpl::on_next([=, controller = _controller](bool toggled) {
+	button->addClickHandler([=, controller = _controller] {
+		const auto toggled = button->toggled();
 		if (state->locked.current() && toggled) {
 			state->toggled.fire(false);
 			controller->showToast(tr::lng_manage_peer_antispam_not_enough(
@@ -103,14 +103,31 @@ object_ptr<Ui::RpWidget> AntiSpamValidator::createButton() const {
 				EnableAntiSpamMinMembers(channel),
 				tr::rich));
 		} else {
+			const auto saved = [=] {
+				if (toggled) {
+					channel->addFlags(ChannelDataFlag::AntiSpam);
+				} else {
+					channel->removeFlags(ChannelDataFlag::AntiSpam);
+				}
+			};
+			const auto refused = crl::guard(button, [=] {
+				state->toggled.fire(channel->antiSpamMode());
+			});
 			channel->session().api().request(MTPchannels_ToggleAntiSpam(
 				channel->inputChannel(),
 				MTP_bool(toggled)
 			)).done([=](const MTPUpdates &result) {
 				channel->session().api().applyUpdates(result);
+				saved();
+			}).fail([=](const MTP::Error &error) {
+				if (error.type() == u"CHAT_NOT_MODIFIED"_q) {
+					saved();
+				} else {
+					refused();
+				}
 			}).send();
 		}
-	}, button->lifetime());
+	});
 
 	return container;
 }

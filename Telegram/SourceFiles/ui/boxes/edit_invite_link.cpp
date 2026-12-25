@@ -226,7 +226,7 @@ void EditInviteLinkBox(
 				.label = label,
 				.expireDate = expireDate,
 				.usageLimit = usageLimit,
-				.subscriptionCredits = credits
+				.subscriptionCredits = state->subscription.current()
 					? credits->getLastText().toInt()
 					: 0,
 				.requestApproval = state->requestApproval.current(),

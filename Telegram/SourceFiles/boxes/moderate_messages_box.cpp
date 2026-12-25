@@ -515,25 +515,16 @@ void CreateModerateMessagesBox(
 		? session->data().itemsToIds(items)
 		: MessageIdsList{ FullMsgId(reaction->peer->id, reaction->msgId) };
 	const auto selectedMessagesByParticipant = [&] {
-		auto result = base::flat_map<PeerId, int>();
+		auto result = base::flat_map<PeerId, MessageIdsList>();
 		if (!hasItems && !hasReaction) {
 			return result;
 		}
 		if (hasItems) {
 			for (const auto &item : items) {
-				const auto from = item->from();
-				if (!from) {
-					continue;
-				}
-				const auto i = result.find(from->id);
-				if (i == result.end()) {
-					result.emplace(from->id, 1);
-				} else {
-					++i->second;
-				}
+				result[item->from()->id].push_back(item->fullId());
 			}
 		} else {
-			result.emplace(reaction->participant->id, 1);
+			result.emplace(reaction->participant->id, ids);
 		}
 		return result;
 	}();
@@ -542,6 +533,9 @@ void CreateModerateMessagesBox(
 	) | ranges::views::transform([](not_null<PeerData*> peer) {
 		return peer->id;
 	}) | ranges::to_vector;
+	const auto checkedIf = [&](bool checked) {
+		return checked ? participantIds : std::vector<PeerId>();
+	};
 
 	if (hasItems) {
 		const auto remainingIds
@@ -786,7 +780,10 @@ void CreateModerateMessagesBox(
 				st::defaultBoxCheckbox),
 			st::boxRowPadding + buttonPadding);
 		const auto controller = box->lifetime().make_state<Controller>(
-			Controller::Data{ .participants = participants });
+			Controller::Data{
+				.participants = participants,
+				.checked = checkedIf(options.reportSpam),
+			});
 		Ui::AddExpandablePeerList(report, controller, inner);
 		handleSubmition(report);
 
@@ -805,7 +802,10 @@ void CreateModerateMessagesBox(
 					reaction->msgId,
 					p);
 			} else {
-				Api::ReportSpam(p, ids);
+				const auto i = selectedMessagesByParticipant.find(p->id);
+				if (i != end(selectedMessagesByParticipant)) {
+					Api::ReportSpam(p, i->second);
+				}
 			}
 		});
 	}
@@ -818,9 +818,7 @@ void CreateModerateMessagesBox(
 	if (showMessagesCheckbox || showReactionsCheckbox) {
 		Ui::AddSkip(inner);
 		Ui::AddSkip(inner);
-		const auto checkedParticipants = options.deleteAll
-			? participantIds
-			: std::vector<PeerId>();
+		const auto checkedParticipants = checkedIf(options.deleteAll);
 
 		if (useSingleDeleteOptions) {
 			const auto participant = participants.front();
@@ -1105,7 +1103,7 @@ void CreateModerateMessagesBox(
 			}
 			if (const auto j = selectedMessagesByParticipant.find(peer->id);
 				j != end(selectedMessagesByParticipant)) {
-				result.count -= j->second;
+				result.count -= int(j->second.size());
 			}
 		}
 		return result;
@@ -1325,7 +1323,10 @@ void CreateModerateMessagesBox(
 			ban->setAllowTextLines();
 		}
 		const auto controller = box->lifetime().make_state<Controller>(
-			Controller::Data{ .participants = participants });
+			Controller::Data{
+				.participants = participants,
+				.checked = checkedIf(options.banUser),
+			});
 		Ui::AddExpandablePeerList(ban, controller, inner);
 		handleSubmition(ban);
 
@@ -1430,6 +1431,9 @@ void CreateModerateMessagesBox(
 			computeRestrictions = getRestrictions;
 			std::move(changes) | rpl::on_next([=] {
 				ban->setChecked(true);
+				if (controller->collectRequests().empty()) {
+					controller->checkAllRequests.fire(true);
+				}
 			}, ban->lifetime());
 			Ui::AddSkip(container);
 			Ui::AddDivider(container);
@@ -1526,7 +1530,7 @@ void CreateModerateMessagesBox(
 				const auto request = [=](
 						not_null<PeerData*> peer,
 						not_null<ChannelData*> channel) {
-					if (!base::IsAltPressed() && !base::IsCtrlPressed()) {
+					if (!base::IsAltPressed()) {
 						apply(peer, channel);
 					}
 				};
