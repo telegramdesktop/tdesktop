@@ -3231,15 +3231,19 @@ set_target_properties(Telegram PROPERTIES
     XCODE_ATTRIBUTE_CLANG_DEBUG_INFORMATION_LEVEL $<IF:$<CONFIG:Debug>,default,line-tables-only>
 )
 if (APPLE AND CMAKE_GENERATOR STREQUAL Xcode)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    add_custom_command(TARGET Telegram POST_BUILD
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/build/sign_mac.py
-            --xcode
-            --runtime
-            --entitlements ${CMAKE_CURRENT_SOURCE_DIR}/Telegram/${bundle_entitlements}
-            $<TARGET_BUNDLE_DIR:Telegram>
-        VERBATIM
-    )
+    if (DESKTOP_APP_SPECIAL_TARGET)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        add_custom_command(TARGET Telegram POST_BUILD
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/build/sign_mac.py
+                --xcode
+                --runtime
+                --entitlements ${CMAKE_CURRENT_SOURCE_DIR}/Telegram/${bundle_entitlements}
+                $<TARGET_BUNDLE_DIR:Telegram>
+            VERBATIM
+        )
+    else()
+        set_target_properties(Telegram PROPERTIES XCODE_ATTRIBUTE_OTHER_CODE_SIGN_FLAGS --deep)
+    endif()
 endif()
 
 set(entitlement_sources
