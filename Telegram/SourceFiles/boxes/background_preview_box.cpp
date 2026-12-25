@@ -631,7 +631,7 @@ void BackgroundPreviewBox::uploadForPeer(bool both) {
 			data.info.file,
 			MTP_string("image/jpeg"),
 			_paper.mtpSettings()
-		)).done([=](const MTPWallPaper &result) {
+		)).done(crl::guard(this, [=](const MTPWallPaper &result) {
 			result.match([&](const MTPDwallPaper &data) {
 				session->data().documentConvert(
 					session->data().document(documentId),
@@ -643,7 +643,7 @@ void BackgroundPreviewBox::uploadForPeer(bool both) {
 			if (const auto paper = Data::WallPaper::Create(session, result)) {
 				setExistingForPeer(*paper, both);
 			}
-		}).send();
+		})).send();
 	}, _uploadLifetime);
 
 	_uploadProgress = 0.;
@@ -684,7 +684,6 @@ void BackgroundPreviewBox::checkLevelForChannel() {
 	Expects(forChannel());
 
 	const auto show = _controller->uiShow();
-	_forPeerLevelCheck = true;
 	const auto weak = base::make_weak(this);
 	CheckBoostLevel(show, _forPeer, [=](int level) {
 		if (!weak) {
@@ -701,7 +700,7 @@ void BackgroundPreviewBox::checkLevelForChannel() {
 		return std::make_optional(Ui::AskBoostReason{
 			Ui::AskBoostWallpaper{ required, _forPeer->isMegagroup()}
 		});
-	}, [=] { _forPeerLevelCheck = false; });
+	}, [] {});
 }
 
 void BackgroundPreviewBox::applyForPeer() {

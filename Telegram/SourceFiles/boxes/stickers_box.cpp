@@ -2191,7 +2191,7 @@ void StickersBox::Inner::checkGroupLevel(Fn<void()> done) {
 		return std::make_optional(Ui::AskBoostReason{
 			Ui::AskBoostEmojiPack{ required }
 		});
-	}, [=] { _checkingGroupLevel = false; });
+	}, crl::guard(weak, [=] { _checkingGroupLevel = false; }));
 }
 
 void StickersBox::Inner::setRowRemovedBySetId(uint64 setId, bool removed) {
