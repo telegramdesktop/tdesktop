@@ -75,6 +75,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_dialogs.h"
 #include "styles/style_iv.h"
 #include "styles/style_polls.h"
+#include "styles/style_widgets.h"
 
 namespace HistoryView {
 namespace {
@@ -2371,10 +2372,15 @@ void Message::draw(QPainter &p, PaintContext context) const {
 			const auto progress = selectionModeResult.progress;
 			if (progress <= 1.) {
 				if (context.selected()) {
-					if (!_selectionRoundCheckbox) {
+					const auto gray = context.st->grayOutgoing();
+					if (!_selectionRoundCheckbox
+						|| (_selectionCheckGray != 0) != gray) {
+						_selectionCheckGray = gray ? 1 : 0;
 						_selectionRoundCheckbox
 							= std::make_unique<Ui::RoundCheckbox>(
-								st::msgSelectionCheck,
+								(gray
+									? st::defaultPeerListCheck
+									: st::msgSelectionCheck),
 								[this] { repaint(); });
 					}
 				}

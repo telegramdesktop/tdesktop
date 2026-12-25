@@ -4073,7 +4073,7 @@ void SessionController::setChatStyleTheme(
 		return;
 	}
 	_chatStyleTheme = theme;
-	_chatStyle->apply(theme.get(), surface);
+	_chatStyle->apply(theme.get(), surface, &Theme::IsClassicTheme);
 }
 
 void SessionController::clearCachedChatThemes() {

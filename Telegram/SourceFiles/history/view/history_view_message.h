@@ -639,6 +639,7 @@ private:
 	uint32 _hideReply : 1 = 0;
 	uint32 _postShowingAuthor : 1 = 0;
 	mutable uint32 _fromLinkRipplePointSet : 1 = 0;
+	mutable uint32 _selectionCheckGray : 1 = 0;
 
 	BottomInfo _bottomInfo;
 	mutable QPoint _lastMediaPosition;

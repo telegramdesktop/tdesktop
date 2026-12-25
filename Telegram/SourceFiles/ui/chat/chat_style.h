@@ -369,7 +369,8 @@ public:
 
 	void apply(
 		not_null<ChatTheme*> theme,
-		ChatSurface surface = ChatSurface::Wallpaper);
+		ChatSurface surface = ChatSurface::Wallpaper,
+		Fn<bool()> isClassic = nullptr);
 	void applyCustomPalette(const style::palette *palette);
 	void applyAdjustedServiceBg(QColor serviceBg);
 	void paintReactionBackground(
@@ -382,6 +383,9 @@ public:
 	}
 	[[nodiscard]] ChatSurface surface() const {
 		return _surface;
+	}
+	[[nodiscard]] bool grayOutgoing() const {
+		return _grayOutgoing;
 	}
 
 	[[nodiscard]] std::span<Text::SpecialColor> highlightColors() const;
@@ -795,8 +799,10 @@ private:
 	ColorIndicesCompressed _colorIndices;
 
 	bool _dark = false;
+	bool _grayOutgoing = false;
 	ChatSurface _surface = ChatSurface::Wallpaper;
 	int _paletteVersion = 0;
+	Fn<bool()> _isClassic;
 
 	rpl::event_stream<> _paletteChanged;
 

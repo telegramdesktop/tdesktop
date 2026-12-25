@@ -36,6 +36,6 @@ void EnsureBubblesReadable(
 	std::vector<QColor> colors);
 
 [[nodiscard]] QColor PageSurfaceColor(const style::palette &palette);
-void AdjustPaletteForPage(const style::palette &palette);
+void AdjustPaletteForPage(const style::palette &palette, bool grayOutgoing);
 
 } // namespace Ui

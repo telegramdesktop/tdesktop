@@ -1367,6 +1367,10 @@ std::optional<EmbeddedType> CurrentEmbeddedType() {
 	return (i != end(schemes)) ? std::make_optional(i->type) : std::nullopt;
 }
 
+bool IsClassicTheme() {
+	return CurrentEmbeddedType() == EmbeddedType::Default;
+}
+
 bool Initialize(Saved &&saved) {
 	if (InitializeFromSaved(std::move(saved))) {
 		Background()->setThemeObject(saved.object);

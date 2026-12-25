@@ -324,7 +324,8 @@ Item::Item(not_null<Ui::Menu::Menu*> parent, not_null<Data::Thread*> thread)
 		1) {
 	_chatStyle->apply(
 		_theme.get(),
-		_plain ? Ui::ChatSurface::Page : Ui::ChatSurface::Wallpaper);
+		_plain ? Ui::ChatSurface::Page : Ui::ChatSurface::Wallpaper,
+		&Window::Theme::IsClassicTheme);
 	setPointerCursor(false);
 	setMinWidth(st::previewMenu.menu.widthMin);
 	resize(minWidth(), contentHeight());
@@ -597,7 +598,10 @@ void Item::setupPlainTheme() {
 			? overriden.theme
 			: colors;
 		_theme = (!theme || theme == defaultTheme) ? fallback : theme;
-		_chatStyle->apply(_theme.get(), Ui::ChatSurface::Page);
+		_chatStyle->apply(
+			_theme.get(),
+			Ui::ChatSurface::Page,
+			&Window::Theme::IsClassicTheme);
 	}, lifetime());
 }
 
