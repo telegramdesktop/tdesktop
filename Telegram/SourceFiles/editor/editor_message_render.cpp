@@ -214,6 +214,9 @@ bool MessageRenderer::ready() const {
 void MessageRenderer::createView() {
 	const auto item = _source->item();
 	_element = item ? item->createView(_delegate.get()) : nullptr;
+	if (_element && _element->isHidden()) {
+		_element = nullptr; // a later part of an album has no height
+	}
 	_layoutDirty = true;
 }
 

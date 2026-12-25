@@ -108,9 +108,9 @@ not_null<HistoryItem*> MessageToRender(not_null<HistoryItem*> item) {
 
 MessageSource::MessageSource(not_null<HistoryItem*> item)
 : _session(&item->history()->session())
-, _item(item) {
-	if (MessageVideo::Find(item)) {
-		_video = std::make_unique<MessageVideo>(item);
+, _item(MessageToRender(item)) {
+	if (MessageVideo::Find(_item)) {
+		_video = std::make_unique<MessageVideo>(_item);
 	}
 	watchRemoval();
 }

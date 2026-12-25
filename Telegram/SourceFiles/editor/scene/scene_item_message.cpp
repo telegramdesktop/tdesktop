@@ -491,9 +491,13 @@ void ItemMessage::mouseDoubleClickEvent(QGraphicsSceneMouseEvent *event) {
 }
 
 std::shared_ptr<ItemBase> ItemMessage::duplicate(ItemBase::Data data) const {
+	const auto item = _source->item();
+	const auto source = (item && MessageToRender(item) != item)
+		? std::make_shared<MessageSource>(item)
+		: _source;
 	auto result = std::make_shared<ItemMessage>(
-		_source,
-		std::make_unique<MessageRenderer>(_source),
+		source,
+		std::make_unique<MessageRenderer>(source),
 		std::move(data),
 		_dark,
 		_videoOptions);
