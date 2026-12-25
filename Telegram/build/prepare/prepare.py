@@ -530,7 +530,7 @@ if customRunCommand:
 stage('patches', """
     git clone https://github.com/desktop-app/patches.git
     cd patches
-    git checkout cd9c2782daac50d674a02c696dae4d257a1ea4b2
+    git checkout d3e64c01916a586f4f7370432a9fdc2c5609f357
 mac:
     sed -i '' "s/10.13/$MACOSX_DEPLOYMENT_TARGET/g" macos_meson_*.txt
     git clone https://github.com/desktop-app/qt6_highsierra_patches.git qt6_highsierra
@@ -876,6 +876,8 @@ stage('dav1d', """
 win32:
     SET "TARGET=x86"
     SET "DAV1D_ASM_DISABLE=-Denable_asm=false"
+depends:patches/dav1d.patch
+    git apply ../patches/dav1d.patch
 win64:
     SET "TARGET=x86_64"
     SET "DAV1D_ASM_DISABLE="
