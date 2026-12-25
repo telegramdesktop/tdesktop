@@ -665,6 +665,7 @@ private:
 	void setupMediaDevices();
 	void trackCaptureMute();
 	void setupOutgoingVideo();
+	void releaseCapture();
 	void initConferenceE2E();
 	void setupConferenceCall();
 	void trackParticipantsWithAccess();
@@ -820,6 +821,7 @@ private:
 	SubChainState _subchains[kSubChainsCount];
 
 	rpl::lifetime _realLifetime;
+	rpl::lifetime _captureLifetime;
 	rpl::lifetime _lifetime;
 
 };

@@ -534,7 +534,7 @@ GroupCall::GroupCall(
 			_initialMuteStateSent = true;
 			maybeSendMutedUpdate(previous);
 		}
-	}, _lifetime);
+	}, _captureLifetime);
 
 	_instanceState.value(
 	) | rpl::filter([=] {
@@ -641,17 +641,8 @@ void GroupCall::processConferenceStart(StartConferenceInfo conference) {
 
 GroupCall::~GroupCall() {
 	_e2e = nullptr;
-	destroyScreencast();
+	releaseCapture();
 	destroyController();
-	auto camera = isSharingCamera() ? _cameraCapture : nullptr;
-	const auto info = _sharedCall ? _startConferenceInfo.get() : nullptr;
-	if (!_cameraCapture && info && info->videoCaptureScreenId.isEmpty()) {
-		camera = info->videoCapture;
-	}
-	if (camera && !CurrentCallUsesCapture(camera)) {
-		TurnCameraOff(camera);
-	}
-	Core::App().mediaDevices().setCaptureMuteTracker(this, false);
 	_messages->undoScheduledPaidOnDestroy();
 }
 
@@ -1069,12 +1060,13 @@ void GroupCall::setState(State state) {
 		|| state == State::Failed) {
 		// Destroy controller before destroying Call Panel,
 		// so that the panel hide animation is smooth.
-		destroyScreencast();
+		releaseCapture();
 		destroyController();
 	}
 	switch (state) {
 	case State::HangingUp:
 	case State::FailedHangingUp:
+		releaseCapture(); // the leave request may wait for the network
 		stopConnectingSound();
 		_delegate->groupCallPlaySound(Delegate::GroupCallSound::Ended);
 		break;
@@ -1740,7 +1732,9 @@ void GroupCall::joinDone(
 	}
 	maybeSendMutedUpdate(wasMuteState);
 	_systemMuteReconciled = true;
-	if (!_rtmp && !videoStream()) {
+	if (!_captureLifetime) {
+		destroyController();
+	} else if (!_rtmp && !videoStream()) {
 		const auto state = muted();
 		const auto nowMuted = (state != MuteState::Active)
 			&& (state != MuteState::PushToTalk);
@@ -2204,6 +2198,9 @@ void GroupCall::leave() {
 	Expects(_joinState.action == JoinAction::None);
 
 	_joinState.action = JoinAction::Leaving;
+	if (_instance) {
+		destroyController(); // no join needs its payload any more
+	}
 
 	const auto finalState = (_state.current() == State::HangingUp)
 		? State::Ended
@@ -2702,7 +2699,7 @@ void GroupCall::trackCaptureMute() {
 				&& !MicrophonePermissionUndecided();
 			devices->setCaptureMuted(muted);
 			devices->setCaptureMuteTracker(this, track);
-		}, _lifetime);
+		}, _captureLifetime);
 	}
 }
 
@@ -2869,7 +2866,7 @@ void GroupCall::setupOutgoingVideo() {
 		}, nowActive, nowPaused);
 		sendSelfUpdate(SendUpdateType::CameraStopped);
 		applyMeInCallLocally();
-	}, _lifetime);
+	}, _captureLifetime);
 
 	_screenState.value(
 	) | rpl::combine_previous(
@@ -2937,7 +2934,30 @@ void GroupCall::setupOutgoingVideo() {
 		}, nowActive, nowPaused);
 		_screenJoinState.nextActionPending = true;
 		checkNextJoinAction();
-	}, _lifetime);
+	}, _captureLifetime);
+}
+
+void GroupCall::releaseCapture() {
+	_captureLifetime.destroy();
+	Core::App().mediaDevices().setCaptureMuteTracker(this, false);
+	if (_instance) {
+		_instance->setIsMuted(true);
+	}
+	destroyScreencast();
+
+	const auto own = base::take(_cameraCapture);
+	const auto camera = isSharingCamera() ? own : nullptr;
+	const auto screen = base::take(_screenCapture);
+	const auto saved = (_sharedCall && _startConferenceInfo)
+		? base::take(_startConferenceInfo->videoCapture)
+		: nullptr;
+	for (const auto &capture : { camera, screen, saved }) {
+		if (capture && !CurrentCallUsesCapture(capture)) {
+			TurnCameraOff(capture);
+		}
+	}
+	_isSharingCamera = false;
+	_isSharingScreen = false;
 }
 
 void GroupCall::changeTitle(const QString &title) {
