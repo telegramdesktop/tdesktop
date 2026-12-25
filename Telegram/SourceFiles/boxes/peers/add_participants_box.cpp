@@ -90,7 +90,9 @@ private:
 
 };
 
-class InviteForbiddenController final : public PeerListController {
+class InviteForbiddenController final
+	: public PeerListController
+	, public base::has_weak_ptr {
 public:
 	InviteForbiddenController(
 		not_null<PeerData*> peer,
@@ -644,11 +646,11 @@ void InviteForbiddenController::send(
 	}
 	_paymentCheckLifetime.destroy();
 
-	const auto withPaymentApproved = [=](int approved) {
+	const auto withPaymentApproved = crl::guard(this, [=](int approved) {
 		auto copy = options;
 		copy.starsApproved = approved;
 		send(list, show, close, copy);
-	};
+	});
 	const auto messagesCount = 1;
 	const auto alreadyApproved = options.starsApproved;
 	auto paid = std::vector<not_null<PeerData*>>();
@@ -734,11 +736,11 @@ void InviteForbiddenController::send(
 		if (!sendLink()) {
 			_peer->session().api().inviteLinks().create({
 				_peer,
-				[=](auto) {
+				crl::guard(this, [=](auto) {
 					if (!sendLink()) {
 						close();
 					}
-				},
+				}),
 			});
 		}
 	};
