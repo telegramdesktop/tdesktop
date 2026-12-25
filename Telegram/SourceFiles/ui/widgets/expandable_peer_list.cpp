@@ -79,8 +79,14 @@ void AddExpandablePeerList(
 
 	controller->toggleRequestsFromInner.events(
 	) | rpl::on_next([=](bool toggled) {
-		checkbox->setChecked(toggled);
+		checkbox->setChecked(
+			toggled,
+			Ui::Checkbox::NotifyAboutChange::DontNotify);
 	}, checkbox->lifetime());
+	checkbox->checkedChanges(
+	) | rpl::start_to_stream(
+		controller->checkAllRequests,
+		checkbox->lifetime());
 	if (button) {
 		button->setClickedCallback([=] {
 			button->checkView()->setChecked(
@@ -92,7 +98,6 @@ void AddExpandablePeerList(
 	}
 	overlay->setClickedCallback([=] {
 		checkbox->setChecked(!checkbox->checked());
-		controller->checkAllRequests.fire_copy(checkbox->checked());
 	});
 	{
 		const auto wrap = inner->add(
@@ -110,7 +115,7 @@ void AddExpandablePeerList(
 		Ui::AddSkip(container);
 
 		auto &lifetime = wrap->lifetime();
-		const auto clicks = lifetime.make_state<rpl::event_stream<>>();
+		const auto changes = lifetime.make_state<rpl::event_stream<>>();
 		const auto checkboxes = ranges::views::all(
 			participants
 		) | ranges::views::transform([&](not_null<PeerData*> peer) {
@@ -170,13 +175,14 @@ void AddExpandablePeerList(
 
 			line->setClickedCallback([=] {
 				checkbox->setChecked(!checkbox->checked());
-				clicks->fire({});
 			});
+			checkbox->checkedChanges(
+			) | rpl::to_empty | rpl::start_to_stream(*changes, lifetime);
 
 			return checkbox;
 		}) | ranges::to_vector;
 
-		clicks->events(
+		changes->events(
 		) | rpl::on_next([=] {
 			controller->toggleRequestsFromInner.fire_copy(
 				checkTopOnAllInner
@@ -187,7 +193,9 @@ void AddExpandablePeerList(
 		controller->checkAllRequests.events(
 		) | rpl::on_next([=](bool checked) {
 			for (const auto &c : checkboxes) {
-				c->setChecked(checked);
+				c->setChecked(
+					checked,
+					Ui::Checkbox::NotifyAboutChange::DontNotify);
 			}
 		}, container->lifetime());
 
