@@ -106,6 +106,7 @@ void SendRequest(
 			last,
 			user->nameOrPhone,
 			user->editableUsername());
+		user->setNote(note);
 		user->session().api().applyUpdates(result);
 		if (const auto settings = user->barSettings()) {
 			const auto flags = PeerBarSetting::AddContact
