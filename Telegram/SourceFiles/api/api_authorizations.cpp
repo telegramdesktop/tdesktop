@@ -179,17 +179,20 @@ void Authorizations::requestTerminate(std::optional<uint64> hash) {
 		reload();
 	};
 	if (!hash) {
-		_api.request(
-			MTPauth_ResetAuthorizations()
-		).done([=](const MTPBool &result) {
-			refresh();
-			if (mtpIsTrue(result)) {
+		const auto finish = [=](bool success) {
+			if (success) {
 				std::erase_if(_list, [](const Entry &entry) {
 					return entry.hash != 0;
 				});
-				_listChanges.fire({});
 			}
-		}).fail(refresh).send();
+			refresh();
+			_listChanges.fire({});
+		};
+		_api.request(
+			MTPauth_ResetAuthorizations()
+		).done([=](const MTPBool &result) {
+			finish(mtpIsTrue(result));
+		}).fail([=] { finish(false); }).send();
 		return;
 	}
 	_api.request(
