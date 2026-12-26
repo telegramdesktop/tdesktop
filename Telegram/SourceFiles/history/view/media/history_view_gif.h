@@ -51,6 +51,7 @@ class Reply;
 class TranscribeButton;
 class VideoMessageLayout;
 class VideoMessageSeek;
+struct CompactVideoStatus;
 
 using TtlRoundPaintCallback = Fn<void(
 	QPainter&,
@@ -252,6 +253,7 @@ private:
 	[[nodiscard]] QRect thumbRect() const;
 
 	[[nodiscard]] bool downloadInCorner() const;
+	[[nodiscard]] CompactVideoStatus compactStatus(QRect geometry) const;
 	void drawCornerStatus(
 		QPainter &p,
 		const PaintContext &context,

@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_video_status.h"
 
+#include "lang/lang_keys.h"
 #include "ui/chat/chat_style.h"
 #include "ui/effects/radial_animation.h"
 #include "ui/cached_round_corners.h"
@@ -14,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rect.h"
 
 #include "styles/style_chat.h"
+#include "styles/style_chat_style.h"
 
 namespace HistoryView {
 
@@ -106,6 +108,113 @@ void PaintVideoCornerStatus(
 			statusY - padding.y() + (statusHeight - icon.height()) / 2,
 			outerWidth);
 	}
+}
+
+CompactVideoStatus ComputeCompactVideoStatus(
+		QRect geometry,
+		const QString &duration,
+		const QString &size,
+		bool download) {
+	const auto delta = st::msgDateImgDelta;
+	const auto padding = st::msgDateImgPadding;
+	const auto height = st::normalFont->height + 2 * padding.y();
+	const auto area = geometry - Margins(delta);
+	const auto space = area.height() - 2 * (height + st::lineWidth);
+	const auto above = (space >= height);
+	const auto radialSize = above
+		? std::min(space, st::historyGroupRadialSize)
+		: st::historyGroupRadialSize;
+	const auto available = above
+		? area.width()
+		: (area.width() - radialSize) / 2;
+	auto width = st::msgDateFont->width(duration) + padding.x();
+	if (area.height() < height || width > available) {
+		return {};
+	}
+	const auto combined = download && (width + height <= available);
+	const auto extra = combined ? height : 0;
+	width += extra;
+	auto text = duration;
+	if (!size.isEmpty()) {
+		const auto full = tr::lng_duration_and_size(
+			tr::now,
+			lt_duration,
+			duration,
+			lt_size,
+			size);
+		const auto fullWidth = st::msgDateFont->width(full)
+			+ padding.x()
+			+ extra;
+		if (fullWidth <= available) {
+			text = full;
+			width = fullWidth;
+		}
+	}
+	const auto outer = 2 * area.x() + area.width();
+	const auto background = style::rtlrect(
+		area.x(),
+		area.y(),
+		width,
+		height,
+		outer);
+	const auto icon = !download || (above && !combined)
+		? QRect()
+		: style::rtlrect(
+			area.x() + (combined ? 0 : area.width() - height),
+			area.y(),
+			height,
+			height,
+			outer);
+	return { background, icon, text, radialSize };
+}
+
+void PaintCompactVideoStatus(
+		QPainter &p,
+		const Ui::ChatPaintContext &context,
+		const CompactVideoStatus &status,
+		bool loading,
+		Ui::RadialAnimation *radial) {
+	if (status.background.isEmpty()) {
+		return;
+	}
+	const auto sti = context.imageStyle();
+	const auto fill = [&](QRect rect) {
+		Ui::FillRoundRect(
+			p,
+			rect,
+			sti->msgDateImgBg,
+			sti->msgDateImgBgCorners);
+	};
+	auto text = status.background;
+	fill(text);
+	const auto button = status.download;
+	if (!button.isEmpty()) {
+		if (!text.contains(button)) {
+			fill(button);
+		} else if (style::RightToLeft()) {
+			text.setRight(button.left() - 1);
+		} else {
+			text.setLeft(button.right() + 1);
+		}
+		const auto &icon = loading
+			? st::historyAudioInCancel
+			: st::historyAudioInDownload;
+		const auto fg = context.selected()
+			? context.st->historyFileThumbIconFgSelected()
+			: context.st->historyFileThumbIconFg();
+		icon.paintInCenter(p, button, fg->c);
+		if (radial) {
+			const auto line = st::lineWidth;
+			radial->draw(
+				p,
+				button - Margins(line),
+				line,
+				sti->historyFileThumbRadialFg);
+		}
+	}
+	p.setFont(st::msgDateFont);
+	p.setPen(context.st->msgDateImgFg());
+	p.drawText(text, style::al_center, status.text);
 }
 
 void PaintVideoTimestampMark(

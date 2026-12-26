@@ -1973,6 +1973,26 @@ bool Gif::fullFeaturedGrouped(RectParts sides) const {
 	return (sides & RectPart::Left) && (sides & RectPart::Right);
 }
 
+CompactVideoStatus Gif::compactStatus(QRect geometry) const {
+	if (!_data->isVideoFile()
+		|| (_parent->context() == Context::MediaEditor)
+		|| (_spoiler && !_spoiler->revealed)
+		|| _realParent->isSending()
+		|| _realParent->hasFailed()
+		|| _data->uploading()
+		|| _data->waitingForAlbum()) {
+		return {};
+	}
+	const auto remote = !dataLoaded() && !_data->loadedInMediaCache();
+	return ComputeCompactVideoStatus(
+		geometry,
+		Ui::FormatDurationText(_data->duration() / 1000),
+		remote ? _downloadSize : QString(),
+		remote
+			&& _dataMedia->canBePlayed()
+			&& _realParent->allowsMediaDownloadControls());
+}
+
 QSize Gif::sizeForGroupingOptimal(int maxWidth, bool last) const {
 	return sizeForAspectRatio();
 }
@@ -2000,7 +2020,13 @@ void Gif::drawGrouped(
 	const auto st = context.st;
 	const auto sti = context.imageStyle();
 	_smallGroupPart = !fullFeaturedGrouped(sides);
-	const auto cornerDownload = !_smallGroupPart && downloadInCorner();
+	const auto compact = _smallGroupPart
+		? compactStatus(geometry)
+		: CompactVideoStatus();
+	const auto compactDownload = !compact.download.isEmpty();
+	const auto cornerDownload = _smallGroupPart
+		? compactDownload
+		: downloadInCorner();
 
 	const auto revealed = mediaEditor ? 1. : revealedProgress();
 	const auto fullHiddenBySpoiler = (revealed == 0.);
@@ -2111,7 +2137,8 @@ void Gif::drawGrouped(
 
 	const auto paintInCenter = !_sensitiveSpoiler
 		&& !mediaEditor
-		&& (radial
+		&& (compactDownload
+			|| radial
 			|| (!streamingMode
 				&& ((!loaded && !_data->loading()) || !autoplay)));
 	if (paintInCenter) {
@@ -2124,7 +2151,9 @@ void Gif::drawGrouped(
 			? _animation->radial.opacity()
 			: 1.;
 		const auto radialOpacity = opacity * radialRevealed;
-		const auto radialSize = st::historyGroupRadialSize;
+		const auto radialSize = compact.radialSize
+			? compact.radialSize
+			: st::historyGroupRadialSize;
 		const auto inner = QRect(
 			geometry.x() + (geometry.width() - radialSize) / 2,
 			geometry.y() + (geometry.height() - radialSize) / 2,
@@ -2152,6 +2181,9 @@ void Gif::drawGrouped(
 		const auto icon = [&]() -> const style::icon * {
 			if (_data->waitingForAlbum()) {
 				return &sti->historyFileThumbWaiting;
+			}
+			if (compactDownload) {
+				return &sti->historyFileThumbPlay;
 			}
 			switch (currentAction(!_smallGroupPart)) {
 			case Action::None:
@@ -2195,7 +2227,16 @@ void Gif::drawGrouped(
 		}
 		p.setOpacity(1.);
 	}
-	if (!_smallGroupPart && !mediaEditor) {
+	if (_smallGroupPart) {
+		PaintCompactVideoStatus(
+			p,
+			context,
+			compact,
+			_data->loading(),
+			(_animation && _animation->radial.animating())
+				? &_animation->radial
+				: nullptr);
+	} else if (!mediaEditor) {
 		drawCornerStatus(p, context, geometry.topLeft());
 	}
 }
@@ -2216,6 +2257,14 @@ TextState Gif::getStateGrouped(
 			geometry.topLeft());
 		if (state.link) {
 			return state;
+		}
+	} else {
+		const auto compact = compactStatus(geometry);
+		if (!compact.download.isEmpty()) {
+			const auto download = _data->loading() ? _cancell : _savel;
+			return TextState(
+				_parent,
+				compact.download.contains(point) ? download : _openl);
 		}
 	}
 	ensureDataMediaCreated();
