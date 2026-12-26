@@ -2393,10 +2393,12 @@ void ListWidget::updateDragSelection() {
 	}
 	const auto already = hasSelectedItems() ? int(_selected.size()) : 0;
 	const auto available = _selectedLimit - already;
-	if ((_controller->isDownloads() || _controller->storiesPeer())
-		&& _sections.size() == 1
+	const auto single = (_sections.size() == 1);
+	const auto limited = single
 		&& int(_sections.front().items().size())
-			> std::min(int(MaxSelectedItems), available)) {
+			> std::min(int(MaxSelectedItems), available);
+	if ((_sectionsSortedById && _sections.size() > 1)
+		|| (limited && (_sectionsSortedById || _controller->isDownloads()))) {
 		selectFromAnchor(fromState, tillState, swapStates, available);
 	} else {
 		_provider->applyDragSelection(
@@ -2436,35 +2438,51 @@ void ListWidget::selectFromAnchor(
 		bool reversed,
 		int available) {
 	_dragSelected.clear();
-	const auto &items = _sections.front().items();
+	const auto a = findSectionByItem(from.item);
+	const auto b = findSectionByItem(till.item);
+	if (a == end(_sections) || b == end(_sections) || a > b) {
+		return;
+	}
 	const auto byItem = [](not_null<BaseLayout*> layout) {
 		return layout->getItem().get();
 	};
-	const auto a = ranges::find(items, from.item, byItem);
-	const auto b = ranges::find(items, till.item, byItem);
-	if (a == end(items) || b == end(items)) {
+	const auto start = ranges::find(a->items(), from.item, byItem);
+	const auto finish = ranges::find(b->items(), till.item, byItem);
+	if (start == end(a->items()) || finish == end(b->items())) {
 		return;
 	}
-	const auto first = int(a - begin(items)) + SkipSelectFromItem(from);
-	const auto last = int(b - begin(items)) - SkipSelectTillItem(till);
+	const auto first = int(start - begin(a->items()))
+		+ SkipSelectFromItem(from);
+	const auto last = int(finish - begin(b->items()))
+		- SkipSelectTillItem(till);
 	const auto step = reversed ? -1 : 1;
-	auto i = reversed ? last : first;
-	for (; i >= first && i <= last; i += step) {
-		const auto item = items[i]->getItem();
-		const auto selected = isSelectedItem(_selected.find(item));
-		if (_dragSelectAction == DragSelectAction::None) {
-			_dragSelectAction = selected
-				? DragSelectAction::Deselecting
-				: DragSelectAction::Selecting;
+	const auto stop = reversed ? a : b;
+	for (auto section = reversed ? b : a;; section += step) {
+		const auto &items = section->items();
+		const auto low = (section == a) ? first : 0;
+		const auto high = (section == b) ? last : int(items.size()) - 1;
+		auto i = reversed ? high : low;
+		for (; i >= low && i <= high; i += step) {
+			const auto item = items[i]->getItem();
+			const auto selected = isSelectedItem(_selected.find(item));
+			if (_dragSelectAction == DragSelectAction::None) {
+				_dragSelectAction = selected
+					? DragSelectAction::Deselecting
+					: DragSelectAction::Selecting;
+			}
+			if (_dragSelectAction == DragSelectAction::Deselecting
+				&& !selected) {
+				continue;
+			} else if (!selected && --available < 0) {
+				return;
+			}
+			_dragSelected.emplace(
+				item,
+				_provider->computeSelectionData(item, FullSelection));
 		}
-		if (_dragSelectAction == DragSelectAction::Deselecting && !selected) {
-			continue;
-		} else if (!selected && --available < 0) {
+		if (section == stop) {
 			break;
 		}
-		_dragSelected.emplace(
-			item,
-			_provider->computeSelectionData(item, FullSelection));
 	}
 }
 
