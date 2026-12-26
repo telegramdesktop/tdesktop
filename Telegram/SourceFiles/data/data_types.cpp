@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/fields/input_field.h"
 
 #include <QtCore/QtEndian>
+#include <QtGui/QTextDocument>
 
 namespace Data {
 namespace {
@@ -110,8 +111,9 @@ void MessageCursor::fillFrom(not_null<const Ui::InputField*> field) {
 
 void MessageCursor::applyTo(not_null<Ui::InputField*> field) {
 	auto cursor = field->textCursor();
-	cursor.setPosition(anchor, QTextCursor::MoveAnchor);
-	cursor.setPosition(position, QTextCursor::KeepAnchor);
+	const auto end = cursor.document()->characterCount() - 1;
+	cursor.setPosition(std::clamp(anchor, 0, end));
+	cursor.setPosition(std::clamp(position, 0, end), QTextCursor::KeepAnchor);
 	field->setTextCursor(cursor);
 	field->scrollTo(scroll);
 }
