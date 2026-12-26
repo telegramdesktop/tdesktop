@@ -1,0 +1,29 @@
+name: Moderate dangerous comments
+
+on:
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: comment-moderation-${{ github.event.comment.id }}
+
+jobs:
+  moderate:
+    if: github.repository == 'telegramdesktop/tdesktop'
+    runs-on: ubuntu-slim
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: /.github/scripts/comment_moderation.py
+          sparse-checkout-cone-mode: false
+      - name: Hide dangerous instructions
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I .github/scripts/comment_moderation.py
