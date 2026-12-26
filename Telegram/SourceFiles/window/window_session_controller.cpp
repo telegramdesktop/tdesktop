@@ -3435,7 +3435,7 @@ void SessionController::showCalendar(ShowCalendarDescriptor &&descriptor) {
 			: jump,
 		.minDate = minPeerDate,
 		.maxDate = maxPeerDate,
-		.allowsSelection = history->peer->isUser(),
+		.allowsSelection = !sublist && history->peer->isUser(),
 		.selectionChanged = selectionChanged,
 		.dynamicImageForDate = std::move(searchCalendarResult.factory),
 		.requireImage = requireImage,
