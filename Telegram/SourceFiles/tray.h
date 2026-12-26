@@ -27,7 +27,6 @@ public:
 
 private:
 	void rebuildMenu();
-	void toggleSoundNotifications();
 
 	Platform::Tray _tray;
 

@@ -133,6 +133,7 @@ public:
 
 	[[nodiscard]] rpl::producer<ChangeType> settingsChanged() const;
 	void notifySettingsChanged(ChangeType type);
+	bool setEnabled(bool enabled);
 
 	[[nodiscard]] bool volumeSupported() const;
 	[[nodiscard]] rpl::producer<bool> volumeSupportedValue() const;

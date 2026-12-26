@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unixtime.h"
 #include "chat_helpers/message_field.h"
 #include "core/application.h"
+#include "core/core_settings.h"
 #include "core/version.h"
 #include "data/notify/data_notify_settings.h"
 #include "data/stickers/data_custom_emoji.h"
@@ -1259,6 +1260,47 @@ rpl::producer<ChangeType> System::settingsChanged() const {
 
 void System::notifySettingsChanged(ChangeType type) {
 	return _settingsChanged.fire(std::move(type));
+}
+
+bool System::setEnabled(bool enabled) {
+	auto &settings = Core::App().settings();
+	const auto desktop = settings.desktopNotify();
+	const auto sound = settings.soundNotify();
+	const auto flash = settings.flashBounceNotify();
+	if (desktop == enabled && (enabled || (!sound && !flash))) {
+		return false;
+	}
+	settings.setDesktopNotify(enabled);
+	if (enabled) {
+		if (!sound && settings.rememberedSoundNotifyFromTray()) {
+			settings.setSoundNotify(true);
+			settings.setRememberedSoundNotifyFromTray(false);
+		}
+		if (!flash && settings.rememberedFlashBounceNotifyFromTray()) {
+			settings.setFlashBounceNotify(true);
+			settings.setRememberedFlashBounceNotifyFromTray(false);
+		}
+	} else {
+		if (desktop || sound) {
+			settings.setRememberedSoundNotifyFromTray(sound);
+		}
+		if (desktop || flash) {
+			settings.setRememberedFlashBounceNotifyFromTray(flash);
+		}
+		settings.setSoundNotify(false);
+		settings.setFlashBounceNotify(false);
+	}
+	Core::App().saveSettingsDelayed();
+	if (desktop != enabled) {
+		notifySettingsChanged(ChangeType::DesktopEnabled);
+	}
+	if (sound != settings.soundNotify()) {
+		notifySettingsChanged(ChangeType::SoundEnabled);
+	}
+	if (flash != settings.flashBounceNotify()) {
+		notifySettingsChanged(ChangeType::FlashBounceEnabled);
+	}
+	return true;
 }
 
 bool System::volumeSupported() const {
