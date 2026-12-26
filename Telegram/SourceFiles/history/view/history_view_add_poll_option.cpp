@@ -258,19 +258,19 @@ void AddPollOptionWidget::setupAttach() {
 	}
 	_attach->addClickHandler([=] {
 		if (ShowPollMediaPreview(_controller, _mediaState, {
-			.choosePhotoOrVideo = [=] {
+			.choosePhotoOrVideo = crl::guard(this, [=] {
 				_uploader->choosePhotoOrVideo(this, _mediaState);
-			},
-			.chooseDocument = [=] {
+			}),
+			.chooseDocument = crl::guard(this, [=] {
 				_uploader->chooseDocument(this, _mediaState);
-			},
-			.chooseSticker = [=] { showStickerPanel(); },
-			.editPhoto = [=](Ui::PreparedList list) {
+			}),
+			.chooseSticker = crl::guard(this, [=] { showStickerPanel(); }),
+			.editPhoto = crl::guard(this, [=](Ui::PreparedList list) {
 				_uploader->applyPreparedPhotoList(
 					_mediaState,
 					std::move(list));
-			},
-			.remove = [=] { clearMedia(); },
+			}),
+			.remove = crl::guard(this, [=] { clearMedia(); }),
 		})) {
 			return;
 		}
