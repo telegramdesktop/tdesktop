@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ui/abstract_button.h"
 
+class History;
 class HistoryItem;
 
 namespace Data {
@@ -28,6 +29,10 @@ public:
 		not_null<Window::SessionController*> controller,
 		not_null<Data::ForumTopic*> topic);
 
+	static void TrackLastTopic(
+		not_null<History*> history,
+		Fn<void()> refresh,
+		rpl::lifetime &lifetime);
 	static void Refresh(
 		std::unique_ptr<BotThreadButton> &button,
 		not_null<Ui::RpWidget*> parent,

@@ -8326,15 +8326,19 @@ void HistoryWidget::updateFieldPlaceholder() {
 			return tr::lng_message_stars_ph(
 				lt_count,
 				rpl::single(stars * 1.));
-		} else if (const auto channel = peer->asChannel()) {
-			const auto topic = resolveReplyToTopic();
-			const auto topicRootId = topic
-				? topic->rootId()
-				: channel->forum()
+		} else if (const auto channel = peer->asChannel()
+			; channel
+			|| (peer->isForum() && Data::IsBotCreatesTopics(peer))) {
+			const auto topicRootId = peer->forum()
 				? resolveReplyToTopicRootId()
 				: MsgId();
-			if (topicRootId) {
-				auto title = rpl::single(topic
+			if (!channel
+				&& (!topicRootId
+					|| topicRootId == Data::ForumTopic::kGeneralId)) {
+				return tr::lng_bot_off_thread_ph();
+			} else if (topicRootId) {
+				const auto topic = peer->forumTopicFor(topicRootId);
+				auto title = rpl::single((topic && !topic->title().isEmpty())
 					? topic->title()
 					: (topicRootId == Data::ForumTopic::kGeneralId)
 					? u"General"_q
@@ -8342,7 +8346,7 @@ void HistoryWidget::updateFieldPlaceholder() {
 				) | rpl::then(session().changes().topicUpdates(
 					Data::TopicUpdate::Flag::Title
 				) | rpl::filter([=](const Data::TopicUpdate &update) {
-					return (update.topic->peer() == channel)
+					return (update.topic->peer() == peer)
 						&& (update.topic->rootId() == topicRootId);
 				}) | rpl::map([=](const Data::TopicUpdate &update) {
 					return update.topic->title();
@@ -8360,13 +8364,6 @@ void HistoryWidget::updateFieldPlaceholder() {
 			} else {
 				return tr::lng_message_ph();
 			}
-		} else if (peer->isForum() && Data::IsBotCreatesTopics(peer)) {
-			if (const auto topic = resolveReplyToTopic()) {
-				return tr::lng_forum_reply_in(
-					lt_topic,
-					rpl::single(topic->title()));
-			}
-			return tr::lng_bot_off_thread_ph();
 		} else {
 			return tr::lng_message_ph();
 		}

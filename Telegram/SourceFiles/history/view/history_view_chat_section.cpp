@@ -62,6 +62,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/controls/history_view_suggest_options.h"
 #include "history/view/controls/history_view_top_controls.h"
 #include "history/view/history_view_about_view.h"
+#include "history/view/history_view_bot_thread_button.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_draw_to_reply.h"
 #include "history/view/history_view_group_members_widget.h"
@@ -534,6 +535,12 @@ ChatWidget::ChatWidget(
 		static_cast<ListDelegate*>(this)));
 	_bottom->setChannelBarVisit(_inner.data());
 	_inner->lower();
+	if (mode() == Mode::History && !_topic) {
+		BotThreadButton::TrackLastTopic(
+			_history,
+			[=] { _inner->updateSize(); },
+			_inner->lifetime());
+	}
 	_topControls = std::make_unique<TopControls>(
 		this,
 		TopControlsDescriptor{

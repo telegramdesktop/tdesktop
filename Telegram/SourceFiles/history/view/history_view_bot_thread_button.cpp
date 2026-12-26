@@ -7,12 +7,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_bot_thread_button.h"
 
+#include "data/data_changes.h"
 #include "data/data_forum_topic.h"
 #include "data/data_peer.h"
 #include "history/view/history_view_service_message.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
+#include "main/main_session.h"
 #include "ui/chat/chat_style.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
@@ -38,6 +40,21 @@ namespace {
 }
 
 } // namespace
+
+void BotThreadButton::TrackLastTopic(
+		not_null<History*> history,
+		Fn<void()> refresh,
+		rpl::lifetime &lifetime) {
+	if (!history->peer->isBot()) {
+		return;
+	}
+	history->peer->session().changes().topicUpdates(
+		Data::TopicUpdate::Flag::Closed
+	) | rpl::filter([=](const Data::TopicUpdate &update) {
+		const auto last = history->lastMessage();
+		return last && last->topic() == update.topic;
+	}) | rpl::on_next(std::move(refresh), lifetime);
+}
 
 void BotThreadButton::Refresh(
 		std::unique_ptr<BotThreadButton> &button,

@@ -423,6 +423,10 @@ HistoryInner::HistoryInner(
 , _scrollDateCheck([this] { scrollDateCheck(); })
 , _scrollDateHideTimer([this] { scrollDateHideByTimer(); }) {
 	hide();
+	HistoryView::BotThreadButton::TrackLastTopic(
+		_history,
+		[=] { _widget->updateHistoryGeometry(); },
+		lifetime());
 	_history->delegateMixin()->setCurrent(this);
 	if (_migrated) {
 		_migrated->delegateMixin()->setCurrent(this);
