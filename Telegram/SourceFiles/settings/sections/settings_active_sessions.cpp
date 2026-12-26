@@ -627,15 +627,12 @@ private:
 	void shortPollSessions();
 	void parse(const Api::Authorizations::List &list);
 
-	void terminate(Fn<void()> terminateRequest, QString message);
-	void terminateOne(uint64 hash);
-	void terminateAll();
+	void terminate(std::optional<uint64> hash);
 
 	const not_null<Window::SessionController*> _controller;
 	const not_null<Api::Authorizations*> _authorizations;
 
 	rpl::variable<bool> _loading = false;
-	Full _data;
 
 	object_ptr<Inner> _inner;
 	base::weak_qptr<Ui::BoxContent> _terminateBox;
@@ -733,18 +730,14 @@ void SessionsContent::setupContent() {
 		_controller->show(Box(
 			SessionInfoBox,
 			data,
-			[=](uint64 hash) { terminateOne(hash); }));
+			crl::guard(this, [=](uint64 hash) { terminate(hash); })));
 	}, lifetime());
 
 	_inner->terminateOne(
-	) | rpl::on_next([=](uint64 hash) {
-		terminateOne(hash);
-	}, lifetime());
+	) | rpl::on_next([=](uint64 hash) { terminate(hash); }, lifetime());
 
 	_inner->terminateAll(
-	) | rpl::on_next([=] {
-		terminateAll();
-	}, lifetime());
+	) | rpl::on_next([=] { terminate(std::nullopt); }, lifetime());
 
 	_loading.changes(
 	) | rpl::on_next([=](bool value) {
@@ -764,23 +757,23 @@ void SessionsContent::parse(const Api::Authorizations::List &list) {
 	if (list.empty()) {
 		return;
 	}
-	_data = Full();
+	auto data = Full();
 	for (const auto &auth : list) {
 		if (!auth.hash) {
-			_data.current = auth;
+			data.current = auth;
 		} else if (auth.incomplete) {
-			_data.incomplete.push_back(auth);
+			data.incomplete.push_back(auth);
 		} else {
-			_data.list.push_back(auth);
+			data.list.push_back(auth);
 		}
 	}
 
 	_loading = false;
 
-	ranges::sort(_data.list, std::greater<>(), &EntryData::activeTime);
-	ranges::sort(_data.incomplete, std::greater<>(), &EntryData::activeTime);
+	ranges::sort(data.list, std::greater<>(), &EntryData::activeTime);
+	ranges::sort(data.incomplete, std::greater<>(), &EntryData::activeTime);
 
-	_inner->showData(_data);
+	_inner->showData(data);
 
 	_shortPollTimer.callOnce(kShortPollTimeout);
 }
@@ -807,19 +800,19 @@ void SessionsContent::paintEvent(QPaintEvent *e) {
 }
 
 void SessionsContent::shortPollSessions() {
-	const auto left = kShortPollTimeout
-		- (crl::now() - _authorizations->lastReceivedTime());
-	if (left > 0) {
+	const auto received = _authorizations->lastReceivedTime();
+	const auto left = kShortPollTimeout - (crl::now() - received);
+	if (received && left > 0) {
 		parse(_authorizations->list());
-		_shortPollTimer.cancel();
 		_shortPollTimer.callOnce(left);
 	} else {
+		_shortPollTimer.callOnce(kShortPollTimeout);
 		_authorizations->reload();
 	}
 	update();
 }
 
-void SessionsContent::terminate(Fn<void()> terminateRequest, QString message) {
+void SessionsContent::terminate(std::optional<uint64> hash) {
 	if (_terminateBox) {
 		_terminateBox->deleteLater();
 	}
@@ -828,60 +821,21 @@ void SessionsContent::terminate(Fn<void()> terminateRequest, QString message) {
 			_terminateBox->closeBox();
 			_terminateBox = nullptr;
 		}
-		terminateRequest();
+		if (!hash) {
+			_loading = true;
+		}
+		_authorizations->requestTerminate(hash);
 	});
 	auto box = Ui::MakeConfirmBox({
-		.text = message,
+		.text = hash
+			? tr::lng_settings_reset_one_sure(tr::now)
+			: tr::lng_settings_reset_sure(tr::now),
 		.confirmed = callback,
 		.confirmText = tr::lng_settings_reset_button(),
 		.confirmStyle = &st::attentionBoxButton,
 	});
 	_terminateBox = base::make_weak(box.data());
 	_controller->show(std::move(box));
-}
-
-void SessionsContent::terminateOne(uint64 hash) {
-	const auto weak = base::make_weak(this);
-	auto callback = [=] {
-		auto done = crl::guard(weak, [=](const MTPBool &result) {
-			if (mtpIsFalse(result)) {
-				return;
-			}
-			const auto removeByHash = [&](std::vector<EntryData> &list) {
-				list.erase(
-					ranges::remove(
-						list,
-						hash,
-						[](const EntryData &entry) { return entry.hash; }),
-					end(list));
-			};
-			removeByHash(_data.incomplete);
-			removeByHash(_data.list);
-			_inner->showData(_data);
-		});
-		auto fail = crl::guard(weak, [=](const MTP::Error &error) {
-		});
-		_authorizations->requestTerminate(
-			std::move(done),
-			std::move(fail),
-			hash);
-	};
-	terminate(std::move(callback), tr::lng_settings_reset_one_sure(tr::now));
-}
-
-void SessionsContent::terminateAll() {
-	const auto weak = base::make_weak(this);
-	auto callback = [=] {
-		const auto reset = crl::guard(weak, [=] {
-			_authorizations->cancelCurrentRequest();
-			_authorizations->reload();
-		});
-		_authorizations->requestTerminate(
-			[=](const MTPBool &result) { reset(); },
-			[=](const MTP::Error &result) { reset(); });
-		_loading = true;
-	};
-	terminate(std::move(callback), tr::lng_settings_reset_sure(tr::now));
 }
 
 Ui::RpWidget *SessionsContent::terminateAllButton() const {

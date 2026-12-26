@@ -165,10 +165,6 @@ void Authorizations::reload() {
 	}).send();
 }
 
-void Authorizations::cancelCurrentRequest() {
-	_api.request(base::take(_requestId)).cancel();
-}
-
 void Authorizations::refreshCallsDisabledHereFromCloud() {
 	const auto that = ranges::find(_list, 0, &Entry::hash);
 	if (that != end(_list)
@@ -177,34 +173,42 @@ void Authorizations::refreshCallsDisabledHereFromCloud() {
 	}
 }
 
-void Authorizations::requestTerminate(
-		Fn<void(const MTPBool &result)> &&done,
-		Fn<void(const MTP::Error &error)> &&fail,
-		std::optional<uint64> hash) {
-	const auto send = [&](auto request) {
+void Authorizations::requestTerminate(std::optional<uint64> hash) {
+	const auto refresh = [=] {
+		_api.request(base::take(_requestId)).cancel();
+		reload();
+	};
+	if (!hash) {
 		_api.request(
-			std::move(request)
-		).done([=, done = std::move(done)](const MTPBool &result) {
-			done(result);
+			MTPauth_ResetAuthorizations()
+		).done([=](const MTPBool &result) {
+			refresh();
 			if (mtpIsTrue(result)) {
-				if (hash) {
-					_list.erase(
-						ranges::remove(_list, *hash, &Entry::hash),
-						end(_list));
-				} else {
-					_list.clear();
-				}
+				std::erase_if(_list, [](const Entry &entry) {
+					return entry.hash != 0;
+				});
 				_listChanges.fire({});
 			}
-		}).fail(
-			std::move(fail)
-		).send();
-	};
-	if (hash) {
-		send(MTPaccount_ResetAuthorization(MTP_long(*hash)));
-	} else {
-		send(MTPauth_ResetAuthorizations());
+		}).fail(refresh).send();
+		return;
 	}
+	_api.request(
+		MTPaccount_ResetAuthorization(MTP_long(*hash))
+	).done([=](const MTPBool &result) {
+		if (!mtpIsTrue(result)) {
+			refresh();
+			return;
+		}
+		if (_requestId
+			|| ranges::contains(
+				_unreviewed,
+				*hash,
+				&Data::UnreviewedAuth::hash)) {
+			refresh();
+		}
+		_list.erase(ranges::remove(_list, *hash, &Entry::hash), end(_list));
+		_listChanges.fire({});
+	}).fail(refresh).send();
 }
 
 Authorizations::List Authorizations::list() const {

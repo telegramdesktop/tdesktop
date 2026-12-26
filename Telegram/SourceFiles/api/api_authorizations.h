@@ -35,11 +35,7 @@ public:
 	using List = std::vector<Entry>;
 
 	void reload();
-	void cancelCurrentRequest();
-	void requestTerminate(
-		Fn<void(const MTPBool &result)> &&done,
-		Fn<void(const MTP::Error &error)> &&fail,
-		std::optional<uint64> hash = std::nullopt);
+	void requestTerminate(std::optional<uint64> hash);
 
 	void apply(const MTPUpdate &update);
 	void reconcileBots(
