@@ -83,10 +83,13 @@ struct PaintContext {
 
 extern const char kOptionDialogsMuteIcon[];
 
-[[nodiscard]] const style::icon *ChatTypeIcon(
+[[nodiscard]] int PaintChatTypeIcon(
+	QPainter &p,
 	not_null<PeerData*> peer,
-	const PaintContext &context);
-[[nodiscard]] const style::icon *ChatTypeIcon(not_null<PeerData*> peer);
+	QPoint position,
+	int outerWidth,
+	bool active = false,
+	bool selected = false);
 
 [[nodiscard]] const style::VerifiedBadge &VerifiedStyle(
 	const PaintContext &context);

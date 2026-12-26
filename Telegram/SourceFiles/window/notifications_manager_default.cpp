@@ -966,14 +966,13 @@ void Notification::updateNotifyDisplay() {
 				Ui::Emoji::Draw(p, emoji, Ui::Emoji::GetSizeNormal(), rectForName.left(), top);
 				rectForName.setLeft(rectForName.left() + size + st::semiboldFont->spacew);
 			}
-			const auto chatTypeIcon = _topic
-				? nullptr
-				: Dialogs::Ui::ChatTypeIcon(_history->peer);
-			if (chatTypeIcon) {
-				chatTypeIcon->paint(p, rectForName.topLeft(), w);
-				rectForName.setLeft(rectForName.left()
-					+ chatTypeIcon->width()
-					+ st::dialogsChatTypeSkip);
+			if (!_topic) {
+				const auto skip = Dialogs::Ui::PaintChatTypeIcon(
+					p,
+					_history->peer,
+					rectForName.topLeft(),
+					w);
+				rectForName.setLeft(rectForName.left() + skip);
 			}
 		}
 

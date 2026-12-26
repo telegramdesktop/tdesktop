@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_chat.h"
 #include "data/data_peer_values.h"
 #include "data/data_session.h"
+#include "dialogs/ui/dialogs_layout.h"
 #include "history/history.h" // chatListNameSortKey.
 #include "lang/lang_keys.h"
 #include "main/session/session_show.h"
@@ -984,13 +985,11 @@ int PeerListRow::paintNameIconGetLeadingWidth(
 		return 0;
 	}
 	if (peer()->isSecretChat()) {
-		const auto &icon = st::dialogsSecretChatIcon.icon;
-		icon.paint(
+		return Dialogs::Ui::PaintChatTypeIcon(
 			p,
-			nameLeft,
-			nameTop + (st::semiboldFont->height - icon.height()) / 2,
+			peer(),
+			QPoint(nameLeft, nameTop),
 			outerWidth);
-		return icon.width() + st::dialogsChatTypeSkip;
 	}
 	const auto info = peer()->botVerifyDetails();
 	if (!info) {
@@ -2300,7 +2299,12 @@ void PeerListContent::paintRowContent(
 		selected);
 	auto nameCheckedRatio = row->disabled() ? 0. : row->checkedRatio();
 	p.setPen(anim::pen(st.nameFg, st.nameFgChecked, nameCheckedRatio));
-	name.drawLeftElided(p, namex + leading, namey, namew, width());
+	name.drawLeftElided(
+		p,
+		namex + leading,
+		namey,
+		std::min(namew, name.maxWidth()),
+		width());
 
 	p.setFont(st::contactsStatusFont);
 	if (row->isSearchResult()

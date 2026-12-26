@@ -396,6 +396,7 @@ dialogsChannelIcon: ThreeStateIcon {
 	over: icon {{ "dialogs/dialogs_channel", dialogsChatIconFgOver, point(3px, 4px) }};
 	active: icon {{ "dialogs/dialogs_channel", dialogsChatIconFgActive, point(3px, 4px) }};
 }
+dialogsSecretChatIconInset: 5px;
 dialogsSecretChatIcon: ThreeStateIcon {
 	icon: icon {{ "emoji/premium_lock", secretChatFg }};
 	over: icon {{ "emoji/premium_lock", secretChatFg }};

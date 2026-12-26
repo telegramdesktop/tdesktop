@@ -33,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_stories.h"
 #include "data/data_user.h"
 #include "dialogs/dialogs_main_list.h"
+#include "dialogs/ui/dialogs_layout.h"
 #include "history/view/controls/history_view_agent_model.h"
 #include "history/view/history_view_send_action.h"
 #include "history/history.h"
@@ -697,14 +698,13 @@ void TopBarWidget::paintTopBar(QPainter &p) {
 				Ui::NameTextOptions());
 		}
 		if (namePeer->isSecretChat()) {
-			const auto &icon = st::topBarSecretChatIcon;
-			const auto top
-				= nametop
-				+ (st::msgNameStyle.font->height
-					- icon.height()) / 2;
-			icon.paint(p, nameleft, top, width());
-			nameleft += icon.width() + st::dialogsChatTypeSkip;
-			namewidth -= icon.width() + st::dialogsChatTypeSkip;
+			const auto skip = Dialogs::Ui::PaintChatTypeIcon(
+				p,
+				namePeer,
+				QPoint(nameleft, nametop),
+				width());
+			nameleft += skip;
+			namewidth -= skip;
 		}
 		if (const auto info = namePeer->botVerifyDetails()) {
 			if (!_titleBadge.ready(info)) {

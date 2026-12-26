@@ -114,7 +114,12 @@ crl::time PeerListWidgets::paintRow(
 		selected);
 	auto nameCheckedRatio = row->disabled() ? 0. : row->checkedRatio();
 	p.setPen(anim::pen(st.nameFg, st.nameFgChecked, nameCheckedRatio));
-	name.drawLeftElided(p, namex + leading, namey, namew, w);
+	name.drawLeftElided(
+		p,
+		namex + leading,
+		namey,
+		std::min(namew, name.maxWidth()),
+		w);
 
 	p.setFont(st::contactsStatusFont);
 	row->paintStatusText(p, st, statusx, statusy, statusw, w, selected);

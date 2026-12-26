@@ -618,12 +618,14 @@ void PaintRow(
 		const auto skip = rowBadge.drawVerified(p, position, st);
 		rectForName.setLeft(position.x() + skip + st::dialogsChatTypeSkip);
 	} else if (from) {
-		if (const auto chatTypeIcon = ChatTypeIcon(from, context)) {
-			chatTypeIcon->paint(p, rectForName.topLeft(), context.width);
-			rectForName.setLeft(rectForName.left()
-				+ chatTypeIcon->width()
-				+ st::dialogsChatTypeSkip);
-		}
+		const auto skip = PaintChatTypeIcon(
+			p,
+			from,
+			rectForName.topLeft(),
+			context.width,
+			context.active,
+			context.selected);
+		rectForName.setLeft(rectForName.left() + skip);
 	}
 	auto texttop = context.st->textTop;
 	if (const auto folder = entry->asFolder()) {
@@ -1139,48 +1141,45 @@ void PaintRow(
 	}
 }
 
-} // namespace
-
-const style::icon *ChatTypeIcon(not_null<PeerData*> peer) {
-	return ChatTypeIcon(peer, {
-		.st = &st::defaultDialogRow,
-		.currentBg = st::windowBg,
-	});
-}
-
-const style::icon *ChatTypeIcon(
-		not_null<PeerData*> peer,
-		const PaintContext &context) {
+[[nodiscard]] const style::ThreeStateIcon *ChatTypeIcon(
+		not_null<PeerData*> peer) {
 	if (const auto user = peer->asUser()) {
-		if (ShowUserBotIcon(user)) {
-			return &ThreeStateIcon(
-				st::dialogsBotIcon,
-				context.active,
-				context.selected);
-		}
+		return ShowUserBotIcon(user) ? &st::dialogsBotIcon : nullptr;
 	} else if (peer->isSecretChat()) {
-		return &ThreeStateIcon(
-			st::dialogsSecretChatIcon,
-			context.active,
-			context.selected);
+		return &st::dialogsSecretChatIcon;
 	} else if (peer->isBroadcast()) {
-		return &ThreeStateIcon(
-			st::dialogsChannelIcon,
-			context.active,
-			context.selected);
+		return &st::dialogsChannelIcon;
 	} else if (peer->displayAsForum()
 		|| (peer->isChannel() && peer->asChannel()->isCommunity())) {
-		return &ThreeStateIcon(
-			st::dialogsForumIcon,
-			context.active,
-			context.selected);
+		return &st::dialogsForumIcon;
 	} else if (!peer->isMonoforum()) {
-		return &ThreeStateIcon(
-			st::dialogsChatIcon,
-			context.active,
-			context.selected);
+		return &st::dialogsChatIcon;
 	}
 	return nullptr;
+}
+
+} // namespace
+
+int PaintChatTypeIcon(
+		QPainter &p,
+		not_null<PeerData*> peer,
+		QPoint position,
+		int outerWidth,
+		bool active,
+		bool selected) {
+	const auto icons = ChatTypeIcon(peer);
+	if (!icons) {
+		return 0;
+	}
+	const auto &icon = ThreeStateIcon(*icons, active, selected);
+	auto inset = 0;
+	if (peer->isSecretChat()) {
+		inset = st::dialogsSecretChatIconInset;
+		position.rx() -= inset;
+		position.ry() += (st::semiboldFont->height - icon.height()) / 2;
+	}
+	icon.paint(p, position, outerWidth);
+	return icon.width() - 2 * inset + st::dialogsChatTypeSkip;
 }
 
 const style::VerifiedBadge &VerifiedStyle(const PaintContext &context) {
