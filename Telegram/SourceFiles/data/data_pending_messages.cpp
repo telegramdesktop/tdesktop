@@ -27,6 +27,14 @@ bool PendingMessageRemoval::contains(MsgId id, TimeId date) const {
 
 PendingMessages::Batch PendingMessages::add(
 		std::vector<PendingMessageRemoval> removals) {
+	for (auto i = removals.size(); i != 0;) {
+		const auto &entry = removals[--i];
+		if (entry.full()) {
+			if (const auto migrated = entry.history->migrateFrom()) {
+				removals.push_back({ migrated });
+			}
+		}
+	}
 	const auto batch = std::make_shared<std::vector<PendingMessageRemoval>>(
 		std::move(removals));
 	_pending.push_back(batch);
