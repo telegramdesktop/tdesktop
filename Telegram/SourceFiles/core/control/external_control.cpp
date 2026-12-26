@@ -43,6 +43,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtWidgets/QWidget>
 
 namespace Core {
+
+bool HasThemeExtension(const QString &path) {
+	return path.endsWith(u".tdesktop-theme"_q, Qt::CaseInsensitive)
+		|| path.endsWith(u".tdesktop-palette"_q, Qt::CaseInsensitive);
+}
+
 namespace {
 
 constexpr auto kParallelChecks = 4;
@@ -50,7 +56,6 @@ constexpr auto kProbeTimeout = crl::time(5000);
 constexpr auto kWebProbeTimeout = crl::time(12000);
 constexpr auto kAutomationKey = std::string_view("automation.enabled");
 constexpr auto kUndoDuration = crl::time(8000);
-constexpr auto kThemeFileSizeLimit = 5 * 1024 * 1024;
 
 struct WindowEntry {
 	not_null<Window::Controller*> controller;
@@ -742,6 +747,9 @@ void RestoreTheme(const Window::Theme::Object &object) {
 
 [[nodiscard]] QByteArray HandleTheme() {
 	using namespace Window::Theme;
+	if (App().passcodeLocked()) {
+		return Error(u"application is locked"_q);
+	}
 	const auto &current = Background()->themeObject();
 	auto object = QJsonObject();
 	object.insert(u"ok"_q, true);
@@ -774,8 +782,7 @@ void RestoreTheme(const Window::Theme::Object &object) {
 		|| ranges::any_of(path, [](QChar ch) { return ch.unicode() < 0x20; });
 	if (broken) {
 		return Error(u"theme path must be base64 of a UTF-8 path"_q);
-	} else if (!path.endsWith(u".tdesktop-theme"_q, Qt::CaseInsensitive)
-		&& !path.endsWith(u".tdesktop-palette"_q, Qt::CaseInsensitive)) {
+	} else if (!HasThemeExtension(path)) {
 		return Error(u"theme file name must end with "
 			u".tdesktop-theme or .tdesktop-palette"_q);
 	}

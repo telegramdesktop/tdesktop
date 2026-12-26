@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/platform/base_platform_info.h"
 #include "base/basic_types.h"
+#include "core/cli/cli_folders.h"
 #include "core/cli/cli_options.h"
 #include "core/update_channel.h"
 #include "core/version.h"
@@ -35,8 +36,7 @@ namespace {
 	return code;
 }
 
-template <bool ProxyHelp>
-[[nodiscard]] QByteArray HelpText(int columns, bool color) {
+[[nodiscard]] QByteArray HelpText(Help topic, int columns, bool color) {
 	const auto bold = color ? "\033[1m" : "";
 	const auto blue = color ? "\033[38;2;72;204;255m" : "";
 	const auto dim = color ? "\033[2m" : "";
@@ -87,7 +87,19 @@ template <bool ProxyHelp>
 			row(name, option.value, description);
 		}
 	};
-	if constexpr (ProxyHelp) {
+	if (topic == Help::Theme) {
+		heading("Manage desktop themes");
+		text += "\n  Telegram --theme [ACTION] [--json] [--workdir DIR]\n\n"
+			"With no action, print the current theme path or 'default'.\n\n";
+		heading("Actions");
+		row("apply", "FILE", "Load a .tdesktop-theme or .tdesktop-palette");
+		row("reset", "", "Restore the default day or night theme");
+		section("Options", { Key::Json, Key::WorkDir });
+		text += "\nRequires a running, unlocked instance"
+			" with local automation enabled.\n";
+		return text;
+	}
+	if (topic == Help::Proxy) {
 		heading("Manage Telegram proxies");
 		text += "\n  Telegram --proxy ACTION [ARG] [--json]"
 			" [--workdir DIR]\n\n";
@@ -146,14 +158,23 @@ template <bool ProxyHelp>
 			Key::CheckForUpdates,
 			Key::Quit,
 		});
+	section(
+		"Local automation (requires a running, unlocked instance)",
+		{ Key::Theme, Key::Json });
 	text += '\n';
 	heading("Examples");
 	text += "  Telegram --start-in-tray\n"
 		"  Telegram --workdir ./TelegramWork\n"
 		"  Telegram --proxy next\n"
 		"  Telegram --check-for-updates --json\n"
-		"\nRun 'Telegram --proxy --help' for proxy commands.\n";
+		"  Telegram --theme apply ./night.tdesktop-theme\n"
+		"\nFor details, run e.g. 'Telegram --theme --help'.\n";
 	return text;
+}
+
+template <Help Topic>
+[[nodiscard]] QByteArray FormatHelp(int columns, bool color) {
+	return HelpText(Topic, columns, color);
 }
 
 [[nodiscard]] QByteArray VersionChannel() {
@@ -244,8 +265,15 @@ template <bool ProxyHelp>
 
 } // namespace
 
-int PrintHelp(bool proxy) {
-	const auto format = proxy ? HelpText<true> : HelpText<false>;
+int PrintHelp(Help topic) {
+	if (topic == Help::Folders) {
+		return PrintFoldersHelp();
+	}
+	const auto format = (topic == Help::Proxy)
+		? FormatHelp<Help::Proxy>
+		: (topic == Help::Theme)
+		? FormatHelp<Help::Theme>
+		: FormatHelp<Help::General>;
 	return Platform::WriteFormattedCliOutput(format) ? 0 : 1;
 }
 

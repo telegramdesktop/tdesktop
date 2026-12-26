@@ -39,6 +39,16 @@ struct Quit {};
 struct CheckForUpdates {
 	bool json = false;
 };
+struct Theme {
+	enum class Operation {
+		Show,
+		Apply,
+		Reset,
+	};
+	Operation operation = Operation::Show;
+	QString path;
+	bool json = false;
+};
 struct Proxy {
 	QString command;
 	QString argument;
@@ -61,6 +71,7 @@ using Action = std::variant<
 	ShowSettings,
 	Quit,
 	CheckForUpdates,
+	Theme,
 	Proxy,
 	Folders,
 	Cleanup,
@@ -72,9 +83,11 @@ struct Launch {
 	Action action;
 };
 
-struct Help {
-	bool proxy = false;
-	bool folders = false;
+enum class Help {
+	General,
+	Proxy,
+	Folders,
+	Theme,
 };
 struct Version {};
 struct InstallUpdate {
@@ -101,6 +114,8 @@ enum class Error {
 	InvalidHelper,
 	InvalidProxy,
 	InvalidFolders,
+	InvalidTheme,
+	InvalidThemePath,
 };
 
 struct ParseError {

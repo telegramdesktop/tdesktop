@@ -101,9 +101,31 @@ namespace {
 		return u"Invalid folder arguments."_q;
 	case Error::InvalidProxy:
 		return u"Invalid proxy action or argument."_q;
+	case Error::InvalidTheme:
+		return u"Invalid theme action or argument."_q;
+	case Error::InvalidThemePath:
+		return u"Use a local .tdesktop-theme or .tdesktop-palette file."_q;
 	case Error::InvalidHelper: return CommandUsage(Key::WebviewHelper);
 	}
 	Unexpected("Invalid CLI error.");
+}
+
+[[nodiscard]] std::optional<Theme> ParseTheme(
+		const QStringList &arguments,
+		qsizetype &i) {
+	const auto verb = arguments[++i];
+	if (verb == u"reset"_q) {
+		return Theme{ Theme::Operation::Reset };
+	} else if (verb != u"apply"_q || i + 1 == arguments.size()) {
+		return std::nullopt;
+	}
+	const auto &path = arguments[++i];
+	if (path.isEmpty()
+		|| path.startsWith('-')
+		|| path.size() > kMaxArgumentLength) {
+		return std::nullopt;
+	}
+	return Theme{ Theme::Operation::Apply, path };
 }
 
 [[nodiscard]] std::optional<Proxy> ParseProxy(
@@ -179,20 +201,22 @@ namespace {
 
 ParseResult ParseArguments(const QStringList &arguments) {
 	auto help = false;
-	auto proxyHelp = false;
-	auto folderHelp = false;
+	auto topic = Help::General;
 	for (const auto &argument : arguments) {
 		if (argument == u"--"_q || argument == u"-sendpath"_q) {
 			break;
+		} else if (argument == u"--help"_q || argument == u"-h"_q) {
+			help = true;
+		} else if (argument == u"--folders"_q) {
+			topic = Help::Folders;
+		} else if (argument == u"--proxy"_q) {
+			topic = Help::Proxy;
+		} else if (argument == u"--theme"_q) {
+			topic = Help::Theme;
 		}
-		help |= (argument == u"--help"_q || argument == u"-h"_q);
-		folderHelp |= (argument == u"--folders"_q);
-		proxyHelp |= (argument == u"--proxy"_q);
 	}
-	if (help && folderHelp) {
-		return Help{ .folders = true };
-	} else if (help && proxyHelp) {
-		return Help{ .proxy = true };
+	if (help && topic != Help::General) {
+		return topic;
 	}
 	auto folders = Folders();
 	auto result = Launch();
@@ -236,6 +260,12 @@ ParseResult ParseArguments(const QStringList &arguments) {
 		}
 		const auto key = option->key;
 		const auto first = seen.none() && targets.isEmpty();
+		if (option->isAction()) {
+			if (action != Key::Unknown || !targets.isEmpty()) {
+				return ParseError{ Error::Conflict, index };
+			}
+			action = key;
+		}
 		switch (option->rule) {
 		case Rule::IgnoredPrefix: continue;
 		case Rule::Command:
@@ -275,25 +305,29 @@ ParseResult ParseArguments(const QStringList &arguments) {
 					return ParseError{ Error::Conflict, index };
 				}
 				return (key == Key::Help)
-					? ParseResult(Help())
+					? ParseResult(Help::General)
 					: ParseResult(Version());
 			} else if (option->isAction()) {
-				if (action != Key::Unknown || !targets.isEmpty()) {
-					return ParseError{ Error::Conflict, index };
-				}
-				action = key;
-				if (key == Key::Folders) {
+				if (key == Key::Theme) {
+					auto theme = following
+						? ParseTheme(arguments, i)
+						: Theme();
+					if (!theme) {
+						return ParseError{ Error::InvalidTheme, index };
+					}
+					result.action = std::move(*theme);
+				} else if (key == Key::Folders) {
 					while (i + 1 < arguments.size()
 						&& (!arguments[i + 1].startsWith('-')
 							|| arguments[i + 1] == u"-"_q)) {
 						folders.args.push_back(arguments[++i]);
 					}
 					if (folders.args.empty()) {
-						return Help{ .folders = true };
+						return Help::Folders;
 					}
 				} else if (key == Key::Proxy) {
 					if (index == arguments.size()) {
-						return Help{ .proxy = true };
+						return Help::Proxy;
 					}
 					auto proxy = ParseProxy(arguments, i);
 					if (!proxy) {
@@ -306,12 +340,13 @@ ParseResult ParseArguments(const QStringList &arguments) {
 		}
 		seen.set(int(key));
 	}
+	const auto control = (action == Key::Theme)
+		|| (action == Key::Proxy)
+		|| (action == Key::CheckForUpdates);
 	if (action != Key::Folders
 		&& (has(Key::Account)
 			|| has(Key::Full)
-			|| (has(Key::Json)
-				&& action != Key::Proxy
-				&& action != Key::CheckForUpdates))) {
+			|| (has(Key::Json) && !control))) {
 		return ParseError{ Error::Conflict };
 	}
 	options.testAgent = has(Key::TestAgent);
@@ -343,8 +378,10 @@ ParseResult ParseArguments(const QStringList &arguments) {
 				return ParseError{ Error::InvalidFolders };
 			}
 			result.action = std::move(folders);
-		} else if (action == Key::Proxy || action == Key::CheckForUpdates) {
-			if (action == Key::Proxy) {
+		} else if (control) {
+			if (action == Key::Theme) {
+				std::get<Theme>(result.action).json = has(Key::Json);
+			} else if (action == Key::Proxy) {
 				std::get<Proxy>(result.action).json = has(Key::Json);
 			} else {
 				result.action = CheckForUpdates{ .json = has(Key::Json) };
@@ -379,6 +416,9 @@ QString ErrorText(ParseError error) {
 				? u"--proxy --help"_q
 				: (error.error == Error::InvalidFolders)
 				? u"--folders --help"_q
+				: (error.error == Error::InvalidTheme
+					|| error.error == Error::InvalidThemePath)
+				? u"--theme --help"_q
 				: OptionName(Key::Help));
 }
 
@@ -416,6 +456,8 @@ QString LogSummary(const Launch &launch) {
 		parts << u"quit"_q;
 	} else if (std::holds_alternative<CheckForUpdates>(action)) {
 		parts << u"check-for-updates"_q;
+	} else if (std::holds_alternative<Theme>(action)) {
+		parts << u"theme"_q;
 	} else if (std::holds_alternative<Folders>(action)) {
 		parts << u"folders"_q;
 	} else if (std::holds_alternative<Proxy>(action)) {

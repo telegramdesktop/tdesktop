@@ -747,6 +747,8 @@ PRIVATE
     core/cli/cli_proxy.h
     core/cli/cli_restart.cpp
     core/cli/cli_restart.h
+    core/cli/cli_theme.cpp
+    core/cli/cli_theme.h
     core/cli/cli_update.cpp
     core/cli/cli_update.h
     platform/linux/cli_linux.cpp

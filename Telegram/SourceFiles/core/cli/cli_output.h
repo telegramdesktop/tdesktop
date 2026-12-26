@@ -11,9 +11,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Core::Cli {
 
+enum class Help;
 struct ParseError;
 
-[[nodiscard]] int PrintHelp(bool proxy);
+[[nodiscard]] int PrintHelp(Help topic);
 [[nodiscard]] int PrintVersion();
 [[nodiscard]] int PrintError(ParseError error);
 [[nodiscard]] int PrintFailure(const QString &message);
