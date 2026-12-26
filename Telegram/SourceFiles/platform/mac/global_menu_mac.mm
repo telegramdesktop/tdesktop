@@ -13,12 +13,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/contacts_box.h"
 #include "core/application.h"
 #include "core/sandbox.h"
+#include "core/update_checker.h"
 #include "history/admin_log/history_admin_log_inner.h"
 #include "history/view/history_view_list_widget.h"
 #include "history/history_inner_widget.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/controls/undo_shortcut.h"
+#include "ui/layers/show.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/fields/input_field.h"
 #include "window/main_window.h"
@@ -71,6 +73,7 @@ public:
 private:
 	void buildMenu();
 	void buildAppleMenu(QMenu *main);
+	void checkForUpdates(not_null<Window::Controller*> window);
 	void buildFileMenu(QMenu *file);
 	void buildEditMenu(QMenu *edit);
 	void buildWindowMenu(QMenu *window);
@@ -104,6 +107,7 @@ private:
 	QMenu *_edit = nullptr;
 	QMenu *_window = nullptr;
 	QAction *_about = nullptr;
+	QAction *_checkForUpdates = nullptr;
 	QAction *_preferences = nullptr;
 	QAction *_logout = nullptr;
 	QAction *_undo = nullptr;
@@ -135,6 +139,7 @@ private:
 	std::optional<ComputedState> _lastState;
 
 	rpl::event_stream<Ui::MarkdownEnabledState> _markdownChanges;
+	rpl::lifetime _updateCheck;
 	rpl::lifetime _lifetime;
 	bool _languageBound = false;
 
@@ -219,6 +224,12 @@ void Manager::retranslate() {
 			tr::now,
 			lt_telegram,
 			BundleApplicationName()));
+	}
+	if (_checkForUpdates) {
+		const auto text = tr::lng_settings_check_now(
+			tr::now,
+			Ui::Text::FixAmpersandInAction);
+		_checkForUpdates->setText(text + QChar(0x2026));
 	}
 	if (_preferences) {
 		_preferences->setText(tr::lng_mac_menu_preferences(tr::now));
@@ -419,6 +430,35 @@ void Manager::recomputeState() {
 	ForceDisabled(_clearFormat, markdownState.disabled());
 }
 
+void Manager::checkForUpdates(not_null<Window::Controller*> window) {
+	using Checker = Core::UpdateChecker;
+	using Phase = Checker::Phase;
+	auto checker = Checker();
+	if (!checker.checkNow(Checker::Origin::Manual)) {
+		window->showToast(tr::lng_settings_update_fail(tr::now));
+		return;
+	}
+	const auto show = window->uiShow();
+	if (checker.status().phase == Phase::Checking) {
+		_checkForUpdates->setEnabled(false);
+		show->showToast(tr::lng_settings_update_checking(tr::now));
+	}
+	_updateCheck = checker.statusValue(
+	) | rpl::filter([](const Checker::Status &status) {
+		return status.phase != Phase::Checking;
+	}) | rpl::take(1) | rpl::on_next([=](const Checker::Status &status) {
+		_checkForUpdates->setEnabled(true);
+		const auto phase = status.phase;
+		show->showToast((phase == Phase::Latest)
+			? tr::lng_settings_latest_installed(tr::now)
+			: (phase == Phase::Ready)
+			? tr::lng_settings_update_ready(tr::now)
+			: (phase == Phase::Loading || phase == Phase::Unpacking)
+			? tr::lng_sr_message_downloading(tr::now)
+			: tr::lng_settings_update_fail(tr::now));
+	});
+}
+
 void Manager::buildAppleMenu(QMenu *main) {
 	{
 		auto callback = [this] {
@@ -429,7 +469,19 @@ void Manager::buildAppleMenu(QMenu *main) {
 		_about = main->addAction(
 			u"About Telegram"_q,
 			std::move(callback));
-		_about->setMenuRole(QAction::AboutQtRole);
+		_about->setMenuRole(QAction::AboutRole);
+	}
+	if (!Core::UpdaterDisabled()) {
+		_checkForUpdates = main->addAction(
+			u"Check for Updates…"_q,
+			_menuBar.get(),
+			[this] {
+				withActiveWindow([this](auto window) {
+					checkForUpdates(window);
+				});
+			});
+		// Qt places this slot just after About, before the first separator.
+		_checkForUpdates->setMenuRole(QAction::AboutQtRole);
 	}
 
 	main->addSeparator();
@@ -704,11 +756,13 @@ void Manager::create() {
 
 void Manager::destroy() {
 	_scheduledUpdate.reset();
+	_updateCheck.destroy();
 	_lifetime.destroy();
 	[NSApp setWindowsMenu:nil];
 	_menuBar.reset();
 	_file = _edit = _window = nullptr;
 	_languageBound = false;
+	_checkForUpdates = nullptr;
 	_about = _preferences = _logout = _undo = _redo = _cut = _copy
 		= _paste = _delete = _selectAll = _contacts = _addContact
 		= _newGroup = _newChannel = _showTelegram = _fullScreen

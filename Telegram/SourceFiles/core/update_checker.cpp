@@ -1827,7 +1827,7 @@ void Updater::reset(Phase phase) {
 bool Updater::checkNow(Origin origin) {
 	Expects(origin != Origin::Automatic);
 
-	if (UpdaterDisabled() || !cAutoUpdate()) {
+	if (UpdaterDisabled() || (!cAutoUpdate() && origin != Origin::Manual)) {
 		return false;
 	} else if (_phase == Phase::Checking) {
 		if (origin == Origin::Manual && _origin != origin) {
@@ -1852,7 +1852,7 @@ void Updater::start(bool forceWait, Origin origin) {
 	}
 
 	_timer.cancel();
-	if (!cAutoUpdate()
+	if ((!cAutoUpdate() && origin != Origin::Manual)
 		|| (_phase != Phase::Waiting
 			&& _phase != Phase::Latest
 			&& _phase != Phase::Failed)
