@@ -87,6 +87,7 @@ public:
 	std::optional<Data::LocationPoint> getLocationPoint() const;
 	QString getLayoutTitle() const;
 	QString getLayoutDescription() const;
+	[[nodiscard]] QString photoTooltip() const;
 
 	~Result();
 

@@ -441,6 +441,20 @@ QString Result::getLayoutDescription() const {
 	return sendData->getLayoutDescription(this);
 }
 
+QString Result::photoTooltip() const {
+	if (_type != Type::Photo) {
+		return {};
+	}
+	const auto title = _title.trimmed();
+	const auto description = _description.trimmed();
+	if (title.isEmpty()) {
+		return description;
+	} else if (description.isEmpty() || description == title) {
+		return title;
+	}
+	return title + '\n' + description;
+}
+
 // just to make unique_ptr see the destructors.
 Result::~Result() {
 }
