@@ -663,6 +663,7 @@ void LoginViaLibfido2(
 }
 
 void RegisterViaCable(
+		not_null<QWidget*> parent,
 		const Data::Passkey::RegisterData &data,
 		Fn<void(RegisterResult)> callback) {
 	const auto clientDataJson = std::make_shared<std::string>(
@@ -681,9 +682,9 @@ void RegisterViaCable(
 	if (request.algorithms.empty()) {
 		request.algorithms.push_back(COSE_ES256);
 	}
-	Cable::Register(std::move(request), [=](Cable::RegisterResult cable) {
+	auto done = crl::guard(parent, [=](Cable::RegisterResult cable) {
 		if (cable.outcome == Cable::Outcome::SecurityKey) {
-			RegisterViaSecurityKey(data, callback);
+			RegisterViaSecurityKey(parent, data, callback);
 			return;
 		}
 		auto result = RegisterResult();
@@ -698,9 +699,11 @@ void RegisterViaCable(
 		}
 		callback(result);
 	});
+	Cable::Register(std::move(request), std::move(done));
 }
 
 void LoginViaCable(
+		not_null<QWidget*> parent,
 		const Data::Passkey::LoginData &data,
 		Fn<void(LoginResult)> callback) {
 	const auto clientDataJson = std::make_shared<std::string>(
@@ -712,9 +715,9 @@ void LoginViaCable(
 	for (const auto &cred : data.allowCredentials) {
 		request.allowCredentialIds.push_back(ToCableBytes(cred.id));
 	}
-	Cable::Login(std::move(request), [=](Cable::LoginResult cable) {
+	auto done = crl::guard(parent, [=](Cable::LoginResult cable) {
 		if (cable.outcome == Cable::Outcome::SecurityKey) {
-			LoginViaSecurityKey(data, callback);
+			LoginViaSecurityKey(parent, data, callback);
 			return;
 		}
 		auto result = LoginResult();
@@ -729,6 +732,7 @@ void LoginViaCable(
 		}
 		callback(result);
 	});
+	Cable::Login(std::move(request), std::move(done));
 }
 
 #ifndef Q_OS_WIN
@@ -737,15 +741,17 @@ bool IsSupported() {
 }
 
 void RegisterKey(
+		not_null<QWidget*> parent,
 		const Data::Passkey::RegisterData &data,
 		Fn<void(RegisterResult result)> callback) {
-	RegisterViaCable(data, std::move(callback));
+	RegisterViaCable(parent, data, std::move(callback));
 }
 
 void Login(
+		not_null<QWidget*> parent,
 		const Data::Passkey::LoginData &data,
 		Fn<void(LoginResult result)> callback) {
-	LoginViaCable(data, std::move(callback));
+	LoginViaCable(parent, data, std::move(callback));
 }
 
 bool SecurityKeyPresent() {
@@ -753,12 +759,14 @@ bool SecurityKeyPresent() {
 }
 
 void RegisterViaSecurityKey(
+		not_null<QWidget*>,
 		const Data::Passkey::RegisterData &data,
 		Fn<void(RegisterResult)> callback) {
 	RegisterViaLibfido2(data, std::move(callback));
 }
 
 void LoginViaSecurityKey(
+		not_null<QWidget*>,
 		const Data::Passkey::LoginData &data,
 		Fn<void(LoginResult)> callback) {
 	LoginViaLibfido2(data, std::move(callback));

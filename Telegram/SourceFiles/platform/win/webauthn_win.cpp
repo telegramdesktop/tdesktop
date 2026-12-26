@@ -6,22 +6,25 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 
-#include "platform/platform_webauthn.h"
-
 #include "base/platform/win/base_windows_safe_library.h"
-#include "core/application.h"
+#include "base/event_filter.h"
 #include "data/data_passkey_deserialize.h"
-#include "lang/lang_keys.h"
+#include "platform/platform_webauthn.h"
 #include "webauthn/webauthn_common.h"
-#include "window/window_controller.h"
 
+#include <crl/crl.h>
+#include <QtCore/QEvent>
+#include <QtCore/QPointer>
+#include <QtWidgets/QWidget>
+#include <atomic>
 #include <windows.h>
-#include <combaseapi.h>
 #include <webauthn.h>
 
 namespace Platform::WebAuthn {
 namespace {
 
+HRESULT(__stdcall *WebAuthNGetCancellationId)(GUID *id);
+HRESULT(__stdcall *WebAuthNCancelCurrentOperation)(const GUID *id);
 HRESULT(__stdcall *WebAuthNIsUserVerifyingPlatformAuthenticatorAvailable)(
 	BOOL *pbIsUserVerifyingPlatformAuthenticatorAvailable);
 HRESULT(__stdcall *WebAuthNAuthenticatorMakeCredential)(
@@ -55,6 +58,8 @@ void(__stdcall *WebAuthNFreeAssertion)(
 	++total; \
 	if (base::Platform::LoadMethod(webauthn, #name, name)) ++resolved;
 
+	LOAD_SYMBOL(WebAuthNGetCancellationId);
+	LOAD_SYMBOL(WebAuthNCancelCurrentOperation);
 	LOAD_SYMBOL(WebAuthNIsUserVerifyingPlatformAuthenticatorAvailable);
 	LOAD_SYMBOL(WebAuthNAuthenticatorMakeCredential);
 	LOAD_SYMBOL(WebAuthNFreeCredentialAttestation);
@@ -71,9 +76,6 @@ void(__stdcall *WebAuthNFreeAssertion)(
 }
 
 [[nodiscard]] bool NativeAuthenticatorAvailable() {
-	if (!Supported()) {
-		return false;
-	}
 	auto available = (BOOL)(FALSE);
 	return SUCCEEDED(
 		WebAuthNIsUserVerifyingPlatformAuthenticatorAvailable(&available))
@@ -85,40 +87,79 @@ void(__stdcall *WebAuthNFreeAssertion)(
 		|| (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED));
 }
 
-[[nodiscard]] Window::Controller *ActiveController() {
-	if (const auto active = Core::App().activeWindow()) {
-		return active;
-	}
-	return Core::App().activePrimaryWindow();
-}
+struct Operation {
+	HWND window = nullptr;
+	GUID cancellationId = {};
+	std::atomic<bool> cancelled = false;
+};
 
-void ShowNativeError(const QString &text) {
-	if (const auto controller = ActiveController()) {
-		controller->showToast(text);
-	}
-}
+std::weak_ptr<Operation> Pending;
 
-[[nodiscard]] HWND NativeParentWindow() {
-	const auto controller = ActiveController();
-	if (!controller) {
-		return nullptr;
-	}
-	const auto result = HWND(controller->widget()->winId());
-	if (result) {
-		SetForegroundWindow(result);
-		SetFocus(result);
-	}
-	return result;
-}
-
-void RegisterViaNative(
-		const Data::Passkey::RegisterData &data,
-		Fn<void(RegisterResult result)> callback) {
-	if (!Supported()) {
-		callback({});
+template <typename Data, typename Result>
+void RunNative(
+		not_null<QWidget*> parent,
+		const Data &data,
+		Fn<void(Result)> callback,
+		Result (*run)(const Data&, Operation&),
+		void (*fallback)(
+			not_null<QWidget*>,
+			const Data&,
+			Fn<void(Result)>) = nullptr) {
+	if (!Pending.expired() || parent->isHidden()) {
+		callback(Result{ .error = Error::Cancelled });
 		return;
 	}
+	const auto operation = std::make_shared<Operation>();
+	operation->window = HWND(parent->window()->winId());
+	if (!operation->window
+		|| FAILED(WebAuthNGetCancellationId(&operation->cancellationId))) {
+		callback(Result{ .error = Error::Native });
+		return;
+	}
+	Pending = operation;
+	const auto cancel = [=] {
+		if (!operation->cancelled.exchange(true)) {
+			WebAuthNCancelCurrentOperation(&operation->cancellationId);
+		}
+	};
+	const auto watch = [=](not_null<QEvent*> event) {
+		if (event->type() == QEvent::Hide && !event->spontaneous()) {
+			cancel();
+		}
+		return base::EventFilterResult::Continue;
+	};
+	const auto filter = base::install_event_filter(parent, watch);
+	QObject::connect(parent, &QObject::destroyed, filter, cancel);
+	const auto weak = QPointer<QObject>(filter.get());
+	crl::async([=, callback = std::move(callback)]() mutable {
+		const auto native = !fallback
+			|| (!operation->cancelled && NativeAuthenticatorAvailable());
+		auto result = (native && !operation->cancelled)
+			? run(data, *operation)
+			: Result();
+		crl::on_main([=,
+				callback = std::move(callback),
+				result = std::move(result)]() mutable {
+			Pending.reset();
+			if (!weak) {
+				return;
+			}
+			delete weak.data();
+			if (operation->cancelled) {
+				return;
+			}
+			if (native) {
+				callback(std::move(result));
+			} else {
+				fallback(parent, data, std::move(callback));
+			}
+		});
+	});
+}
 
+[[nodiscard]] RegisterResult RegisterViaNative(
+		const Data::Passkey::RegisterData &data,
+		Operation &operation) {
 	auto rpId = data.rp.id.toStdWString();
 	auto rpName = data.rp.name.toStdWString();
 	auto userName = data.user.name.toStdWString();
@@ -167,9 +208,6 @@ void RegisterViaNative(
 	clientData.pbClientDataJSON = (PBYTE)clientDataJson.data();
 	clientData.pwszHashAlgId = WEBAUTHN_HASH_ALGORITHM_SHA_256;
 
-	auto cancellationId = GUID();
-	CoCreateGuid(&cancellationId);
-
 	auto options = WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS();
 	memset(&options, 0, sizeof(options));
 	options.dwVersion =
@@ -182,7 +220,7 @@ void RegisterViaNative(
 		WEBAUTHN_USER_VERIFICATION_REQUIREMENT_PREFERRED;
 	options.dwAttestationConveyancePreference =
 		WEBAUTHN_ATTESTATION_CONVEYANCE_PREFERENCE_NONE;
-	options.pCancellationId = &cancellationId;
+	options.pCancellationId = &operation.cancellationId;
 
 #if defined(WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS_VERSION_4) \
 	|| defined(WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS_VERSION_5) \
@@ -193,11 +231,13 @@ void RegisterViaNative(
 	options.bPreferResidentKey = TRUE;
 #endif
 
-	const auto hwnd = NativeParentWindow();
+	if (operation.cancelled) {
+		return { .error = Error::Cancelled };
+	}
 
 	auto attestation = (PWEBAUTHN_CREDENTIAL_ATTESTATION)(nullptr);
-	auto hr = (HRESULT)(WebAuthNAuthenticatorMakeCredential)(
-		hwnd,
+	const auto hr = WebAuthNAuthenticatorMakeCredential(
+		operation.window,
 		&rpInfo,
 		&userInfo,
 		&credParamsList,
@@ -216,7 +256,7 @@ void RegisterViaNative(
 			attestation->cbAttestationObject);
 		result.clientDataJSON = QByteArray::fromStdString(clientDataJson);
 		WebAuthNFreeCredentialAttestation(attestation);
-		callback(result);
+		return result;
 	} else {
 		auto result = RegisterResult();
 		if (NativeCancelled(hr)) {
@@ -224,21 +264,15 @@ void RegisterViaNative(
 		} else {
 			LOG(("Passkey Error: MakeCredential failed, hr 0x%1."
 				).arg(ulong(hr), 0, 16));
-			result.error = Error::Other;
-			ShowNativeError(tr::lng_passkey_error_register(tr::now));
+			result.error = Error::Native;
 		}
-		callback(result);
+		return result;
 	}
 }
 
-void LoginViaNative(
+[[nodiscard]] LoginResult LoginViaNative(
 		const Data::Passkey::LoginData &data,
-		Fn<void(LoginResult result)> callback) {
-	if (!Supported()) {
-		callback({});
-		return;
-	}
-
+		Operation &operation) {
 	auto rpId = data.rpId.toStdWString();
 	auto clientDataJson = Data::Passkey::SerializeClientDataGet(
 		data.challenge);
@@ -263,9 +297,6 @@ void LoginViaNative(
 		allowCredentials.push_back(credential);
 	}
 
-	auto cancellationId = GUID();
-	CoCreateGuid(&cancellationId);
-
 	auto options = WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS();
 	memset(&options, 0, sizeof(options));
 	options.dwVersion =
@@ -275,7 +306,7 @@ void LoginViaNative(
 		options.CredentialList.cCredentials = allowCredentials.size();
 		options.CredentialList.pCredentials = allowCredentials.data();
 	}
-	options.pCancellationId = &cancellationId;
+	options.pCancellationId = &operation.cancellationId;
 	if (data.userVerification == "required") {
 		options.dwUserVerificationRequirement =
 			WEBAUTHN_USER_VERIFICATION_REQUIREMENT_REQUIRED;
@@ -287,11 +318,13 @@ void LoginViaNative(
 			WEBAUTHN_USER_VERIFICATION_REQUIREMENT_DISCOURAGED;
 	}
 
-	const auto hwnd = NativeParentWindow();
+	if (operation.cancelled) {
+		return { .error = Error::Cancelled };
+	}
 
 	auto assertion = (PWEBAUTHN_ASSERTION)(nullptr);
-	auto hr = (HRESULT)(WebAuthNAuthenticatorGetAssertion)(
-		hwnd,
+	const auto hr = WebAuthNAuthenticatorGetAssertion(
+		operation.window,
 		rpId.c_str(),
 		&clientData,
 		&options,
@@ -313,7 +346,7 @@ void LoginViaNative(
 			? QByteArray((char*)assertion->pbUserId, assertion->cbUserId)
 			: QByteArray();
 		WebAuthNFreeAssertion(assertion);
-		callback(result);
+		return result;
 	} else {
 		auto result = LoginResult();
 		if (NativeCancelled(hr)) {
@@ -321,10 +354,9 @@ void LoginViaNative(
 		} else {
 			LOG(("Passkey Error: GetAssertion failed, hr 0x%1."
 				).arg(ulong(hr), 0, 16));
-			result.error = Error::Other;
-			ShowNativeError(tr::lng_passkey_error_login(tr::now));
+			result.error = Error::Native;
 		}
-		callback(result);
+		return result;
 	}
 }
 
@@ -339,42 +371,56 @@ bool SecurityKeyPresent() {
 }
 
 void RegisterViaSecurityKey(
+		not_null<QWidget*> parent,
 		const Data::Passkey::RegisterData &data,
 		Fn<void(RegisterResult)> callback) {
 	if (Supported()) {
-		RegisterViaNative(data, std::move(callback));
+		RunNative(parent, data, std::move(callback), &RegisterViaNative);
 	} else {
 		RegisterViaLibfido2(data, std::move(callback));
 	}
 }
 
 void LoginViaSecurityKey(
+		not_null<QWidget*> parent,
 		const Data::Passkey::LoginData &data,
 		Fn<void(LoginResult)> callback) {
 	if (Supported()) {
-		LoginViaNative(data, std::move(callback));
+		RunNative(parent, data, std::move(callback), &LoginViaNative);
 	} else {
 		LoginViaLibfido2(data, std::move(callback));
 	}
 }
 
 void RegisterKey(
+		not_null<QWidget*> parent,
 		const Data::Passkey::RegisterData &data,
-		Fn<void(RegisterResult result)> callback) {
-	if (NativeAuthenticatorAvailable()) {
-		RegisterViaNative(data, std::move(callback));
+		Fn<void(RegisterResult)> callback) {
+	if (Supported()) {
+		RunNative(
+			parent,
+			data,
+			std::move(callback),
+			&RegisterViaNative,
+			&RegisterViaCable);
 	} else {
-		RegisterViaCable(data, std::move(callback));
+		RegisterViaCable(parent, data, std::move(callback));
 	}
 }
 
 void Login(
+		not_null<QWidget*> parent,
 		const Data::Passkey::LoginData &data,
-		Fn<void(LoginResult result)> callback) {
-	if (NativeAuthenticatorAvailable()) {
-		LoginViaNative(data, std::move(callback));
+		Fn<void(LoginResult)> callback) {
+	if (Supported()) {
+		RunNative(
+			parent,
+			data,
+			std::move(callback),
+			&LoginViaNative,
+			&LoginViaCable);
 	} else {
-		LoginViaCable(data, std::move(callback));
+		LoginViaCable(parent, data, std::move(callback));
 	}
 }
 

@@ -8,6 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #pragma once
 
+class QWidget;
+
 namespace Data::Passkey {
 struct RegisterData;
 struct LoginData;
@@ -19,6 +21,7 @@ enum class Error {
 	None,
 	Cancelled,
 	UnsignedBuild,
+	Native,
 	Other,
 };
 
@@ -41,9 +44,11 @@ struct RegisterResult {
 
 [[nodiscard]] bool IsSupported();
 void RegisterKey(
+	not_null<QWidget*> parent,
 	const Data::Passkey::RegisterData &data,
 	Fn<void(RegisterResult result)> callback);
 void Login(
+	not_null<QWidget*> parent,
 	const Data::Passkey::LoginData &data,
 	Fn<void(LoginResult result)> callback);
 

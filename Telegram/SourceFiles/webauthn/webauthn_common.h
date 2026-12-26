@@ -12,9 +12,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Platform::WebAuthn {
 
 void RegisterViaCable(
+	not_null<QWidget*> parent,
 	const Data::Passkey::RegisterData &data,
 	Fn<void(RegisterResult)> callback);
 void LoginViaCable(
+	not_null<QWidget*> parent,
 	const Data::Passkey::LoginData &data,
 	Fn<void(LoginResult)> callback);
 
@@ -33,9 +35,11 @@ void LoginViaLibfido2(
 //   on older systems that lack it (Win7/8/8.1, Win10 < 1903).
 [[nodiscard]] bool SecurityKeyPresent();
 void RegisterViaSecurityKey(
+	not_null<QWidget*> parent,
 	const Data::Passkey::RegisterData &data,
 	Fn<void(RegisterResult)> callback);
 void LoginViaSecurityKey(
+	not_null<QWidget*> parent,
 	const Data::Passkey::LoginData &data,
 	Fn<void(LoginResult)> callback);
 
