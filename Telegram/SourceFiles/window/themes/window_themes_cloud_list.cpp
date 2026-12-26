@@ -667,9 +667,10 @@ void CloudList::insert(int index, const Data::CloudTheme &theme) {
 		} else if (!cloud.emoticon.isEmpty() && !cloud.settings.empty()) {
 			const auto generation = ++*_applyGeneration;
 			const auto check = _applyGeneration;
-			base::call_delayed(st::defaultRadio.duration, _window, [=] {
+			const auto window = _window;
+			base::call_delayed(st::defaultRadio.duration, window, [=] {
 				if (*check == generation) {
-					ApplyChatTheme(_window, cloud, IsNightMode());
+					ApplyChatTheme(window, cloud, IsNightMode());
 				}
 			});
 		} else {
