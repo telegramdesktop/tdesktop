@@ -11,6 +11,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/scroll_area.h"
 #include "ui/wrap/vertical_layout.h"
 
+namespace Api {
+class CreditsHistory;
+} // namespace Api
+
 namespace Ui {
 class Show;
 class FlatLabel;
@@ -47,6 +51,7 @@ public:
 
 private:
 	void load();
+	void subscribeToUpdates(not_null<Api::CreditsHistory*> history);
 	void fill();
 
 	not_null<Controller*> _controller;

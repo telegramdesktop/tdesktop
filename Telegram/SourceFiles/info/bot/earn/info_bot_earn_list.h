@@ -43,6 +43,8 @@ public:
 
 private:
 	void load();
+	void requestStats(Fn<void()> done);
+	void subscribeToUpdates();
 	void fill();
 	void fillHistory();
 
@@ -57,6 +59,8 @@ private:
 	rpl::event_stream<> _focusRequested;
 	rpl::event_stream<bool> _loaded;
 	rpl::event_stream<> _stateUpdated;
+
+	rpl::lifetime _apiLifetime;
 
 };
 

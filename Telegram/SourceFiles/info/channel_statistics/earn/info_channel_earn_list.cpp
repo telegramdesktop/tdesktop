@@ -236,66 +236,7 @@ void InnerWidget::load() {
 		fill();
 		state->apiLifetime.destroy();
 		state->apiCreditsLifetime.destroy();
-
-		_peer->session().account().mtpUpdates(
-		) | rpl::on_next([=, peerId = _peer->id](
-				const MTPUpdates &updates) {
-			using TLCreditsUpdate = MTPDupdateStarsRevenueStatus;
-			using TLNotificationUpdate = MTPDupdateServiceNotification;
-			Api::PerformForUpdate<TLCreditsUpdate>(updates, [&](
-					const TLCreditsUpdate &d) {
-				if (peerId != peerFromMTP(d.vpeer())) {
-					return;
-				}
-				const auto &data = d.vstatus().data();
-				const auto isCredits = data.vcurrent_balance().match([](
-						const MTPDstarsAmount &) {
-					return true;
-				}, [](const MTPDstarsTonAmount &) {
-					return false;
-				});
-				if (isCredits) {
-					auto &credits = _state.creditsEarn;
-					credits.currentBalance = CreditsAmountFromTL(
-						data.vcurrent_balance());
-					credits.availableBalance = CreditsAmountFromTL(
-						data.vavailable_balance());
-					credits.overallRevenue = CreditsAmountFromTL(
-						data.voverall_revenue());
-					credits.isWithdrawalEnabled
-						= data.is_withdrawal_enabled();
-					credits.nextWithdrawalAt = data.vnext_withdrawal_at()
-						? base::unixtime::parse(
-							data.vnext_withdrawal_at()->v)
-						: QDateTime();
-					state->apiCreditsHistory.request({}, [=](
-							const Data::CreditsStatusSlice &data) {
-						_state.creditsStatusSlice = data;
-						_stateUpdated.fire({});
-					});
-				} else {
-					auto &currency = _state.currencyEarn;
-					currency.currentBalance = CreditsAmountFromTL(
-						data.vcurrent_balance());
-					currency.availableBalance = CreditsAmountFromTL(
-						data.vavailable_balance());
-					currency.overallRevenue = CreditsAmountFromTL(
-						data.voverall_revenue());
-					_stateUpdated.fire({});
-				}
-			});
-			Api::PerformForUpdate<TLNotificationUpdate>(updates, [&](
-					const TLNotificationUpdate &d) {
-				if (Api::IsWithdrawalNotification(d) && d.is_popup()) {
-					show->show(Ui::MakeInformBox(TextWithEntities{
-						qs(d.vmessage()),
-						Api::EntitiesFromMTP(&
-							_peer->session(),
-							d.ventities().v),
-					}));
-				}
-			});
-		}, lifetime());
+		subscribeToUpdates(&state->apiCreditsHistory);
 	};
 
 	_showFinished.events(
@@ -340,6 +281,69 @@ void InnerWidget::load() {
 			_state.currencyEarn = state->api.data();
 			nextRequests();
 		}, state->apiLifetime);
+	}, lifetime());
+}
+
+void InnerWidget::subscribeToUpdates(
+		not_null<Api::CreditsHistory*> history) {
+	_peer->session().account().mtpUpdates(
+	) | rpl::on_next([=, peerId = _peer->id](
+			const MTPUpdates &updates) {
+		using TLCreditsUpdate = MTPDupdateStarsRevenueStatus;
+		using TLNotificationUpdate = MTPDupdateServiceNotification;
+		Api::PerformForUpdate<TLCreditsUpdate>(updates, [&](
+				const TLCreditsUpdate &d) {
+			if (peerId != peerFromMTP(d.vpeer())) {
+				return;
+			}
+			const auto &data = d.vstatus().data();
+			const auto isCredits = data.vcurrent_balance().match([](
+					const MTPDstarsAmount &) {
+				return true;
+			}, [](const MTPDstarsTonAmount &) {
+				return false;
+			});
+			if (isCredits) {
+				auto &credits = _state.creditsEarn;
+				credits.currentBalance = CreditsAmountFromTL(
+					data.vcurrent_balance());
+				credits.availableBalance = CreditsAmountFromTL(
+					data.vavailable_balance());
+				credits.overallRevenue = CreditsAmountFromTL(
+					data.voverall_revenue());
+				credits.isWithdrawalEnabled
+					= data.is_withdrawal_enabled();
+				credits.nextWithdrawalAt = data.vnext_withdrawal_at()
+					? base::unixtime::parse(
+						data.vnext_withdrawal_at()->v)
+					: QDateTime();
+				history->request({}, [=](
+						const Data::CreditsStatusSlice &data) {
+					_state.creditsStatusSlice = data;
+					_stateUpdated.fire({});
+				});
+			} else {
+				auto &currency = _state.currencyEarn;
+				currency.currentBalance = CreditsAmountFromTL(
+					data.vcurrent_balance());
+				currency.availableBalance = CreditsAmountFromTL(
+					data.vavailable_balance());
+				currency.overallRevenue = CreditsAmountFromTL(
+					data.voverall_revenue());
+				_stateUpdated.fire({});
+			}
+		});
+		Api::PerformForUpdate<TLNotificationUpdate>(updates, [&](
+				const TLNotificationUpdate &d) {
+			if (Api::IsWithdrawalNotification(d) && d.is_popup()) {
+				_show->show(Ui::MakeInformBox(TextWithEntities{
+					qs(d.vmessage()),
+					Api::EntitiesFromMTP(&
+						_peer->session(),
+						d.ventities().v),
+				}));
+			}
+		});
 	}, lifetime());
 }
 
@@ -1455,6 +1459,11 @@ void InnerWidget::restoreState(not_null<Memento*> memento) {
 	_state = memento->state();
 	if (_state.currencyEarn || _state.creditsEarn) {
 		fill();
+		const auto history = lifetime().make_state<Api::CreditsHistory>(
+			_peer,
+			true,
+			true);
+		subscribeToUpdates(history);
 	} else {
 		load();
 	}
