@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/options.h"
 #include "core/cli/cli_activation.h"
 #include "core/cli/cli_folders.h"
+#include "core/cli/cli_notifications.h"
 #include "core/cli/cli_output.h"
 #include "core/cli/cli_proxy.h"
 #include "core/cli/cli_theme.h"
@@ -420,7 +421,9 @@ int Launcher::exec() {
 	const auto folders = std::get_if<Cli::Folders>(&_launch.action);
 	const auto update = std::get_if<Cli::CheckForUpdates>(&_launch.action);
 	const auto theme = std::get_if<Cli::Theme>(&_launch.action);
-	if (proxy || folders || update || theme) {
+	const auto notifications = std::get_if<Cli::Notifications>(
+		&_launch.action);
+	if (proxy || folders || update || theme || notifications) {
 		auto argc = 1;
 		char empty[] = "";
 		char *argv[] = { _argc ? _argv[0] : empty, nullptr };
@@ -428,6 +431,8 @@ int Launcher::exec() {
 		const auto &directory = _launch.options.workingDirectory;
 		if (update) {
 			return Cli::RunUpdateCheck(*update, directory);
+		} else if (notifications) {
+			return Cli::RunNotifications(*notifications, directory);
 		} else if (theme) {
 			return Cli::RunTheme(*theme, directory, _initialWorkingDir);
 		}

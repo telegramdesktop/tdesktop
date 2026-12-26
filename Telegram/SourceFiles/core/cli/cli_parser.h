@@ -49,6 +49,16 @@ struct Theme {
 	QString path;
 	bool json = false;
 };
+struct Notifications {
+	enum class Operation {
+		Show,
+		Enable,
+		Disable,
+		Toggle,
+	};
+	Operation operation = Operation::Show;
+	bool json = false;
+};
 struct Proxy {
 	QString command;
 	QString argument;
@@ -72,6 +82,7 @@ using Action = std::variant<
 	Quit,
 	CheckForUpdates,
 	Theme,
+	Notifications,
 	Proxy,
 	Folders,
 	Cleanup,
@@ -88,6 +99,7 @@ enum class Help {
 	Proxy,
 	Folders,
 	Theme,
+	Notifications,
 };
 struct Version {};
 struct InstallUpdate {
@@ -116,6 +128,7 @@ enum class Error {
 	InvalidFolders,
 	InvalidTheme,
 	InvalidThemePath,
+	InvalidNotifications,
 };
 
 struct ParseError {

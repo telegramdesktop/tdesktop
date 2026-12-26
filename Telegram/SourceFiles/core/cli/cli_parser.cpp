@@ -101,6 +101,8 @@ namespace {
 		return u"Invalid folder arguments."_q;
 	case Error::InvalidProxy:
 		return u"Invalid proxy action or argument."_q;
+	case Error::InvalidNotifications:
+		return u"Invalid notifications action."_q;
 	case Error::InvalidTheme:
 		return u"Invalid theme action or argument."_q;
 	case Error::InvalidThemePath:
@@ -126,6 +128,19 @@ namespace {
 		return std::nullopt;
 	}
 	return Theme{ Theme::Operation::Apply, path };
+}
+
+[[nodiscard]] std::optional<Notifications> ParseNotifications(
+		const QString &verb) {
+	using Operation = Notifications::Operation;
+	if (verb == u"enable"_q) {
+		return Notifications{ Operation::Enable };
+	} else if (verb == u"disable"_q) {
+		return Notifications{ Operation::Disable };
+	} else if (verb == u"toggle"_q) {
+		return Notifications{ Operation::Toggle };
+	}
+	return std::nullopt;
 }
 
 [[nodiscard]] std::optional<Proxy> ParseProxy(
@@ -213,6 +228,8 @@ ParseResult ParseArguments(const QStringList &arguments) {
 			topic = Help::Proxy;
 		} else if (argument == u"--theme"_q) {
 			topic = Help::Theme;
+		} else if (argument == u"--notifications"_q) {
+			topic = Help::Notifications;
 		}
 	}
 	if (help && topic != Help::General) {
@@ -316,6 +333,17 @@ ParseResult ParseArguments(const QStringList &arguments) {
 						return ParseError{ Error::InvalidTheme, index };
 					}
 					result.action = std::move(*theme);
+				} else if (key == Key::Notifications) {
+					auto notifications = following
+						? ParseNotifications(arguments[++i])
+						: Notifications();
+					if (!notifications) {
+						return ParseError{
+							Error::InvalidNotifications,
+							index,
+						};
+					}
+					result.action = *notifications;
 				} else if (key == Key::Folders) {
 					while (i + 1 < arguments.size()
 						&& (!arguments[i + 1].startsWith('-')
@@ -341,6 +369,7 @@ ParseResult ParseArguments(const QStringList &arguments) {
 		seen.set(int(key));
 	}
 	const auto control = (action == Key::Theme)
+		|| (action == Key::Notifications)
 		|| (action == Key::Proxy)
 		|| (action == Key::CheckForUpdates);
 	if (action != Key::Folders
@@ -381,6 +410,8 @@ ParseResult ParseArguments(const QStringList &arguments) {
 		} else if (control) {
 			if (action == Key::Theme) {
 				std::get<Theme>(result.action).json = has(Key::Json);
+			} else if (action == Key::Notifications) {
+				std::get<Notifications>(result.action).json = has(Key::Json);
 			} else if (action == Key::Proxy) {
 				std::get<Proxy>(result.action).json = has(Key::Json);
 			} else {
@@ -419,6 +450,8 @@ QString ErrorText(ParseError error) {
 				: (error.error == Error::InvalidTheme
 					|| error.error == Error::InvalidThemePath)
 				? u"--theme --help"_q
+				: (error.error == Error::InvalidNotifications)
+				? u"--notifications --help"_q
 				: OptionName(Key::Help));
 }
 
@@ -458,6 +491,8 @@ QString LogSummary(const Launch &launch) {
 		parts << u"check-for-updates"_q;
 	} else if (std::holds_alternative<Theme>(action)) {
 		parts << u"theme"_q;
+	} else if (std::holds_alternative<Notifications>(action)) {
+		parts << u"notifications"_q;
 	} else if (std::holds_alternative<Folders>(action)) {
 		parts << u"folders"_q;
 	} else if (std::holds_alternative<Proxy>(action)) {

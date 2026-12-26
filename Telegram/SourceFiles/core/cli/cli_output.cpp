@@ -87,13 +87,25 @@ namespace {
 			row(name, option.value, description);
 		}
 	};
-	if (topic == Help::Theme) {
+	if (topic == Help::Notifications) {
+		heading("Manage desktop notifications");
+		text += "\n  Telegram --notifications [ACTION] [--json]"
+			" [--workdir DIR]\n\n"
+			"With no action, print 'enabled' or 'disabled' as in the tray.\n"
+			"Use --json to include sound and flashing settings.\n\n";
+		heading("Actions");
+		row("enable", "", "Enable popups and restore previous alerts");
+		row("disable", "", "Mute popups, sounds and flashing");
+		row("toggle", "", "Switch notifications on or off");
+	} else if (topic == Help::Theme) {
 		heading("Manage desktop themes");
 		text += "\n  Telegram --theme [ACTION] [--json] [--workdir DIR]\n\n"
 			"With no action, print the current theme path or 'default'.\n\n";
 		heading("Actions");
 		row("apply", "FILE", "Load a .tdesktop-theme or .tdesktop-palette");
 		row("reset", "", "Restore the default day or night theme");
+	}
+	if (topic == Help::Theme || topic == Help::Notifications) {
 		section("Options", { Key::Json, Key::WorkDir });
 		text += "\nRequires a running, unlocked instance"
 			" with local automation enabled.\n";
@@ -160,7 +172,7 @@ namespace {
 		});
 	section(
 		"Local automation (requires a running, unlocked instance)",
-		{ Key::Theme, Key::Json });
+		{ Key::Theme, Key::Notifications, Key::Json });
 	text += '\n';
 	heading("Examples");
 	text += "  Telegram --start-in-tray\n"
@@ -273,6 +285,8 @@ int PrintHelp(Help topic) {
 		? FormatHelp<Help::Proxy>
 		: (topic == Help::Theme)
 		? FormatHelp<Help::Theme>
+		: (topic == Help::Notifications)
+		? FormatHelp<Help::Notifications>
 		: FormatHelp<Help::General>;
 	return Platform::WriteFormattedCliOutput(format) ? 0 : 1;
 }

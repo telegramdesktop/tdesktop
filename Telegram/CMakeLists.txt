@@ -737,6 +737,8 @@ PRIVATE
     core/cli/cli_ipc.cpp
     core/cli/cli_ipc.h
     core/cli/cli_options.h
+    core/cli/cli_notifications.cpp
+    core/cli/cli_notifications.h
     core/cli/cli_output.cpp
     core/cli/cli_output.h
     core/cli/cli_parser.cpp

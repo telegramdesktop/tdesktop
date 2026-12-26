@@ -29,6 +29,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/qt_object_factory.h"
 #include "ui/vertical_list.h"
 #include "window/themes/window_theme.h"
+#include "window/notifications_manager.h"
 #include "window/window_controller.h"
 
 #include "styles/style_boxes.h"
@@ -134,7 +135,8 @@ void RequestEnableAutomation() {
 			u"An external program is trying to control "
 			u"Telegram Desktop over the local socket — read open "
 			u"windows and activate them, change the proxy and theme, "
-			u"lock the app, read chat IDs and edit synced chat folders.\n\n"
+			u"turn notifications on or off, lock the app, read chat IDs "
+			u"and edit synced chat folders.\n\n"
 			u"Enable local automation? While it is on, anything running "
 			u"under your user account can control the app."_q,
 			[=] {
@@ -495,6 +497,22 @@ void ProxyChecks::finish() {
 	}
 	running = Ui::CreateChild<ProxyChecks>(context, index, std::move(reply));
 	return {};
+}
+
+[[nodiscard]] QByteArray HandleNotifications(std::optional<bool> enabled) {
+	if (App().passcodeLocked()) {
+		return Error(u"application is locked"_q);
+	}
+	const auto &settings = App().settings();
+	const auto changed = enabled
+		&& App().notifications().setEnabled(*enabled);
+	auto object = QJsonObject();
+	object.insert(u"ok"_q, true);
+	object.insert(u"enabled"_q, settings.desktopNotify());
+	object.insert(u"sound"_q, settings.soundNotify());
+	object.insert(u"flash"_q, settings.flashBounceNotify());
+	object.insert(u"changed"_q, changed);
+	return Pack(object);
 }
 
 [[nodiscard]] QByteArray HandleUpdateCheck(
@@ -871,6 +889,14 @@ QByteArray HandleExternalControl(
 		return HandleLock();
 	} else if (command.startsWith(u"folder"_q)) {
 		return HandleFoldersControl(command, context, std::move(reply));
+	} else if (command == u"notifications"_q) {
+		return HandleNotifications(std::nullopt);
+	} else if (command == u"notifications-toggle"_q) {
+		return HandleNotifications(!App().settings().desktopNotify());
+	} else if (command == u"notifications-enable"_q) {
+		return HandleNotifications(true);
+	} else if (command == u"notifications-disable"_q) {
+		return HandleNotifications(false);
 	} else if (command == u"update-check"_q) {
 		return HandleUpdateCheck(context, std::move(reply));
 	} else if (command == u"proxies"_q) {
