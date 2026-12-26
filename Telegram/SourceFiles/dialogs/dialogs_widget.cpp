@@ -4246,7 +4246,7 @@ void Widget::closeChildList(anim::type animated) {
 	const auto shown = _childListShown.current();
 	auto oldContentCache = QPixmap();
 	auto animation = (Window::SlideAnimation*)nullptr;
-	if (animated == anim::type::normal) {
+	if (animated == anim::type::normal && shown > 0.) {
 		oldContentCache = Ui::GrabWidget(_childList.get());
 		_hideChildListCanvas = std::make_unique<Ui::RpWidget>(this);
 		_hideChildListCanvas->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -4264,14 +4264,14 @@ void Widget::closeChildList(anim::type animated) {
 		setFocus();
 	}
 	_childList = nullptr;
-	_childListShown = 0.;
+	_childListShown.force_assign(0.);
 	// A destroyed child can't reset the search scope it published.
 	controller()->setSearchInChat(_searchState.inChat);
 	if (hasFocus()) {
 		setInnerFocus();
 		_search->finishAnimating();
 	}
-	if (animated == anim::type::normal) {
+	if (animation) {
 		_hideChildListCanvas->hide();
 		auto newContentCache = Ui::GrabWidget(this, geometry);
 		_hideChildListCanvas->show();
