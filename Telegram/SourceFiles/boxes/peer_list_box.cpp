@@ -2655,10 +2655,12 @@ bool PeerListContent::submitted() {
 		_controller->rowClicked(row);
 		return true;
 	} else if (showingSearch()) {
-		if (const auto row = getRow(RowIndex(0))) {
-			_lastMousePosition = std::nullopt;
-			_controller->rowClicked(row);
-			return true;
+		for (const auto row : _filterResults) {
+			if (!row->disabled()) {
+				_lastMousePosition = std::nullopt;
+				_controller->rowClicked(row);
+				return true;
+			}
 		}
 	} else {
 		_noSearchSubmits.fire({});
