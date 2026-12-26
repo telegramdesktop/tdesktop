@@ -208,6 +208,13 @@ somewhere, including platform files this host never compiles, and a removed
 last use that leaves a function, field, class, style or language key with
 only its definition. `perform-task` runs it before every review.
 
+Warnings alone leave the exit code at 0, so read the output: any new warning
+fails a Q0 proof (`references/classes.md`). For a removed free function the
+"still mentioned" warning leaves out only what must name an unrelated enum:
+a position where C++ takes a type and never a function, and `Enum::name`
+when `Enum` lists that name and no namespace or macro is called `Enum`.
+Calls, taken addresses and everything unclear stay reported.
+
 `moves` proves a Q1 change only moves code; it lists every added line that was
 not removed, every removed line that did not reappear, and moved statements
 whose order changed. `verify` reports each finding as `present`, `resolved`

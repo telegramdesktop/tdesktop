@@ -117,22 +117,25 @@ edit.
    - the Debug `Telegram` build as `AGENTS.md` describes, plus any test
      target that compiles a changed file;
    - `HEALTH check --base BASE_REF`: no errors, and no warning the change
-     caused. Two warnings matter most here. "Definition removed but still
-     mentioned" scans platform files this host never compiles. "The change
-     removed its last use" names a function, field, class, style or key the
-     change left dead: remove it within bounds and check again until neither
-     appears, because the Debug build hides unused functions;
+     caused. It exits 0 with warnings, so read the output: for Q0 any new
+     warning is a failing proof. Two warnings matter most here. "Definition
+     removed but still mentioned" scans platform files this host never
+     compiles. "The change removed its last use" names a function, field,
+     class, style or key the change left dead: remove it within bounds and
+     check again until neither appears, because the Debug build hides unused
+     functions;
    - Q1: `HEALTH moves --base BASE_REF` reports `MOVE_ONLY`, or every line
      it lists is a declaration or re-wrapped signature you explain;
    - `HEALTH verify --base BASE_REF <kept ids>` reports each item
      `resolved`, or, for one step of a larger split, the metric reaches the
      task's target. `changed` means a smaller copy of the clone is left.
 
-   Fix a failing proof within bounds or drop its item. After a drop, rerun
-   every proof on what remains; the incremental build recompiles what the
-   restore touched, and that is enough. If nothing is left, restore the
-   checkout to `BASE_REF` and skip to step 8. Checkpoint
-   `mechanical-proved`.
+   Fix a failing proof within bounds or drop its item. Never explain a
+   warning away: if it looks wrong, drop the item all the same and report
+   the check as a discovered task. After a drop, rerun every proof on what
+   remains; the incremental build recompiles what the restore touched, and
+   that is enough. If nothing is left, restore the checkout to `BASE_REF`
+   and skip to step 8. Checkpoint `mechanical-proved`.
 5. **Review.** One fresh reviewer with the prompt below writes
    `work/review1-mechanical.md`; keep the prompt and its result log at
    `work/logs/phase-mechanical-review-1.prompt.md` and `.result.md`, and
@@ -180,7 +183,10 @@ The class contract is in
    edited in transit; for Q2, every copy the task names now calls the
    shared one and nothing only the removed copy used is left behind.
 3. Bounds: no edit outside the files the bounds allow.
-4. Proofs: each was run on this diff and supports its claim.
+4. Proofs: each was run on this diff and supports its claim. For Q0 any new
+   `health.py check` warning fails the proof whatever the exit code. If one
+   remains, answer "drop item"; do not rule that it may stay, even when it
+   looks wrong.
 5. Placement: new homes follow the area map, or the surrounding structure
    when there is no map.
 

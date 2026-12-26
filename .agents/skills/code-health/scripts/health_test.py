@@ -654,6 +654,72 @@ class CheckTests(unittest.TestCase):
         self.assertIn(platform, stranded[0])
         self.assertIn('low/low.h', stranded[0])
 
+    def test_enum_names_are_not_mentions_of_a_removed_function(self):
+        src = 'Telegram/SourceFiles/'
+        path = src + 'platform/mac/use_mac.mm'
+        self.repo.write({
+            src + 'low/kind.h': 'namespace Low {\nenum class Twice { First };\nusing Kind = Twice;\n}\n',
+            src + 'low/low.h': 'namespace Low {\nKind Twice();\n'
+                'class [[deprecated("Use Wrapper<T>")]] Old {};\n}\n',
+            src + 'low/low.cpp': 'namespace Low {\n\nKind Twice() {\n\treturn Kind();\n}\n\n}\n',
+            src + 'app/app.cpp': APP.replace('Low::Twice(value)', 'int(Low::Kind())'),
+            src + 'platform/win/show_win.cpp': dedent('''
+                namespace Window {
+                enum class Twice : char { First };
+                class Section {
+                	enum class Mode { Grid, Twice };
+                	void show(Twice twice, bool grid);
+                	Mode _mode = Mode::Twice;
+                	Window::Twice _twice = Window::Twice();
+                };
+                } // namespace Window
+                '''),
+        })
+        self.repo.git('add', '-A')
+        self.repo.git('commit', '-qm', 'Enums.')
+        self.repo.write({
+            src + 'low/low.h': '#pragma once\n',
+            src + 'low/low.cpp': 'namespace Low {\n}\n',
+        })
+        self.assertEqual(self.run_check(), ([], []))
+
+        tree = sources.from_worktree(self.repo.root)
+        for text, *lines in (
+            ('auto a = Low::Twice(); Window::Twice b = {};\n', 1),
+            ('void Use(Twice twice, int value = int(Twice()));\n', 1),
+            ('auto a = &Low::Twice;\nauto b = Apply(Twice);\n', 1, 2),
+            ('auto a = &\n\tMode::Twice;\nauto b = Mode::Twice\n\t(1);\n', 2, 3),
+            ('auto a = (Twice and (b));\n', 1),
+            ('enum\n\tLow::Twice value = Low::Twice();\n', 2),
+            ('int a;\nenum Low::Twice value = Low::Twice();\n', 2),
+            ('#define ar\\\ngs ()\nauto a = Low::Twice args;\n', 3),
+            ('#define ANY "#define /*"\n#define args ()\n/* */\nauto a = Low::Twice args;\n', 4),
+            ('%:define args ()\nauto a = Low::Twice args;\n', 2),
+            ('#define USE(args) "//" \\\n\tLow::Twice args;\n', 2),
+            ('#define USE(args) /*\n*/ Low::Twice args;\n', 2),
+            ('auto a = "Twice other;";\n', 1),
+            ('auto a = R"(\nTwice other;\n)";\n', 2),
+            ('namespace\nMode = Low;\nauto a = Apply(Mode::Twice);\n', 3),
+            ('namespace /* { */ Mode = Low;\nauto a = Apply(Mode::Twice);\n', 2),
+            ('namespace App::Mode {\nauto a = Apply(Mode::Twice);\n}\n', 2),
+            ('#define NS \\\n\tnamespace\nint a;\nNS Mode = Low;\nauto b = Apply(Mode::Twice);\n', 5),
+            ('#define Mode Low\nauto a = Apply(Mode::Twice);\n', 2),
+            ('#define Twice Other\nvoid Use(Twice twice);\n', 1, 2),
+        ):
+            with self.subTest(text=text):
+                tree.files[path] = text
+                left = dict(review.stranded(tree, 'HEAD', False))['Twice']
+                self.assertEqual([number for where, number in left if where == path], lines)
+
+        for name, text in (
+            ('Twice', 'enum class Low { Twice };\nauto a = Apply(Low::Twice);\n'),
+            ('Old', 'enum class Old { First };\nvoid Set(Low::Old old);\n'),
+        ):
+            with self.subTest('the change removed the namespace or a class', name=name):
+                tree.files = {path: text}
+                self.assertEqual(review.stranded(tree, 'HEAD', False), [
+                    (name, [(path, 1), (path, 2)])])
+
     def test_untracked_new_file_is_checked(self):
         filler = ''.join(f'int Value{i}() {{\n\treturn {i};\n}}\n\n' for i in range(1100))
         self.repo.write({'Telegram/SourceFiles/app/big.cpp': filler})

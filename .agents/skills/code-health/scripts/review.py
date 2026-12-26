@@ -454,19 +454,85 @@ def platform_only(path):
                    for os in ('win', 'mac', 'linux')))
 
 
+TYPE_HEAD = re.compile(
+    r'(?<!// )\b(?:(?:namespace|enum|class|struct|union|using|concept)\b[^;{>]*'
+    r'|typedef\b[^;]*)')
+NAMESPACE = re.compile(
+    r'(?<!// )\bnamespace\b((?:/\*(?s:.*?)\*/|//.*|"[^"\n]*"|(?!\bnamespace\b)[^;{])*)')
+
+
+def enum_mentions(tree, gone, name, places):
+    """Counter of the `places` of a removed free function's `name` that can
+    only name an enum: where C++ takes a type and never a function, and
+    `Enum::name` when `Enum` lists it and names no namespace in the tree or
+    in `gone`, the base texts of the changed files. Words on a line with
+    `define` may be macros and prove nothing; `namespace` there refuses every
+    `Enum::name`. Lines with a literal, of a directive or closing a block
+    comment never count."""
+    name = re.escape(name)
+    texts = {}
+    for path in {path for path, _ in places if code_path(path)}:
+        text = tree.files[path]
+        lines = text.split('\n')
+        if not re.search(r'R"[^\s()\\]*\(', text):
+            texts[path] = '\n'.join(
+                '(' if re.search(r"""^\s*#|["']""", line) or '*/' in whole
+                or above.rstrip().endswith('\\') else line.rstrip()
+                for line, whole, above in zip(mention_lines(text), lines, [''] + lines))
+    tag = rf'\benum class {name}\b'
+    listed = (rf'\benum class (\w+)(?: : \w+)? \{{(?:[\w\s,]*,)?\s*({name})\s*'
+              r'(?:,[\w\s,]*)?\}')
+    tagged = any(re.search(tag, text) for text in texts.values())
+    enums = [(path, enum) for path in texts for enum in re.finditer(listed, texts[path])]
+    if not tagged and not enums:
+        return Counter()
+    macros, scopes = set(), set()
+    for text in gone + [text for path, text in tree.files.items() if code_path(path)]:
+        text = text.replace('\\\n', '')
+        macros.update(identifiers(' '.join(re.findall(r'\bdefine\b.*', text))))
+        scopes.update(identifiers(' '.join(NAMESPACE.findall(text))))
+    enums = [(path, enum) for path, enum in enums if enum[1] not in scopes
+             and macros.isdisjoint(['namespace'] + identifiers(enum[0]))]
+    forms = [
+        rf'(?<=;\n)[ \t]*((?:\w+::)+{name}) (\w+) = \1\(\);',
+        tag,
+        rf'\b{name}(?=::\w)',
+        rf'\b{name}(?= ([a-z_]\w*)(?:[,);]| = |\(\) const))',
+        rf'\b(?:static_cast<|using \w+ = )(?:\w+::)*{name}(?=[>;])',
+    ] if tagged and name not in macros else []
+    if enums:
+        owners = '|'.join({enum[1] for _, enum in enums})
+        forms.append(rf'(?:&[\s\w:(]*)?\b(?:{owners})::{name}\b(?![\s)]*[(<])')
+    found = {(path, enum.start(2)) for path, enum in enums}
+    for path in texts if forms else ():
+        for form in re.finditer('|'.join(forms), texts[path]):
+            if form[0][0] != '&' and macros.isdisjoint(form.groups()):
+                found |= {(path, form.start() + word.start())
+                          for word in re.finditer(rf'\b{name}\b', form[0])}
+    return Counter((path, texts[path].count('\n', 0, offset) + 1) for path, offset in found)
+
+
 def stranded(tree, base, staged):
     """Functions and classes whose definitions the change removed, with every
     remaining mention in the tree, when nothing defines the name any more.
     Platform files are scanned too, so this catches what a local build misses.
     A removed method counts only mentions in platform files and in files
     naming its class, because method names repeat across unrelated classes
-    and locals."""
+    and locals. A removed free function does not count `enum_mentions()`."""
     before = set()
     after = set()
+    gone = []
+    other = set()
     for status, path in changed(tree.repo, base, staged):
         old = base_text(tree.repo, base, path)
         if old is not None:
             before |= definitions(old, path)
+            if code_path(path):
+                gone.append(old)
+                other.update(identifiers(' '.join(TYPE_HEAD.findall(old))))
+                other |= {item.name for item in cpp_text.classes(old)}
+            else:
+                other |= {name for name, _ in definitions(old, path)}
         if status != 'D' and path in tree.files:
             after |= definitions(tree.files[path], path)
     kept = {name for name, _ in after}
@@ -494,9 +560,13 @@ def stranded(tree, base, staged):
             for match in pattern.finditer(line):
                 if match.group(1) in relevant:
                     mentions.setdefault(match.group(1), []).append((path, number))
+    for name in mentions.keys() - still_defined - other:
+        if owners[name] == {None}:
+            left = Counter(mentions[name]) - enum_mentions(tree, gone, name, mentions[name])
+            mentions[name] = list(left.elements())
     return sorted(
         (name, places) for name, places in mentions.items()
-        if name not in still_defined)
+        if places and name not in still_defined)
 
 
 def grown_classes(path, before, head, warnings):
