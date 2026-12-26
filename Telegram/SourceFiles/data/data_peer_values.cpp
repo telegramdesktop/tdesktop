@@ -183,7 +183,8 @@ inline auto DefaultRestrictionValue(
 				PeerFlagsValue(channel, mask),
 				RestrictionsValue(channel, rights),
 				DefaultRestrictionsValue(channel, rights),
-				AdminRightsValue(channel, ChatAdminRight::ManageTopics),
+				AdminRightsValue(channel),
+				channel->unrestrictedByBoostsValue(),
 				topic->session().changes().topicFlagsValue(
 					topic,
 					TopicUpdate::Flag::Closed),
@@ -191,15 +192,21 @@ inline auto DefaultRestrictionValue(
 						ChannelDataFlags flags,
 						ChatRestrictions sendRestriction,
 						ChatRestrictions defaultSendRestriction,
-						auto,
+						Data::Flags<ChatAdminRights>::Change adminRights,
+						bool unrestrictedByBoosts,
 						auto) {
 					const auto notAmInFlags = Flag::Left | Flag::Forbidden;
 					const auto allowed = !(flags & notAmInFlags)
 						|| ((flags & Flag::HasLink)
 							&& !(flags & Flag::JoinToWrite));
+					const auto restricted = sendRestriction
+						| (unrestrictedByBoosts
+							? ChatRestrictions()
+							: defaultSendRestriction);
 					return allowed
 						&& ((flags & Flag::Creator)
-							|| (!sendRestriction && !defaultSendRestriction))
+							|| (adminRights.value != ChatAdminRights(0))
+							|| (rights & ~restricted))
 						&& (!topic->closed() || topic->canToggleClosed());
 				});
 		}
