@@ -2254,7 +2254,8 @@ bool Poll::showVotes() const {
 		return true;
 	}
 	if (_flags & PollData::Flag::HideResultsUntilClose) {
-		return (_flags & PollData::Flag::Closed) || _poll->creator();
+		return (_flags & PollData::Flag::Closed)
+			|| (_voted && _poll->creator());
 	}
 	return _voted
 		|| (_flags & PollData::Flag::Closed)
@@ -2296,16 +2297,11 @@ PollData::VoteRestriction Poll::knownVoteRestriction() const {
 }
 
 bool Poll::voteRestricted() const {
-	if (knownVoteRestriction() == PollData::VoteRestriction::None) {
-		return false;
-	} else if (_voted
-		|| _adminShowResults
-		|| !_parent->data()->isRegular()) {
-		return false;
-	} else if (_flags & PollData::Flag::HideResultsUntilClose) {
-		return !(_flags & PollData::Flag::Closed) && !_poll->creator();
-	}
-	return !(_flags & PollData::Flag::Closed);
+	return !_voted
+		&& !_adminShowResults
+		&& !(_flags & PollData::Flag::Closed)
+		&& _parent->data()->isRegular()
+		&& (knownVoteRestriction() != PollData::VoteRestriction::None);
 }
 
 void Poll::showVoteRestrictionToast() const {
@@ -2329,9 +2325,11 @@ void Poll::showVoteRestrictionToast() const {
 }
 
 bool Poll::isAuthorNotVoted() const {
-	return _parent->data()->out()
-		&& !_voted
-		&& !(_flags & PollData::Flag::Closed);
+	return !_voted
+		&& !(_flags & PollData::Flag::Closed)
+		&& ((_flags & PollData::Flag::HideResultsUntilClose)
+			? _poll->creator()
+			: _parent->data()->out());
 }
 
 bool Poll::canVote() const {
@@ -3339,6 +3337,7 @@ void Poll::updateVotes() {
 		if (_voted) {
 			_optionsPart->clearSelected();
 			if (_optionsPart->_votedFromHere
+				&& !_poll->creator()
 				&& (_flags & PollData::Flag::HideResultsUntilClose)
 				&& !(_flags & PollData::Flag::Closed)) {
 				Ui::Toast::Show({
@@ -4582,7 +4581,8 @@ QString Poll::Footer::closeTimerText() const {
 		_closeTimer.callEach(1000);
 	}
 	const auto hideResults = (_owner->_flags
-		& PollData::Flag::HideResultsUntilClose);
+		& PollData::Flag::HideResultsUntilClose)
+		&& !_owner->_poll->creator();
 	if (left >= 86400) {
 		const auto days = left / 86400;
 		return hideResults
