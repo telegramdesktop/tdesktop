@@ -8360,13 +8360,13 @@ void HistoryWidget::updateFieldPlaceholder() {
 			} else {
 				return tr::lng_message_ph();
 			}
-		} else if (const auto user = peer->asUser()) {
-			if (const auto &info = user->botInfo) {
-				if (info->forum() && !info->userCreatesTopics) {
-					return tr::lng_bot_off_thread_ph();
-				}
+		} else if (peer->isForum() && Data::IsBotCreatesTopics(peer)) {
+			if (const auto topic = resolveReplyToTopic()) {
+				return tr::lng_forum_reply_in(
+					lt_topic,
+					rpl::single(topic->title()));
 			}
-			return tr::lng_message_ph();
+			return tr::lng_bot_off_thread_ph();
 		} else {
 			return tr::lng_message_ph();
 		}

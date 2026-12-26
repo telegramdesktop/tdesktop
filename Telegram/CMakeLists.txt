@@ -1394,6 +1394,8 @@ PRIVATE
     history/view/history_view_top_peers_selector.h
     history/view/history_view_about_view.cpp
     history/view/history_view_about_view.h
+    history/view/history_view_bot_thread_button.cpp
+    history/view/history_view_bot_thread_button.h
     history/view/history_view_bottom_info.cpp
     history/view/history_view_bottom_info.h
     history/view/history_view_button_glare.cpp

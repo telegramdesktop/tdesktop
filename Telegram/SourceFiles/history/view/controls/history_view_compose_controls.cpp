@@ -3664,7 +3664,11 @@ void ComposeControls::updateFieldPlaceholder() {
 			return tr::lng_message_stars_ph(
 				lt_count,
 				rpl::single(stars * 1.));
-		} else if (const auto channel = peer->asChannel()) {
+		} else if (const auto channel = peer->asChannel()
+			; channel
+			|| (_mode == Mode::Normal
+				&& peer->isForum()
+				&& Data::IsBotCreatesTopics(peer))) {
 			const auto realReplyTo = replyingToMessage();
 			const auto replyTo = realReplyTo.replying()
 				? realReplyTo
@@ -3675,9 +3679,13 @@ void ComposeControls::updateFieldPlaceholder() {
 			const auto topicRootId = replyToMessage
 				? replyToMessage->topicRootId()
 				: replyTo.topicRootId;
-			if (channel->isForum() && topicRootId && !_topicRootId) {
+			if (!channel
+				&& (!topicRootId
+					|| topicRootId == Data::ForumTopic::kGeneralId)) {
+				return tr::lng_bot_off_thread_ph();
+			} else if (peer->isForum() && topicRootId && !_topicRootId) {
 				auto topic = static_cast<Data::ForumTopic*>(nullptr);
-				if (const auto forum = channel->forum()) {
+				if (const auto forum = peer->forum()) {
 					topic = forum->enforceTopicFor(topicRootId);
 				}
 				const auto topicTitle = [=](const Data::ForumTopic *topic) {
@@ -3691,7 +3699,7 @@ void ComposeControls::updateFieldPlaceholder() {
 					| rpl::then(session().changes().topicUpdates(
 						Data::TopicUpdate::Flag::Title
 					) | rpl::filter([=](const Data::TopicUpdate &update) {
-						return (update.topic->peer() == channel)
+						return (update.topic->peer() == peer)
 							&& (update.topic->rootId() == topicRootId);
 					}) | rpl::map([=](const Data::TopicUpdate &update) {
 						return topicTitle(update.topic);
@@ -3702,6 +3710,8 @@ void ComposeControls::updateFieldPlaceholder() {
 				return phrase(
 					lt_topic,
 					std::move(title));
+			} else if (!channel) {
+				return tr::lng_message_ph();
 			} else if (channel->isBroadcast()) {
 				return session().data().notifySettings().silentPosts(channel)
 					? tr::lng_broadcast_silent_ph()

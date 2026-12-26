@@ -3343,6 +3343,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_bot_new_thread_title" = "New Thread";
 "lng_bot_new_thread_about" = "Type any message to create a new thread.";
 "lng_bot_off_thread_ph" = "Off-thread message";
+"lng_bot_off_thread_messages" = "Off-thread messages";
+"lng_bot_continue_thread" = "Continue last thread";
 
 "lng_attach_failed" = "Failed";
 "lng_attach_file" = "File";

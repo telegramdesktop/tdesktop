@@ -56,6 +56,7 @@ class ReadMetricsTracker;
 struct PinnedId;
 struct SelectedQuote;
 class AboutView;
+class BotThreadButton;
 } // namespace HistoryView
 
 namespace HistoryView::Reactions {
@@ -638,6 +639,7 @@ private:
 	int _prependAnchorDateHeight = 0;
 
 	std::unique_ptr<HistoryView::AboutView> _aboutView;
+	std::unique_ptr<HistoryView::BotThreadButton> _botThreadButton;
 	std::unique_ptr<HistoryView::EmptyPainter> _emptyPainter;
 	std::unique_ptr<HistoryView::TranslateTracker> _translateTracker;
 	std::unique_ptr<HistoryView::ReadMetricsTracker> _readMetricsTracker;

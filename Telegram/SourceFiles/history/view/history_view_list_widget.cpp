@@ -49,8 +49,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/reactions/history_view_reactions_button.h"
 #include "history/view/reactions/history_view_reactions_selector_keyboard.h"
 #include "history/view/history_view_about_view.h"
-#include "history/view/history_view_about_view.h"
 #include "history/view/history_view_add_poll_option.h"
+#include "history/view/history_view_bot_thread_button.h"
 #include "history/view/history_view_context_menu.h"
 #include "history/view/history_view_copy_selection.h"
 #include "history/view/history_view_cursor_state.h"
@@ -3418,6 +3418,17 @@ int ListWidget::resizeGetHeight(int newWidth) {
 	startItemRevealAnimations();
 	_itemsWidth = newWidth;
 	_itemsHeight = newHeight - _itemsRevealHeight;
+	if (_itemsKnownTillEnd
+		&& !_items.empty()
+		&& _delegate->listShowForumThreadBars()) {
+		BotThreadButton::Refresh(
+			_botThreadButton,
+			this,
+			controller(),
+			_items.back()->data());
+	} else {
+		_botThreadButton = nullptr;
+	}
 	if (_thanosController) {
 		_thanosController->flushRemovals(_itemsHeight);
 	}
@@ -5993,6 +6004,9 @@ void ListWidget::mouseActionUpdate() {
 				if (barTop <= point.y()) {
 					auto barWidth = 0;
 					if (const auto bar = view->Get<ForumThreadBar>()) {
+						if (bar->thread.get() == view->history()) {
+							return false;
+						}
 						barWidth = bar->width;
 					} else {
 						barWidth = _forumThreadBarWidth;
@@ -6305,6 +6319,9 @@ AboutView *ListWidget::aboutView() const {
 }
 
 int ListWidget::countBottomPadding() const {
+	if (_botThreadButton) {
+		return st::historyPaddingBottom + _botThreadButton->reservedHeight();
+	}
 	const auto about = aboutView();
 	return (about && about->view() && !about->aboveHistory())
 		? std::max(st::historyPaddingBottom, about->height)
@@ -6325,6 +6342,12 @@ int ListWidget::countItemsTop() const {
 }
 
 void ListWidget::setItemsTop(int top) {
+	if (_botThreadButton) {
+		_botThreadButton->place(
+			_itemsWidth,
+			top + _itemsHeight + _itemsRevealHeight + collapseGapsTotal(),
+			_isChatWide);
+	}
 	if (_itemsTop != top) {
 		if (_thanosController) {
 			_thanosController->shiftGaps(top - _itemsTop);

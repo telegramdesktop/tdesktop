@@ -98,6 +98,7 @@ struct SectionShow;
 namespace HistoryView {
 
 class AboutView;
+class BotThreadButton;
 struct TextState;
 struct StateRequest;
 class ElementOverlayHost;
@@ -1149,6 +1150,7 @@ private:
 
 	base::unique_qptr<Ui::RpWidget> _emptyInfo = nullptr;
 	AboutView *_aboutView = nullptr;
+	std::unique_ptr<BotThreadButton> _botThreadButton;
 
 	std::unique_ptr<HistoryView::Reactions::Manager> _reactionsManager;
 	rpl::variable<HistoryItem*> _reactionsItem;

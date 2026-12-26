@@ -883,6 +883,13 @@ void ForumThreadBar::init(
 		not_null<PeerData*> parentChat,
 		not_null<Data::Thread*> thread) {
 	this->thread = thread;
+	if (thread->asHistory()) {
+		text.setText(
+			st::semiboldTextStyle,
+			tr::lng_bot_off_thread_messages(tr::now));
+		width = text.maxWidth() + rect::m::sum::h(st::msgServicePadding);
+		return;
+	}
 	const auto sublist = thread->asSublist();
 	if (sublist) {
 		text.setText(st::semiboldTextStyle, sublist->sublistPeer()->name());
@@ -928,6 +935,9 @@ void ForumThreadBar::paint(
 		bool chatWide,
 		bool skipPatternLine) const {
 	if (const auto strong = thread.get()) {
+		if (skipPatternLine && strong->asHistory()) {
+			return;
+		}
 		Paint(
 			p,
 			st,
@@ -1031,6 +1041,21 @@ void ForumThreadBar::Paint(
 		p.drawLine(left + use, top, 2 * w, top);
 	}
 
+	if (thread->asHistory()) {
+		p.setPen(st->msgServiceFg());
+		const auto position = QPoint(
+			left + st::msgServicePadding.left(),
+			y + st::msgServiceMargin.top() + st::msgServicePadding.top());
+		const auto available = use - rect::m::sum::h(st::msgServicePadding);
+		text.draw(
+			p,
+			{
+				.position = position,
+				.availableWidth = available,
+				.elisionLines = 1,
+			});
+		return;
+	}
 	const auto sublist = thread->asSublist();
 	const auto userpic = sublist
 		? (st::msgServicePadding.top()
@@ -2642,51 +2667,11 @@ void Element::recountAttachToPreviousInBlocks() {
 }
 
 void Element::recountThreadBarInBlocks() {
-	const auto item = data();
-	const auto topic = item->topic();
-	const auto sublist = item->savedSublist();
-	const auto parentChat = (topic && topic->peer()->useSubsectionTabs())
-		? topic->peer().get()
-		: sublist
-		? sublist->parentChat()
-		: nullptr;
-	const auto barThread = [&]() -> Data::Thread* {
-		if (!parentChat
-			|| isHidden()
-			|| item->isEmpty()
-			|| item->isSponsored()) {
-			return nullptr;
-		}
-		if (const auto previous = previousDisplayedInBlocks()) {
-			const auto prev = previous->data();
-			if (const auto prevTopic = prev->topic()) {
-				Assert(prevTopic->peer() == parentChat);
-				const auto topicRootId = topic->rootId();
-				if (prevTopic->rootId() == topicRootId) {
-					return nullptr;
-				}
-			} else if (const auto prevSublist = prev->savedSublist()) {
-				Assert(prevSublist->parentChat() == parentChat);
-				const auto sublistPeer = sublist->sublistPeer();
-				if (prevSublist->sublistPeer() == sublistPeer) {
-					return nullptr;
-				}
-			}
-		}
-		return topic
-			? (Data::Thread*)topic
-			: (sublist && sublist->sublistPeer() != parentChat)
-			? (Data::Thread*)sublist
-			: nullptr;
-	}();
-	if (barThread && !Has<ForumThreadBar>()) {
-		AddComponents(ForumThreadBar::Bit());
-		Get<ForumThreadBar>()->init(parentChat, barThread);
-		setPendingResize();
-	} else if (!barThread && Has<ForumThreadBar>()) {
-		RemoveComponents(ForumThreadBar::Bit());
-		setPendingResize();
-	}
+	const auto enabled = history()->hasForumThreadBars()
+		|| data()->savedSublist();
+	refreshForumThreadBar(
+		enabled ? previousDisplayedInBlocks() : nullptr,
+		enabled);
 }
 
 void Element::refreshForumThreadBar(Element *previous, bool enabled) {
@@ -2700,7 +2685,15 @@ void Element::refreshForumThreadBar(Element *previous, bool enabled) {
 	const auto item = data();
 	const auto topic = item->topic();
 	const auto sublist = item->savedSublist();
-	const auto parentChat = (topic && topic->peer()->useSubsectionTabs())
+	const auto offThread = !topic
+		&& previous
+		&& item->history()->peer->isForum()
+		&& Data::IsBotCreatesTopics(item->history()->peer)
+		&& item->topicRootId() == Data::ForumTopic::kGeneralId
+		&& previous->data()->topicRootId() != Data::ForumTopic::kGeneralId;
+	const auto parentChat = offThread
+		? item->history()->peer.get()
+		: (topic && topic->peer()->useSubsectionTabs())
 		? topic->peer().get()
 		: sublist
 		? sublist->parentChat()
@@ -2711,6 +2704,9 @@ void Element::refreshForumThreadBar(Element *previous, bool enabled) {
 			|| item->isEmpty()
 			|| item->isSponsored()) {
 			return nullptr;
+		}
+		if (offThread) {
+			return item->history();
 		}
 		if (previous) {
 			const auto prev = previous->data();
@@ -2731,11 +2727,12 @@ void Element::refreshForumThreadBar(Element *previous, bool enabled) {
 			? (Data::Thread*)sublist
 			: nullptr;
 	}();
-	if (barThread && !Has<ForumThreadBar>()) {
+	const auto bar = Get<ForumThreadBar>();
+	if (barThread && (!bar || bar->thread.get() != barThread)) {
 		AddComponents(ForumThreadBar::Bit());
 		Get<ForumThreadBar>()->init(parentChat, barThread);
 		setPendingResize();
-	} else if (!barThread && Has<ForumThreadBar>()) {
+	} else if (!barThread && bar) {
 		RemoveComponents(ForumThreadBar::Bit());
 		setPendingResize();
 	}

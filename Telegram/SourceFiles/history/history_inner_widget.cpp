@@ -69,6 +69,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/reactions/history_view_reactions_selector_keyboard.h"
 #include "history/view/history_view_about_view.h"
 #include "history/view/history_view_add_poll_option.h"
+#include "history/view/history_view_bot_thread_button.h"
 #include "history/view/history_view_context_menu.h"
 #include "history/view/history_view_copy_selection.h"
 #include "history/view/history_view_cursor_state.h"
@@ -4602,6 +4603,16 @@ void HistoryInner::recountHistoryGeometry(bool initial) {
 	}
 
 	updateBotInfo(false);
+	if (_peer->isBot() || _botThreadButton) {
+		const auto last = _history->lastMessage();
+		HistoryView::BotThreadButton::Refresh(
+			_botThreadButton,
+			this,
+			_controller,
+			(last && last->mainView() && _history->loadedAtBottom())
+				? last
+				: nullptr);
+	}
 
 	_history->resizeToWidth(_contentWidth);
 	if (_migrated) {
@@ -4888,6 +4899,9 @@ void HistoryInner::updateSize() {
 	const auto aboutAboveHistory = _aboutView && _aboutView->aboveHistory();
 	const auto aboutBelowHistory = _aboutView && !aboutAboveHistory;
 	auto newHistoryMarginBottom = st::historyPaddingBottom;
+	if (_botThreadButton) {
+		newHistoryMarginBottom += _botThreadButton->reservedHeight();
+	}
 	if (aboutBelowHistory) {
 		accumulate_max(newHistoryMarginBottom, _aboutView->height);
 	}
@@ -4927,6 +4941,12 @@ void HistoryInner::updateSize() {
 	const auto newHeight = _historyMarginTop
 		+ itemsHeight
 		+ _historyMarginBottom;
+	if (_botThreadButton) {
+		_botThreadButton->place(
+			_scroll->width(),
+			_historyMarginTop + itemsHeight + _revealHeight,
+			_isChatWide);
+	}
 	if (width() != _scroll->width() || height() != newHeight) {
 		resize(_scroll->width(), newHeight);
 
@@ -5705,6 +5725,9 @@ void HistoryInner::mouseActionUpdate() {
 					const auto item = view->data();
 					auto barWidth = 0;
 					if (const auto bar = view->Get<HistoryView::ForumThreadBar>()) {
+						if (bar->thread.get() == view->history()) {
+							return false;
+						}
 						barWidth = bar->width;
 					} else {
 						barWidth = _forumThreadBarWidth;
