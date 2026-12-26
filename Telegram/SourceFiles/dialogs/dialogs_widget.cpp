@@ -4972,6 +4972,11 @@ void Widget::updateControlsGeometry() {
 			scrollTop + tabsSkip,
 			scrollWidth,
 			scrollHeight);
+		if (scrollHeight > wasScrollHeight
+			&& _scroll->scrollTop() > _scroll->scrollTopMax()
+			&& !_scroll->position().overscroll) {
+			_scroll->scrollToY(_scroll->scrollTopMax());
+		}
 		if (_chatsFilterSlideCanvas) {
 			_chatsFilterSlideCanvas->setGeometry(_scroll->rect());
 		}
