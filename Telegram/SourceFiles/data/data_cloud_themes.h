@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/timer.h"
+#include "base/weak_ptr.h"
 #include "data/data_wall_paper.h"
 
 class DocumentData;
@@ -49,6 +50,7 @@ struct CloudTheme {
 		std::vector<QColor> outgoingMessagesColors;
 	};
 	base::flat_map<Type, Settings> settings;
+	base::weak_ptr<Main::Session> papersSession;
 
 	static CloudTheme Parse(
 		not_null<Main::Session*> session,

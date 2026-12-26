@@ -149,6 +149,7 @@ CloudTheme CloudTheme::Parse(
 		.settings = (parseSettings
 			? settings()
 			: base::flat_map<Type, Settings>()),
+		.papersSession = session,
 	};
 }
 

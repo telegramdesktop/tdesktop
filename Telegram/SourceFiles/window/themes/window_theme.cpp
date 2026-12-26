@@ -1060,6 +1060,29 @@ void ChatBackground::setTileNightValue(bool tile) {
 void ChatBackground::setThemeObject(const Object &object) {
 	_themeObject = object;
 	_themeObject.content = QByteArray();
+	_themeDocumentsLifetime.destroy();
+
+	const auto &cloud = _themeObject.cloud;
+	const auto hasDocument = [](const auto &entry) {
+		return entry.second.paper && entry.second.paper->document();
+	};
+	if (!ranges::any_of(cloud.settings, hasDocument)) {
+		return;
+	}
+	const auto clear = [=] {
+		for (auto &[type, settings] : _themeObject.cloud.settings) {
+			if (settings.paper) {
+				settings.paper = settings.paper->withoutDocument();
+			}
+		}
+	};
+	const auto owner = cloud.papersSession.get();
+	if (!owner || owner->account().maybeSession() != owner) {
+		clear();
+		return;
+	}
+	owner->data().sessionDataAboutToBeCleared(
+	) | rpl::take(1) | rpl::on_next(clear, _themeDocumentsLifetime);
 }
 
 const Object &ChatBackground::themeObject() const {

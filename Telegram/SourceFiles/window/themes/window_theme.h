@@ -295,6 +295,7 @@ private:
 	QImage _originalForRevert;
 	bool _tileForRevert = false;
 	rpl::lifetime _paperDocumentLifetime;
+	rpl::lifetime _themeDocumentsLifetime;
 
 	std::vector<AdjustableColor> _adjustableColors;
 	FullMsgId _wallPaperUploadId;

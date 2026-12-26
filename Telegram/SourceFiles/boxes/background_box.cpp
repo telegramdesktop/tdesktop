@@ -140,6 +140,7 @@ private:
 	std::vector<Paper> _papers;
 	uint64 _currentId = 0;
 	uint64 _insertedResetId = 0;
+	rpl::lifetime _appPaperDocumentLifetime;
 
 	Selection _over;
 	Selection _overDown;
@@ -544,6 +545,7 @@ void BackgroundBox::Inner::updatePapers() {
 	_over = _overDown = Selection();
 
 	const auto was = base::take(_papers);
+	_appPaperDocumentLifetime.destroy();
 	if (forChannel()) {
 		const auto now = _forPeer->wallPaper();
 		const auto &list = _session->data().cloudThemes().chatThemes();
@@ -585,6 +587,20 @@ void BackgroundBox::Inner::updatePapers() {
 		}) | ranges::to_vector;
 		pushCustomPapers();
 		sortPapers();
+	}
+	const auto document = _forPeer
+		? Window::Theme::Background()->paper().document()
+		: nullptr;
+	if (document && &document->session() != _session) {
+		document->owner().sessionDataAboutToBeCleared(
+		) | rpl::take(1) | rpl::on_next([=] {
+			for (auto &paper : _papers) {
+				if (paper.data.document() == document) {
+					paper.data = paper.data.withoutDocument();
+					paper.dataMedia = nullptr;
+				}
+			}
+		}, _appPaperDocumentLifetime);
 	}
 	resizeToContentAndPreload();
 }

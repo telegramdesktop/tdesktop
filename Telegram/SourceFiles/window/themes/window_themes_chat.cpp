@@ -348,7 +348,6 @@ void ApplyChatTheme(
 	if (!used) {
 		return;
 	}
-	const auto paper = theme.settings.find(*used)->second.paper;
 	const auto weak = base::make_weak(controller);
 	crl::async([=] {
 		auto result = PreviewFromChatTheme(theme, dark);
@@ -358,8 +357,14 @@ void ApplyChatTheme(
 		crl::on_main(weak, [=, result = std::move(result)]() mutable {
 			Apply(std::move(result));
 			KeepApplied();
-			if (paper && replacePaper) {
-				ApplyChatThemeWallPaper(controller, *paper);
+			if (!replacePaper) {
+				return;
+			}
+			const auto &kept = Background()->themeObject().cloud.settings;
+			const auto i = kept.find(*used);
+			if (i != end(kept) && i->second.paper) {
+				const auto paper = *i->second.paper;
+				ApplyChatThemeWallPaper(controller, paper);
 			}
 		});
 	});
