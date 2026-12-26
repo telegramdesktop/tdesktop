@@ -192,6 +192,8 @@ private:
 		}
 	};
 
+	void clearPending();
+	void clearGrouped();
 	void clearForThreadIf(Fn<bool(not_null<Data::Thread*>)> predicate);
 	void clearReadIncoming(
 		not_null<Data::Thread*> thread,

@@ -361,6 +361,12 @@ System::SkipState System::skipNotification(
 			&& skipSentNotification(item, _sentPollVoteNotifications))) {
 		return { SkipState::Skip };
 	}
+	const auto &settings = Core::App().settings();
+	if (!settings.desktopNotify()
+		&& !settings.soundNotify()
+		&& !settings.flashBounceNotify()) {
+		return { SkipState::Skip };
+	}
 	return computeSkipState(notification);
 }
 
@@ -521,6 +527,11 @@ void System::schedule(Data::ItemNotification notification) {
 				.when = timing.when,
 			});
 		}
+	} else {
+		thread->popNotification(notification);
+		if (skip.silent) {
+			return;
+		}
 	}
 	if (ready) {
 		if (!_waitTimer.isActive()
@@ -538,6 +549,12 @@ void System::clearAll() {
 	for (const auto &[thread, _] : _whenMaps) {
 		thread->clearNotifications();
 	}
+	clearPending();
+}
+
+void System::clearPending() {
+	_waitTimer.cancel();
+	clearGrouped();
 	_whenMaps.clear();
 	_whenAlerts.clear();
 	_shownIncoming.clear();
@@ -691,11 +708,7 @@ void System::selectAccounts(Fn<bool(not_null<Main::Session*>)> isSelected) {
 
 void System::clearFromSession(not_null<Main::Session*> session) {
 	if (_lastHistorySessionId == session->uniqueId()) {
-		_waitForAllGroupedTimer.cancel();
-		_lastForwardedCount = 0;
-		_lastHistoryItemId = FullMsgId();
-		_lastHistorySessionId = 0;
-		_lastSoundId = {};
+		clearGrouped();
 	}
 	if (_manager) {
 		_manager->clearFromSession(session);
@@ -823,14 +836,7 @@ void System::clearAllFast() {
 	if (_manager) {
 		_manager->clearAllFast();
 	}
-
-	_whenMaps.clear();
-	_whenAlerts.clear();
-	_shownIncoming.clear();
-	_waiters.clear();
-	_settingWaiters.clear();
-	_watchedTopics.clear();
-	_watchedSublists.clear();
+	clearPending();
 }
 
 void System::checkDelayed() {
@@ -873,7 +879,6 @@ void System::showGrouped() {
 	if (const auto session = findSession(_lastHistorySessionId)) {
 		const auto lastItem = session->data().message(_lastHistoryItemId);
 		if (lastItem && allowsNotifications(session)) {
-			_waitForAllGroupedTimer.cancel();
 			const auto thread = lastItem->maybeNotificationThread();
 			// A summary of several forwards may span threads, so skip it.
 			if (thread && _lastForwardedCount < 2) {
@@ -886,6 +891,11 @@ void System::showGrouped() {
 			});
 		}
 	}
+	clearGrouped();
+}
+
+void System::clearGrouped() {
+	_waitForAllGroupedTimer.cancel();
 	_lastForwardedCount = 0;
 	_lastHistoryItemId = FullMsgId();
 	_lastHistorySessionId = 0;
@@ -1293,6 +1303,8 @@ bool System::setEnabled(bool enabled) {
 	Core::App().saveSettingsDelayed();
 	if (desktop != enabled) {
 		notifySettingsChanged(ChangeType::DesktopEnabled);
+	} else if (!enabled) {
+		clearPending();
 	}
 	if (sound != settings.soundNotify()) {
 		notifySettingsChanged(ChangeType::SoundEnabled);
