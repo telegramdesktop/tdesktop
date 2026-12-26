@@ -244,6 +244,9 @@ private:
 	};
 	using Amount = int;
 	using PremiumSubscriptionOptions = Data::PremiumSubscriptionOptions;
+
+	bool addStore(const MTPDpremiumGiftCodeOption &data);
+
 	const not_null<PeerData*> _peer;
 	base::flat_map<Amount, PremiumSubscriptionOptions> _subscriptionOptions;
 	struct {

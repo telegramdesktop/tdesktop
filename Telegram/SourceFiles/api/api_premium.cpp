@@ -604,18 +604,8 @@ rpl::producer<rpl::no_value, QString> PremiumGiftCodeOptions::request() {
 			for (const auto &tlOption : result.v) {
 				const auto &data = tlOption.data();
 				tlMapOptions[data.vusers().v].push_back(tlOption);
-				if (qs(data.vcurrency()) == Ui::kCreditsCurrency) {
-					continue;
-				}
-
-				const auto token = Token{ data.vusers().v, data.vmonths().v };
-				_stores[token] = Store{
-					.amount = data.vamount().v,
-					.currency = qs(data.vcurrency()),
-					.product = qs(data.vstore_product().value_or_empty()),
-					.quantity = data.vstore_quantity().value_or_empty(),
-				};
-				if (!ranges::contains(_availablePresets, data.vusers().v)) {
+				if (addStore(data)
+					&& !ranges::contains(_availablePresets, data.vusers().v)) {
 					_availablePresets.push_back(data.vusers().v);
 				}
 			}
@@ -666,6 +656,22 @@ rpl::producer<rpl::no_value, QString> PremiumGiftCodeOptions::applyPrepaid(
 
 		return lifetime;
 	};
+}
+
+bool PremiumGiftCodeOptions::addStore(
+		const MTPDpremiumGiftCodeOption &data) {
+	const auto currency = qs(data.vcurrency());
+	if (currency == Ui::kCreditsCurrency) {
+		return false;
+	}
+	const auto token = Token{ data.vusers().v, data.vmonths().v };
+	_stores[token] = Store{
+		.amount = data.vamount().v,
+		.currency = currency,
+		.product = qs(data.vstore_product().value_or_empty()),
+		.quantity = data.vstore_quantity().value_or_empty(),
+	};
+	return true;
 }
 
 const std::vector<int> &PremiumGiftCodeOptions::availablePresets() const {
@@ -737,6 +743,7 @@ Data::PremiumSubscriptionOptions PremiumGiftCodeOptions::optionsForGiveaway(
 				MTPint(),
 				MTP_string(_optionsForOnePerson.currencies[i]),
 				MTP_long(_optionsForOnePerson.totalCosts[i] * usersCount)));
+			addStore(tlOptions.back().data());
 		}
 		_subscriptionOptions[usersCount] = GiftCodesFromTL(tlOptions);
 		return skipForStars(_subscriptionOptions[usersCount]);
