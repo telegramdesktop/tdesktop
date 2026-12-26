@@ -32,7 +32,7 @@ namespace {
 	}
 	const auto &[peer, revoke, stopBot] = chats.front();
 	const auto channel = peer->asChannel();
-	if (peer->isUser()) {
+	if (peer->isOneOnOne()) {
 		return tr::lng_undo_chat_deleted(tr::now);
 	} else if (channel && channel->isCommunity()) {
 		return tr::lng_undo_community_deleted(tr::now);
