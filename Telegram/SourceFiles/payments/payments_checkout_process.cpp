@@ -135,16 +135,21 @@ void CheckoutProcess::Start(
 		Fn<void(NonPanelPaymentForm)> nonPanelPaymentFormProcess) {
 	const auto randomId = giftCodeInvoice.randomId;
 	auto id = InvoiceId{ std::move(giftCodeInvoice) };
-	auto &processes = LookupSessionProcesses(SessionFromId(id));
-	const auto i = processes.byRandomId.find(randomId);
-	if (i != end(processes.byRandomId)) {
-		i->second->setReactivateCallback(std::move(reactivate));
-		i->second->setNonPanelPaymentFormProcess(
-			std::move(nonPanelPaymentFormProcess));
-		i->second->requestActivate();
-		return;
+	const auto session = SessionFromId(id);
+	auto processes = &LookupSessionProcesses(session);
+	const auto i = processes->byRandomId.find(randomId);
+	if (i != end(processes->byRandomId)) {
+		if (i->second->_form->paymentSent()) {
+			i->second->setReactivateCallback(std::move(reactivate));
+			i->second->setNonPanelPaymentFormProcess(
+				std::move(nonPanelPaymentFormProcess));
+			i->second->requestActivate();
+			return;
+		}
+		i->second->closeAndReactivate(CheckoutResult::Cancelled);
+		processes = &LookupSessionProcesses(session); // close() may erase it
 	}
-	const auto j = processes.byRandomId.emplace(
+	const auto j = processes->byRandomId.emplace(
 		randomId,
 		std::make_unique<CheckoutProcess>(
 			std::move(id),

@@ -941,6 +941,9 @@ void Form::submit() {
 		|| (_paymentMethod.savedCredentialsIndex
 			< _paymentMethod.savedCredentials.size()));
 
+	if (_paymentSent) {
+		return;
+	}
 	const auto index = _paymentMethod.savedCredentialsIndex;
 	const auto &list = _paymentMethod.savedCredentials;
 
@@ -959,6 +962,7 @@ void Form::submit() {
 	}
 
 	using Flag = MTPpayments_SendPaymentForm::Flag;
+	_paymentSent = true;
 	showProgress();
 	_api.request(MTPpayments_SendPaymentForm(
 		MTP_flags((_requestedInformationId.isEmpty()
@@ -991,6 +995,7 @@ void Form::submit() {
 			_updates.fire(VerificationNeeded{ qs(data.vurl()) });
 		});
 	}).fail([=](const MTP::Error &error) {
+		_paymentSent = false;
 		hideProgress();
 		_updates.fire(Error{ Error::Type::Send, error.type() });
 	}).send();

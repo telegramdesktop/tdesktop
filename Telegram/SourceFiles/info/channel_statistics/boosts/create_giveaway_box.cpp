@@ -1102,11 +1102,13 @@ void CreateGiveawayBox(
 		rpl::combine(
 			state->sliderValue.value(),
 			state->typeValue.value()
-		) | rpl::on_next([=](int users, GiveawayType type) {
+		) | rpl::on_next([=](int, GiveawayType type) {
 			typeGroup->setValue(type);
 			rebuildListOptions(
 				type,
-				isSpecificUsers() ? state->selectedToAward.size() : users);
+				(isSpecificUsers()
+					? int(state->selectedToAward.size())
+					: state->sliderValue.current()));
 		}, box->lifetime());
 	} else {
 		typeGroup->setValue(GiveawayType::Random);
@@ -1138,8 +1140,10 @@ void CreateGiveawayBox(
 		};
 		additionalToggle->toggleOn(rpl::single(false))->toggledChanges(
 		) | rpl::on_next([=](bool toggled) {
-			if (!toggled && Ui::InFocusChain(additional)) {
-				additionalWrap->setFocus();
+			if (!toggled) {
+				if (Ui::InFocusChain(additional)) {
+					additionalWrap->setFocus();
+				}
 				state->additionalPrize = QString();
 			}
 			additionalInner->toggle(toggled, anim::type::normal);
@@ -1556,7 +1560,9 @@ void CreateGiveawayBox(
 			}
 			fillCreditsTypeWrap();
 			fillCreditsOptions();
-			rebuildListOptions(state->typeValue.current(), 1);
+			rebuildListOptions(
+				state->typeValue.current(),
+				state->sliderValue.current());
 			contentWrap->toggle(true, anim::type::instant);
 			contentWrap->resizeToWidth(box->width());
 		};

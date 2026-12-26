@@ -313,6 +313,9 @@ public:
 		return _shippingOptions;
 	}
 	[[nodiscard]] bool hasChanges() const;
+	[[nodiscard]] bool paymentSent() const {
+		return _paymentSent;
+	}
 
 	[[nodiscard]] rpl::producer<FormUpdate> updates() const {
 		return _updates.events();
@@ -399,6 +402,7 @@ private:
 
 	MTP::Sender _api;
 	bool _receiptMode = false;
+	bool _paymentSent = false;
 
 	Ui::Invoice _invoice;
 	std::unique_ptr<ThumbnailLoadProcess> _thumbnailLoadProcess;
