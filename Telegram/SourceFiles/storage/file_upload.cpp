@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document_media.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
+#include "editor/video/video_editor_common.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
@@ -29,6 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_account.h"
 #include "storage/storage_folder_archive.h"
 #include "ui/image/image_location_factory.h"
+#include "ui/text/format_values.h"
 #include "ui/toast/toast.h"
 
 #include <QtCore/QFileInfo>
@@ -563,6 +565,16 @@ void Uploader::finishTranscode(
 		? int64(QFileInfo(path).size())
 		: int64(bytes.size());
 	if (file->videoSource && !path.isEmpty()) {
+		if (document->isGifv() && size > Editor::kMaxGifSize) {
+			QFile::remove(path);
+			const auto text = tr::lng_video_editor_gif_too_large(
+				tr::now,
+				lt_size,
+				Ui::FormatSizeText(Editor::kMaxGifSize));
+			Ui::Toast::Show(text);
+			failed(itemId);
+			return;
+		}
 		const auto limit = session().premium()
 			? kFileSizePremiumLimit
 			: kFileSizeLimit;

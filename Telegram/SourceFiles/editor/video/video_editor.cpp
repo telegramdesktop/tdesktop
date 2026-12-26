@@ -355,6 +355,7 @@ void VideoEditor::refreshSizeEstimate() {
 		return;
 	}
 	auto modifications = collect();
+	modifications.till = CutTill(modifications.till, _duration);
 	const auto transcode = [&] {
 		return _data.transcodeAlways
 			|| (modifications.gif && _data.transcodeForGif)

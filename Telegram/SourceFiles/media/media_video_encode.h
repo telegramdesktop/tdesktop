@@ -131,6 +131,7 @@ struct SourceInfo {
 	QSize display;
 	int rotation = 0;
 	crl::time duration = 0;
+	crl::time videoDuration = 0;
 	float64 fps = 0.;
 	int64 fileSize = 0;
 	int64 videoBitrate = 0;

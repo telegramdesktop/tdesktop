@@ -1895,6 +1895,15 @@ struct GeometryPlan {
 		settings);
 }
 
+// Container duration may include an audio tail past the last picture.
+[[nodiscard]] crl::time VideoDuration(
+		not_null<const AVStream*> stream,
+		crl::time fallback) {
+	return (stream->duration > 0)
+		? PtsToTime(stream->duration, stream->time_base)
+		: fallback;
+}
+
 } // namespace
 
 int64 MaxTranscodeSourceSize() {
@@ -1952,6 +1961,7 @@ SourceInfo ProbeSource(const QString &path, const QByteArray &bytes) {
 	result.duration = (input->duration > 0)
 		? PtsToTime(input->duration, kUniversalTimeBase)
 		: crl::time(0);
+	result.videoDuration = VideoDuration(videoStream, result.duration);
 	const auto guessed = av_guess_frame_rate(
 		input.get(),
 		videoStream,
@@ -2096,10 +2106,14 @@ int64 EstimateTranscodedSize(
 	const auto limiting = (source.fpsLimit > 0.)
 		&& (info.fps > source.fpsLimit * 1.05);
 	const auto fps = SanitizedFps(limiting ? source.fpsLimit : info.fps);
-	const auto total = info.duration;
+	const auto total = info.videoDuration
+		? info.videoDuration
+		: info.duration;
 	const auto trimmed = (source.from > 0)
 		|| ((source.till > 0) && (!total || source.till < total));
-	const auto span = TranscodedDuration(source, total);
+	const auto span = TranscodedDuration(
+		source,
+		(source.removeAudio || !info.duration) ? total : info.duration);
 	if (span <= 0) {
 		return 0;
 	}
@@ -2281,10 +2295,7 @@ struct TranscodeAttempt {
 		? PtsToTime(input->duration, kUniversalTimeBase)
 		: crl::time(0);
 
-	// Container duration counts audio tail, editor timeline does not.
-	const auto shownDuration = (inVideoStream->duration != AV_NOPTS_VALUE)
-		? PtsToTime(inVideoStream->duration, inVideoStream->time_base)
-		: totalDuration;
+	const auto shownDuration = VideoDuration(inVideoStream, totalDuration);
 
 	const auto from = std::max(source.from, crl::time(0));
 	const auto till = (source.till > from) ? source.till : crl::time(0);
