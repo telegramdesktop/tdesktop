@@ -33,21 +33,27 @@ Fn<void()> WithPaidSendUndo(
 		Fn<void()> send) {
 	const auto session = &peer->session();
 	if (!details.stars
-		|| (details.messages < kMinMessages && details.stars < kMinStars)
 		|| options.scheduled
 		|| options.shortcutId
 		|| options.suggest
 		|| options.welcomeTemplate
-		|| options.stakeNanoTon
+		|| options.stakeNanoTon) {
+		return send;
+	}
+	if ((details.messages < kMinMessages && details.stars < kMinStars)
 		|| CreditsAmount(details.stars) > session->credits().balance()
 		|| !session->local().isPeerTrustedPayForMessage(
 			peer->id,
 			peer->starsPerMessageChecked())) {
-		return send;
+		return [=] {
+			session->data().histories().commitPendingPaidSend(peer->id);
+			send();
+		};
 	}
 	return [=] {
 		const auto batch = std::make_shared<Data::PaidSend>(peer);
-		session->data().histories().collectPaidSend(batch.get(), send);
+		const auto histories = &session->data().histories();
+		histories->collectPaidSend(batch, send);
 		if (batch->empty()) {
 			return;
 		}
@@ -64,11 +70,12 @@ Fn<void()> WithPaidSendUndo(
 				lt_amount,
 				amount,
 				tr::marked),
-			.commit = [=] { batch->commit(); },
-			.undo = [=] { batch->cancel(); },
+			.commit = [=] { histories->finishPaidSend(batch, true); },
+			.undo = [=] { histories->finishPaidSend(batch, false); },
 			.chat = peer,
 			.iconLottie = u"star_reaction_toast"_q,
 			.atTop = true,
+			.dismissRequests = batch->commits(),
 		};
 		Window::ShowUndoToast(session, std::move(action));
 	};

@@ -1184,12 +1184,40 @@ PaidSend *Histories::collectingPaidSend(PeerId peerId) const {
 		: nullptr;
 }
 
+void Histories::commitPendingPaidSend(PeerId peerId) {
+	if (const auto pending = _pendingPaidSends.take(peerId)) {
+		(*pending)->commit();
+	}
+}
+
 void Histories::collectPaidSend(
-		not_null<PaidSend*> batch,
+		std::shared_ptr<PaidSend> batch,
 		Fn<void()> prepare) {
+	commitPendingPaidSend(batch->peerId());
 	const auto was = std::exchange(_collectingPaidSend, batch.get());
 	const auto guard = gsl::finally([&] { _collectingPaidSend = was; });
 	prepare();
+	if (!batch->empty()) {
+		_pendingPaidSends.emplace(batch->peerId(), batch);
+	}
+}
+
+void Histories::finishPaidSend(std::shared_ptr<PaidSend> batch, bool commit) {
+	const auto i = _pendingPaidSends.find(batch->peerId());
+	if (i == end(_pendingPaidSends) || i->second != batch) {
+		return;
+	}
+	_pendingPaidSends.erase(i);
+	if (commit) {
+		batch->commit();
+	} else {
+		batch->cancel();
+	}
+}
+
+bool Histories::inPaidSendBatch(FullMsgId id) const {
+	const auto i = _pendingPaidSends.find(id.peer);
+	return i != end(_pendingPaidSends) && i->second->groups(id);
 }
 
 int Histories::sendPreparedMessage(

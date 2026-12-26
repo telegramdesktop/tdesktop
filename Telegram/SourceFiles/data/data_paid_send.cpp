@@ -25,6 +25,17 @@ bool PaidSend::empty() const {
 	return _sends.empty();
 }
 
+bool PaidSend::groups(FullMsgId id) const {
+	return (_sends.size() > 1 || _local.size() > 1)
+		&& ranges::any_of(_local, [&](const auto &entry) {
+			return entry.second == id;
+		});
+}
+
+rpl::producer<> PaidSend::commits() const {
+	return _commits.events();
+}
+
 void PaidSend::postpone(Fn<void()> send) {
 	_sends.push_back(std::move(send));
 }
@@ -40,6 +51,7 @@ void PaidSend::onCancel(Fn<void()> callback) {
 }
 
 void PaidSend::commit() {
+	_commits.fire({});
 	auto &owner = _peer->owner();
 	for (const auto &[randomId, id] : _local) {
 		const auto item = owner.message(id);

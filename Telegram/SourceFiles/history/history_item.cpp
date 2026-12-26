@@ -3595,6 +3595,9 @@ bool HistoryItem::allowsMediaDownloadControls() const {
 bool HistoryItem::canDelete() const {
 	if (isSponsored()) {
 		return false;
+	} else if (isSending()
+		&& _history->owner().histories().inPaidSendBatch(fullId())) {
+		return false;
 	} else if (isEphemeral()) {
 		return false;
 	} else if (IsStoryMsgId(id)) {

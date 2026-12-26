@@ -17,6 +17,8 @@ public:
 
 	[[nodiscard]] PeerId peerId() const;
 	[[nodiscard]] bool empty() const;
+	[[nodiscard]] bool groups(FullMsgId id) const;
+	[[nodiscard]] rpl::producer<> commits() const;
 	void postpone(Fn<void()> send);
 	void track(uint64 randomId, FullMsgId id);
 	void onCancel(Fn<void()> callback);
@@ -28,6 +30,7 @@ private:
 	std::vector<Fn<void()>> _sends;
 	std::vector<Fn<void()>> _cancel;
 	std::vector<std::pair<uint64, FullMsgId>> _local;
+	rpl::event_stream<> _commits;
 
 };
 

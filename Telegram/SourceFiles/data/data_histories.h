@@ -101,7 +101,10 @@ public:
 		bool revoke);
 
 	[[nodiscard]] PaidSend *collectingPaidSend(PeerId peerId) const;
-	void collectPaidSend(not_null<PaidSend*> batch, Fn<void()> prepare);
+	void commitPendingPaidSend(PeerId peerId);
+	void collectPaidSend(std::shared_ptr<PaidSend> batch, Fn<void()> prepare);
+	void finishPaidSend(std::shared_ptr<PaidSend> batch, bool commit);
+	[[nodiscard]] bool inPaidSendBatch(FullMsgId id) const;
 
 	[[nodiscard]] PendingMessages &pendingMessages() {
 		return _pendingMessages;
@@ -245,6 +248,7 @@ private:
 	int _requestAutoincrement = 0;
 	base::Timer _readRequestsTimer;
 	PaidSend *_collectingPaidSend = nullptr;
+	base::flat_map<PeerId, std::shared_ptr<PaidSend>> _pendingPaidSends;
 	PendingMessages _pendingMessages;
 
 	base::flat_set<not_null<Data::Folder*>> _dialogFolderRequests;
