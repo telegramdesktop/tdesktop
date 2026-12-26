@@ -494,12 +494,21 @@ Status Restart() {
 		return Started;
 	}
 
-	LOG(("FATAL: Could not open '%1' for writing!").arg(ReportPath));
+	LOG((OpenError()));
 
 	return CantOpen;
 #else // !TDESKTOP_DISABLE_CRASH_REPORTS
 	return Started;
 #endif // else for !TDESKTOP_DISABLE_CRASH_REPORTS
+}
+
+QString OpenError() {
+#ifndef TDESKTOP_DISABLE_CRASH_REPORTS
+	if (!ReportPath.isEmpty() && !ReportFile) {
+		return u"FATAL: Could not open '%1' for writing!"_q.arg(ReportPath);
+	}
+#endif
+	return {};
 }
 
 void Finish() {

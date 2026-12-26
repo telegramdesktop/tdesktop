@@ -34,6 +34,7 @@ enum Status {
 using StartResult = std::variant<Status, QByteArray>;
 StartResult Start();
 Status Restart(); // can be only CantOpen or Started
+[[nodiscard]] QString OpenError();
 void Finish();
 
 void SetAnnotation(const std::string &key, const QString &value);

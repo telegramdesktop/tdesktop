@@ -161,6 +161,7 @@ namespace {
 			Key::StartInTray,
 			Key::AutoStart,
 			Key::NoUpdate,
+			Key::NoLogFile,
 			Key::Debug,
 		});
 	section(

@@ -29,6 +29,9 @@ QStringList RestartArguments(
 	if (restart.debug) {
 		result << RestartName(Key::Debug);
 	}
+	if (options.noLogFile && restart.target == RestartTarget::Application) {
+		result << RestartName(Key::NoLogFile);
+	}
 	if (options.autoStart) {
 		result << RestartName(Key::AutoStart);
 	}

@@ -26,6 +26,7 @@ struct StartupOptions {
 	QString dataKey;
 	std::optional<int> scale;
 	bool debug = false;
+	bool noLogFile = false;
 	bool testAgent = false;
 	bool autoStart = false;
 	bool startInTray = false;

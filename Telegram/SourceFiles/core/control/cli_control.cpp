@@ -9,13 +9,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "core/cli/cli_ipc.h"
 #include "core/cli/cli_output.h"
+#include "core/launcher.h"
 #include "platform/platform_cli.h"
 #include "platform/platform_specific.h"
 
 #include <QtCore/QDeadlineTimer>
 #include <QtCore/QDir>
-#include <QtCore/QFileInfo>
-#include <QtCore/QTemporaryFile>
 #include <QtNetwork/QLocalSocket>
 
 namespace Core::Cli {
@@ -30,12 +29,7 @@ namespace {
 	&& !defined Q_OS_WINRT \
 	&& !defined OS_WIN_STORE \
 	&& !defined OS_MAC_STORE
-#ifdef Q_OS_WIN
-	auto probe = QTemporaryFile(cExeDir() + u"log_XXXXXX"_q);
-	if (probe.open()) {
-#else
-	if (QFileInfo(cExeDir()).isWritable()) {
-#endif
+	if (CanWriteToExecutableDir()) {
 		return cExeDir();
 	}
 #endif

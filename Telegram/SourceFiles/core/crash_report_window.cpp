@@ -245,9 +245,12 @@ NotStartedWindow::NotStartedWindow()
 : _label(this)
 , _log(this)
 , _close(this) {
-	_label.setText(u"Could not start Telegram Desktop!\nYou can see complete log below:"_q);
-
-	_log.setPlainText(Logs::full());
+	const auto log = Logs::full();
+	_label.setText(log.isEmpty()
+		? u"Could not start Telegram Desktop!"_q
+		: u"Could not start Telegram Desktop!\n"
+			"You can see complete log below:"_q);
+	_log.setPlainText(log.isEmpty() ? CrashReports::OpenError() : log);
 
 	connect(&_close, &QPushButton::clicked, [=] { close(); });
 	_close.setText(u"CLOSE"_q);

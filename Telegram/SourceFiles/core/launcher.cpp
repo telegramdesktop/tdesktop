@@ -27,9 +27,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/platform_specific.h"
 #include "ui/main_queue_processor.h"
 
+#include <QtCore/QFileInfo>
 #include <QtCore/QLibraryInfo>
 #include <QtCore/QLoggingCategory>
 #include <QtCore/QStandardPaths>
+#include <QtCore/QTemporaryFile>
 
 extern "C" {
 #include <libavutil/log.h>
@@ -320,6 +322,15 @@ base::options::toggle OptionFractionalScalingEnabled({
 const char kOptionFractionalScalingEnabled[] = "fractional-scaling-enabled";
 const char kOptionHighDpiDownscale[] = "high-dpi-downscale";
 const char kOptionFreeType[] = "freetype";
+
+bool CanWriteToExecutableDir() {
+#ifdef Q_OS_WIN
+	auto probe = QTemporaryFile(cExeDir() + u"tdata_XXXXXX"_q);
+	return probe.open();
+#else
+	return QFileInfo(cExeDir()).isWritable();
+#endif
+}
 
 Launcher *Launcher::InstanceSetter::Instance = nullptr;
 

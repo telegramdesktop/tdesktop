@@ -66,7 +66,6 @@ QString _logsFilePath(LogDataType type, const QString &postfix = QString()) {
 	return path;
 }
 
-int32 LogsStartIndexChosen = -1;
 QString _logsEntryStart() {
 	static thread_local auto threadId = ThreadCounter++;
 	static auto index = std::atomic<uint64>(1);
@@ -79,15 +78,12 @@ QString _logsEntryStart() {
 class LogsDataFields {
 public:
 
-	LogsDataFields() {
-		for (int32 i = 0; i < LogDataCount; ++i) {
-			files[i].reset(new QFile());
-		}
-	}
+	LogsDataFields();
 
-	bool openMain() {
-		return reopen(LogDataMain, 0, u"start"_q);
-	}
+	[[nodiscard]] bool mainEnabled() const;
+	[[nodiscard]] bool openMain();
+	[[nodiscard]] bool finishStartup();
+	[[nodiscard]] bool instanceChecked() const;
 
 	void closeMain() {
 		QMutexLocker lock(_logsMutex(LogDataMain));
@@ -97,10 +93,6 @@ public:
 		if (file && file->isOpen()) {
 			file->close();
 		}
-	}
-
-	bool instanceChecked() {
-		return reopen(LogDataMain, 0, QString());
 	}
 
 	QString full() {
@@ -150,6 +142,7 @@ private:
 	std::unique_ptr<QFile> files[LogDataCount];
 
 	int32 part = -1;
+	bool _instanceChecked = false;
 
 	bool reopen(LogDataType type, int32 dayIndex, const QString &postfix) {
 		if (files[type] && files[type]->isOpen()) {
@@ -200,9 +193,10 @@ private:
 				LOG(("Moved logging from '%1' to 'log.txt'.").arg(
 					QFileInfo(startName).fileName()));
 
-				LogsStartIndexChosen = -1;
+				_instanceChecked = true;
 
-				QDir working(cWorkingDir()); // delete all other log_startXX.txt that we can
+				// delete all other log_startXX.txt that we can
+				const auto working = QDir(cWorkingDir());
 				QStringList oldlogs = working.entryList(QStringList("log_start*.txt"), QDir::Files);
 				for (QStringList::const_iterator i = oldlogs.cbegin(), e = oldlogs.cend(); i != e; ++i) {
 					QString oldlog = cWorkingDir() + *i, oldlogend = i->mid(u"log_start"_q.size());
@@ -221,7 +215,6 @@ private:
 					QString trying = _logsFilePath(type, u"_start%1"_q.arg(i));
 					files[type]->setFileName(trying);
 					if (!files[type]->exists()) {
-						LogsStartIndexChosen = i;
 						found = true;
 						break;
 					}
@@ -233,7 +226,6 @@ private:
 				}
 				if (!found) {
 					files[type]->setFileName(_logsFilePath(type, u"_start%1"_q.arg(oldest)));
-					LogsStartIndexChosen = oldest;
 				}
 			}
 		} else {
@@ -300,6 +292,35 @@ NEW LOGGING INSTANCE STARTED!!!\n\
 
 };
 
+LogsDataFields::LogsDataFields() {
+	const auto &options = Core::Launcher::Instance().launchRequest().options;
+	for (auto i = 0; i < LogDataCount; ++i) {
+		if (i != LogDataMain || !options.noLogFile) {
+			files[i] = std::make_unique<QFile>();
+		}
+	}
+}
+
+bool LogsDataFields::mainEnabled() const {
+	return files[LogDataMain] != nullptr;
+}
+
+bool LogsDataFields::openMain() {
+	return !mainEnabled() || reopen(LogDataMain, 0, u"start"_q);
+}
+
+bool LogsDataFields::finishStartup() {
+	if (mainEnabled()) {
+		return reopen(LogDataMain, 0, QString());
+	}
+	_instanceChecked = true;
+	return true;
+}
+
+bool LogsDataFields::instanceChecked() const {
+	return _instanceChecked;
+}
+
 LogsDataFields *LogsData = 0;
 
 using LogsInMemoryList = QList<QPair<LogDataType, QString>>;
@@ -309,7 +330,7 @@ LogsInMemoryList *DeletedLogsInMemory = SharedMemoryLocation<LogsInMemoryList, 0
 QString LogsBeforeSingleInstanceChecked; // LogsInMemory already dumped in LogsData, but LogsData is about to be deleted
 
 void _logsWrite(LogDataType type, const QString &msg) {
-	if (LogsData && (type == LogDataMain || LogsStartIndexChosen < 0)) {
+	if (LogsData && (type == LogDataMain || LogsData->instanceChecked())) {
 		if (type == LogDataMain || Logs::DebugEnabled()) {
 			LogsData->write(type, msg);
 		}
@@ -405,7 +426,10 @@ void start() {
 		cForceWorkingDir(psAppDataPath());
 #else // (!Q_OS_WIN && !_DEBUG) || Q_OS_WINRT || OS_WIN_STORE || OS_MAC_STORE
 		cForceWorkingDir(cExeDir());
-		if (!LogsData->openMain()) {
+		const auto writable = LogsData->mainEnabled()
+			? LogsData->openMain()
+			: Core::CanWriteToExecutableDir();
+		if (!writable) {
 			cForceWorkingDir(psAppDataPath());
 		}
 #endif // (!Q_OS_WIN && !_DEBUG) || Q_OS_WINRT || OS_WIN_STORE || OS_MAC_STORE
@@ -463,7 +487,7 @@ void start() {
 	MoveOldDataFiles(launcher.initialWorkingDir());
 #endif
 
-	if (LogsInMemory) {
+	if (LogsData->mainEnabled() && LogsInMemory) {
 		Assert(LogsInMemory != DeletedLogsInMemory);
 		LogsInMemoryList list = *LogsInMemory;
 		for (LogsInMemoryList::const_iterator i = list.cbegin(), e = list.cend(); i != e; ++i) {
@@ -491,7 +515,7 @@ bool started() {
 bool instanceChecked() {
 	if (!LogsData) return false;
 
-	if (!LogsData->instanceChecked()) {
+	if (!LogsData->finishStartup()) {
 		LogsBeforeSingleInstanceChecked = Logs::full();
 
 		delete LogsData;
@@ -528,6 +552,12 @@ void closeMain() {
 }
 
 void writeMain(const QString &v) {
+	if (LogsData && !LogsData->mainEnabled()) {
+		if (DebugEnabled() || !LogsData->instanceChecked()) {
+			writeDebug(v);
+		}
+		return;
+	}
 	time_t t = time(NULL);
 	struct tm tm;
 	mylocaltime(&tm, &t);

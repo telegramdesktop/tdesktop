@@ -380,6 +380,7 @@ ParseResult ParseArguments(const QStringList &arguments) {
 	}
 	options.testAgent = has(Key::TestAgent);
 	options.debug = has(Key::Debug) || options.testAgent;
+	options.noLogFile = has(Key::NoLogFile);
 	options.autoStart = has(Key::AutoStart);
 	options.startInTray = has(Key::StartInTray);
 	options.noUpdate = has(Key::NoUpdate);
@@ -460,6 +461,9 @@ QString LogSummary(const Launch &launch) {
 	auto parts = QStringList();
 	if (options.debug) {
 		parts << u"debug"_q;
+	}
+	if (options.noLogFile) {
+		parts << u"no-log-file"_q;
 	}
 	if (options.testAgent) {
 		parts << u"testagent"_q;

@@ -17,6 +17,8 @@ extern const char kOptionFractionalScalingEnabled[];
 extern const char kOptionHighDpiDownscale[];
 extern const char kOptionFreeType[];
 
+[[nodiscard]] bool CanWriteToExecutableDir();
+
 namespace Cli {
 struct Activation;
 } // namespace Cli
