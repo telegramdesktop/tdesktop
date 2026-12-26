@@ -278,8 +278,14 @@ void SetupSwipeHandler(SwipeHandlerArgs &&args) {
 			}
 		}
 		if (!state->started || state->touch != args.touch) {
-			state->started = true;
+			state->animationEnd.stop();
+			state->animationReach.stop();
 			state->data.reachRatio = 0.;
+			if (state->data.ratio > 0.) {
+				updateRatio(0.);
+			}
+			state->started = true;
+			state->reached = false;
 			state->touch = args.touch;
 			state->startAt = args.position;
 			state->cursorPosition = widget->mapFromGlobal(args.globalCursor);
@@ -292,9 +298,7 @@ void SetupSwipeHandler(SwipeHandlerArgs &&args) {
 		}
 		if (!state->direction) {
 			fillFinishByTop();
-			if (state->touch
-				|| !state->direction
-				|| !state->finishByTopData.isReply) {
+			if (!state->direction || !state->finishByTopData.isReply) {
 				return;
 			}
 		}
