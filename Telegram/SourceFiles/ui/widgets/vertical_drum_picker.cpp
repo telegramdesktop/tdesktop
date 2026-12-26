@@ -17,6 +17,7 @@ namespace Ui {
 namespace {
 
 constexpr auto kAlmostIndex = float64(.99);
+constexpr auto kWholeRow = 1. - 1e-6; // sums of parts of a row may miss 1
 constexpr auto kMinYScale = 0.2;
 
 using PaintItemCallback = VerticalDrumPicker::PaintItemCallback;
@@ -170,11 +171,11 @@ void VerticalDrumPicker::increaseShift(float64 by) {
 	auto shift = _shift;
 	auto index = _index;
 	shift += by;
-	if (shift >= 1.) {
+	if (shift >= kWholeRow) {
 		shift -= 1.;
 		index--;
 		index = normalizedIndex(index);
-	} else if (shift <= -1.) {
+	} else if (shift <= -kWholeRow) {
 		shift += 1.;
 		index++;
 		index = normalizedIndex(index);

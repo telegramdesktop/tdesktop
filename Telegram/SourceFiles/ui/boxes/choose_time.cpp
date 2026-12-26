@@ -138,10 +138,10 @@ ChooseTimeResult ChooseTimeWidget(
 	}, content->lifetime());
 
 	rpl::merge(
-		rpl::single(rpl::empty),
-		base::qt_signal_producer(day.get(), &MaskedInputField::changed),
-		base::qt_signal_producer(hour.get(), &MaskedInputField::changed),
-		base::qt_signal_producer(minute.get(), &MaskedInputField::changed)
+		rpl::single(QString()),
+		base::qt_signal_producer(day.get(), &QLineEdit::textChanged),
+		base::qt_signal_producer(hour.get(), &QLineEdit::textChanged),
+		base::qt_signal_producer(minute.get(), &QLineEdit::textChanged)
 	) | rpl::on_next([=] {
 		state->valueInSeconds = 0
 			+ day->getLastText().toUInt() * 3600 * 24
