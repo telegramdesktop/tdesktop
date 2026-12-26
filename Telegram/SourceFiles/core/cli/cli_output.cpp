@@ -16,7 +16,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/platform_cli.h"
 #include "ui/style/style_core_scale.h"
 
+#include <QtCore/QDataStream>
 #include <QtCore/QFile>
+#include <array>
 
 #ifdef Q_OS_MAC
 #include "base/platform/base_platform_file_utilities.h"
@@ -228,6 +230,55 @@ template <Help Topic>
 	return {};
 }
 
+[[nodiscard]] QByteArray VersionLogo(QFile &file) {
+	auto stream = QDataStream(&file);
+	auto result = QByteArray();
+	while (!stream.atEnd()) {
+		auto indent = quint8();
+		auto colors = quint8();
+		auto spans = quint8();
+		stream >> indent >> colors >> spans;
+		if (stream.status() != QDataStream::Ok || colors > 31) {
+			return {};
+		}
+		auto palette = std::array<QByteArray, 32>();
+		for (auto i = 1; i <= colors; ++i) {
+			auto r = quint8();
+			auto g = quint8();
+			auto b = quint8();
+			stream >> r >> g >> b;
+			palette[i] = QByteArray::number(r)
+				+ ';'
+				+ QByteArray::number(g)
+				+ ';'
+				+ QByteArray::number(b)
+				+ 'm';
+		}
+		result += QByteArray(indent, ' ');
+		for (auto i = 0; i != spans; ++i) {
+			auto span = quint16();
+			stream >> span;
+			// Six bits for glyph or solid width, five per color.
+			const auto glyph = span >> 10;
+			const auto fg = (span >> 5) & 31;
+			const auto bg = span & 31;
+			if (!fg || fg > colors || bg > colors) {
+				return {};
+			}
+			result += "\033[38;2;" + palette[fg];
+			if (bg) {
+				result += "\033[48;2;" + palette[bg];
+			}
+			result += (glyph < 32)
+				? QString(QChar(0x2580 + glyph)).toUtf8()
+				: QString(glyph - 31, u'█').toUtf8();
+			result += "\033[0m";
+		}
+		result += '\n';
+	}
+	return (stream.status() == QDataStream::Ok) ? result : QByteArray();
+}
+
 [[nodiscard]] QByteArray VersionText(int columns, bool color) {
 	const auto version = QByteArray(AppVersionStr) + ' ' + VersionChannel();
 	auto details = QByteArray(TDESKTOP_BUILD_CONFIG);
@@ -240,8 +291,8 @@ template <Help Topic>
 		QResource::registerResource(
 			base::Platform::BundledResourcesPath() + u"/Telegram.rcc"_q);
 #endif
-		auto file = QFile(u":/gui/art/version.txt"_q);
-		if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+		auto file = QFile(u":/gui/art/version.bin"_q);
+		if (file.open(QIODevice::ReadOnly)) {
 			return "\033[38;2;245;251;255mTelegram "
 				"\033[38;2;72;204;255mDesktop\033[0m "
 				+ version
@@ -249,7 +300,7 @@ template <Help Topic>
 				+ "\033[38;2;130;148;174m"
 				+ details
 				+ "\033[0m\n"
-				+ file.readAll().replace("\\e", "\033");
+				+ VersionLogo(file);
 		}
 	}
 	const auto text = AppName.utf8() + ' ' + version + '\n' + details;
