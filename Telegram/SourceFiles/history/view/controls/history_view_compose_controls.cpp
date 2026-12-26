@@ -3786,7 +3786,7 @@ void ComposeControls::fieldChanged() {
 		&& !_giftToUser->isHidden();
 	const auto silentVisible = _silent && !_silent->isHidden();
 	const auto scheduledVisible = _scheduled && !_scheduled->isHidden();
-	const auto ttlVisible = _ttlInfo && _ttlInfo->isVisible();
+	const auto ttlVisible = _ttlInfo && !_ttlInfo->isHidden();
 	updateSendButtonType();
 	_hasSendText = _field->isVisible() && HasSendText(_field);
 	_fieldCharsCountManager.setCount(Ui::ComputeFieldCharacterCount(_field));
@@ -3805,7 +3805,7 @@ void ComposeControls::fieldChanged() {
 			&& !hideExtra))
 		|| (silentVisible != (_silent && !hideExtra))
 		|| (scheduledVisible != (_scheduled && !hideExtra))
-		|| (ttlVisible != (_ttlInfo && !hideExtra));
+		|| (ttlVisible != showMessagesTTL(hideExtra));
 	if (refreshControls) {
 		updateControlsVisibility();
 		updateControlsGeometry(_wrap->size());
@@ -5663,7 +5663,7 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 				: 0)
 			- (_botKeyboardShow ? _botKeyboardShow->width() : 0)
 			- (_botKeyboardHide ? _botKeyboardHide->width() : 0)
-			- ((_ttlInfo && _ttlInfo->isVisible()) ? _ttlInfo->width() : 0)
+			- ((_ttlInfo && !_ttlInfo->isHidden()) ? _ttlInfo->width() : 0)
 			- (_starsReaction
 				? (_st.starsSkip + _starsReaction->width())
 				: 0));
@@ -5856,7 +5856,7 @@ void ComposeControls::updateControlsVisibility() {
 		_editStars->show();
 	}
 	if (_ttlInfo) {
-		_ttlInfo->setVisible(!hide);
+		_ttlInfo->setVisible(showMessagesTTL(hide));
 	}
 	if (_sendAs) {
 		_sendAs->show();
@@ -6212,29 +6212,34 @@ void ComposeControls::updateOuterGeometry(QRect rect) {
 	}
 }
 
+bool ComposeControls::showMessagesTTL(bool hideExtra) const {
+	return _ttlInfo && (!hideExtra || _ttlInfo->peer()->isSecretChat());
+}
+
 void ComposeControls::updateMessagesTTLShown() {
 	const auto peer = _history ? _history->peer.get() : nullptr;
 	const auto secret = peer ? peer->asSecretChat() : nullptr;
-	const auto shown
-		= _features.ttlInfo
+	const auto shown = _features.ttlInfo
 		&& peer
-		&& (peer->messagesTTL() > 0
-			|| (secret
-				&& secret->state()
-					== SecretChatState::Ready));
-	if (!shown && _ttlInfo) {
+		&& (secret
+			? (secret->state() == SecretChatState::Ready)
+			: (peer->messagesTTL() > 0));
+	if (!shown) {
+		if (!_ttlInfo) {
+			return;
+		}
 		_ttlInfo = nullptr;
-		updateControlsVisibility();
-		updateControlsGeometry(_wrap->size());
-	} else if (shown && !_ttlInfo) {
+	} else if (!_ttlInfo || _ttlInfo->peer() != peer) {
 		_ttlInfo = std::make_unique<Controls::TTLButton>(
 			_wrap.get(),
 			_show,
 			peer);
 		orderControls();
-		updateControlsVisibility();
-		updateControlsGeometry(_wrap->size());
+	} else if (!secret) {
+		return;
 	}
+	updateControlsVisibility();
+	updateControlsGeometry(_wrap->size());
 }
 
 void ComposeControls::refreshSendGiftToggle() {

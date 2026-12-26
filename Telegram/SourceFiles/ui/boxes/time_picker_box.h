@@ -10,8 +10,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Ui {
 
 class GenericBox;
+class RpWidget;
 
 [[nodiscard]] std::vector<TimeId> DefaultTimePickerValues();
+
+[[nodiscard]] not_null<RpWidget*> AddTimePickerRow(not_null<GenericBox*> box);
 
 [[nodiscard]] Fn<TimeId()> TimePickerBox(
 	not_null<GenericBox*> box,

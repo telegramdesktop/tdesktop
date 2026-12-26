@@ -14,11 +14,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "menu/menu_ttl_validator.h"
-#include "secret_chats/secret_chats_instance.h"
-#include "ui/layers/generic_box.h"
-#include "ui/layers/show.h"
+#include "secret_chats/secret_chats_timer.h"
 #include "ui/text/format_values.h"
-#include "ui/widgets/popup_menu.h"
+#include "ui/widgets/tooltip.h"
 
 #include "styles/style_chat_helpers.h"
 
@@ -28,17 +26,18 @@ TTLButton::TTLButton(
 	not_null<Ui::RpWidget*> parent,
 	std::shared_ptr<Ui::Show> show,
 	not_null<PeerData*> peer)
-: _show(show)
-, _peer(peer)
+: _peer(peer)
 , _button(parent, st::historyMessagesTTL) {
 
-	if (peer->isSecretChat()) {
-		_button.setClickedCallback([=] { showSecretChatTtlBox(); });
+	if (const auto secret = peer->asSecretChat()) {
+		_button.setClickedCallback([=] {
+			ShowSecretChatTtlBox(show, secret);
+		});
+		Ui::InstallTooltip(&_button, [=] {
+			return SecretChats::TimerText(secret->messagesTTL());
+		});
 	} else {
-		const auto validator = TTLMenu::TTLValidator(
-			std::move(
-			show),
-			peer);
+		const auto validator = TTLMenu::TTLValidator(std::move(show), peer);
 		_button.setClickedCallback([=] {
 			if (!validator.can()) {
 				validator.showToast();
@@ -57,29 +56,20 @@ TTLButton::TTLButton(
 		Data::PeerUpdate::Flag::MessagesTTL
 	) | rpl::on_next([=] {
 		const auto ttl = peer->messagesTTL();
-		_button.setText(ttl
-			? Ui::FormatTTLBadge(ttl)
-			: tr::lng_secret_chat_ttl_off(tr::now));
-		_button.setAccessibleDescription(ttl
-			? Ui::FormatTTL(ttl)
-			: tr::lng_settings_ttl_after_off(tr::now));
+		if (peer->isSecretChat()) {
+			const auto badge = SecretChats::TimerText(
+				ttl,
+				SecretChats::TimerFormat::Badge);
+			_button.setText(badge);
+			_button.setAccessibleDescription(SecretChats::TimerText(ttl));
+		} else {
+			_button.setText(ttl ? Ui::FormatTTLBadge(ttl) : QString());
+			_button.setAccessibleDescription(ttl
+				? Ui::FormatTTL(ttl)
+				: tr::lng_settings_ttl_after_off(tr::now));
+		}
 		_button.accessibilityDescriptionChanged();
 	}, _button.lifetime());
-}
-
-void TTLButton::showSecretChatTtlBox() {
-	const auto secretChat = _peer->asSecretChat();
-	if (!secretChat || secretChat->state() != SecretChatState::Ready) {
-		return;
-	}
-	const auto set = [=](TimeId period) {
-		secretChat->session().secretChats().postUserAction([=] {
-			return secretChat->session().secretChats().setTTL(
-				secretChat,
-				period);
-		});
-	};
-	_show->showBox(Box(SecretChatTtlBox, secretChat->messagesTTL(), set));
 }
 
 void TTLButton::show() {

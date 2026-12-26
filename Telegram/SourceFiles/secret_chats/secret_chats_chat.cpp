@@ -44,11 +44,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_media_cleanup.h"
 #include "secret_chats/secret_chats_outbox_revoke.h"
 #include "secret_chats/secret_chats_search_text.h"
+#include "secret_chats/secret_chats_timer.h"
 #include "secret_scheme.h"
 #include "storage/details/storage_secret_chat_records.h"
 #include "storage/file_upload.h"
 #include "storage/storage_account.h"
-#include "ui/text/format_values.h"
 
 
 namespace SecretChats {
@@ -936,13 +936,13 @@ QString Chat::ttlChangeText(bool out, int32 ttl) const {
 			? tr::lng_action_ttl_changed_you(
 				tr::now,
 				lt_duration,
-				Ui::FormatTTL(ttl))
+				TimerText(ttl))
 			: tr::lng_action_ttl_changed(
 				tr::now,
 				lt_from,
 				user()->name(),
 				lt_duration,
-				Ui::FormatTTL(ttl)));
+				TimerText(ttl)));
 }
 
 HistoryItem *Chat::createScreenshotMessage(int64 msgId, TimeId date) {

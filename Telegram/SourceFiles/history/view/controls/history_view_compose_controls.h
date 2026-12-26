@@ -413,6 +413,7 @@ private:
 	void updateSubmitSettings();
 	void updateSendButtonType();
 	void updateSendLockBadge();
+	[[nodiscard]] bool showMessagesTTL(bool hideExtra) const;
 	void updateMessagesTTLShown();
 	bool updateSendAsButton(std::shared_ptr<Data::GroupCall> videoStream);
 	void updateAttachBotsMenu();

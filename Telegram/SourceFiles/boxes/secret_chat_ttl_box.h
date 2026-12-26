@@ -7,19 +7,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "secret_chats/secret_chats_timer.h"
+
+class SecretChatData;
+
 namespace Ui {
 class GenericBox;
+class Show;
 } // namespace Ui
 
-struct SecretChatTtlParts {
-	int days = 0;
-	int hours = 0;
-	int minutes = 0;
-	int seconds = 0;
-};
-
-[[nodiscard]] SecretChatTtlParts SecretChatTtlPartsFrom(TimeId ttl);
-[[nodiscard]] TimeId SecretChatTtlSeconds(SecretChatTtlParts parts);
+void ShowSecretChatTtlBox(
+	std::shared_ptr<Ui::Show> show,
+	not_null<SecretChatData*> peer);
 
 void SecretChatTtlBox(
 	not_null<Ui::GenericBox*> box,

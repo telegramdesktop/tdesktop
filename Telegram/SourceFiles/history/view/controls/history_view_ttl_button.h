@@ -36,9 +36,6 @@ public:
 	[[nodiscard]] int width() const;
 
 private:
-	void showSecretChatTtlBox();
-
-	const std::shared_ptr<Ui::Show> _show;
 	const not_null<PeerData*> _peer;
 	Ui::IconButtonWithText _button;
 

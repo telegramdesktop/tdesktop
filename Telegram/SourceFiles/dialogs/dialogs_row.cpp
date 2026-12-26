@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_entry.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "secret_chats/secret_chats_timer.h"
 #include "ui/chat/chat_theme.h" // CountAverageColor.
 #include "ui/effects/credits_graphics.h"
 #include "ui/effects/outline_segments.h"
@@ -196,7 +197,9 @@ constexpr auto kBlurRadius = 24;
 
 	const auto innerRect = QRect(QPoint(), partRect.size())
 		- st::dialogsTTLBadgeInnerMargins;
-	const auto ttlText = Ui::FormatTTLBadge(ttl);
+	const auto ttlText = peer->isSecretChat()
+		? SecretChats::TimerText(ttl, SecretChats::TimerFormat::Badge)
+		: Ui::FormatTTLBadge(ttl);
 
 	Ui::PaintTimerIcon(q, innerRect, ttlText, st::premiumButtonFg->c);
 

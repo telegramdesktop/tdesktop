@@ -42,6 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/premium_limits_box.h"
 #include "boxes/premium_preview_box.h"
 #include "boxes/report_messages_box.h"
+#include "boxes/secret_chat_ttl_box.h"
 #include "boxes/select_future_owner_box.h"
 #include "boxes/share_box.h"
 #include "boxes/star_gift_box.h"
@@ -2101,6 +2102,18 @@ void Filler::fillSearchResultMenuActions() {
 
 void Filler::fillHistoryActions() {
 	addToggleMuteSubmenu(true);
+	if (const auto secret = _peer->asSecretChat()
+		; secret && secret->state() == SecretChatState::Ready) {
+		const auto show = _controller->uiShow();
+		_addAction(
+			tr::lng_secret_chat_ttl_title(tr::now)
+				+ '\t'
+				+ SecretChats::TimerText(
+					secret->messagesTTL(),
+					SecretChats::TimerFormat::Short),
+			[=] { ShowSecretChatTtlBox(show, secret); },
+			&st::menuIconTTL);
+	}
 	addCreateTopic();
 	addInfo();
 	addViewAsTopics();

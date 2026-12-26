@@ -2331,6 +2331,8 @@ PRIVATE
     secret_chats/secret_chats_chat_rekey.h
     secret_chats/secret_chats_protocol_transaction.cpp
     secret_chats/secret_chats_protocol_transaction.h
+    secret_chats/secret_chats_timer.cpp
+    secret_chats/secret_chats_timer.h
     secret_chats/secret_chats_ttl.cpp
     secret_chats/secret_chats_ttl.h
     secret_chats/secret_chats_deletion.cpp
