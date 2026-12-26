@@ -2017,6 +2017,7 @@ void InnerWidget::mousePressEvent(QMouseEvent *e) {
 		}
 		_dragging.enabled = false;
 		_dragging.index = index;
+		_dragging.lastSelected = index;
 		_dragging.point = mapFromGlobal(e->globalPos()) - posFromIndex(index);
 		_dragging.startPos = e->globalPos();
 		grabMouse();
