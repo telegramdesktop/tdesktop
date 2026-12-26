@@ -30,6 +30,7 @@ struct SwipeHandlerFinishData {
 	bool keepRatioWithinRange = false;
 	bool provideReachOutRatio = false;
 	bool updateBeforeFinish = false;
+	bool isReply = false;
 };
 
 struct SwipeHandoff {

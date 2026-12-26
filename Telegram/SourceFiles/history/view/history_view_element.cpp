@@ -1475,32 +1475,41 @@ void Element::paintSwipeReplyIcon(
 		QRect g) const {
 	constexpr auto kShiftRatio = 1.5;
 	constexpr auto kBouncePart = 0.25;
-	constexpr auto kMaxHeightRatio = 3.5;
+	constexpr auto kActionClearance = 1.75;
 	constexpr auto kStrokeWidth = 2.;
 	constexpr auto kWaveWidth = 10.;
+	const auto visible = g.intersected(context.area);
+	if (visible.isEmpty()) {
+		return;
+	}
 	const auto mirrored = !context.gestureHorizontal.inverted;
-	const auto isLeftSize = !context.outbg
-		|| (delegate()->elementChatMode() == ElementChatMode::Wide);
+	const auto byBubble = (mirrored == hasRightLayout());
 	const auto ratio = std::min(context.gestureHorizontal.ratio, 1.);
 	const auto reachRatio = context.gestureHorizontal.reachRatio;
 	const auto size = st::historyFastShareSize;
 	const auto bubbleRight = mirrored
 		? (width() - g.x())
 		: rect::right(g);
-	const auto outerWidth = st::historySwipeIconSkip
-		+ (isLeftSize ? bubbleRight : width())
-		+ ((g.height() < size * kMaxHeightRatio)
-			? rightActionSize().value_or(QSize()).width()
-			: 0);
+	const auto nearAction = (rect::bottom(g) - rect::center(visible).y()
+		< size * kActionClearance);
+	const auto actionWidth = (byBubble && nearAction)
+		? rightActionSize().value_or(QSize()).width()
+		: 0;
+	const auto skip = st::historySwipeIconSkip;
+	const auto edge = width() + skip * (1. - ratio);
+	const auto anchor = byBubble
+		? std::min(edge, bubbleRight + actionWidth + skip * (1. - .7 * ratio))
+		: edge;
 	const auto shift = std::min(
 		(size * kShiftRatio * context.gestureHorizontal.ratio),
-		-1. * context.gestureHorizontal.translation
-	) + (st::historySwipeIconSkip * ratio * (isLeftSize ? .7 : 1.));
-	const auto rect = QRectF(
-		outerWidth - shift,
-		g.y() + (g.height() - size) / 2,
-		size,
-		size);
+		-1. * context.gestureHorizontal.translation);
+	const auto top = (g.height() <= size)
+		? g.y() + (g.height() - size) / 2
+		: std::clamp(
+			visible.y() + (visible.height() - size) / 2,
+			g.y(),
+			rect::bottom(g) - size);
+	const auto rect = QRectF(anchor - shift, top, size, size);
 	const auto center = rect::center(rect);
 	const auto spanAngle = ratio * arc::kFullLength;
 	const auto strokeWidth = style::ConvertFloatScale(kStrokeWidth);

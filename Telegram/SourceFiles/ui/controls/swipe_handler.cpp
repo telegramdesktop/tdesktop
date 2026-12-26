@@ -78,6 +78,7 @@ private:
 void SetupSwipeHandler(SwipeHandlerArgs &&args) {
 	static constexpr auto kThresholdWidth = 50;
 	static constexpr auto kMaxRatio = 1.5;
+	static constexpr auto kResetReachedOn = 0.95;
 
 	const auto widget = std::move(args.widget);
 	const auto scroll = std::move(args.scroll);
@@ -186,17 +187,21 @@ void SetupSwipeHandler(SwipeHandlerArgs &&args) {
 			if (state->finishByTopData.updateBeforeFinish) {
 				updateRatio(ratio);
 			}
-			if (complete && (ratio >= 1) && state->finishByTopData.callback) {
+			const auto reply = state->finishByTopData.isReply;
+			const auto ready = (ratio >= 1.)
+				|| (reply && state->reached && ratio >= kResetReachedOn);
+			if (complete && ready && state->finishByTopData.callback) {
 				Ui::PostponeCall(
 					widget,
 					state->finishByTopData.callback);
 			}
+			const auto from = reply ? state->data.ratio : ratio;
 			state->animationEnd.stop();
 			state->animationEnd.start(
 				updateRatio,
-				ratio,
+				from,
 				0.,
-				std::min(1., ratio) * st::slideWrapDuration);
+				std::min(1., from) * st::slideWrapDuration);
 		}
 		setOrientation(std::nullopt);
 		state->started = false;
@@ -278,17 +283,22 @@ void SetupSwipeHandler(SwipeHandlerArgs &&args) {
 			state->touch = args.touch;
 			state->startAt = args.position;
 			state->cursorPosition = widget->mapFromGlobal(args.globalCursor);
-			if (!state->touch) {
-				// args.delta already is valid.
-				fillFinishByTop();
-			} else {
+			state->delta = {};
+			state->direction = std::nullopt;
+			if (state->touch) {
 				// args.delta depends on state->startAt, so it's invalid.
-				state->direction = std::nullopt;
+				return;
 			}
-			state->delta = QPointF();
-		} else if (!state->direction) {
+		}
+		if (!state->direction) {
 			fillFinishByTop();
-		} else if (!state->orientation) {
+			if (state->touch
+				|| !state->direction
+				|| !state->finishByTopData.isReply) {
+				return;
+			}
+		}
+		if (!state->orientation) {
 			state->delta = args.delta;
 			const auto diffXtoY = std::abs(args.delta.x())
 				- std::abs(args.delta.y());
@@ -302,7 +312,11 @@ void SetupSwipeHandler(SwipeHandlerArgs &&args) {
 			} else {
 				setOrientation(std::nullopt);
 			}
-		} else if (*state->orientation == Qt::Horizontal) {
+			if (!state->finishByTopData.isReply) {
+				return;
+			}
+		}
+		if (state->orientation == Qt::Horizontal) {
 			state->delta = args.delta;
 			const auto rawRatio = 0
 				+ args.delta.x() * state->directionInt / state->threshold;
@@ -310,7 +324,6 @@ void SetupSwipeHandler(SwipeHandlerArgs &&args) {
 				? state->ratioRange.calcRatio(rawRatio)
 				: rawRatio;
 			updateRatio(ratio);
-			constexpr auto kResetReachedOn = 0.95;
 			constexpr auto kBounceDuration = crl::time(500);
 			if (!state->reached && ratio >= 1.) {
 				state->reached = true;

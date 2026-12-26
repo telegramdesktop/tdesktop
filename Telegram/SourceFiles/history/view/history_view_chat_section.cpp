@@ -2041,6 +2041,7 @@ void ChatWidget::setupSwipeReplyAndBack() {
 		const auto viewItemId = view->data()->fullId();
 		const auto itemId = item->fullId();
 		result.msgBareId = viewItemId.msg.bare;
+		result.isReply = true;
 		result.callback = [=] {
 			const auto still = show->session().data().message(viewItemId);
 			const auto view = still
