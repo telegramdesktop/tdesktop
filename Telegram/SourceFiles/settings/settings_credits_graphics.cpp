@@ -1216,19 +1216,14 @@ void FillUniqueGiftMenu(
 							copy.erase(i);
 						}
 
-						using GiftAction = Data::GiftUpdate::Action;
-						show->session().data().notifyGiftUpdate({
-							.id = id,
-							.action = GiftAction::Unpin,
-						});
-
 						session->recentSharedGifts().togglePinned(
 							show,
 							giftChannel ? giftChannel : session->user(),
 							savedId,
 							true,
 							unique,
-							replaced);
+							replaced,
+							id);
 					});
 				} else {
 					session->recentSharedGifts().togglePinned(

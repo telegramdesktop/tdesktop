@@ -573,21 +573,22 @@ void InnerWidget::markPinned(std::vector<Entry>::iterator i) {
 		data.pinned = true;
 	});
 
-	auto lastPinnedIndex = 0;
-	for (auto j = begin(*_list); j != end(*_list); ++j) {
-		if (j->gift.pinned) {
-			lastPinnedIndex = int(j - begin(*_list));
-		} else {
-			break;
-		}
-	}
-
-	if (index != lastPinnedIndex) {
-		base::reorder(*_list, index, lastPinnedIndex);
-	}
-	auto unpin = end(*_list);
 	const auto session = &_window->session();
 	const auto limit = session->appConfig().pinnedGiftsLimit();
+	auto pinnedIndex = 0;
+	for (auto j = begin(*_list); j != end(*_list); ++j) {
+		if (j == i) {
+			continue;
+		} else if (!j->gift.pinned || pinnedIndex + 1 >= limit) {
+			break;
+		}
+		++pinnedIndex;
+	}
+
+	if (index != pinnedIndex) {
+		base::reorder(*_list, index, pinnedIndex);
+	}
+	auto unpin = end(*_list);
 	if (limit < _list->size()) {
 		const auto j = begin(*_list) + limit;
 		if (j->gift.pinned) {

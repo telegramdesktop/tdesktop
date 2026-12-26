@@ -42,7 +42,8 @@ public:
 		const Data::SavedStarGiftId &manageId,
 		bool pinned,
 		std::shared_ptr<Data::UniqueGift> uniqueData,
-		std::shared_ptr<Data::UniqueGift> replacingData = nullptr);
+		std::shared_ptr<Data::UniqueGift> replacingData = nullptr,
+		const Data::SavedStarGiftId &replacingId = {});
 
 	void reorderPinned(
 		std::shared_ptr<ChatHelpers::Show> show,

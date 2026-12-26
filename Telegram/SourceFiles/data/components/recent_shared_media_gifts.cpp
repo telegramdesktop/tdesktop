@@ -166,7 +166,8 @@ void RecentSharedMediaGifts::togglePinned(
 		const Data::SavedStarGiftId &manageId,
 		bool pinned,
 		std::shared_ptr<Data::UniqueGift> uniqueData,
-		std::shared_ptr<Data::UniqueGift> replacingData) {
+		std::shared_ptr<Data::UniqueGift> replacingData,
+		const Data::SavedStarGiftId &replacingId) {
 	const auto limit = _session->appConfig().pinnedGiftsLimit();
 	const auto performToggle = [=](const std::vector<SavedStarGift> &gifts) {
 		auto manageIds = std::vector<Data::SavedStarGiftId>();
@@ -189,6 +190,12 @@ void RecentSharedMediaGifts::togglePinned(
 
 		const auto updateLocal = [=] {
 				using GiftAction = Data::GiftUpdate::Action;
+				if (replacingId) {
+					_session->data().notifyGiftUpdate({
+						.id = replacingId,
+						.action = GiftAction::Unpin,
+					});
+				}
 				_session->data().notifyGiftUpdate({
 					.id = manageId,
 					.action = (pinned ? GiftAction::Pin : GiftAction::Unpin),
@@ -225,8 +232,11 @@ void RecentSharedMediaGifts::togglePinned(
 						1,
 						Api::InputSavedStarGiftId(manageId))
 				)).done([=](const MTPpayments_SavedStarGifts &result) {
-					const auto &tlGift = result.data().vgifts().v.front();
-					if (auto parsed = Api::FromTL(peer, tlGift)) {
+					const auto &list = result.data().vgifts().v;
+					if (list.isEmpty()) {
+						return;
+					}
+					if (auto parsed = Api::FromTL(peer, list.front())) {
 						auto updatedGifts = std::vector<SavedStarGift>();
 						for (const auto &gift : gifts) {
 							if (gift.pinned && gift.manageId != manageId) {
