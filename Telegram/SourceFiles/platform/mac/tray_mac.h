@@ -9,10 +9,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "platform/platform_tray.h"
 
-#include "base/unique_qptr.h"
-
-class QMenu;
-class QIcon;
+#ifdef __OBJC__
+@class NSMenu;
+#else
+class NSMenu;
+#endif
 
 namespace Ui {
 class DynamicImage;
@@ -46,10 +47,6 @@ public:
 	void addAction(
 		rpl::producer<QString> text,
 		Fn<void()> &&callback,
-		const QIcon &icon);
-	void addAction(
-		rpl::producer<QString> text,
-		Fn<void()> &&callback,
 		std::shared_ptr<Ui::DynamicImage> icon,
 		int size);
 	void addSeparator();
@@ -61,7 +58,7 @@ public:
 
 private:
 	std::unique_ptr<NativeIcon> _nativeIcon;
-	base::unique_qptr<QMenu> _menu;
+	NSMenu *_menu = nullptr;
 
 	rpl::event_stream<> _showFromTrayRequests;
 	rpl::event_stream<> _aboutToShowRequests;
