@@ -19,7 +19,7 @@ def output(command):
     return subprocess.check_output([str(part) for part in command], text=True).strip()
 
 
-def toolchain_environment(toolchain):
+def toolchain_environment(toolchain, *, swift=False):
     if not toolchain.is_dir():
         raise RuntimeError('Preserved Command Line Tools 26.6 not found: ' + str(toolchain))
     receipt_path = toolchain / 'installation-receipt.plist'
@@ -37,7 +37,10 @@ def toolchain_environment(toolchain):
         raise RuntimeError('The release SDK must be macOS SDK 26.5: ' + str(sdk))
     if settings['SupportedTargets']['macosx']['MinimumDeploymentTarget'] != '10.13':
         raise RuntimeError('The release SDK must support deployment target 10.13.')
-    for name in ('clang', 'clang++', 'swiftc', 'ar', 'ranlib', 'ld', 'otool', 'lipo', 'dsymutil', 'swift-stdlib-tool'):
+    programs = ['clang', 'clang++', 'ar', 'ranlib', 'ld', 'otool', 'lipo', 'dsymutil']
+    if swift:
+        programs.extend(('swiftc', 'swift-stdlib-tool'))
+    for name in programs:
         program = toolchain / 'usr/bin' / name
         if not program.is_file() or not os.access(program, os.X_OK):
             raise RuntimeError('Required Command Line Tools 26.6 executable not found: ' + str(program))
@@ -164,9 +167,10 @@ def assemble(builds, destination, toolchain, target, configuration):
                     raise RuntimeError('Mismatched bundle symlink: ' + str(relative))
             elif resource_content(files['arm64']) != resource_content(files['x86_64']):
                 raise RuntimeError('Mismatched bundle resource: ' + str(relative))
-        run([toolchain / 'usr/bin/swift-stdlib-tool', '--copy', '--platform', 'macosx',
-            '--scan-executable', bundle / 'Contents/MacOS' / binary_name,
-            '--destination', bundle / swift_runtime])
+        if target == 'macstore':
+            run([toolchain / 'usr/bin/swift-stdlib-tool', '--copy', '--platform', 'macosx',
+                '--scan-executable', bundle / 'Contents/MacOS' / binary_name,
+                '--destination', bundle / swift_runtime])
         icon_info = temporary / 'assetcatalog.plist'
         root = pathlib.Path(__file__).resolve().parents[2]
         run(['xcrun', 'actool', root / 'Telegram/Telegram/Images.xcassets',
@@ -243,7 +247,7 @@ def main():
     if target not in ('mac', 'macstore'):
         raise RuntimeError('Telegram/build/target must contain mac or macstore.')
     toolchain = args.toolchain.resolve()
-    environment, sdk = toolchain_environment(toolchain)
+    environment, sdk = toolchain_environment(toolchain, swift=(target == 'macstore'))
     if args.check:
         return
     base = root / 'out' / (target + '-26.6') / args.configuration
@@ -259,8 +263,10 @@ def main():
             '-DDESKTOP_APP_ENABLE_LTO=ON',
             '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON']
         for language, compiler in (('C', 'clang'), ('CXX', 'clang++'),
-                ('OBJC', 'clang'), ('OBJCXX', 'clang++'), ('Swift', 'swiftc')):
+                ('OBJC', 'clang'), ('OBJCXX', 'clang++')):
             command.append('-DCMAKE_' + language + '_COMPILER=' + str(toolchain / 'usr/bin' / compiler))
+        if target == 'macstore':
+            command.append('-DCMAKE_Swift_COMPILER=' + str(toolchain / 'usr/bin/swiftc'))
         for variable, program in (('AR', 'ar'), ('RANLIB', 'ranlib'), ('LINKER', 'ld')):
             command.append('-DCMAKE_' + variable + '=' + str(toolchain / 'usr/bin' / program))
         print('Configuring ' + arch + ' ' + args.configuration + '.', flush=True)

@@ -48,7 +48,6 @@ include(cmake/td_tde2e.cmake)
 include(cmake/td_ui.cmake)
 nice_include(cmake/td_mac_touchbar.cmake)
 include(cmake/td_webauthn.cmake)
-include(cmake/telegram_apple_swift_runtime.cmake)
 include(cmake/generate_appstream_changelog.cmake)
 
 if (DESKTOP_APP_TEST_APPS)
@@ -135,8 +134,16 @@ PRIVATE
 )
 nice_target_link_libraries(Telegram PRIVATE tdesktop::td_mac_touchbar)
 
-if (NOT DESKTOP_APP_DISABLE_SWIFT6)
+if (build_macstore)
+    include(cmake/telegram_apple_swift_runtime.cmake)
     telegram_add_apple_swift_runtime(Telegram)
+    nice_target_sources(Telegram ${src_loc} PRIVATE
+        platform/mac/translate_provider_mac.mm
+    )
+elseif (APPLE)
+    nice_target_sources(Telegram ${src_loc} PRIVATE
+        platform/mac/translate_provider_standalone_mac.mm
+    )
 endif()
 
 target_precompile_headers(Telegram PRIVATE $<$<COMPILE_LANGUAGE:CXX,OBJCXX>:${src_loc}/stdafx.h>)
@@ -2173,7 +2180,6 @@ PRIVATE
     platform/mac/update_install_mac.mm
     platform/mac/update_install_mac.h
     platform/mac/translate_provider_mac.h
-    platform/mac/translate_provider_mac.mm
     platform/mac/tray_mac.h
     platform/mac/tray_mac.mm
     platform/mac/wallet_protection_mac.h
