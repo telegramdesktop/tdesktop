@@ -119,6 +119,7 @@ void DeleteMessagesWithUndo(
 			continue;
 		} else if (!item->isRegular()
 			|| item->isScheduled()
+			|| item->history()->peer->isChannel()
 			|| item->history()->peer->isSelf()
 			|| item->isSavedMusicItem()
 			|| item->isEphemeral()) {
