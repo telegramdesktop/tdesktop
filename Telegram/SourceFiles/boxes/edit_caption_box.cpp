@@ -703,8 +703,9 @@ void EditCaptionBox::setInitialText() {
 	_field->setTextCursor(cursor);
 
 	_checkChangedTimer.setCallback([=] {
-		if (_field->getTextWithAppliedMarkdown() == _initialText
-			&& _preparedList.files.empty()) {
+		if (_preparedList.files.empty()
+			&& _field->getTextWithAppliedMarkdown(_initialText.text)
+				== _initialText) {
 			setCloseByOutsideClick(true);
 		}
 	});
@@ -1246,7 +1247,8 @@ void EditCaptionBox::save(int starsApproved) {
 		return;
 	}
 
-	const auto textWithTags = _field->getTextWithAppliedMarkdown();
+	auto textWithTags = _field->getTextWithAppliedMarkdown(
+		item->originalText().text);
 	if (!validateLength(textWithTags.text)) {
 		return;
 	}
@@ -1298,7 +1300,7 @@ void EditCaptionBox::save(int starsApproved) {
 		_controller->session().api().editMedia(
 			std::move(_preparedList),
 			(compressed ? SendMediaType::Photo : SendMediaType::File),
-			_field->getTextWithAppliedMarkdown(),
+			std::move(textWithTags),
 			action);
 		closeAfterSave();
 		return;

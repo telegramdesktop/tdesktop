@@ -65,6 +65,7 @@ protected:
 
 private:
 	const not_null<Window::SessionController*> _controller;
+	const QString _originalText;
 	object_ptr<Ui::InputField> _field = { nullptr };
 	Fn<void(TextWithTags, Fn<void(bool success)>)> _submit;
 
@@ -76,6 +77,7 @@ EditInfoBox::EditInfoBox(
 	const TextWithTags &text,
 	Fn<void(TextWithTags, Fn<void(bool success)>)> submit)
 : _controller(controller)
+, _originalText(text.text)
 , _field(
 	this,
 	st::supportInfoField,
@@ -106,7 +108,7 @@ void EditInfoBox::prepare() {
 				_field->showError();
 			}
 		});
-		_submit(_field->getTextWithAppliedMarkdown(), done);
+		_submit(_field->getTextWithAppliedMarkdown(_originalText), done);
 	};
 	addButton(tr::lng_settings_save(), save);
 	addButton(tr::lng_cancel(), [=] { closeBox(); });

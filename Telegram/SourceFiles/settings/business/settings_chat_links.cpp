@@ -424,7 +424,8 @@ void EditChatLinkBox(
 	const auto save = [=] {
 		auto copy = data;
 		copy.title = title->getLastText().trimmed();
-		auto textWithTags = field->getTextWithAppliedMarkdown();
+		auto textWithTags = field->getTextWithAppliedMarkdown(
+			data.message.text);
 		copy.message = TextWithEntities{
 			textWithTags.text,
 			TextUtilities::ConvertTextTagsToEntities(textWithTags.tags)
@@ -485,7 +486,7 @@ void EditChatLinkBox(
 	field->setTextCursor(cursor);
 
 	const auto checkChangedTimer = lifetime.make_state<base::Timer>([=] {
-		if (field->getTextWithAppliedMarkdown() == initial) {
+		if (field->getTextWithAppliedMarkdown(initial.text) == initial) {
 			box->setCloseByOutsideClick(true);
 		}
 	});

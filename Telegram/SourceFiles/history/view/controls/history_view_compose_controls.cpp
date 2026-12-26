@@ -2634,7 +2634,11 @@ bool ComposeControls::hasEmojiFromPack() const {
 }
 
 TextWithTags ComposeControls::getTextWithAppliedMarkdown() const {
-	return _field->getTextWithAppliedMarkdown();
+	const auto item = (_history && _editingId)
+		? _history->owner().message(_editingId)
+		: nullptr;
+	return _field->getTextWithAppliedMarkdown(
+		item ? QStringView(item->originalText().text) : QStringView());
 }
 
 void ComposeControls::clear(bool keepReply, const TextWithTags *sent) {

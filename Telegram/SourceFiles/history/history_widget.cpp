@@ -1674,7 +1674,7 @@ void HistoryWidget::showRichEditor() {
 				window,
 				item,
 				prepareSendAction({}),
-				_field->getTextWithAppliedMarkdown(),
+				_field->getTextWithAppliedMarkdown(item->originalText().text),
 				crl::guard(this, [=] {
 					cancelEdit();
 				}));
@@ -5824,7 +5824,10 @@ void HistoryWidget::windowIsVisibleChanged() {
 }
 
 TextWithEntities HistoryWidget::prepareTextForEditMsg() const {
-	const auto textWithTags = _field->getTextWithAppliedMarkdown();
+	const auto original = (_editMsgId && _replyEditMsg)
+		? QStringView(_replyEditMsg->originalText().text)
+		: QStringView();
+	const auto textWithTags = _field->getTextWithAppliedMarkdown(original);
 	const auto prepareFlags = Ui::ItemTextOptions(
 		_history,
 		session().user()).flags;
