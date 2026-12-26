@@ -106,8 +106,52 @@ void BottomButton::setText(const QString &text) {
 	update();
 }
 
+void BottomButton::setUpdateProgress(std::optional<int> percent) {
+	_percent = percent;
+	setDisabled(percent.has_value());
+	setEnabled(!percent);
+	if (percent && (*percent == 0 || *percent == 100)) {
+		_loading = std::make_unique<Ui::InfiniteRadialAnimation>(
+			[=] { radialAnimationCallback(); },
+			st::dialogsLoadMoreLoading);
+		_loading->start();
+	} else {
+		_loading = nullptr;
+	}
+	setAccessibleName(_text);
+	update();
+}
+
+void BottomButton::paintUpdateIcon(QPainter &p, QPoint position) {
+	if (!_percent) {
+		p.drawImage(position, _textIcon);
+		return;
+	}
+	const auto thickness = st::dialogsLoadMoreLoading.thickness;
+	const auto size = st::dialogsInstallUpdateIconSize;
+	const auto rect = QRectF(position, QSize(size, size))
+		- Margins(thickness / 2.);
+	const auto color = _quiet ? st::groupCallLive1 : _st.color;
+	auto hq = PainterHighQualityEnabler(p);
+	if (_loading && anim::Disabled()) {
+		anim::DrawStaticLoading(p, rect, thickness, color);
+		return;
+	}
+	p.setPen(QPen(anim::with_alpha(color->c, .25), thickness));
+	p.drawEllipse(rect);
+	p.setPen(QPen(color, thickness, Qt::SolidLine, Qt::RoundCap));
+	if (_loading) {
+		const auto state = _loading->computeState();
+		p.drawArc(rect, state.arcFrom, state.arcLength);
+	} else {
+		const auto length = Ui::RadialState::kFull * *_percent / 100;
+		p.drawArc(rect, arc::kQuarterLength, -length);
+	}
+}
+
 void BottomButton::radialAnimationCallback() {
-	if (!anim::Disabled() && width() < st::columnMinimalWidthLeft) {
+	if (!anim::Disabled()
+		&& (_hasTextIcon || width() < st::columnMinimalWidthLeft)) {
 		update();
 	}
 }
@@ -116,7 +160,8 @@ void BottomButton::onStateChanged(
 		State was,
 		StateChangeSource source) {
 	RippleButton::onStateChanged(was, source);
-	if ((was & StateFlag::Disabled) != (state() & StateFlag::Disabled)) {
+	if (!_hasTextIcon
+		&& (was & StateFlag::Disabled) != (state() & StateFlag::Disabled)) {
 		_loading = isDisabled()
 			? std::make_unique<Ui::InfiniteRadialAnimation>(
 				[=] { radialAnimationCallback(); },
@@ -176,7 +221,11 @@ void BottomButton::paintEvent(QPaintEvent *e) {
 			const auto &icon = _textIcon;
 			const auto iconSize = icon.size() / style::DevicePixelRatio();
 			const auto skip = st::dialogsInstallUpdateIconSkip;
-			const auto textWidth = font->width(_text);
+			const auto text = (_percent
+					&& font->width(_text) + iconSize.width() + skip > width())
+				? QString::number(*_percent) + '%'
+				: _text;
+			const auto textWidth = font->width(text);
 			const auto rect = QRect(
 				(width() - (iconSize.width() + textWidth + skip)) / 2,
 				r.y(),
@@ -193,13 +242,15 @@ void BottomButton::paintEvent(QPaintEvent *e) {
 			}
 			p.drawText(
 				rect.translated(iconSize.width() + skip, 0),
-				_text,
+				text,
 				style::al_top);
-			p.drawImage(rect.x(), (height() - iconSize.height()) / 2, icon);
+			paintUpdateIcon(
+				p,
+				QPoint(rect.x(), (height() - iconSize.height()) / 2));
 		} else {
 			p.drawText(r, _text, style::al_top);
 		}
-	} else if (isDisabled() && _loading) {
+	} else if (!_hasTextIcon && isDisabled() && _loading) {
 		_loading->draw(
 			p,
 			QPoint(
@@ -209,10 +260,10 @@ void BottomButton::paintEvent(QPaintEvent *e) {
 	} else {
 		if (_hasTextIcon) {
 			const auto size = _textIcon.size() / style::DevicePixelRatio();
-			p.drawImage(
+			const auto position = QPoint(
 				(width() - size.width()) / 2,
-				(height() - size.height()) / 2,
-				_textIcon);
+				(height() - size.height()) / 2);
+			paintUpdateIcon(p, position);
 		} else {
 			(over ? _iconOver : _icon).paintInCenter(p, r);
 		}

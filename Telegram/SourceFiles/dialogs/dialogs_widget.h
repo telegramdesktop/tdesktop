@@ -271,7 +271,7 @@ private:
 	void updateControlsGeometry();
 	void refreshTopBars();
 	void showSearchInTopBar(anim::type animated);
-	void checkUpdateStatus();
+	void checkUpdateStatus(bool ready, std::optional<int> percent);
 	void openBotMainApp(not_null<UserData*> bot);
 	void changeOpenedSubsection(
 		FnMut<void()> change,

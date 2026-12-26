@@ -36,6 +36,9 @@ struct StartupOptions {
 struct Show {};
 struct ShowSettings {};
 struct Quit {};
+struct CheckForUpdates {
+	bool json = false;
+};
 struct Proxy {
 	QString command;
 	QString argument;
@@ -57,6 +60,7 @@ using Action = std::variant<
 	Show,
 	ShowSettings,
 	Quit,
+	CheckForUpdates,
 	Proxy,
 	Folders,
 	Cleanup,

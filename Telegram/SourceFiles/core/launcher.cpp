@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/cli/cli_folders.h"
 #include "core/cli/cli_output.h"
 #include "core/cli/cli_proxy.h"
+#include "core/cli/cli_update.h"
 #include "core/crash_reports.h"
 #include "core/sandbox.h"
 #include "core/update_checker.h"
@@ -418,12 +419,16 @@ int Launcher::exec() {
 
 	const auto proxy = std::get_if<Cli::Proxy>(&_launch.action);
 	const auto folders = std::get_if<Cli::Folders>(&_launch.action);
-	if (proxy || folders) {
+	const auto update = std::get_if<Cli::CheckForUpdates>(&_launch.action);
+	if (proxy || folders || update) {
 		auto argc = 1;
 		char empty[] = "";
 		char *argv[] = { _argc ? _argv[0] : empty, nullptr };
 		auto app = QCoreApplication(argc, argv);
 		const auto &directory = _launch.options.workingDirectory;
+		if (update) {
+			return Cli::RunUpdateCheck(*update, directory);
+		}
 		return folders
 			? Cli::RunFolders(*folders, directory)
 			: Cli::RunProxy(*proxy, directory);

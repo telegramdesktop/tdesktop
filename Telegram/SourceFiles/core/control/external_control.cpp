@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/control/folders_control.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "core/update_checker.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "mtproto/facade.h"
@@ -491,6 +492,41 @@ void ProxyChecks::finish() {
 	return {};
 }
 
+[[nodiscard]] QByteArray HandleUpdateCheck(
+		not_null<QObject*> context,
+		Fn<void(QByteArray)> reply) {
+	using Phase = UpdateChecker::Phase;
+	if (!reply) {
+		return Error(u"send update checks separately"_q);
+	} else if (App().passcodeLocked()) {
+		return Error(u"application is locked"_q);
+	} else if (UpdaterDisabled()) {
+		return Error(u"disabled"_q);
+	}
+	auto checker = UpdateChecker();
+	if (!checker.checkNow(UpdateChecker::Origin::External)) {
+		return Error(u"disabled"_q);
+	}
+	const auto lifetime = Ui::CreateChild<rpl::lifetime>(context.get());
+	checker.statusValue(
+	) | rpl::filter([](const UpdateChecker::Status &status) {
+		return status.phase != Phase::Checking;
+	}) | rpl::take(1) | rpl::on_next([=](const auto &status) {
+		const auto phase = status.phase;
+		const auto state = (phase == Phase::Ready)
+			? u"ready"_q
+			: (phase == Phase::Latest)
+			? u"up-to-date"_q
+			: (phase == Phase::Loading || phase == Phase::Unpacking)
+			? u"downloading"_q
+			: QString();
+		reply(state.isEmpty()
+			? Error(u"failed"_q)
+			: Pack({ { u"ok"_q, true }, { u"state"_q, state } }));
+	}, *lifetime);
+	return {};
+}
+
 [[nodiscard]] QByteArray HandleProxyStatus() {
 	if (!App().domain().started()) {
 		return Error(u"account is not ready"_q);
@@ -828,6 +864,8 @@ QByteArray HandleExternalControl(
 		return HandleLock();
 	} else if (command.startsWith(u"folder"_q)) {
 		return HandleFoldersControl(command, context, std::move(reply));
+	} else if (command == u"update-check"_q) {
+		return HandleUpdateCheck(context, std::move(reply));
 	} else if (command == u"proxies"_q) {
 		return HandleProxyList();
 	} else if (command == u"proxy-status"_q) {

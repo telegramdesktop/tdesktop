@@ -309,7 +309,9 @@ ParseResult ParseArguments(const QStringList &arguments) {
 	if (action != Key::Folders
 		&& (has(Key::Account)
 			|| has(Key::Full)
-			|| (has(Key::Json) && action != Key::Proxy))) {
+			|| (has(Key::Json)
+				&& action != Key::Proxy
+				&& action != Key::CheckForUpdates))) {
 		return ParseError{ Error::Conflict };
 	}
 	options.testAgent = has(Key::TestAgent);
@@ -341,13 +343,19 @@ ParseResult ParseArguments(const QStringList &arguments) {
 				return ParseError{ Error::InvalidFolders };
 			}
 			result.action = std::move(folders);
-		} else if (action == Key::Proxy) {
-			std::get<Proxy>(result.action).json = has(Key::Json);
-			seen.reset(int(Key::Proxy));
+		} else if (action == Key::Proxy || action == Key::CheckForUpdates) {
+			if (action == Key::Proxy) {
+				std::get<Proxy>(result.action).json = has(Key::Json);
+			} else {
+				result.action = CheckForUpdates{ .json = has(Key::Json) };
+			}
+			seen.reset(int(action));
 			seen.reset(int(Key::WorkDir));
 			seen.reset(int(Key::Json));
 			if (seen.any()) {
-				return ParseError{ Error::InvalidProxy };
+				return ParseError{ (action == Key::Proxy)
+					? Error::InvalidProxy
+					: Error::Conflict };
 			}
 		} else if (action == Key::Quit) {
 			result.action = Quit();
@@ -406,6 +414,8 @@ QString LogSummary(const Launch &launch) {
 		parts << u"open(%1)"_q.arg(open->targets.size());
 	} else if (std::holds_alternative<Quit>(action)) {
 		parts << u"quit"_q;
+	} else if (std::holds_alternative<CheckForUpdates>(action)) {
+		parts << u"check-for-updates"_q;
 	} else if (std::holds_alternative<Folders>(action)) {
 		parts << u"folders"_q;
 	} else if (std::holds_alternative<Proxy>(action)) {

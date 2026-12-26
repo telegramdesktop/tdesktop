@@ -523,15 +523,26 @@ Widget::Widget(
 		[=] { searchCursorMoved(); },
 		Qt::QueuedConnection); // So getLastText() works already.
 
-	if (!Core::UpdaterDisabled()) {
-		Core::UpdateChecker checker;
-		rpl::merge(
-			rpl::single(rpl::empty),
-			checker.isLatest(),
-			checker.failed(),
-			checker.ready()
-		) | rpl::on_next([=] {
-			checkUpdateStatus();
+	if (_layout != Layout::Child && !Core::UpdaterDisabled()) {
+		using Checker = Core::UpdateChecker;
+		using Phase = Checker::Phase;
+		Checker().statusValue(
+		) | rpl::map([](const Checker::Status &status) {
+			auto percent = std::optional<int>();
+			if (status.origin == Checker::Origin::Manual) {
+				if (status.phase == Phase::Loading) {
+					const auto &p = status.progress;
+					percent = (p.size > 0)
+						? std::clamp(int(p.already * 100 / p.size), 0, 100)
+						: 0;
+				} else if (status.phase == Phase::Unpacking) {
+					percent = 100;
+				}
+			}
+			return std::make_tuple(status.phase == Phase::Ready, percent);
+		}) | rpl::distinct_until_changed(
+		) | rpl::on_next([=](bool ready, std::optional<int> percent) {
+			checkUpdateStatus(ready, percent);
 		}, lifetime());
 	}
 
@@ -2687,40 +2698,49 @@ QPixmap Widget::grabForFolderSlideAnimation() {
 	return result;
 }
 
-void Widget::checkUpdateStatus() {
-	Expects(!Core::UpdaterDisabled());
-
-	if (_layout == Layout::Child) {
+void Widget::checkUpdateStatus(bool ready, std::optional<int> percent) {
+	if (!ready && !percent) {
+		if (_updateTelegram) {
+			_updateTelegram.destroy();
+			updateControlsGeometry();
+		}
 		return;
 	}
-
-	using Checker = Core::UpdateChecker;
-	if (Checker().state() == Checker::State::Ready) {
-		if (_updateTelegram) {
-			return;
-		}
+	const auto text = ready
+		? tr::lng_update_telegram(tr::now)
+		: !*percent
+		? tr::lng_sr_message_downloading(tr::now)
+		: tr::lng_settings_downloading_update(
+			tr::now,
+			lt_progress,
+			QString::number(*percent) + '%');
+	const auto create = !_updateTelegram;
+	if (create) {
 		_updateTelegram.create(
 			this,
-			tr::lng_update_telegram(tr::now),
+			text,
 			st::dialogsUpdateButton,
 			st::dialogsInstallUpdate,
 			st::dialogsInstallUpdateOver,
 			true);
-		_updateTelegram->show();
 		_updateTelegram->setClickedCallback([] {
-			Core::checkReadyUpdate();
-			Core::Restart();
+			using Checker = Core::UpdateChecker;
+			if (Checker().state() == Checker::State::Ready) {
+				Core::checkReadyUpdate();
+				Core::Restart();
+			}
 		});
+	} else {
+		_updateTelegram->setText(text);
+	}
+	_updateTelegram->setUpdateProgress(percent);
+	if (create) {
+		_updateTelegram->show();
 		if (_connecting) {
 			_connecting->raise();
 		}
-	} else {
-		if (!_updateTelegram) {
-			return;
-		}
-		_updateTelegram.destroy();
+		updateControlsGeometry();
 	}
-	updateControlsGeometry();
 }
 
 void Widget::setInnerFocus(bool unfocusSearch) {

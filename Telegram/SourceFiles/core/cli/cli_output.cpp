@@ -139,12 +139,19 @@ template <bool ProxyHelp>
 		});
 	section(
 		"Actions",
-		{ Key::Settings, Key::Proxy, Key::Folders, Key::Quit });
+		{
+			Key::Settings,
+			Key::Proxy,
+			Key::Folders,
+			Key::CheckForUpdates,
+			Key::Quit,
+		});
 	text += '\n';
 	heading("Examples");
 	text += "  Telegram --start-in-tray\n"
 		"  Telegram --workdir ./TelegramWork\n"
 		"  Telegram --proxy next\n"
+		"  Telegram --check-for-updates --json\n"
 		"\nRun 'Telegram --proxy --help' for proxy commands.\n";
 	return text;
 }

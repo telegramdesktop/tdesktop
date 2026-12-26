@@ -30,6 +30,7 @@ public:
 		bool hasTextIcon);
 
 	void setText(const QString &text);
+	void setUpdateProgress(std::optional<int> percent);
 
 protected:
 	void paintEvent(QPaintEvent *e) override;
@@ -38,6 +39,7 @@ protected:
 
 private:
 	void radialAnimationCallback();
+	void paintUpdateIcon(QPainter &p, QPoint position);
 
 	QString _text;
 	const style::FlatButton &_st;
@@ -47,6 +49,7 @@ private:
 	bool _quiet = false;
 	std::unique_ptr<Ui::InfiniteRadialAnimation> _loading;
 
+	std::optional<int> _percent;
 	QImage _textIcon;
 
 };
