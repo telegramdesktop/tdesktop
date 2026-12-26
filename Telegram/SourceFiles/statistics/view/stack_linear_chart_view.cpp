@@ -44,10 +44,6 @@ constexpr auto kLeftTop = short(3);
 	}
 }
 
-inline float64 InterpolationRatio(float64 from, float64 to, float64 result) {
-	return (result - from) / (to - from);
-};
-
 [[nodiscard]] Limits FindAdditionalZoomedOutXIndices(const PaintContext &c) {
 	constexpr auto kOffset = int(1);
 	const auto &xPercentage = c.chartData.xPercentage;
@@ -147,6 +143,9 @@ StackLinearChartView::StackLinearChartView() {
 StackLinearChartView::~StackLinearChartView() = default;
 
 void StackLinearChartView::paint(QPainter &p, const PaintContext &c) {
+	if (c.chartData.xPercentage.empty()) {
+		return;
+	}
 	if (!_transition.progress && !c.footer) {
 		prepareZoom(c, TransitionStep::ZoomedOut);
 	}
@@ -203,8 +202,7 @@ void StackLinearChartView::prepareZoom(
 						: 0);
 
 				const auto xPoint = c.rect.width()
-					* ((c.chartData.xPercentage[i] - xPercentageLimits.min)
-						/ (xPercentageLimits.max - xPercentageLimits.min));
+					* xPercentageLimits.ratio(c.chartData.xPercentage[i]);
 				const auto height = yPercentage * c.rect.height();
 				const auto yPoint = rect::bottom(c.rect)
 					- height
@@ -317,8 +315,7 @@ void StackLinearChartView::paintChartOrZoomAnimation(
 		auto drawingLinesCount = int(0);
 
 		const auto xPoint = c.rect.width()
-			* ((c.chartData.xPercentage[i] - xPercentageLimits.min)
-				/ (xPercentageLimits.max - xPercentageLimits.min));
+			* xPercentageLimits.ratio(c.chartData.xPercentage[i]);
 
 		for (auto k = 0; k < c.chartData.lines.size(); k++) {
 			const auto &line = c.chartData.lines[k];
@@ -402,12 +399,12 @@ void StackLinearChartView::paintChartOrZoomAnimation(
 						std::max(pointZero.x(), center.x()),
 						rotate(resultAngle, pointZero).y());
 				} else {
-					const auto &xLimits = xPercentageLimits;
-					const auto isNextXPointAfterCenter = false
-						|| center.x() < (c.rect.width() * ((i == localEnd)
-							? 1.
-							: ((c.chartData.xPercentage[i + 1] - xLimits.min)
-								/ (xLimits.max - xLimits.min))));
+					const auto &values = c.chartData.xPercentage;
+					const auto next = (i == localEnd)
+						? 1.
+						: xPercentageLimits.ratio(values[i + 1]);
+					const auto isNextXPointAfterCenter = center.x()
+						< c.rect.width() * next;
 					if (isNextXPointAfterCenter) {
 						pointZero = resultPoint = QPointF()
 							+ center * straightLineProgress
@@ -671,9 +668,10 @@ void StackLinearChartView::paintZoomedFooter(
 			0);
 
 		const auto next = std::clamp(i + offset, zoomedStart, zoomedEnd);
-		const auto xPointPercentage
-			= (xPercentage[next] - xPercentage[zoomedStart])
-				/ (xPercentage[zoomedEnd] - xPercentage[zoomedStart]);
+		const auto xPointPercentage = Limits{
+			xPercentage[zoomedStart],
+			xPercentage[zoomedEnd],
+		}.ratio(xPercentage[next]);
 		const auto xPoint = leftStart + width * xPointPercentage;
 
 		auto stack = 0.;
@@ -863,14 +861,14 @@ void StackLinearChartView::paintSelectedXIndex(
 		const PaintContext &c,
 		int selectedXIndex,
 		float64 progress) {
-	if ((selectedXIndex < 0) || c.footer) {
+	if (selectedXIndex < 0
+		|| selectedXIndex >= c.chartData.xPercentage.size()
+		|| c.footer) {
 		return;
 	}
 	const auto limits = _transition.zoomedOutXPercentage;
-	const auto x = c.rect.width() * InterpolationRatio(
-		limits.min,
-		limits.max,
-		c.chartData.xPercentage[selectedXIndex]);
+	const auto x = c.rect.width()
+		* limits.ratio(c.chartData.xPercentage[selectedXIndex]);
 	auto opacity = ScopedPainterOpacity(
 		p,
 		p.opacity() * progress * kRulerLineAlpha);
@@ -887,32 +885,21 @@ int StackLinearChartView::findXIndexByPosition(
 		const Limits &xPercentageLimits,
 		const QRect &rect,
 		float64 x) {
-	if (_transition.progress == 1.) {
+	if (_transition.progress == 1.
+		|| rect.width() <= 0
+		|| chartData.xPercentage.empty()) {
 		return -1;
 	} else if (x < rect.x()) {
 		return 0;
-	} else if (x > (rect.x() + rect.width())) {
-		return chartData.xPercentage.size() - 1;
+	} else if (x > rect.x() + rect.width()) {
+		return int(chartData.xPercentage.size()) - 1;
 	}
-	const auto pointerRatio = std::clamp(
-		(x - rect.x()) / rect.width(),
-		0.,
-		1.);
-	const auto &[localStart, localEnd] = _transition.zoomedOutXIndices;
-	const auto rawXPercentage = anim::interpolateF(
-		_transition.zoomedOutXPercentage.min,
-		_transition.zoomedOutXPercentage.max,
-		pointerRatio);
-	const auto it = ranges::lower_bound(
+	const auto index = FindNearestXIndex(
 		chartData.xPercentage,
-		rawXPercentage);
-	const auto left = rawXPercentage - (*(it - 1));
-	const auto right = (*it) - rawXPercentage;
-	const auto nearestXPercentageIt = ((right) > (left)) ? (it - 1) : it;
-	return std::clamp(
-		std::distance(begin(chartData.xPercentage), nearestXPercentageIt),
-		std::ptrdiff_t(localStart),
-		std::ptrdiff_t(localEnd));
+		_transition.zoomedOutXPercentage,
+		(x - rect.x()) / rect.width());
+	const auto &[first, last] = _transition.zoomedOutXIndices;
+	return std::clamp(index, int(first), int(last));
 }
 
 AbstractChartView::HeightLimits StackLinearChartView::heightLimits(
@@ -934,6 +921,10 @@ auto StackLinearChartView::maybeLocalZoom(
 	constexpr auto kLeftSide = int(kLimitLength / 2 + kRangeLength);
 	constexpr auto kRightSide = int(kLimitLength / 2) + int(1);
 
+	const auto &xPercentage = args.chartData.xPercentage;
+	if (xPercentage.size() < 2 || xPercentage.front() == xPercentage.back()) {
+		return {};
+	}
 	_transition.progress = args.progress;
 	if (args.type == LocalZoomArgs::Type::SkipCalculation) {
 		return { true, _transition.zoomedInLimit, _transition.zoomedInRange };
@@ -943,8 +934,7 @@ auto StackLinearChartView::maybeLocalZoom(
 		_transition.pendingPrepareToZoomIn = true;
 	}
 	const auto xIndex = args.xIndex;
-	const auto &xPercentage = args.chartData.xPercentage;
-	const auto backIndex = (xPercentage.size() - 1);
+	const auto backIndex = int(xPercentage.size()) - 1;
 	const auto localRangeIndex = (xIndex == backIndex)
 		? (backIndex - kRangeLength)
 		: xIndex;
@@ -956,7 +946,9 @@ auto StackLinearChartView::maybeLocalZoom(
 		float64(localRangeIndex),
 		float64(localRangeIndex + kRangeLength),
 	};
-	_transition.zoomedInLimitXIndices = (xIndex < kLeftSide)
+	_transition.zoomedInLimitXIndices = (backIndex <= kLimitLength)
+		? Limits{ 0., float64(backIndex) }
+		: (xIndex < kLeftSide)
 		? Limits{ 0, kLeftSide + kRightSide }
 		: (xIndex > (backIndex - kRightSide - kRangeLength))
 		? Limits{ float64(backIndex - kLimitLength), float64(backIndex) }
@@ -978,13 +970,9 @@ auto StackLinearChartView::maybeLocalZoom(
 		? -oneDay
 		: 0.;
 	const auto resultRange = Limits{
-		InterpolationRatio(
-			_transition.zoomedInLimit.min,
-			_transition.zoomedInLimit.max,
+		_transition.zoomedInLimit.ratio(
 			_transition.zoomedInRange.min + oneDay * 0.25 + offset),
-		InterpolationRatio(
-			_transition.zoomedInLimit.min,
-			_transition.zoomedInLimit.max,
+		_transition.zoomedInLimit.ratio(
 			_transition.zoomedInRange.max + oneDay * 0.75 + offset),
 	};
 	return { true, _transition.zoomedInLimitXIndices, resultRange };

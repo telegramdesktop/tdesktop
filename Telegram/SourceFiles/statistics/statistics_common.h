@@ -14,6 +14,10 @@ constexpr auto kRulerLineAlpha = 0.06;
 struct Limits final {
 	float64 min = 0;
 	float64 max = 0;
+
+	[[nodiscard]] float64 ratio(float64 value) const {
+		return (min == max) ? 0.5 : (value - min) / (max - min);
+	}
 };
 
 enum class ChartViewType {

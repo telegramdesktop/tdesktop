@@ -120,6 +120,11 @@ private:
 
 };
 
+[[nodiscard]] int FindNearestXIndex(
+	const std::vector<float64> &values,
+	Limits limits,
+	float64 ratio);
+
 AbstractChartView::HeightLimits DefaultHeightLimits(
 	const DoubleLineRatios &ratios,
 	const std::shared_ptr<LinesFilterController> &linesFilter,

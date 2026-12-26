@@ -70,6 +70,30 @@ auto AbstractChartView::linesFilterController() const
 	return _linesFilterController;
 }
 
+int FindNearestXIndex(
+		const std::vector<float64> &values,
+		Limits limits,
+		float64 ratio) {
+	if (values.empty()) {
+		return -1;
+	}
+	const auto x = limits.min + (limits.max - limits.min) * ratio;
+	const auto it = ranges::lower_bound(values, x);
+	if (it == begin(values)) {
+		return 0;
+	} else if (it == end(values)) {
+		return int(values.size()) - 1;
+	}
+	const auto right = int(it - begin(values));
+	const auto left = right - 1;
+	if (values[left] < limits.min) {
+		return right;
+	} else if (values[right] > limits.max) {
+		return left;
+	}
+	return (x - values[left] < values[right] - x) ? left : right;
+}
+
 AbstractChartView::HeightLimits DefaultHeightLimits(
 		const DoubleLineRatios &ratios,
 		const std::shared_ptr<LinesFilterController> &linesFilter,
