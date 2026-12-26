@@ -95,6 +95,12 @@ void PeerListsBox::createMultiSelect() {
 		lifetime());
 	_select->entity()->setSubmittedCallback([=](Qt::KeyboardModifiers) {
 		for (const auto &list : _lists) {
+			if (list.content->hasSelection()) {
+				list.content->submitted();
+				return;
+			}
+		}
+		for (const auto &list : _lists) {
 			if (list.content->submitted()) {
 				break;
 			}

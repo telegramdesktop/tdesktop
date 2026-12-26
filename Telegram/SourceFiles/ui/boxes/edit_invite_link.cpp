@@ -167,7 +167,9 @@ void EditInviteLinkBox(
 	});
 
 	auto credits = (Ui::NumberInput*)(nullptr);
-	if (!isPublic && fillSubscription) {
+	if (!isPublic
+		&& fillSubscription
+		&& (link.isEmpty() || subscriptionLocked)) {
 		Ui::AddSkip(container);
 		const auto &[subscription, input] = fillSubscription();
 		credits = input.get();
