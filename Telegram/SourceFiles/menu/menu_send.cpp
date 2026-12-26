@@ -59,6 +59,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_settings.h"
 #include "styles/style_window.h"
 
+#include <QtCore/QMimeData>
+#include <QtGui/QClipboard>
 #include <QtWidgets/QApplication>
 
 namespace SendMenu {
@@ -733,8 +735,51 @@ void AddAlternateSendAction(
 		silent ? &icons.menuSend : &icons.menuMute);
 }
 
+namespace {
+
+void AddEditCoverAction(
+		not_null<Ui::Menu::Menu*> menu,
+		Ui::PopupMenu *popup,
+		const style::icon &icon,
+		Fn<void(Editor::CoverSource)> edit) {
+	const auto data = QGuiApplication::clipboard()->mimeData();
+	const auto hasImage = data && data->hasImage();
+	const auto title = tr::lng_context_edit_cover(tr::now);
+	const auto file = [=] { edit(Editor::CoverSource::File); };
+	const auto paste = [=] { edit(Editor::CoverSource::Clipboard); };
+	if (hasImage && popup) {
+		auto submenu = std::make_unique<Ui::PopupMenu>(popup, popup->st());
+		submenu->addAction(
+			tr::lng_settings_bg_from_file(tr::now),
+			file,
+			&st::menuIconFile);
+		submenu->addAction(
+			tr::lng_profile_photo_from_clipboard(tr::now),
+			paste,
+			&st::menuIconPhoto);
+		popup->addAction(title, std::move(submenu), &icon);
+	} else {
+		menu->addAction(title, file, &icon);
+		if (hasImage) {
+			menu->addAction(
+				tr::lng_profile_photo_from_clipboard(tr::now),
+				paste,
+				&st::menuIconPhoto);
+		}
+	}
+}
+
+} // namespace
+
+void AddEditCoverAction(
+		not_null<Ui::PopupMenu*> menu,
+		Fn<void(Editor::CoverSource)> edit) {
+	AddEditCoverAction(menu->menu(), menu, st::menuIconEdit, std::move(edit));
+}
+
 void FillMediaEditActions(
 		not_null<Ui::Menu::Menu*> menu,
+		Ui::PopupMenu *popup,
 		const style::ComposeIcons &icons,
 		Details details,
 		Fn<void(Action, Details)> action) {
@@ -763,10 +808,12 @@ void FillMediaEditActions(
 			above ? &icons.menuBelow : &icons.menuAbove);
 	}
 	if (details.cover != CoverState::None) {
-		menu->addAction(
-			tr::lng_context_edit_cover(tr::now),
-			[=] { action({ .type = ActionType::EditCover }, details); },
-			&icons.menuCover);
+		const auto edit = [=](Editor::CoverSource source) {
+			action(
+				{ .type = ActionType::EditCover, .coverSource = source },
+				details);
+		};
+		AddEditCoverAction(menu, popup, icons.menuCover, edit);
 		if (details.cover == CoverState::Has) {
 			menu->addAction(
 				tr::lng_context_clear_cover(tr::now),
@@ -857,7 +904,7 @@ FillMenuResult FillSendMenu(
 			&icons.menuQualityHigh,
 			high);
 	}
-	FillMediaEditActions(menu->menu(), icons, details, action);
+	FillMediaEditActions(menu->menu(), menu, icons, details, action);
 	if (details.price) {
 		menu->addAction(
 			((*details.price > 0)

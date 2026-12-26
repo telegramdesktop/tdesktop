@@ -1183,6 +1183,8 @@ PRIVATE
     editor/video/video_editor_quality.h
     editor/video/video_quality_slider.cpp
     editor/video/video_quality_slider.h
+    editor/video_cover.cpp
+    editor/video_cover.h
     editor/video/video_segment_player.cpp
     editor/video/video_segment_player.h
     editor/video/video_timeline.cpp

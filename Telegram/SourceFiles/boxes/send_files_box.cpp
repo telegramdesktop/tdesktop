@@ -39,6 +39,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "editor/video/video_editor_layer.h"
 #include "editor/photo_editor_layer_widget.h"
+#include "editor/video_cover.h"
 #include "history/view/controls/history_view_characters_limit.h"
 #include "history/view/controls/history_view_compose_ai_button.h"
 #include "history/view/history_view_schedule_box.h"
@@ -1876,68 +1877,6 @@ void SendFilesBox::pushBlock(int from, int till) {
 			FileDialog::AllOrImagesFilter(),
 			crl::guard(this, callback));
 	};
-	const auto editCover = [=, show = _show](int index) {
-		applyBlockChanges();
-
-		const auto replace = [=](Ui::PreparedList list) {
-			if (list.files.empty()) {
-				return;
-			}
-			auto &entry = _list.files[index];
-			const auto video = entry.information
-				? std::get_if<Ui::PreparedFileInformation::Video>(
-					&entry.information->media)
-				: nullptr;
-			if (!video) {
-				return;
-			}
-			auto old = std::shared_ptr<Ui::PreparedFile>(
-				std::move(entry.videoCover));
-			entry.videoCover = std::make_unique<Ui::PreparedFile>(
-				std::move(list.files.front()));
-			Editor::OpenWithPreparedFile(
-				this,
-				show,
-				entry.videoCover.get(),
-				st::sendMediaPreviewSize,
-				crl::guard(this, [=](bool ok) {
-					if (!ok) {
-						_list.files[index].videoCover = old
-							? std::make_unique<Ui::PreparedFile>(
-								std::move(*old))
-							: nullptr;
-					}
-					refreshAllAfterChanges(from);
-				}),
-				PhotoSideLimit(true),
-				video->thumbnail.size());
-		};
-		const auto checkResult = [=](const Ui::PreparedList &list) {
-			if (list.files.empty()) {
-				return true;
-			}
-			if (list.files.front().type != Ui::PreparedFile::Type::Photo) {
-				show->showToast(tr::lng_choose_cover_bad(tr::now));
-				return false;
-			}
-			return true;
-		};
-		const auto callback = [=](FileDialog::OpenResult &&result) {
-			const auto premium = _show->session().premium();
-			FileDialogCallback(
-				std::move(result),
-				checkResult,
-				replace,
-				premium,
-				show);
-		};
-
-		FileDialog::GetOpenPath(
-			this,
-			tr::lng_choose_cover(tr::now),
-			FileDialog::ImagesFilter(),
-			crl::guard(this, callback));
-	};
 	const auto clearCover = [=](int index) {
 		applyBlockChanges();
 		refreshAllAfterChanges(from, [&] {
@@ -2186,10 +2125,17 @@ void SendFilesBox::pushBlock(int from, int till) {
 				|| _toPeer->isSelf()
 				|| _toPeer->isBot());
 		if (canEditCover) {
-			state->menu->addAction(tr::lng_context_edit_cover(tr::now), [=] {
-				editCover(fileIndex);
-			}, &st::menuIconEdit);
-
+			const auto edit = [=](Editor::CoverSource source) {
+				applyBlockChanges();
+				Editor::EditPreparedVideoCover(
+					this,
+					_show,
+					source,
+					&_list,
+					fileIndex,
+					[=] { refreshAllAfterChanges(from); });
+			};
+			SendMenu::AddEditCoverAction(state->menu.get(), edit);
 			if (file.videoCover != nullptr) {
 				state->menu->addAction(
 					tr::lng_context_clear_cover(tr::now),

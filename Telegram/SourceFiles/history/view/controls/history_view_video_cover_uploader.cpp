@@ -9,26 +9,23 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "apiwrap.h"
 #include "chat_helpers/compose/compose_show.h"
-#include "core/file_utilities.h"
 #include "data/data_document.h"
 #include "data/data_peer.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
 #include "editor/photo_editor_common.h"
-#include "editor/photo_editor_layer_widget.h"
+#include "editor/video_cover.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "storage/file_upload.h"
 #include "storage/localimageloader.h"
-#include "storage/storage_media_prepare.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/image/image.h"
 #include "ui/image/image_prepare.h"
 #include "ui/painter.h"
 
-#include "styles/style_boxes.h"
 #include "styles/style_chat.h"
 
 namespace HistoryView {
@@ -91,72 +88,32 @@ VideoCoverUploader::~VideoCoverUploader() {
 
 void VideoCoverUploader::choose(
 		not_null<HistoryItem*> item,
-		std::shared_ptr<ChatHelpers::Show> show) {
+		std::shared_ptr<ChatHelpers::Show> show,
+		Editor::CoverSource source) {
 	const auto video = ItemVideo(item);
 	if (!show || !video || video->dimensions.isEmpty()) {
 		return;
 	}
 	_item = item;
-	const auto parent = show->toastParent().get();
-	const auto checkResult = [=](const Ui::PreparedList &list) {
-		if (list.files.empty()) {
-			return true;
-		} else if (list.files.front().type != Ui::PreparedFile::Type::Photo) {
-			show->showToast(tr::lng_choose_cover_bad(tr::now));
-			return false;
-		}
-		return true;
-	};
-	const auto callback = crl::guard(this, [=](
-			FileDialog::OpenResult &&result) {
-		if (_item != item) {
-			return;
-		}
-		const auto showError = [=](tr::phrase<> text) {
-			show->showToast(text(tr::now));
-		};
-		auto list = Storage::PreparedFileFromFilesDialog(
-			std::move(result),
-			checkResult,
-			showError,
-			st::sendMediaPreviewSize,
-			show->session().premium());
-		if (!list || list->files.empty()) {
-			return;
-		}
-		const auto file = std::make_shared<Ui::PreparedFile>(
-			std::move(list->files.front()));
-		const auto video = ItemVideo(item);
-		if (!video) {
-			return;
-		}
-		Editor::OpenWithPreparedFile(
-			parent,
-			show,
-			file.get(),
-			st::sendMediaPreviewSize,
-			crl::guard(this, [=](bool ok) {
-				if (ok && _item == item) {
-					_show = show;
-					chosen(file);
-				}
-			}),
-			PhotoSideLimit(true),
-			video->dimensions);
-	});
-	FileDialog::GetOpenPath(
-		parent,
-		tr::lng_choose_cover(tr::now),
-		FileDialog::ImagesFilter(),
-		callback);
+	Editor::EditVideoCover(
+		show->toastParent().get(),
+		show,
+		source,
+		video->dimensions,
+		crl::guard(this, [=](Ui::PreparedFile &&file) {
+			if (_item == item) {
+				_show = show;
+				chosen(std::move(file));
+			}
+		}));
 }
 
-void VideoCoverUploader::chosen(std::shared_ptr<Ui::PreparedFile> file) {
-	_preview = file->preview.isNull()
+void VideoCoverUploader::chosen(Ui::PreparedFile &&file) {
+	_preview = file.preview.isNull()
 		? nullptr
-		: std::make_unique<Image>(PrepareCoverPreview(file->preview));
+		: std::make_unique<Image>(PrepareCoverPreview(file.preview));
 	_photo = nullptr;
-	startUpload(std::move(*file));
+	startUpload(std::move(file));
 	_updated();
 }
 

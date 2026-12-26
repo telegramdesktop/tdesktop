@@ -96,7 +96,6 @@ private:
 	void showMenu(QPoint globalPos, bool forceTopRight);
 	void renameCurrentFile();
 	void setupPhotoEditorEventHandler();
-	void setupEditCoverHandler();
 	void setupClearCoverHandler();
 	void setupField();
 	void setupFieldAutocomplete();

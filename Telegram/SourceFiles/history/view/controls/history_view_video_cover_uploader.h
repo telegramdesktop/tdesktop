@@ -17,6 +17,10 @@ namespace ChatHelpers {
 class Show;
 } // namespace ChatHelpers
 
+namespace Editor {
+enum class CoverSource : uchar;
+} // namespace Editor
+
 namespace Main {
 class Session;
 } // namespace Main
@@ -43,7 +47,8 @@ public:
 
 	void choose(
 		not_null<HistoryItem*> item,
-		std::shared_ptr<ChatHelpers::Show> show);
+		std::shared_ptr<ChatHelpers::Show> show,
+		Editor::CoverSource source);
 	void reupload(Fn<void(PhotoData*)> done);
 	void reset();
 
@@ -54,7 +59,7 @@ public:
 	void paintUploading(QPainter &p, QRect to);
 
 private:
-	void chosen(std::shared_ptr<Ui::PreparedFile> file);
+	void chosen(Ui::PreparedFile &&file);
 	void startUpload(Ui::PreparedFile &&file);
 	void prepared(
 		uint64 generation,

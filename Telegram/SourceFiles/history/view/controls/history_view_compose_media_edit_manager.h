@@ -21,10 +21,6 @@ struct Details;
 struct Action;
 } // namespace SendMenu
 
-namespace Ui::Menu {
-class Menu;
-} // namespace Ui::Menu
-
 namespace Ui {
 class RpWidget;
 class PopupMenu;
@@ -91,12 +87,14 @@ public:
 
 private:
 	void fillMenu(
-		not_null<Ui::Menu::Menu*> menu,
+		Ui::PopupMenu *popup,
 		bool hasCaptionText,
 		std::shared_ptr<ChatHelpers::Show> show);
 	void chooseGif(std::shared_ptr<ChatHelpers::Show> show);
 	[[nodiscard]] Api::VideoCoverEdit videoCover();
-	void editVideoCover(std::shared_ptr<ChatHelpers::Show> show);
+	void editVideoCover(
+		std::shared_ptr<ChatHelpers::Show> show,
+		Editor::CoverSource source);
 	void removeVideoCover();
 	void resetCover();
 

@@ -90,7 +90,7 @@ void MediaEditManager::apply(
 	} else if (action.type == Type::SpoilerOff) {
 		_spoilered = false;
 	} else if (action.type == Type::EditCover) {
-		editVideoCover(std::move(show));
+		editVideoCover(std::move(show), action.coverSource);
 		return;
 	} else if (action.type == Type::RemoveCover) {
 		removeVideoCover();
@@ -120,7 +120,7 @@ void MediaEditManager::showMenu(
 	_menu = base::make_unique_q<Ui::PopupMenu>(
 		parent,
 		st::popupMenuWithIcons);
-	fillMenu(_menu->menu(), hasCaptionText, std::move(show));
+	fillMenu(_menu.get(), hasCaptionText, std::move(show));
 	if (!_menu->empty()) {
 		_menu->popup(QCursor::pos());
 	}
@@ -150,7 +150,7 @@ void MediaEditManager::setupReplaceHover(
 			_hoverMenu = base::make_unique_q<Ui::DropdownMenu>(
 				panelsParent,
 				st::dropdownMenuWithIcons);
-			fillMenu(_hoverMenu->menu(), hasCaptionText(), show);
+			fillMenu(nullptr, hasCaptionText(), show);
 			if (!_hoverMenu->empty()) {
 				const auto anchor = panelsParent->mapFromGlobal(
 					button->mapToGlobal(QPoint()));
@@ -178,13 +178,14 @@ void MediaEditManager::setupReplaceHover(
 }
 
 void MediaEditManager::fillMenu(
-		not_null<Ui::Menu::Menu*> menu,
+		Ui::PopupMenu *popup,
 		bool hasCaptionText,
 		std::shared_ptr<ChatHelpers::Show> show) {
 	const auto media = _item ? _item->media() : nullptr;
 	if (!media || media->webpage()) {
 		return;
 	}
+	const auto menu = popup ? popup->menu() : _hoverMenu->menu();
 	const auto callback = [=](SendMenu::Action action, const auto &) {
 		apply(action, show);
 	};
@@ -237,6 +238,7 @@ void MediaEditManager::fillMenu(
 	}
 	SendMenu::FillMediaEditActions(
 		menu,
+		popup,
 		st::defaultComposeIcons,
 		sendMenuDetails(hasCaptionText),
 		callback);
@@ -440,11 +442,12 @@ bool MediaEditManager::CanEditVideoCover(not_null<HistoryItem*> item) {
 }
 
 void MediaEditManager::editVideoCover(
-		std::shared_ptr<ChatHelpers::Show> show) {
+		std::shared_ptr<ChatHelpers::Show> show,
+		Editor::CoverSource source) {
 	if (!_item || !show || !CanEditVideoCover(_item)) {
 		return;
 	}
-	_coverUploader.choose(_item, std::move(show));
+	_coverUploader.choose(_item, std::move(show), source);
 }
 
 void MediaEditManager::removeVideoCover() {
