@@ -167,26 +167,24 @@ void RecentSharedMediaGifts::togglePinned(
 		bool pinned,
 		std::shared_ptr<Data::UniqueGift> uniqueData,
 		std::shared_ptr<Data::UniqueGift> replacingData) {
+	const auto limit = _session->appConfig().pinnedGiftsLimit();
 	const auto performToggle = [=](const std::vector<SavedStarGift> &gifts) {
-		const auto limit = _session->appConfig().pinnedGiftsLimit();
 		auto manageIds = std::vector<Data::SavedStarGiftId>();
 
+		for (const auto &gift : gifts) {
+			const auto &unique = gift.info.unique;
+			const auto replaced = replacingData
+				&& unique
+				&& (unique->id == replacingData->id);
+			if (gift.pinned && !replaced && gift.manageId != manageId) {
+				manageIds.push_back(gift.manageId);
+			}
+		}
 		if (pinned) {
-			for (const auto &gift : gifts) {
-				if (gift.pinned && gift.manageId != manageId) {
-					manageIds.push_back(gift.manageId);
-					if (manageIds.size() >= limit - 1) {
-						break;
-					}
-				}
+			if (manageIds.size() >= limit) {
+				return;
 			}
 			manageIds.push_back(manageId);
-		} else {
-			for (const auto &gift : gifts) {
-				if (gift.pinned && gift.manageId != manageId) {
-					manageIds.push_back(gift.manageId);
-				}
-			}
 		}
 
 		const auto updateLocal = [=] {
@@ -248,6 +246,16 @@ void RecentSharedMediaGifts::togglePinned(
 			}
 	};
 
+	if (pinned && !replacingData) {
+		const auto i = _recent.find(peer->id);
+		if (i != end(_recent)
+			&& ranges::count(
+				i->second.gifts,
+				true,
+				&SavedStarGift::pinned) >= limit) {
+			clearLastRequestTime(peer);
+		}
+	}
 	request(peer, performToggle, true, PinError(show));
 }
 

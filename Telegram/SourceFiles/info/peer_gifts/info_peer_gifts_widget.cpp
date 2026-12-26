@@ -997,6 +997,9 @@ void InnerWidget::validateButtons() {
 
 auto InnerWidget::pinnedSavedGifts()
 -> Fn<std::vector<Data::CreditsHistoryEntry>()> {
+	if (_descriptor.current().collectionId) {
+		return nullptr;
+	}
 	struct Entry {
 		Data::SavedStarGiftId id;
 		std::shared_ptr<Data::UniqueGift> unique;
@@ -1013,7 +1016,7 @@ auto InnerWidget::pinnedSavedGifts()
 			break;
 		}
 	}
-	return [entries] {
+	return [entries, mine = _peer->isSelf()] {
 		auto result = std::vector<Data::CreditsHistoryEntry>();
 		result.reserve(entries.size());
 		for (const auto &entry : entries) {
@@ -1024,6 +1027,7 @@ auto InnerWidget::pinnedSavedGifts()
 				.giftChannelSavedId = id.chatSavedId(),
 				.uniqueGift = entry.unique,
 				.stargift = true,
+				.in = mine,
 			});
 		}
 		return result;
@@ -1224,7 +1228,7 @@ void InnerWidget::showMenuFor(not_null<GiftButton*> button, QPoint point) {
 		_peer,
 		(*_list)[index].gift);
 	const auto collectionId = _descriptor.current().collectionId;
-	entry.pinnedSavedGifts = collectionId > 0 ? nullptr : pinnedSavedGifts();
+	entry.pinnedSavedGifts = pinnedSavedGifts();
 	_menu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
 	if (_peer->canManageGifts() && !_collections.empty()) {
 		const auto &gift = (*_list)[index].gift;
