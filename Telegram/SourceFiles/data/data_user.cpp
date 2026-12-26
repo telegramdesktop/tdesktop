@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/components/credits.h"
 #include "data/notify/data_notify_settings.h"
 #include "data/data_changes.h"
+#include "data/data_chat_filters.h"
 #include "data/data_cloud_themes.h"
 #include "data/data_forum.h"
 #include "data/data_forum_icons.h"
@@ -186,7 +187,13 @@ void UserData::setIsContact(bool is) {
 		? ContactStatus::Contact
 		: ContactStatus::NotContact;
 	if (_contactStatus != status) {
+		const auto history = (isContact() != is)
+			? owner().historyLoaded(this)
+			: nullptr;
 		_contactStatus = status;
+		if (history) {
+			owner().chatsFilters().refreshHistory(history);
+		}
 		session().changes().peerUpdated(this, UpdateFlag::IsContact);
 	}
 }

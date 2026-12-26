@@ -214,7 +214,26 @@ void SaveFilterChange(
 		const QString &chat) {
 	session->data().chatsFilters().set(filter);
 	const auto name = filter.title();
-	session->api().request(UpdateRequest(filter)).done([=] {
+	const auto failed = [=](const QString &error) {
+		LOG(("API Error: failed to %1 a dialog to a folder. %2")
+			.arg(add ? u"add"_q : u"remove"_q)
+			.arg(error));
+		// Revert filter on fail.
+		auto &filters = session->data().chatsFilters();
+		const auto &list = filters.list();
+		const auto i = ranges::find(list, filter.id(), &Data::ChatFilter::id);
+		if (i != end(list)
+			&& *i == filter
+			&& i->pinned() == filter.pinned()) {
+			filters.set(was);
+		}
+	};
+	session->api().request(
+		UpdateRequest(filter)
+	).done([=](const MTPBool &result) {
+		if (!mtpIsTrue(result)) {
+			return failed(u"UPDATE_REJECTED"_q);
+		}
 		const auto account = not_null(&session->account());
 		if (const auto controller = Core::App().windowFor(account)) {
 			const auto isStatic = name.isStatic;
@@ -234,20 +253,7 @@ void SaveFilterChange(
 				}),
 			});
 		}
-	}).fail([=](const MTP::Error &error) {
-		LOG(("API Error: failed to %1 a dialog to a folder. %2")
-			.arg(add ? u"add"_q : u"remove"_q)
-			.arg(error.type()));
-		// Revert filter on fail.
-		auto &filters = session->data().chatsFilters();
-		const auto &list = filters.list();
-		const auto i = ranges::find(list, filter.id(), &Data::ChatFilter::id);
-		if (i != end(list)
-			&& *i == filter
-			&& i->pinned() == filter.pinned()) {
-			filters.set(was);
-		}
-	}).send();
+	}).fail([=](const MTP::Error &error) { failed(error.type()); }).send();
 }
 
 void ChangeFilterById(

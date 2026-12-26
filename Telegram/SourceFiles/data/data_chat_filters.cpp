@@ -221,6 +221,7 @@ ChatFilter ChatFilter::withoutAlways(not_null<History*> history) const {
 	auto result = *this;
 	if (CanRemoveFromChatFilter(result, history)) {
 		result._always.remove(history);
+		std::erase(result._pinned, history);
 	}
 	return result;
 }
