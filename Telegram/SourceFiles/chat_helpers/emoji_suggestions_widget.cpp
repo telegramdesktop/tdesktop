@@ -115,7 +115,6 @@ private:
 
 	[[nodiscard]] int scrollCurrent() const;
 	void scrollTo(int value, anim::type animated = anim::type::instant);
-	void stopAnimations();
 
 	[[nodiscard]] not_null<Ui::Text::CustomEmoji*> resolveCustomEmoji(
 		not_null<DocumentData*> document);
@@ -563,11 +562,6 @@ void SuggestionsWidget::scrollTo(int value, anim::type animated) {
 	}
 	_scrollValue = value;
 	update();
-}
-
-void SuggestionsWidget::stopAnimations() {
-	_scrollValue = _scrollAnimation.value(_scrollValue);
-	_scrollAnimation.stop();
 }
 
 void SuggestionsWidget::setPressed(int pressed) {

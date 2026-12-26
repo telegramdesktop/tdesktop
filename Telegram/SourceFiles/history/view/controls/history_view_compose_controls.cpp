@@ -247,8 +247,6 @@ public:
 		return _replyToExternal.value();
 	}
 	[[nodiscard]] FullReplyTo displayedReplyingToMessage() const;
-	[[nodiscard]] rpl::producer<FullReplyTo> displayedReplyingToMessageValue()
-		const;
 	[[nodiscard]] FullMsgId editMsgId() const;
 	[[nodiscard]] rpl::producer<FullMsgId> editMsgIdValue() const;
 	[[nodiscard]] rpl::producer<FullReplyTo> jumpToItemRequests() const;
@@ -992,15 +990,6 @@ FullReplyTo FieldHeader::displayedReplyingToMessage() const {
 	return reply.replying()
 		? reply
 		: replyingToMessageExternal();
-}
-
-rpl::producer<FullReplyTo> FieldHeader::displayedReplyingToMessageValue() const {
-	return rpl::combine(
-		_replyTo.value(),
-		_replyToExternal.value()
-	) | rpl::map([](const FullReplyTo &reply, const FullReplyTo &external) {
-		return reply.replying() ? reply : external;
-	});
 }
 
 bool FieldHeader::hasPreview() const {
