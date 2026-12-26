@@ -22,7 +22,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/labels.h"
 #include "ui/widgets/shadow.h"
 #include "ui/wrap/fade_wrap.h"
-#include "ui/wrap/padding_wrap.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/painter.h"
@@ -278,9 +277,9 @@ not_null<UnconfirmedAuthWrap*> CreateUnconfirmedAuthContent(
 		style::al_top)->setTryMakeSimilarLines(true);
 
 	Ui::AddSkip(content);
-	const auto buttons = content->add(object_ptr<Ui::FixedHeightWidget>(
-		content,
-		st::dialogsUnconfirmedAuthButton.height));
+	const auto buttons = content->add(
+		object_ptr<Ui::RpWidget>(content),
+		padding);
 	const auto yes = Ui::CreateChild<Ui::RoundButton>(
 		buttons,
 		tr::lng_unconfirmed_auth_confirm(),
@@ -318,16 +317,23 @@ not_null<UnconfirmedAuthWrap*> CreateUnconfirmedAuthContent(
 	};
 	yes->setClickedCallback([=] { submit(true); });
 	no->setClickedCallback([=] { submit(false); });
-	buttons->sizeValue(
-	) | rpl::filter_size(
-	) | rpl::on_next([=](const QSize &s) {
-		const auto halfWidth = (s.width() - rect::m::sum::h(padding)) / 2;
-		yes->moveToLeft(
-			padding.left() + (halfWidth - yes->width()) / 2,
-			0);
-		no->moveToLeft(
-			padding.left() + halfWidth + (halfWidth - no->width()) / 2,
-			0);
+	rpl::combine(
+		buttons->widthValue(),
+		yes->naturalWidthValue(),
+		no->naturalWidthValue()
+	) | rpl::on_next([=](int width, int yesWidth, int noWidth) {
+		yes->resizeToNaturalWidth(width);
+		no->resizeToNaturalWidth(width);
+		const auto space = width - yesWidth - noWidth;
+		if (space >= 0) {
+			yes->moveToLeft(space / 4, 0);
+			no->moveToRight(space / 4, 0);
+			buttons->resize(width, yes->height());
+		} else {
+			yes->moveToLeft((width - yes->width()) / 2, 0);
+			no->moveToLeft((width - no->width()) / 2, yes->height());
+			buttons->resize(width, yes->height() + no->height());
+		}
 	}, buttons->lifetime());
 	Ui::AddSkip(content);
 	Ui::AddSkip(content, margins.bottom());
