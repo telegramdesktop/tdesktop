@@ -718,7 +718,16 @@ void System::clearFromSession(not_null<Main::Session*> session) {
 	});
 }
 
-void System::clearIncomingFromHistory(not_null<History*> history) {
+void System::clearIncomingFromHistory(
+		not_null<History*> history,
+		MsgId till) {
+	const auto last = history->lastServerMessage();
+	if (till && (!last || last->id > till)) {
+		clearReadIncoming(history, [=](not_null<HistoryItem*> item) {
+			return item->id <= till;
+		});
+		return;
+	}
 	if (_manager) {
 		_manager->clearFromHistory(history);
 	}
@@ -820,7 +829,8 @@ void System::rememberShownIncoming(
 		not_null<Data::Thread*> thread,
 		not_null<HistoryItem*> item) {
 	if (!item->out()
-		&& (thread->asTopic()
+		&& (thread->asHistory()
+			|| thread->asTopic()
 			|| thread->owningHistory()->amMonoforumAdmin())) {
 		_shownIncoming[thread].emplace(item->id);
 	}

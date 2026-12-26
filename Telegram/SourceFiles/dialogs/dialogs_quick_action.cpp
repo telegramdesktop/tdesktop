@@ -200,8 +200,6 @@ void PerformQuickDialogAction(
 			}
 			controller->showToast(
 				tr::lng_quick_dialog_action_toast_read_success(tr::now));
-		} else if (history->pendingReadTill()) {
-			history->setPendingReadTill(0);
 		} else {
 			peer->owner().histories().changeDialogUnreadMark(history, true);
 			controller->showToast(

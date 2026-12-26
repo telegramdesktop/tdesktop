@@ -112,7 +112,7 @@ public:
 	void clearFromHistory(not_null<History*> history);
 	void clearIncomingFromTopic(not_null<Data::ForumTopic*> topic);
 	void clearIncomingFromSublist(not_null<Data::SavedSublist*> sublist);
-	void clearIncomingFromHistory(not_null<History*> history);
+	void clearIncomingFromHistory(not_null<History*> history, MsgId till = 0);
 	void clearReadFromTopic(
 		not_null<Data::ForumTopic*> topic,
 		MsgId readTillId);

@@ -284,7 +284,7 @@ void Histories::readInboxTill(
 		}
 	});
 
-	Core::App().notifications().clearIncomingFromHistory(history);
+	Core::App().notifications().clearIncomingFromHistory(history, tillId);
 
 	const auto needsRequest = history->readInboxTillNeedsRequest(tillId);
 	if (!needsRequest && !force) {
@@ -554,6 +554,10 @@ void Histories::applyPeerDialogs(const MTPmessages_PeerDialogs &dialogs) {
 void Histories::changeDialogUnreadMark(
 		not_null<History*> history,
 		bool unread) {
+	if (unread && history->pendingReadTill()) {
+		history->setPendingReadTill(0);
+		return;
+	}
 	history->setUnreadMark(unread);
 
 	using Flag = MTPmessages_MarkDialogUnread::Flag;

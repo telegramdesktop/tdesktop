@@ -239,7 +239,7 @@ public:
 	// Some old unread count is known, but we read history till some place.
 	[[nodiscard]] bool unreadCountRefreshNeeded(MsgId readTillId) const;
 
-	void setUnreadCount(int newUnreadCount);
+	void setUnreadCount(int newUnreadCount, MsgId removedId = 0);
 	[[nodiscard]] MsgId pendingReadTill() const;
 	void setPendingReadTill(MsgId till);
 	void setUnreadMark(bool unread);

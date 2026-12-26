@@ -281,7 +281,7 @@ void History::itemVanished(not_null<HistoryItem*> item) {
 	if ((!item->out() || item->isPost())
 		&& item->unread(this)
 		&& unreadCount() > 0) {
-		setUnreadCount(unreadCount() - 1);
+		setUnreadCount(unreadCount() - 1, item->id);
 	}
 	if (const auto media = item->media()) {
 		if (media->gift()) {
@@ -2320,6 +2320,9 @@ void History::inboxRead(MsgId upTo, std::optional<int> stillUnread) {
 		owner().histories().requestDialogEntry(this);
 	}
 	setInboxReadTill(upTo);
+	if (_pendingReadTill && upTo >= _pendingReadTill) {
+		setPendingReadTill(0);
+	}
 	updateChatListEntry();
 	if (const auto to = peer->migrateTo()) {
 		if (const auto migrated = peer->owner().historyLoaded(to->id)) {
@@ -2328,7 +2331,7 @@ void History::inboxRead(MsgId upTo, std::optional<int> stillUnread) {
 	}
 
 	_firstUnreadView = nullptr;
-	Core::App().notifications().clearIncomingFromHistory(this);
+	Core::App().notifications().clearIncomingFromHistory(this, upTo);
 }
 
 void History::inboxRead(not_null<const HistoryItem*> wasRead) {
@@ -2408,20 +2411,25 @@ void History::setPendingReadTill(MsgId till) {
 	updateChatListEntry();
 }
 
-void History::setUnreadCount(int newUnreadCount) {
+void History::setUnreadCount(int newUnreadCount, MsgId removedId) {
 	Expects(folderKnown());
 
 	if (_unreadCount == newUnreadCount) {
 		return;
 	}
 	const auto notifier = unreadStateChangeNotifier(useMyUnreadInParent());
-	_unreadCount = newUnreadCount;
-	if (_pendingReadTill) {
-		accumulate_min(_pendingReadCount, newUnreadCount);
+	if (_pendingReadTill && newUnreadCount < unreadCount()) {
+		if (removedId > _pendingReadTill) {
+			accumulate_min(_pendingReadCount, newUnreadCount);
+		} else {
+			const auto decrease = unreadCount() - newUnreadCount;
+			_pendingReadCount = std::max(_pendingReadCount - decrease, 0);
+		}
 		if (!_pendingReadCount) {
 			_pendingReadTill = 0;
 		}
 	}
+	_unreadCount = newUnreadCount;
 
 	const auto lastOutgoing = [&] {
 		const auto last = lastMessage();
@@ -3750,6 +3758,9 @@ void History::applyDialogFields(
 		&& maxInboxRead + 1 >= _inboxReadBefore.value_or(1)) {
 		setUnreadCount(unreadCount);
 		setInboxReadTill(maxInboxRead);
+		if (_pendingReadTill && maxInboxRead >= _pendingReadTill) {
+			setPendingReadTill(0);
+		}
 	}
 	setOutboxReadTill(maxOutboxRead);
 }
