@@ -56,13 +56,17 @@ constexpr auto kSkippedFrameSide = 2;
 
 // MAX_FRAME_RATE in openh264, a faster source overshoots by the ratio.
 constexpr auto kRateControlFps = 60.;
+constexpr auto kStaticFrameBytes = 64.;
+constexpr auto kBakedBitrateFactor = 4.;
 
 // Measured: silence costs this much of the nominal 64 kbps.
-constexpr auto kSilentAudioBitrate = 7'000;
+constexpr auto kSilentAudioBitrate = 1'600;
 
 // Measured mp4 overhead: fixed boxes plus per-sample tables.
-constexpr auto kContainerBytes = 2'000;
-constexpr auto kContainerBytesPerVideoFrame = 12;
+constexpr auto kContainerBytes = 850;
+constexpr auto kAudioTrackBytes = 650;
+constexpr auto kContainerBytesPerCopiedFrame = 16;
+constexpr auto kContainerBytesPerVideoFrame = 10;
 constexpr auto kContainerBytesPerAudioFrame = 10;
 constexpr auto kAudioFrameSamples = 1'024;
 
@@ -2113,12 +2117,27 @@ int64 EstimateTranscodedSize(
 		if (copyVideo) {
 			return float64(info.videoBitrate);
 		}
-		const auto wanted = int64(TargetBitrate(target, fps));
-		// Quality mode never spends much more than the source did.
-		const auto bitrate = (info.videoBitrate > 0)
-			? std::min(wanted, info.videoBitrate)
-			: wanted;
-		return bitrate * std::min(kRateControlFps / fps, 1.);
+		const auto wanted = TargetBitrate(target, fps);
+		const auto overshoot = std::max(fps / kRateControlFps, 1.);
+		if (info.videoBitrate <= 0) {
+			return wanted * overshoot;
+		} else if (!plan.bake) {
+			return std::min(int64(wanted), info.videoBitrate) * overshoot;
+		}
+		// Baking lifts the bitrate cap, but static clips stay small.
+		const auto frameBytes = info.videoBitrate / (8. * fps);
+		const auto activity = std::clamp(
+			frameBytes / kStaticFrameBytes - 1.,
+			0.,
+			1.);
+		const auto scale = std::sqrt(
+			(float64(target.width()) * target.height())
+			/ (float64(info.coded.width()) * info.coded.height()));
+		const auto factor = std::lerp(
+			1.,
+			kBakedBitrateFactor * scale,
+			activity);
+		return std::min(wanted * overshoot, info.videoBitrate * factor);
 	}();
 	const auto silent = !source.removeAudio
 		&& !info.hasAudio
@@ -2132,10 +2151,14 @@ int64 EstimateTranscodedSize(
 		return kAudioBitratePerChannel
 			* std::clamp(info.audioChannels, 1, 2);
 	}();
+	const auto frameOverhead = copyVideo
+		? kContainerBytesPerCopiedFrame
+		: kContainerBytesPerVideoFrame;
 	const auto container = kContainerBytes
-		+ kContainerBytesPerVideoFrame * seconds * fps
-		+ ((audioBitrate > 0. && !silent)
-			? (kContainerBytesPerAudioFrame
+		+ frameOverhead * seconds * fps
+		+ ((audioBitrate > 0.)
+			? (kAudioTrackBytes
+				+ kContainerBytesPerAudioFrame
 				* seconds
 				* kAudioFrequency
 				/ kAudioFrameSamples)
