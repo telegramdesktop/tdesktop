@@ -6302,13 +6302,6 @@ bool ChatWidget::lastForceReplyReplied(const FullMsgId &replyTo) const {
 		&& (_keyboard->forMsgId().msg == replyTo.msg);
 }
 
-bool ChatWidget::lastForceReplyReplied() const {
-	return _keyboard
-		&& _keyboard->forceReply()
-		&& _keyboard->forMsgId() == replyTo().messageId
-		&& (_keyboard->forMsgId() == keyboardSourceId());
-}
-
 bool ChatWidget::cancelReply(bool lastKeyboardUsed) {
 	const auto wasReply = bool(_composeControls->replyingToMessage());
 	_composeControls->cancelReplyMessage();

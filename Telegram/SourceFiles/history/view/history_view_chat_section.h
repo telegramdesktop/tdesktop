@@ -466,7 +466,6 @@ private:
 	void botCallbackSent(not_null<HistoryItem*> item);
 	[[nodiscard]] bool kbWasHidden() const;
 	[[nodiscard]] bool lastForceReplyReplied(const FullMsgId &replyTo) const;
-	[[nodiscard]] bool lastForceReplyReplied() const;
 	bool cancelReply(bool lastKeyboardUsed = false);
 	void sendBotCommand(
 		Bot::SendCommandRequest request,

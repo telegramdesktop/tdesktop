@@ -11439,14 +11439,6 @@ bool HistoryWidget::lastForceReplyReplied(const FullMsgId &replyTo) const {
 		&& _keyboard->forMsgId().msg == replyTo.msg;
 }
 
-bool HistoryWidget::lastForceReplyReplied() const {
-	return _peer
-		&& _keyboard->forceReply()
-		&& _keyboard->forMsgId() == replyTo().messageId
-		&& (_keyboard->forMsgId()
-			== FullMsgId(_peer->id, _history->lastKeyboardId));
-}
-
 bool HistoryWidget::cancelReplyOrSuggest(bool lastKeyboardUsed) {
 	const auto ok1 = cancelReply(lastKeyboardUsed);
 	const auto ok2 = cancelSuggestPost();

@@ -3410,11 +3410,6 @@ MessageSelection Element::adjustSelection(
 			: FlatSelectionEndpointFromOffset(adjusted.from));
 }
 
-TextSelection Element::selectionForEdit(
-		const MessageSelection &selection) const {
-	return selection.flatRangeForEdit();
-}
-
 bool Element::selectionContains(
 		const MessageSelection &selection,
 		const TextState &state) const {

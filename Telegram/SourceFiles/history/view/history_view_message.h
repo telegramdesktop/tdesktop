@@ -248,8 +248,6 @@ public:
 	MessageSelection adjustSelection(
 		const MessageSelection &selection,
 		TextSelectType type) const override;
-	TextSelection selectionForEdit(
-		const MessageSelection &selection) const override;
 	bool selectionContains(
 		const MessageSelection &selection,
 		const TextState &state) const override;

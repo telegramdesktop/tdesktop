@@ -651,8 +651,6 @@ public:
 	[[nodiscard]] virtual MessageSelection adjustSelection(
 		const MessageSelection &selection,
 		TextSelectType type) const;
-	[[nodiscard]] virtual TextSelection selectionForEdit(
-		const MessageSelection &selection) const;
 	[[nodiscard]] virtual bool selectionContains(
 		const MessageSelection &selection,
 		const TextState &state) const;

@@ -5387,13 +5387,6 @@ MessageSelection Message::adjustSelection(
 	return {};
 }
 
-TextSelection Message::selectionForEdit(
-		const MessageSelection &selection) const {
-	return selection.isFlat()
-		? selection.flatRangeForEdit()
-		: TextSelection();
-}
-
 bool Message::selectionContains(
 		const MessageSelection &selection,
 		const TextState &state) const {
