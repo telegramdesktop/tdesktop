@@ -712,7 +712,7 @@ void InnerWidget::setupDuration() {
 			label,
 			_state.exists),
 		st::boxRowPadding);
-	_state.program.durationMonths = durationMonths;
+	setDurationMonths(durationMonths);
 
 	Ui::AddSkip(_container, st::defaultVerticalListSkip * 2);
 	Ui::AddDividerText(_container, tr::lng_star_ref_duration_about());

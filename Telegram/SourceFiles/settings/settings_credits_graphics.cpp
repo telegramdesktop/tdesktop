@@ -3589,13 +3589,6 @@ void AddWithdrawalWidget(
 
 	Ui::ToggleChildrenVisibility(buttonsContainer, true);
 
-	const auto updateButtonState = [=](bool disabled) {
-		button->setBrushOverride(disabled
-			? std::optional(st::windowSubTextFg)
-			: std::nullopt);
-		button->setAttribute(Qt::WA_TransparentForMouseEvents, disabled);
-	};
-
 	struct UrlState {
 		QString url;
 		base::unique_qptr<Ui::PopupMenu> menu;
@@ -3611,7 +3604,6 @@ void AddWithdrawalWidget(
 		withdrawalWrap->toggle(
 			withdrawalEnabled || secondVisible,
 			anim::type::instant);
-		updateButtonState(!withdrawalEnabled);
 		if (!secondVisible) {
 			button->resize(size.width(), size.height());
 			buttonCredits->resize(0, 0);
@@ -3658,10 +3650,12 @@ void AddWithdrawalWidget(
 
 	rpl::duplicate(
 		lockedValue
-	) | rpl::on_next([=](bool v) {
-		if (withdrawalEnabled) {
-			updateButtonState(v);
-		}
+	) | rpl::on_next([=](bool locked) {
+		const auto disabled = !withdrawalEnabled || locked;
+		button->setBrushOverride(disabled
+			? std::optional(st::windowSubTextFg)
+			: std::nullopt);
+		button->setAttribute(Qt::WA_TransparentForMouseEvents, disabled);
 	}, button->lifetime());
 
 	const auto session = &controller->session();

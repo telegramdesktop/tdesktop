@@ -69,10 +69,8 @@ constexpr auto kWithdrawnToastDuration = 5 * crl::time(1000);
 	using CreditsOutUrl = MTPpayments_StarsRevenueWithdrawalUrl;
 
 	session->api().cloudPassword().reload();
-	const auto processOut = [=] {
-		if (state->loading) {
-			return;
-		} else if (creditsReceiver && !receiver.creditsAmount()) {
+	const auto processOut = [=](uint64 amount) {
+		if (state->loading || (creditsReceiver && !amount)) {
 			return;
 		}
 		state->loading = true;
@@ -124,9 +122,7 @@ constexpr auto kWithdrawnToastDuration = 5 * crl::time(1000);
 							currencyReceiver
 								? currencyReceiver->input()
 								: creditsReceiver->input(),
-							MTP_long(creditsReceiver
-								? receiver.creditsAmount()
-								: 0),
+							MTP_long(amount),
 							result.result
 					)).done([=](const CreditsOutUrl &r) {
 						done(qs(r.data().vurl()));
@@ -140,6 +136,9 @@ constexpr auto kWithdrawnToastDuration = 5 * crl::time(1000);
 		if (state->loading) {
 			return;
 		}
+		const auto amount = creditsReceiver
+			? receiver.creditsAmount()
+			: uint64(0);
 		const auto fail = crl::guard(owner, [=](const MTP::Error &error) {
 			if (error.type() == u"AMOUNT_TOO_SMALL"_q) {
 				show->showToast(tr::lng_channel_earn_out_amount_too_small(
@@ -156,7 +155,7 @@ constexpr auto kWithdrawnToastDuration = 5 * crl::time(1000);
 				show->show(std::move(box));
 				state->loading = false;
 			} else {
-				processOut();
+				processOut(amount);
 			}
 		});
 		if (currencyReceiver || creditsReceiver) {
@@ -169,9 +168,7 @@ constexpr auto kWithdrawnToastDuration = 5 * crl::time(1000);
 					currencyReceiver
 						? currencyReceiver->input()
 						: creditsReceiver->input(),
-					MTP_long(creditsReceiver
-						? receiver.creditsAmount()
-						: 0),
+					MTP_long(amount),
 					MTP_inputCheckPasswordEmpty()
 			)).fail(fail).send();
 		}
