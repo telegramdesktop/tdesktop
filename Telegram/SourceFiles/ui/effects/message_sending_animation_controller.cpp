@@ -445,6 +445,11 @@ void Content::createBubble() {
 
 } // namespace
 
+bool SelectionBlocksSendingAnimation(
+		HistoryView::SelectionModeResult selection) {
+	return selection.inSelectionMode || selection.progress > 0.;
+}
+
 MessageSendingAnimationController::MessageSendingAnimationController(
 	not_null<Window::SessionController*> controller)
 : _controller(controller) {
@@ -493,9 +498,7 @@ auto MessageSendingAnimationController::startAnimation(
 		dropPendingSnapshot(target.view()->data());
 		return std::nullopt;
 	}
-	auto to = TrackTarget(std::move(target));
-	const auto container = _controller->content();
-	const auto view = to.view();
+	const auto view = target.view();
 	const auto item = view->data();
 
 	const auto it = _itemSendPending.find(item->fullId().msg);
@@ -506,10 +509,15 @@ auto MessageSendingAnimationController::startAnimation(
 	auto [from, snapshot] = std::move(it->second);
 	_itemSendPending.erase(it);
 
-	if (view->isolatedEmoji() || view->onlyCustomEmoji()) {
+	const auto selection = view->delegate()->elementInSelectionMode(nullptr);
+	if (SelectionBlocksSendingAnimation(selection)
+		|| view->isolatedEmoji()
+		|| view->onlyCustomEmoji()) {
 		return std::nullopt;
 	}
 
+	auto to = TrackTarget(std::move(target));
+	const auto container = _controller->content();
 	auto prepared = from.fieldText
 		? MessageSendingTextFlight::Prepare(*from.fieldText, to)
 		: MessageSendingTextFlight::Preparation(v::null);

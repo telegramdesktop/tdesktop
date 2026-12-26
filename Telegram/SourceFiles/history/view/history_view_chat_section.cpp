@@ -2905,7 +2905,11 @@ void ChatWidget::sendTextWithTags(
 
 	const auto field = _composeControls->fieldForMention();
 	auto wasScrollBottom = std::optional<int>();
-	if (field && hasText && message.webPage.url.isEmpty()) {
+	if (field
+		&& hasText
+		&& message.webPage.url.isEmpty()
+		&& !Ui::SelectionBlocksSendingAnimation(
+			_inner->elementInSelectionMode(nullptr))) {
 		auto from = Ui::PrepareTextSending(
 			field,
 			textWithTags,

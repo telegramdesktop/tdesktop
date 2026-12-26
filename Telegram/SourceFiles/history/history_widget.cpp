@@ -6475,7 +6475,10 @@ void HistoryWidget::sendTextWithTags(
 	const auto hasText = !message.textWithTags.text.trimmed().isEmpty();
 
 	auto wasScrollBottom = std::optional<int>();
-	if (hasText && message.webPage.url.isEmpty()) {
+	if (hasText
+		&& message.webPage.url.isEmpty()
+		&& _list
+		&& !Ui::SelectionBlocksSendingAnimation(_list->inSelectionMode())) {
 		auto from = Ui::PrepareTextSending(
 			_field,
 			textWithTags,
@@ -6483,7 +6486,6 @@ void HistoryWidget::sendTextWithTags(
 			(options.scheduled != 0));
 		if (from) {
 			if (from->fieldText
-				&& _list
 				&& _historyInited
 				&& _history->loadedAtBottom()
 				&& _scroll->scrollTop() >= _scroll->scrollTopMax()) {

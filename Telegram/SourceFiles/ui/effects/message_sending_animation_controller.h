@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace HistoryView {
 class Element;
+struct SelectionModeResult;
 } // namespace HistoryView
 
 namespace Window {
@@ -22,6 +23,9 @@ namespace Ui {
 
 class RpWidget;
 struct ChatPaintContext;
+
+[[nodiscard]] bool SelectionBlocksSendingAnimation(
+	HistoryView::SelectionModeResult selection);
 
 struct MessageSendingReveal {
 	crl::time duration = 0;
