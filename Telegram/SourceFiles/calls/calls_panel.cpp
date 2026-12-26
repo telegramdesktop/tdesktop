@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/calls_window.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "core/shortcuts.h"
 #include "data/data_changes.h"
 #include "data/data_cloud_file.h"
 #include "data/data_photo.h"
@@ -64,10 +65,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_calls.h"
 #include "styles/style_chat_helpers.h"
 
-#include <QtWidgets/QApplication>
-#include <QtGui/QWindow>
 #include <QtCore/QTimer>
+#include <QtGui/QWindow>
 #include <QtSvg/QSvgRenderer>
+#include <QtWidgets/QApplication>
 
 namespace Calls {
 namespace {
@@ -272,20 +273,49 @@ void Panel::savePanelGeometry() {
 	}
 }
 
+bool Panel::canHandleShortcut() const {
+	return _call
+		&& isActive()
+		&& !_window->isLayerShown()
+		&& !_devicesMenu
+		&& !QApplication::activePopupWidget();
+}
+
 void Panel::initWindow() {
 	window()->setAttribute(Qt::WA_OpaquePaintEvent);
 	window()->setAttribute(Qt::WA_NoSystemBackground);
 	window()->setTitle(_user->name());
 	window()->setTitleStyle(st::callTitle);
+	Shortcuts::Listen(window());
 
-	base::install_event_filter(window().get(), [=](not_null<QEvent*> e) {
+	const auto filter = [=](not_null<QEvent*> e) {
 		if (e->type() == QEvent::Close && handleClose()) {
 			e->ignore();
 			return base::EventFilterResult::Cancel;
 		} else if (e->type() == QEvent::KeyPress) {
-			if ((static_cast<QKeyEvent*>(e.get())->key() == Qt::Key_Escape)
-				&& window()->isFullScreen()) {
+			const auto event = static_cast<QKeyEvent*>(e.get());
+			const auto key = event->key();
+			if (key == Qt::Key_Escape && window()->isFullScreen()) {
 				window()->showNormal();
+				return base::EventFilterResult::Cancel;
+			}
+			if (event->isAutoRepeat()
+				|| (event->modifiers() & ~Qt::KeypadModifier)
+				|| !canHandleShortcut()) {
+				return base::EventFilterResult::Continue;
+			}
+			const auto enter = (key == Qt::Key_Return)
+				|| (key == Qt::Key_Enter);
+			if (enter && _call->state() == State::WaitingUserConfirmation) {
+				_startOutgoingRequests.fire(false);
+				return base::EventFilterResult::Cancel;
+			} else if (_call->isIncomingWaiting()
+				&& (enter || key == Qt::Key_Escape)) {
+				const auto button = enter
+					? _answerHangupRedial.get()
+					: _decline->entity();
+				button->clicked({}, Qt::LeftButton);
+				return base::EventFilterResult::Cancel;
 			}
 		} else if (e->type() == QEvent::WindowStateChange) {
 			const auto state = window()->windowState();
@@ -308,7 +338,8 @@ void Panel::initWindow() {
 			}
 		}
 		return base::EventFilterResult::Continue;
-	}, lifetime());
+	};
+	base::install_event_filter(window().get(), filter, lifetime());
 
 	const auto guard = base::make_weak(this);
 	window()->setBodyTitleArea([=](QPoint widgetPoint) {
@@ -438,6 +469,25 @@ void Panel::initControls() {
 		_call->toggleCameraSharing(!_call->isSharingCamera());
 	});
 	_addPeople->entity()->setClickedCallback([=] { addPeople(); });
+
+	Shortcuts::Requests(
+	) | rpl::filter([=] {
+		return canHandleShortcut()
+			&& (_call->isIncomingWaiting()
+				|| _call->state() == State::Established);
+	}) | rpl::on_next([=](not_null<Shortcuts::Request*> request) {
+		using Command = Shortcuts::Command;
+		const auto mic = request->check(Command::ToggleCallMicrophone);
+		if (mic || request->check(Command::ToggleCallCamera)) {
+			request->handle([=] {
+				controlsShownForce(true);
+				_controlsShownForceTimer.callOnce(kHideControlsQuickTimeout);
+				const auto button = mic ? _mute->entity() : _camera.get();
+				button->clicked({}, Qt::LeftButton);
+				return true;
+			});
+		}
+	}, lifetime());
 
 	_updateDurationTimer.setCallback([this] {
 		if (_call) {

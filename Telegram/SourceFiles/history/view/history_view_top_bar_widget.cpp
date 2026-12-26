@@ -310,6 +310,17 @@ void TopBarWidget::refreshLang() {
 	InvokeQueued(this, [this] { updateControlsGeometry(); });
 }
 
+bool TopBarWidget::startCall() {
+	if (!window()->isActiveWindow()
+		|| !_call->isVisible()
+		|| showSelectedActions()
+		|| _searchMode) {
+		return false;
+	}
+	call({});
+	return true;
+}
+
 void TopBarWidget::call(Calls::StartOutgoingCallArgs args) {
 	if (_controller->showFrozenError()) {
 		return;

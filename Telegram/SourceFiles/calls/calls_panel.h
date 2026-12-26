@@ -136,6 +136,7 @@ private:
 	void initGeometry();
 
 	[[nodiscard]] bool handleClose() const;
+	[[nodiscard]] bool canHandleShortcut() const;
 
 	void requestControlsHidden(bool hidden);
 	void controlsShownForce(bool shown);
