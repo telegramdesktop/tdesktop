@@ -27,6 +27,17 @@ constexpr auto kReloadThreshold = 60 * crl::time(1000);
 constexpr auto kMaxGifts = 3;
 constexpr auto kMaxPinnedGifts = 6;
 
+[[nodiscard]] Fn<void(const MTP::Error&)> PinError(
+		std::shared_ptr<ChatHelpers::Show> show) {
+	return [=](const MTP::Error &error) {
+		if (show
+			&& !MTP::IgnoreError(error)
+			&& !Ui::ShowGiftErrorToast(show, error)) {
+			MTP::ShowErrorFallback(show, error);
+		}
+	};
+}
+
 } // namespace
 
 RecentSharedMediaGifts::RecentSharedMediaGifts(
@@ -55,36 +66,35 @@ std::vector<Data::SavedStarGift> RecentSharedMediaGifts::filterGifts(
 void RecentSharedMediaGifts::request(
 		not_null<PeerData*> peer,
 		Fn<void(std::vector<SavedStarGift>)> done,
-		bool onlyPinnedToTop) {
-	const auto it = _recent.find(peer->id);
-	if (it != _recent.end()) {
-		auto &entry = it->second;
-		if (entry.lastRequestTime
-			&& entry.lastRequestTime + kReloadThreshold > crl::now()) {
-			done(filterGifts(entry.gifts, onlyPinnedToTop));
-			return;
-		}
-		if (entry.requestId) {
-			entry.pendingCallbacks.push_back([=] {
-				const auto it = _recent.find(peer->id);
-				if (it != _recent.end()) {
-					done(filterGifts(it->second.gifts, onlyPinnedToTop));
-				}
-			});
-			return;
-		}
+		bool onlyPinnedToTop,
+		Fn<void(const MTP::Error&)> fail) {
+	auto &entry = _recent[peer->id];
+	if (entry.lastRequestTime
+		&& entry.lastRequestTime + kReloadThreshold > crl::now()) {
+		done(filterGifts(entry.gifts, onlyPinnedToTop));
+		return;
 	}
-
-	const auto finish = [=] {
+	const auto callback = [=](const MTP::Error *error) {
+		if (error && fail) {
+			fail(*error);
+		} else {
+			done(filterGifts(_recent[peer->id].gifts, onlyPinnedToTop));
+		}
+	};
+	if (entry.requestId) {
+		entry.pendingCallbacks.push_back(callback);
+		return;
+	}
+	const auto finish = [=](const MTP::Error *error) {
 		auto &entry = _recent[peer->id];
 		entry.requestId = 0;
 		const auto pending = base::take(entry.pendingCallbacks);
-		done(filterGifts(entry.gifts, onlyPinnedToTop));
-		for (const auto &callback : pending) {
-			callback();
+		callback(error);
+		for (const auto &other : pending) {
+			other(error);
 		}
 	};
-	_recent[peer->id].requestId = peer->session().api().request(
+	entry.requestId = peer->session().api().request(
 		MTPpayments_GetSavedStarGifts(
 			MTP_flags(0),
 			peer->input(),
@@ -106,8 +116,8 @@ void RecentSharedMediaGifts::request(
 			}
 		}
 
-		finish();
-	}).fail(finish).send();
+		finish(nullptr);
+	}).fail([=](const MTP::Error &error) { finish(&error); }).send();
 }
 
 void RecentSharedMediaGifts::clearLastRequestTime(
@@ -147,11 +157,7 @@ void RecentSharedMediaGifts::updatePinnedOrder(
 		if (done) {
 			done();
 		}
-	}).fail([=](const MTP::Error &error) {
-		if (!Ui::ShowGiftErrorToast(show, error)) {
-			show->showToast(error.type());
-		}
-	}).send();
+	}).fail(PinError(show)).send();
 }
 
 void RecentSharedMediaGifts::togglePinned(
@@ -242,7 +248,7 @@ void RecentSharedMediaGifts::togglePinned(
 			}
 	};
 
-	request(peer, performToggle, true);
+	request(peer, performToggle, true, PinError(show));
 }
 
 void RecentSharedMediaGifts::reorderPinned(
@@ -267,7 +273,7 @@ void RecentSharedMediaGifts::reorderPinned(
 		updatePinnedOrder(show, peer, gifts, manageIds, nullptr);
 	};
 
-	request(peer, performReorder, true);
+	request(peer, performReorder, true, PinError(show));
 }
 
 } // namespace Data
