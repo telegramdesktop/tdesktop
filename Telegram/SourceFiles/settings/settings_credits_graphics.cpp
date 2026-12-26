@@ -3685,7 +3685,8 @@ void AddWithdrawalWidget(
 			}
 		};
 		QObject::connect(input, &Ui::MaskedInputField::changed, process);
-		process();
+		currentBalance->value(
+		) | rpl::on_next(process, input->lifetime());
 		return process;
 	}();
 	label->setTextColorOverride(stButton.textFg->c);
@@ -3806,11 +3807,11 @@ void AddWithdrawalWidget(
 						tr::rich);
 					show->showToast(Ui::Toast::Config{
 						.text = std::move(text),
-						.filter = [=](const auto ...) {
+						.filter = crl::guard(input, [=](const auto ...) {
 							input->setText(QString::number(min));
 							processInputChange();
 							return true;
-						},
+						}),
 					});
 					return 0ULL;
 				}

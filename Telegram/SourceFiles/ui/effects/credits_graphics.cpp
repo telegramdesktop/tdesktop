@@ -180,7 +180,7 @@ not_null<MaskedInputField*> AddInputFieldForCredits(
 		st,
 		tr::lng_bot_earn_out_ph_max(
 			lt_amount,
-			currentValue.value() | rpl::map([](CreditsAmount amount) {
+			rpl::duplicate(value) | rpl::map([](CreditsAmount amount) {
 				return QString::number(amount.whole());
 			})),
 		QString::number(currentValue.current().whole()),
