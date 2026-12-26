@@ -990,6 +990,16 @@ void PeerListRow::paintStatusIcon(QPainter &p, crl::time now, bool paused) {
 	_badge.paintEmojiStatusFrame(p, now, paused);
 }
 
+const style::color &PeerListRow::statusFg(
+		const style::PeerListItem &st,
+		bool selected) const {
+	const auto active = (_statusType == StatusType::Online)
+		|| (_statusType == StatusType::CustomActive);
+	return active
+		? st.statusFgActive
+		: selected ? st.statusFgOver : st.statusFg;
+}
+
 void PeerListRow::paintStatusText(
 		QPainter &p,
 		const style::PeerListItem &st,
@@ -998,10 +1008,8 @@ void PeerListRow::paintStatusText(
 		int availableWidth,
 		int outerWidth,
 		bool selected) {
-	auto statusHasOnlineColor = (_statusType == PeerListRow::StatusType::Online)
-		|| (_statusType == PeerListRow::StatusType::CustomActive);
 	p.setFont(st::contactsStatusFont);
-	p.setPen(statusHasOnlineColor ? st.statusFgActive : (selected ? st.statusFgOver : st.statusFg));
+	p.setPen(statusFg(st, selected));
 	_status.drawLeftElided(p, x, y, availableWidth, outerWidth);
 }
 

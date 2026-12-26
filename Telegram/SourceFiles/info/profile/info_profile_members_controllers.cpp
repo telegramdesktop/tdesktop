@@ -14,11 +14,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 
 #include "styles/style_boxes.h"
+#include "styles/style_chat.h"
 #include "styles/style_info.h"
+#include "styles/style_marquee_label.h"
 #include "styles/style_widgets.h"
 
 namespace Info {
 namespace Profile {
+namespace {
+
+constexpr auto kStatusDelay = crl::time(500);
+
+} // namespace
 
 MemberListRow::MemberListRow(
 	not_null<PeerData*> peer,
@@ -247,6 +254,112 @@ void MemberListRow::refreshStatus() {
 	} else {
 		PeerListRow::refreshStatus();
 	}
+}
+
+void MemberListRow::paintStatusText(
+		QPainter &p,
+		const style::PeerListItem &st,
+		int x,
+		int y,
+		int availableWidth,
+		int outerWidth,
+		bool selected) {
+	const auto tag = tagSize();
+	const auto margins = rightActionMargins();
+	const auto width = tag.isEmpty()
+		? availableWidth
+		: outerWidth - x - margins.left() - tag.width() - margins.right();
+	const auto natural = statusText().maxWidth();
+	if (&st != &st::groupMembersWidgetList.item
+		|| natural <= width
+		|| width <= 0
+		|| anim::Disabled()) {
+		_statusScroll.stop();
+		_statusHovered = false;
+		if (width > 0) {
+			PeerListRow::paintStatusText(
+				p,
+				st,
+				x,
+				y,
+				width,
+				outerWidth,
+				selected);
+		}
+		return;
+	}
+
+	const auto total = natural + std::min(st::marqueeLabelGap, width / 2);
+	updateStatusScroll(selected, total);
+	const auto ratio = style::DevicePixelRatio();
+	const auto offset = std::round(_statusScroll.value(0.) * total * ratio)
+		/ ratio;
+	const auto shift = st::rtl() ? offset : -offset;
+	const auto height = st::contactsStatusFont->height;
+	const auto rect = style::rtlrect(x, y, width, height, outerWidth);
+	const auto from = rect.x() - shift;
+	const auto till = from + width;
+	auto gradient = QLinearGradient(
+		st::rtl() ? till : from,
+		0,
+		st::rtl() ? from : till,
+		0);
+	const auto color = statusFg(st, selected)->c;
+	const auto distance = std::min(offset, total - offset);
+	const auto ramp = std::min(1., distance / st::marqueeLabelFadeRamp);
+	const auto fade = std::min(0.5, st::marqueeLabelFade / float64(width));
+	gradient.setColorAt(0., anim::with_alpha(color, 1. - ramp));
+	gradient.setColorAt(fade, color);
+	gradient.setColorAt(1. - fade, color);
+	gradient.setColorAt(1., anim::with_alpha(color, 0.));
+
+	p.save();
+	p.setClipRect(rect, Qt::IntersectClip);
+	p.translate(shift, 0);
+	p.setPen(QPen(gradient, 0));
+	if (offset < natural) {
+		statusText().drawLeftElided(p, x, y, natural, outerWidth);
+	}
+	if (offset + width > total) {
+		statusText().drawLeftElided(p, x + total, y, natural, outerWidth);
+	}
+	p.restore();
+}
+
+void MemberListRow::updateStatusScroll(bool hovered, int total) {
+	if (_statusHovered == hovered
+		&& (!hovered || _statusScroll.animating())) {
+		return;
+	}
+	_statusHovered = hovered;
+	const auto from = _statusScroll.value(0.);
+	if (!from && !hovered) {
+		_statusScroll.stop();
+		return;
+	}
+	const auto delay = from ? 0 : kStatusDelay;
+	const auto travel = 1000 * (1. - from) * total / st::marqueeLabelSpeed;
+	const auto duration = hovered
+		? std::max(crl::time(1), crl::time(travel))
+		: st::universalDuration;
+	const auto transition = [=](float64 delta, float64 t) {
+		if (!hovered) {
+			return anim::sineInOut(delta, t);
+		}
+		const auto elapsed = t * (delay + duration) - delay;
+		return delta * std::max(0., elapsed / duration);
+	};
+	const auto repaint = [=](float64 value) {
+		if ((!hovered || value > 0.) && _refreshCallback) {
+			_refreshCallback();
+		}
+	};
+	_statusScroll.start(
+		repaint,
+		from,
+		(hovered || from >= 0.5) ? 1. : 0.,
+		delay + duration,
+		transition);
 }
 
 void MemberListRow::checkHoverChanged(bool hovered) {
@@ -545,7 +658,10 @@ void MemberListRow::elementsPaint(
 }
 
 bool MemberListRow::elementsAnimating() const {
-	return _wasHovered || _hoverAnimation.animating();
+	return _wasHovered
+		|| _hoverAnimation.animating()
+		|| _statusHovered
+		|| _statusScroll.animating();
 }
 
 std::unique_ptr<ParticipantsBoxController> CreateMembersController(

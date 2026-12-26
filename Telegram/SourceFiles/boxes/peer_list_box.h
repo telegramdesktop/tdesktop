@@ -317,6 +317,13 @@ protected:
 
 	explicit PeerListRow(PeerListRowId id);
 
+	[[nodiscard]] const Ui::Text::String &statusText() const {
+		return _status;
+	}
+	[[nodiscard]] const style::color &statusFg(
+		const style::PeerListItem &st,
+		bool selected) const;
+
 private:
 	void createCheckbox(
 		const style::RoundImageCheckbox &st,
