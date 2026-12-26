@@ -1863,7 +1863,7 @@ void ComposeControls::setFieldMaxHeight(int height) {
 	}
 	updateControlsGeometry(_wrap->size());
 	if (_field->height() != oldFieldHeight) {
-		updateControlsGeometry(_wrap->size());
+		updateHeight();
 	}
 }
 
