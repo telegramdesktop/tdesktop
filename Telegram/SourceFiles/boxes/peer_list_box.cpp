@@ -2351,7 +2351,7 @@ PeerListContent::SkipResult PeerListContent::selectSkip(int direction) {
 
 	// Always pass through the first enabled item when changing from / to none selected.
 	if ((_selected.index.value > firstEnabled && newSelectedIndex < firstEnabled)
-		|| (_selected.index.value < firstEnabled && newSelectedIndex > firstEnabled)) {
+		|| (_selected.index.value < firstEnabled && direction > 0)) {
 		newSelectedIndex = firstEnabled;
 	}
 
