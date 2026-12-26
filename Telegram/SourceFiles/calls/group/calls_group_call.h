@@ -365,6 +365,7 @@ public:
 	[[nodiscard]] rpl::producer<State> stateValue() const {
 		return _state.value();
 	}
+	[[nodiscard]] static bool IsEnding(State state);
 
 	enum class InstanceState {
 		Disconnected,

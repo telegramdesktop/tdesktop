@@ -479,8 +479,9 @@ void Members::Controller::toggleVideoEndpointActive(
 				toggleOne(_screenActive, participantPeer, true);
 			}
 		}
-	} else if (const auto participant = real->participantByPeer(
-			participantPeer)) {
+	} else if (const auto participant = real
+			? real->participantByPeer(participantPeer)
+			: nullptr) {
 		const auto &camera = computeCameraEndpoint(participant);
 		const auto &screen = computeScreenEndpoint(participant);
 		if (camera == id || camera.empty()) {

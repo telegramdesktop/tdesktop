@@ -845,10 +845,18 @@ void SettingsBox(
 	}
 
 	if (!rtmp) {
+		call->stateValue(
+		) | rpl::filter(&GroupCall::IsEnding) | rpl::on_next([=] {
+			state->levelUpdateTimer.cancel();
+			state->micTester = nullptr;
+		}, box->lifetime());
+
 		box->setShowFinishedCallback([=] {
 			// Means we finished showing the box.
 			crl::on_main(box, [=] {
-				if (MicrophonePermissionUndecided()) {
+				if (!weakCall
+					|| GroupCall::IsEnding(weakCall->state())
+					|| MicrophonePermissionUndecided()) {
 					return;
 				}
 				state->deviceId = std::make_unique<Webrtc::DeviceResolver>(

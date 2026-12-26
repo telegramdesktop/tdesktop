@@ -1030,6 +1030,16 @@ void GroupCall::checkGlobalShortcutAvailability() {
 	}
 }
 
+bool GroupCall::IsEnding(State state) {
+	constexpr auto kEnding = std::array{
+		State::HangingUp,
+		State::FailedHangingUp,
+		State::Ended,
+		State::Failed,
+	};
+	return ranges::contains(kEnding, state);
+}
+
 void GroupCall::setState(State state) {
 	const auto current = _state.current();
 	if (current == State::Failed) {

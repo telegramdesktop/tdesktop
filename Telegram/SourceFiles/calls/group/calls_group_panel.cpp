@@ -653,12 +653,7 @@ void Panel::initControls() {
 	_call->stateValue(
 	) | rpl::before_next([=] {
 		showStickedTooltip();
-	}) | rpl::filter([](State state) {
-		return (state == State::HangingUp)
-			|| (state == State::Ended)
-			|| (state == State::FailedHangingUp)
-			|| (state == State::Failed);
-	}) | rpl::on_next([=] {
+	}) | rpl::filter(&GroupCall::IsEnding) | rpl::on_next([=] {
 		closeBeforeDestroy();
 	}, _callLifetime);
 
