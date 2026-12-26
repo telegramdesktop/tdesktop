@@ -131,7 +131,10 @@ const auto kTopUpPrefix = "cloud_lng_topup_purpose_";
 		+ d.currency
 		+ QString::number(d.amount);
 
-	return XXH64(string.data(), string.size() * sizeof(ushort), 0);
+	return XXH64(
+		string.data(),
+		string.size() * sizeof(ushort),
+		d.giftBarePeerId);
 }
 
 [[nodiscard]] int WithdrawalMin(not_null<Main::Session*> session) {
