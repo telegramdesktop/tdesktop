@@ -483,9 +483,8 @@ void PasskeysNoneBox(
 			- st.buttonPadding.left());
 		const auto show = box->uiShow();
 		button->setClickedCallback([=] {
-			session->passkeys().initRegistration(crl::guard(box, [=](
-					const Data::Passkey::RegisterData &data) {
-				Platform::WebAuthn::RegisterKey(data, crl::guard(box, [=](
+			auto start = [=](const Data::Passkey::RegisterData &data) {
+				auto doneNative = [=](
 						Platform::WebAuthn::RegisterResult result) {
 					if (!result.success) {
 						using Error = Platform::WebAuthn::Error;
@@ -493,14 +492,23 @@ void PasskeysNoneBox(
 							show->showToast(
 								tr::lng_settings_passkeys_unsigned_error(
 									tr::now));
+						} else if (result.error == Error::Native) {
+							show->showToast(
+								tr::lng_passkey_error_register(tr::now));
 						}
 						return;
 					}
 					session->passkeys().registerPasskey(
 						result,
 						crl::guard(box, [=] { box->closeBox(); }));
-				}));
-			}));
+				};
+				Platform::WebAuthn::RegisterKey(
+					box,
+					data,
+					crl::guard(box, std::move(doneNative)));
+			};
+			session->passkeys().initRegistration(
+				crl::guard(box, std::move(start)));
 		});
 		if (!canRegister) {
 			Ui::SetButtonDimmed(createButton, true);
