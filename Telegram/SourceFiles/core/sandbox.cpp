@@ -38,6 +38,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QScreen>
 #include <QtGui/QSessionManager>
 
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#include <private/qdnd_p.h>
+#endif // !DESKTOP_APP_DISABLE_PRIVATE_QT_API
+
 namespace Core {
 namespace {
 
@@ -720,6 +724,12 @@ bool Sandbox::notify(QObject *receiver, QEvent *e) {
 			Ui::WindowPaletteFor(static_cast<QWidget*>(receiver)));
 		return QApplication::notify(receiver, e);
 	}
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
+	if (e->type() == QEvent::DragEnter) {
+		// Qt keeps a bare pointer to a target destroyed without a leave.
+		QDragManager::self()->setCurrentTarget(nullptr, true);
+	}
+#endif // !DESKTOP_APP_DISABLE_PRIVATE_QT_API
 	return QApplication::notify(receiver, e);
 }
 
