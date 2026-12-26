@@ -91,12 +91,6 @@ constexpr auto kHideWaveformBgOffset = 50;
 constexpr auto kTrimPlaybackEpsilon = 0.0001;
 constexpr auto kControlWidthDuration = crl::time(150);
 
-enum class FilterType {
-	Continue,
-	ShowBox,
-	Cancel,
-};
-
 class SoundedPreview final : public Ui::DynamicImage {
 public:
 	SoundedPreview(

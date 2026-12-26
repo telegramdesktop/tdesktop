@@ -541,11 +541,6 @@ void PreloadSticker(const std::shared_ptr<Data::DocumentMedia> &media) {
 	return result;
 }
 
-struct VideoPreviewDocument {
-	DocumentData *document = nullptr;
-	RectPart align = RectPart::Bottom;
-};
-
 [[nodiscard]] bool VideoAlignToTop(PremiumFeature section) {
 	return (section == PremiumFeature::MoreUpload)
 		|| (section == PremiumFeature::NoAds)

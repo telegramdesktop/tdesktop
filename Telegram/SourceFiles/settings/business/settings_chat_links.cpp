@@ -80,17 +80,6 @@ private:
 
 };
 
-struct ChatLinkAction {
-	enum class Type {
-		Copy,
-		Share,
-		Rename,
-		Delete,
-	};
-	QString link;
-	Type type = Type::Copy;
-};
-
 class Row;
 
 class RowDelegate {

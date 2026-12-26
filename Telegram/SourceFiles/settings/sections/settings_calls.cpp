@@ -28,7 +28,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "tgcalls/VideoCaptureInterface.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/boxes/single_choice_box.h"
-#include "ui/effects/animations.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/continuous_sliders.h"
@@ -293,13 +292,6 @@ void BuildCallDevicesSection(SectionBuilder &builder) {
 			}),
 			[=](const QString &id) { settings->setCallPlaybackDeviceId(id); });
 
-		struct LevelStateStub {
-			std::unique_ptr<Webrtc::DeviceResolver> deviceId;
-			std::unique_ptr<Webrtc::AudioInputTester> tester;
-			base::Timer timer;
-			Ui::Animations::Simple animation;
-			float level = 0.;
-		};
 		const auto captureId = rpl::deferred([=] {
 			return DeviceIdValueWithFallback(
 				settings->callCaptureDeviceIdValue(),
