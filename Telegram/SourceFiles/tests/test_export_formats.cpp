@@ -835,6 +835,28 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 	return outputs.failure;
 }
 
+[[nodiscard]] QString CheckEmptyProfileSections(const Outputs &) {
+	const auto directory = QTemporaryDir();
+	if (!directory.isValid()) {
+		return directory.errorString();
+	}
+	auto settings = FixtureSettings(directory.path() + '/');
+	settings.types = Settings::Type::Stories | Settings::Type::ProfileMusic;
+	const auto writer = Output::CreateWriter(Output::Format::Html);
+	if (!writer->start(settings, FixtureEnvironment(), nullptr)
+		|| !writer->writeStoriesStart({})
+		|| !writer->writeStoriesEnd()
+		|| !writer->writeProfileMusicStart({})
+		|| !writer->writeProfileMusicEnd()
+		|| !writer->finish()) {
+		return u"empty profile export failed"_q;
+	}
+	return ExpectAbsent(
+		u"export_results.html"_q,
+		ReadFile(writer->mainFilePath()),
+		{ "lists/stories.html", "lists/profile_music.html" });
+}
+
 [[nodiscard]] QString CheckChannelUsernames(const Outputs &) {
 	const auto inactive = MTP_username(MTP_flags(0), MTP_string("oldname"));
 	const auto active = MTP_username(
@@ -1592,6 +1614,7 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 [[nodiscard]] std::vector<Check> Checks() {
 	return {
 		{ "export.lifecycle", CheckLifecycle },
+		{ "export.empty-profile-sections", CheckEmptyProfileSections },
 		{ "export.channel-usernames", CheckChannelUsernames },
 		{ "export.dialogs", CheckDialogs },
 		{ "sequence.streamOrder", CheckStreamOrder },
