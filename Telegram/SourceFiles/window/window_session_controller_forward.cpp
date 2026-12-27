@@ -43,7 +43,7 @@ DroppedPost TakeDroppedPost(
 			return {};
 		}
 		const auto peer = item->history()->peer;
-		if (!peer->isBroadcast() || peer->username().isEmpty()) {
+		if (!peer->isChannel() || peer->username().isEmpty()) {
 			return {};
 		}
 		return { item->fullId(), peer->username() };
@@ -76,7 +76,7 @@ bool SessionNavigation::forwardDroppedPost(
 			Data::ForwardDraft{ .ids = { id } });
 	});
 	const auto resolved = [=](not_null<PeerData*> channel) {
-		if (channel->id != id.peer || !channel->isBroadcast()) {
+		if (channel->id != id.peer) {
 			showToast(tr::lng_forward_cant(tr::now));
 		} else if (_session->data().message(id)) {
 			apply();
