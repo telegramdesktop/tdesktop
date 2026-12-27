@@ -2161,11 +2161,6 @@ void SetupDefaultThemes(
 				[=, path = scheme.path] { ToggleNightMode(path); keep();});
 		}
 	};
-	const auto schemeClicked = [=](
-			const Scheme &scheme,
-			Qt::KeyboardModifiers modifiers) {
-		apply(scheme);
-	};
 
 	auto checks = base::flat_map<Type,not_null<Check*>>();
 	auto buttons = ranges::views::all(
@@ -2187,9 +2182,6 @@ void SetupDefaultThemes(
 		) | rpl::on_next([=](const QString &themeName) {
 			result->setText(themeName);
 		}, result->lifetime());
-		result->addClickHandler([=] {
-			schemeClicked(scheme, result->clickModifiers());
-		});
 		weak->setUpdateCallback([=] { result->update(); });
 		checks.emplace(scheme.type, weak);
 		return result;
@@ -2223,15 +2215,19 @@ void SetupDefaultThemes(
 			IsSystemAccentColorSupported() && (type != Type(-1)),
 			anim::type::instant);
 	};
-	group->setChangedCallback([=, raw = group.get()](Type type) {
+	group->setChangedCallback([=, weak = std::weak_ptr(group)](Type type) {
+		if (type == chosen()) {
+			return;
+		}
 		const auto scheme = ranges::find(
 			kSchemesList,
 			type,
 			&Scheme::type);
 		if (scheme != end(kSchemesList)) {
 			apply(*scheme);
-		} else {
-			raw->setValue(chosen());
+		}
+		if (const auto strong = weak.lock()) {
+			strong->setValue(chosen());
 		}
 	});
 	for (const auto &scheme : kSchemesList) {
