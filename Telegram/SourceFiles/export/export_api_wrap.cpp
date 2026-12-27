@@ -453,9 +453,6 @@ struct ApiWrap::StartProcess {
 	FnMut<void(StartInfo)> done;
 
 	enum class Step {
-		UserpicsCount,
-		StoriesCount,
-		ProfileMusicCount,
 		SplitRanges,
 		DialogsCount,
 		LeftChannelsCount,
@@ -827,15 +824,6 @@ void ApiWrap::startExport(
 	_startProcess->done = std::move(done);
 
 	using Step = StartProcess::Step;
-	if (_settings->types & Settings::Type::Userpics) {
-		_startProcess->steps.push_back(Step::UserpicsCount);
-	}
-	if (_settings->types & Settings::Type::Stories) {
-		_startProcess->steps.push_back(Step::StoriesCount);
-	}
-	if (_settings->types & Settings::Type::ProfileMusic) {
-		_startProcess->steps.push_back(Step::ProfileMusicCount);
-	}
 	if (_settings->types & Settings::Type::AnyChatsMask) {
 		_startProcess->steps.push_back(Step::SplitRanges);
 		_startProcess->steps.push_back(Step::DialogsCount);
@@ -862,12 +850,6 @@ void ApiWrap::sendNextStartRequest() {
 	const auto step = steps.front();
 	steps.pop_front();
 	switch (step) {
-	case Step::UserpicsCount:
-		return requestUserpicsCount();
-	case Step::StoriesCount:
-		return requestStoriesCount();
-	case Step::ProfileMusicCount:
-		return requestProfileMusicCount();
 	case Step::SplitRanges:
 		return requestSplitRanges();
 	case Step::DialogsCount:
@@ -876,74 +858,6 @@ void ApiWrap::sendNextStartRequest() {
 		return requestLeftChannelsCount();
 	}
 	Unexpected("Step in ApiWrap::sendNextStartRequest.");
-}
-
-void ApiWrap::requestUserpicsCount() {
-	Expects(_startProcess != nullptr);
-
-	mainRequest(MTPphotos_GetUserPhotos(
-		_user,
-		MTP_int(0),  // offset
-		MTP_long(0), // max_id
-		MTP_int(0)   // limit
-	)).done([=](const MTPphotos_Photos &result) {
-		Expects(_settings != nullptr);
-		Expects(_startProcess != nullptr);
-
-		_startProcess->info.userpicsCount = result.match(
-		[](const MTPDphotos_photos &data) {
-			return int(data.vphotos().v.size());
-		}, [](const MTPDphotos_photosSlice &data) {
-			return data.vcount().v;
-		});
-
-		sendNextStartRequest();
-	}).send();
-}
-
-void ApiWrap::requestStoriesCount() {
-	Expects(_startProcess != nullptr);
-
-	mainRequest(MTPstories_GetStoriesArchive(
-		MTP_inputPeerSelf(),
-		MTP_int(0), // offset_id
-		MTP_int(0) // limit
-	)).done([=](const MTPstories_Stories &result) {
-		Expects(_settings != nullptr);
-		Expects(_startProcess != nullptr);
-
-		_startProcess->info.storiesCount = result.data().vcount().v;
-
-		sendNextStartRequest();
-	}).send();
-}
-
-void ApiWrap::requestProfileMusicCount() {
-	Expects(_startProcess != nullptr);
-
-	mainRequest(MTPusers_GetSavedMusic(
-		_user,
-		MTP_int(0), // offset
-		MTP_int(0), // limit
-		MTP_long(0) // hash
-	)).done([=](const MTPusers_SavedMusic &result) {
-		Expects(_settings != nullptr);
-		Expects(_startProcess != nullptr);
-
-		const auto count = result.match(
-		[](const MTPDusers_savedMusic &data) {
-			return data.vcount().v;
-		}, [](const MTPDusers_savedMusicNotModified &data) {
-			return -1;
-		});
-		if (count < 0) {
-			error("Unexpected messagesNotModified received.");
-			return;
-		}
-		_startProcess->info.profileMusicCount = count;
-
-		sendNextStartRequest();
-	}).send();
 }
 
 void ApiWrap::requestSplitRanges() {

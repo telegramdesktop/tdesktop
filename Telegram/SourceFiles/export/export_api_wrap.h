@@ -51,9 +51,6 @@ public:
 	rpl::producer<Output::Result> ioErrors() const;
 
 	struct StartInfo {
-		int userpicsCount = 0;
-		int storiesCount = 0;
-		int profileMusicCount = 0;
 		int dialogsCount = 0;
 	};
 	void startExport(
@@ -148,9 +145,6 @@ private:
 
 	void startMainSession(FnMut<void()> done);
 	void sendNextStartRequest();
-	void requestUserpicsCount();
-	void requestStoriesCount();
-	void requestProfileMusicCount();
 	void requestSplitRanges();
 	void requestDialogsCount();
 	void requestLeftChannelsCount();
