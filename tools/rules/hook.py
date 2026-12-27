@@ -18,6 +18,9 @@ HARNESS = "/SourceFiles/test/"
 PLATFORM_CPP = ("_win.cpp", "_mac.cpp", "_linux.cpp", "_posix.cpp",
     "_unix.cpp", "_freebsd.cpp", "_wayland.cpp", "_x11.cpp")
 LAW_FIXTURES = "tools/rules/laws/fixtures/"
+LANG_STRINGS = "Telegram/Resources/langs/lang.strings"
+PLURAL_ENTRY = re.compile(
+    r'\s*"(\w+#(?:zero|one|two|few|many|other))"\s*=\s*"((?:[^"\\]|\\.)*)"\s*;')
 URL = re.compile(r"https?://")
 PLAIN_LINES = 2
 CPP_TOKEN = re.compile(
@@ -269,7 +272,7 @@ def staged_changes():
             number += 1
         elif in_hunk and line.startswith("+"):
             number += 1
-            if product_source(path) or path.endswith(".style"):
+            if product_source(path) or path.endswith(".style") or path == LANG_STRINGS:
                 added.setdefault(path, []).append((number, line[1:]))
     return added, dropped, deletion_lines
 
@@ -361,6 +364,15 @@ def staged():
                         f" {STYLE_DURATION_SUGGESTION}", file=sys.stderr)
             continue
         code_lines = code.split("\n")
+        if path == LANG_STRINGS:
+            for number, line in lines:
+                if not code_lines[number - 1].strip():
+                    continue
+                entry = PLURAL_ENTRY.match(line)
+                if entry and "{count}" not in entry[2]:
+                    print(f"{path}:{number}: warning: {entry[1]} is missing {{count}}."
+                        " Use a separate non-plural key for exactly 1.", file=sys.stderr)
+            continue
         if path.startswith("Telegram/SourceFiles/"):
             candidates = {number for number in added_lines
                 if QRECT_METHOD.search(code_lines[number - 1])}

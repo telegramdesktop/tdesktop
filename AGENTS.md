@@ -458,11 +458,8 @@ auto filesProducer = tr::lng_files_selected(
 
 - `{count}` takes an `int` in the immediate form and an
   `rpl::producer<float64>`, made with `| tr::to_count()`, in the reactive one.
-- Every plural form, `#one` included, keeps `{count}`: many languages put
-  more than 1 into their "one" category (Russian: 21, 31, ...), so a `#one`
-  phrase written for exactly 1 is wrong for them. When exactly 1 deserves
-  different wording, add a separate non-plural key and pick it in code, so
-  every language gets that special case.
+- Keep `{count}` in every plural form, including `#one`.
+  Use a separate non-plural key for exactly 1.
 - Rich text: the `tr::` helpers work both as the **last argument**, a
   projector that makes the result `TextWithEntities`, and as wrappers of
   individual **placeholder values**. Always prefer them to `Ui::Text::Bold()`,

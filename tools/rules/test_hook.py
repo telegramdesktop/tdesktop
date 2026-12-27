@@ -512,6 +512,28 @@ class StagedHook(unittest.TestCase):
         self.repo.commit({"a.cpp": source})
         self.assertEqual(self.stage({"a.cpp": source.replace("0", "1")}), (0, ""))
 
+    def test_plural_count_warns_only_for_new_and_edited_forms(self):
+        path = "Telegram/Resources/langs/lang.strings"
+        old = '"lng_old#one" = "An item";\n'
+        self.repo.commit({path: old + '"lng_items#one" = "{count} item";\n'})
+        self.repo.put({path: old + (
+            '"lng_items#one" = "One item"; // {count}\n'
+            '"lng_items#other" = "Several \\"items\\"";\n')})
+        Path(self.repo.path, path).write_text(old)
+        code, why = self.repo.staged()
+        self.assertEqual(code, 0, why)
+        self.assertEqual(why.count("warning:"), 2, why)
+        self.assertIn(f"{path}:2: warning: lng_items#one is missing {{count}}", why)
+        self.assertIn(f"{path}:3: warning: lng_items#other is missing {{count}}", why)
+
+    def test_plural_count_ignores_valid_forms_plain_keys_and_comments(self):
+        self.assertEqual(self.stage({"Telegram/Resources/langs/lang.strings": (
+            '"lng_items#one" = "{count} item";\n'
+            '"lng_items#other" = "\\"{name}\\" has {count} items";\n'
+            '"lng_single_item" = "One item";\n'
+            '// "lng_old#one" = "An item";\n'
+            '/*\n"lng_old#other" = "Some items";\n*/\n')}), (0, ""))
+
     def test_style_duration_warns_only_for_staged_numbers(self):
         path = "panel.style"
         self.repo.commit({path: "oldDuration: 300;\nslideDuration:\n\t100;\n"})
