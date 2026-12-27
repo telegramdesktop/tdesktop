@@ -28,6 +28,22 @@ constexpr auto kPageSkip = 5;
 	return (delta * 2) < std::min(a.height(), b.height());
 }
 
+[[nodiscard]] bool IsClippedByParents(
+		not_null<const QWidget*> widget,
+		not_null<const QWidget*> inner) {
+	auto part = widget->geometry();
+	for (auto parent = widget->parentWidget()
+		; parent != inner
+		; parent = parent->parentWidget()) {
+		part &= parent->rect();
+		if (part.isEmpty()) {
+			return true;
+		}
+		part.translate(parent->pos());
+	}
+	return false;
+}
+
 } // namespace
 
 KeyNavigation::KeyNavigation(not_null<Ui::RpWidget*> inner)
@@ -77,7 +93,8 @@ auto KeyNavigation::list() const -> std::vector<Entry> {
 			: static_cast<Ui::RpWidget*>(slider);
 		if (!raw
 			|| !raw->isVisibleTo(_inner)
-			|| (button ? button->isDisabled() : slider->isDisabled())) {
+			|| (button ? button->isDisabled() : slider->isDisabled())
+			|| IsClippedByParents(raw, _inner)) {
 			continue;
 		}
 		const auto geometry = QRect(
