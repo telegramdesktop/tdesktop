@@ -953,6 +953,44 @@ template <typename Type, typename Value, typename Expected>
 				"&raquo;,icon to &laquo;5034&raquo;",
 		},
 		{
+			.id = 82,
+			.name = "topicRename",
+			.type = mtpc_messageActionTopicEdit,
+			.action = [] {
+				return MTP_messageActionTopicEdit(
+					MTP_flags(MTPDmessageActionTopicEdit::Flag::f_title),
+					MTP_string("Renamed"),
+					MTPlong(),
+					MTPBool(),
+					MTPBool());
+			},
+			.alternative = Alternative<ActionTopicEdit>(),
+			.json = R"("id": 82, "date": "2023-12-31T04:22:00",
+				"date_unixtime": "1703985720", "action": "topic_edit",
+				"new_title": "Renamed")",
+			.html = "Alice Example changed topic title to &laquo;Renamed"
+				"&raquo;",
+		},
+		{
+			.id = 83,
+			.name = "topicResetIcon",
+			.type = mtpc_messageActionTopicEdit,
+			.action = [] {
+				using Flag = MTPDmessageActionTopicEdit::Flag;
+				return MTP_messageActionTopicEdit(
+					MTP_flags(Flag::f_icon_emoji_id),
+					MTPstring(),
+					MTP_long(0),
+					MTPBool(),
+					MTPBool());
+			},
+			.alternative = Alternative<ActionTopicEdit>(),
+			.json = R"("id": 83, "date": "2023-12-31T04:23:00",
+				"date_unixtime": "1703985780", "action": "topic_edit",
+				"new_icon_emoji_id": 0)",
+			.html = "Alice Example changed topic icon to &laquo;0&raquo;",
+		},
+		{
 			.id = 35,
 			.name = "suggestProfilePhoto",
 			.type = mtpc_messageActionSuggestProfilePhoto,
@@ -2034,9 +2072,9 @@ QString CheckActionInventory(const Outputs &) {
 		ExpectNames(u"writer-only rows"_q, writerOnly, {
 			u"phoneNumberRequest"_q,
 		}),
-		ExpectNumber(u"TL fixtures"_q, fixtures, 80),
+		ExpectNumber(u"TL fixtures"_q, fixtures, 82),
 		ExpectNumber(u"TL constructors"_q, int(constructors.size()), 73),
-		ExpectNumber(u"parsed TL fixtures"_q, int(slice.wire.size()), 80),
+		ExpectNumber(u"parsed TL fixtures"_q, int(slice.wire.size()), 82),
 		ExpectNumber(u"direct fixtures"_q, int(slice.direct.size()), 1),
 		ExpectNumber(u"null fallbacks"_q, nulls, 6),
 		ExpectNumber(
