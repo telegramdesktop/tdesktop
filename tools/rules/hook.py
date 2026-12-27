@@ -36,6 +36,10 @@ LINUX_MACRO = re.compile(r"\bQ_OS_LINUX\b")
 LINUX_SUGGESTION = (
     "Q_OS_LINUX excludes BSD and other Unix platforms. For all platforms"
     " except Windows and macOS, use #if !defined Q_OS_WIN && !defined Q_OS_MAC.")
+INEFFECTIVE_HINT = re.compile(r"\bQt\s*::\s*(ImhDate|ImhTime)\b")
+HINT_SUGGESTION = (
+    "Use Qt::ImhDigitsOnly | Qt::ImhNoPredictiveText for numeric date and time"
+    " fields. See .agents/shared/input-method-hints.md.")
 STYLE_DURATION = re.compile(r"\b(\w*Duration)\s*:\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*;")
 STYLE_DURATION_SUGGESTION = (
     "Define animation durations as constexpr auto kName = crl::time(N);"
@@ -376,6 +380,11 @@ def staged():
             print(f"{path}:{number}: {ZERO_TIMER_DIAGNOSTIC}", file=sys.stderr)
             bad += 1
         changed = set(added_lines)
+        for hint in INEFFECTIVE_HINT.finditer(code):
+            number = first_changed_line(code, changed, *hint.span())
+            if number:
+                print(f"{path}:{number}: warning: Qt::{hint[1]} has no effect."
+                    f" {HINT_SUGGESTION}", file=sys.stderr)
         for setter in ALPHA_SETTER.finditer(code):
             number = code.count("\n", 0, setter.start(1)) + 1
             if number in changed:

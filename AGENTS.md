@@ -426,12 +426,8 @@ primaryButton: MyButtonStyle(defaultButton) {
 
 ## Input Method Hints
 
-A field for typed content tells the input method what it is for: call
-`setInputMethodHints` right after creating it, with the combination that
-`.agents/shared/input-method-hints.md` lists for its content (URL, e-mail,
-phone, digits, formatted numbers, Latin identifiers, secrets). Free text
-(names, titles, comments, search) gets no hints. Read that file before
-choosing a hint it does not list: some, such as `Qt::ImhDate`, do nothing.
+When creating input fields, follow `.agents/shared/input-method-hints.md`.
+Set hints immediately after creation. Free text gets none.
 
 ## Localization
 

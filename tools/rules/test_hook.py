@@ -536,6 +536,26 @@ class StagedHook(unittest.TestCase):
             "/*\nfadeDuration: 60;\n*/\n"
             'text: "fadeDuration: 70;";\n')}), (0, ""))
 
+    def test_input_hints_warn_without_blocking_the_commit(self):
+        self.repo.put({"a.cpp": "auto date = Qt::ImhDate;\n"
+            "auto time = Qt ::\n\tImhTime | Qt::ImhNoPredictiveText;\n"})
+        Path(self.repo.path, "a.cpp").write_text("")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 0, why)
+        self.assertIn("a.cpp:1: warning: Qt::ImhDate", why)
+        self.assertIn("a.cpp:2: warning: Qt::ImhTime", why)
+        self.assertIn("Qt::ImhDigitsOnly", why)
+        self.assertIn(".agents/shared/input-method-hints.md", why)
+
+    def test_input_hints_ignore_old_code_and_mentions(self):
+        old = "auto date = Qt::ImhDate;\n"
+        self.repo.commit({"a.cpp": old})
+        self.assertEqual(self.stage({"a.cpp": old + (
+            "auto hint = Qt::ImhDigitsOnly | Qt::ImhNoPredictiveText;\n"
+            "auto other = OtherQt::ImhTime | Qt::ImhDateExtra;\n"
+            'auto text = u"Qt::ImhTime"_q;\n'
+            "// Qt::ImhDate\n")}), (0, ""))
+
     def test_q_os_linux_warns_without_blocking_the_commit(self):
         self.repo.put({"a.cpp": "#if defined(Q_OS_LINUX)\n#endif\n"})
         Path(self.repo.path, "a.cpp").write_text("")
