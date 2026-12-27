@@ -71,6 +71,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "data/data_web_page.h"
+#include "data/data_zen_mode.h"
 #include "history/view/controls/history_view_bot_menu_button.h"
 #include "history/view/controls/history_view_bot_menu_hold.h"
 #include "history/view/controls/history_view_characters_limit.h"
@@ -1455,13 +1456,12 @@ ComposeControls::ComposeControls(
 				) | rpl::to_empty | rpl::start_to_stream(
 					_botKeyboardToggleClicks,
 					_botKeyboardHide->lifetime());
-				_tabbedSelectorToggle->hide();
 				orderControls();
 				updateControlsVisibility();
 				updateControlsGeometry(_wrap->size());
 			} else if (_botKeyboardHide && !has) {
 				_botKeyboardHide = nullptr;
-				_tabbedSelectorToggle->show();
+				updateControlsVisibility();
 				updateControlsGeometry(_wrap->size());
 			}
 		}, _wrap->lifetime());
@@ -3255,6 +3255,12 @@ void ComposeControls::init() {
 	Core::App().settings().sendSubmitWayValue(
 	) | rpl::on_next([=] {
 		updateSubmitSettings();
+	}, _wrap->lifetime());
+
+	Core::App().settings().zenModeHiddenChanges(
+	) | rpl::on_next([=] {
+		updateControlsVisibility();
+		updateControlsGeometry(_wrap->size());
 	}, _wrap->lifetime());
 
 	session().attachWebView().attachBotsUpdates(
@@ -5706,6 +5712,8 @@ void ComposeControls::updateControlsVisibility() {
 	if (_attachToggle) {
 		_attachToggle->setVisible(!_replaceMedia);
 	}
+	_tabbedSelectorToggle->setVisible(!_botKeyboardHide
+		&& !Data::ZenModeHides(Data::ZenModeFlag::EmojiButton));
 	if (_scheduled) {
 		_scheduled->setVisible(!hide);
 	}

@@ -28,6 +28,8 @@ constexpr auto kInitialVideoQuality = 480; // Start with SD.
 constexpr auto kMinIvZoom = 25;
 constexpr auto kMaxIvZoom = 400;
 constexpr auto kLanguageCodesFormat = qint32(1);
+constexpr auto kZenModeKey = "zen-mode"_cs;
+constexpr auto kZenModeFlagsKey = "zen-mode-flags"_cs;
 
 [[nodiscard]] QString SerializeLanguage(QLocale::Language language) {
 	return (language > QLocale::C)
@@ -1262,6 +1264,10 @@ void Settings::addFromSerialized(
 	_notifyAboutPinned = (notifyAboutPinned == 1);
 	_loopAnimatedStickers = (loopAnimatedStickers == 1);
 	_largeEmoji = (largeEmoji == 1);
+	_zenMode = readPref<bool>(kZenModeKey);
+	_zenModeFlags = Data::ZenModeFlags::from_raw(uchar(readPref<int>(
+		kZenModeFlagsKey,
+		Data::kZenModeAllFlags.value()))) & Data::kZenModeAllFlags;
 	_replaceEmoji = (replaceEmoji == 1);
 	_systemTextReplace = (systemTextReplace == 1);
 	_suggestEmoji = (suggestEmoji == 1);
@@ -1501,6 +1507,25 @@ void Settings::addFromSerialized(
 	_quickDialogAction = Dialogs::Ui::QuickDialogAction(quickDialogAction);
 	_notificationsVolume = notificationsVolume;
 	_sendSilentByDefault = (sendSilentByDefault == 1);
+}
+
+void Settings::setZenMode(bool value) {
+	writePref<bool>(kZenModeKey, value);
+	_zenMode = value;
+}
+
+void Settings::setZenModeFlags(Data::ZenModeFlags value) {
+	writePref<int>(kZenModeFlagsKey, value.value());
+	_zenModeFlags = value;
+}
+
+rpl::producer<> Settings::zenModeHiddenChanges() const {
+	return rpl::combine(
+		_zenMode.value(),
+		_zenModeFlags.value()
+	) | rpl::map([](bool enabled, Data::ZenModeFlags flags) {
+		return enabled ? flags : Data::ZenModeFlags();
+	}) | rpl::distinct_until_changed() | rpl::skip(1) | rpl::to_empty;
 }
 
 void Settings::clearPref(std::string_view key) {
@@ -1901,6 +1926,8 @@ void Settings::resetOnLastLogout() {
 	_ipRevealWarning = true;
 	_loopAnimatedStickers = true;
 	_largeEmoji = true;
+	_zenMode = false;
+	_zenModeFlags = Data::kZenModeAllFlags;
 	_replaceEmoji = true;
 	_systemTextReplace = true;
 	_suggestEmoji = true;

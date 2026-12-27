@@ -472,6 +472,7 @@ public:
 		HeavyCustomEmoji         = 0x1000,
 		SummaryShown             = 0x2000,
 		UnavailableReasonShown   = 0x4000,
+		ZenModeRevealed          = 0x8000,
 	};
 	using Flags = base::flags<Flag>;
 	friend inline constexpr auto is_flag_type(Flag) { return true; }
@@ -755,6 +756,7 @@ public:
 		const Reactions::InlineList &reactions) const;
 	void clearCustomEmojiRepaint() const;
 	void hideSpoilers();
+	void setZenModeRevealed(bool revealed);
 	void repaint(QRect r = QRect()) const;
 
 	[[nodiscard]] ClickHandlerPtr fromPhotoLink() const {
@@ -837,6 +839,7 @@ protected:
 	void validateTextSkipBlock(bool has, int width, int height);
 	void validateInlineKeyboard(HistoryMessageReplyMarkup *markup);
 
+	[[nodiscard]] bool hidesEmojiByZenMode() const;
 	void clearSpecialOnlyEmoji();
 	void checkSpecialOnlyEmoji();
 
@@ -873,6 +876,8 @@ private:
 	virtual void invalidateTextDependentCache() {
 	}
 
+	[[nodiscard]] bool canHideByZenMode() const;
+	[[nodiscard]] bool hidesMediaByZenMode(const HistoryItemsList &items) const;
 	void refreshMedia(Element *replacing);
 	void setTextWithLinks(
 		const TextWithEntities &text,

@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_photo_media.h"
 #include "data/data_session.h"
 #include "data/data_web_page.h"
+#include "data/data_zen_mode.h"
 #include "history/view/media/history_view_media_common.h"
 #include "history/view/media/history_view_media_generic.h"
 #include "history/view/media/history_view_unique_gift.h"
@@ -574,6 +575,10 @@ QSize WebPage::countOptimalSize() {
 	if (isLogEntryOriginal()) {
 		_asArticle = 0;
 	}
+	const auto hideAttach = !sponsored && Data::ZenModeHides(_data);
+	if (hideAttach) {
+		_asArticle = 0;
+	}
 
 	// init attach
 	if (!_attach && _data->uniqueGift) {
@@ -616,6 +621,7 @@ QSize WebPage::countOptimalSize() {
 			});
 	} else if (!_attach
 		&& !_asArticle
+		&& !hideAttach
 		&& (!isLogEntryOriginal()
 			|| (_data->document && !_hasLogEntryPreview))) {
 		_attach = CreateAttach(

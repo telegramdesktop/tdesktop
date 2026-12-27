@@ -853,6 +853,18 @@ void MainMenu::setupMenu() {
 			_nightThemeSwitches.fire_copy(*darkMode);
 		}
 	}, _nightThemeToggle->lifetime());
+
+	const auto settings = &Core::App().settings();
+	const auto zenModeToggle = addAction(
+		tr::lng_menu_zen_mode(),
+		{ &st::menuIconStealth }
+	)->toggleOn(settings->zenModeValue());
+	zenModeToggle->toggledChanges(
+	) | rpl::filter([=](bool enabled) {
+		return (enabled != settings->zenMode());
+	}) | rpl::on_next([=](bool enabled) {
+		settings->setZenMode(enabled);
+	}, zenModeToggle->lifetime());
 }
 
 void MainMenu::resizeEvent(QResizeEvent *e) {

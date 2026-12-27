@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <any>
 
+#include "data/data_zen_mode.h"
+
 class QPainter;
 class Image;
 class HistoryItem;
@@ -97,6 +99,7 @@ private:
 		int width1) const;
 
 	mutable const HistoryItem *_textCachedFor = nullptr;
+	mutable Data::ZenModeFlags _zenModeHidden;
 	mutable Text::String _senderCache;
 	mutable std::unique_ptr<TopicsView> _topics;
 	mutable Text::String _textCache;

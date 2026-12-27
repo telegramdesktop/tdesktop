@@ -584,6 +584,8 @@ private:
 	// like send button, emoji button and others.
 	void moveFieldControls();
 	void updateFieldSize();
+	void showTabbedSelectorToggle();
+	[[nodiscard]] int tabbedSelectorToggleWidth() const;
 	void initAiButton();
 	void updateAiButtonVisibility();
 	void updateAiButtonGeometry();

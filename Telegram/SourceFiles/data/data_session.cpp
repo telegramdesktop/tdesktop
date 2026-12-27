@@ -400,6 +400,11 @@ Session::Session(not_null<Main::Session*> session)
 	setupPeerNameViewer();
 	setupUserIsContactViewer();
 
+	Core::App().settings().zenModeHiddenChanges(
+	) | rpl::on_next([=] {
+		refreshAllItemViews();
+	}, _lifetime);
+
 	session->changes().peerUpdates(
 		PeerUpdate::Flag::VerifyInfo
 	) | rpl::on_next([=](const PeerUpdate &update) {
@@ -2389,6 +2394,17 @@ void Session::requestItemViewRefresh(not_null<const HistoryItem*> item) {
 
 rpl::producer<not_null<const HistoryItem*>> Session::itemViewRefreshRequest() const {
 	return _itemViewRefreshRequest.events();
+}
+
+void Session::refreshAllItemViews() {
+	auto items = std::vector<not_null<const HistoryItem*>>();
+	items.reserve(_views.size());
+	for (const auto &[item, views] : _views) {
+		items.push_back(item);
+	}
+	for (const auto &item : items) {
+		requestItemViewRefresh(item);
+	}
 }
 
 void Session::notifyItemDataChange(not_null<HistoryItem*> item) {

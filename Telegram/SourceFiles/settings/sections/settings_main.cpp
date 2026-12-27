@@ -61,6 +61,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_faq_suggestions.h"
 #include "settings/settings_power_saving.h"
 #include "settings/settings_scale_preview.h"
+#include "settings/settings_zen_mode.h"
 #include "storage/localstorage.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/boxes/peer_qr_box.h"
@@ -453,6 +454,14 @@ void BuildSectionButtons(SectionBuilder &builder) {
 			controller->show(Box(PowerSavingBox, PowerSaving::Flags()));
 		},
 		.keywords = { u"battery"_q, u"animations"_q, u"power"_q, u"saving"_q },
+	});
+
+	builder.addButton({
+		.id = u"main/zen-mode"_q,
+		.title = tr::lng_zen_mode_title(),
+		.icon = { &st::menuIconStealth },
+		.onClick = [=] { controller->show(Box(ZenModeBox)); },
+		.keywords = { u"hide"_q, u"stickers"_q, u"emoji"_q, u"focus"_q },
 	});
 
 	builder.addButton({

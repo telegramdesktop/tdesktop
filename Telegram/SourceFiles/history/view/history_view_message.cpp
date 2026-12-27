@@ -7382,6 +7382,10 @@ bool Message::hasVisibleText() const {
 			return media->storyExpired() || media->storyUnsupported();
 		}
 		return false;
+	} else if (media
+		&& hidesEmojiByZenMode()
+		&& !text().hasNotEmojiAndSpaces()) {
+		return false;
 	}
 	return !media || !media->hideMessageText();
 }

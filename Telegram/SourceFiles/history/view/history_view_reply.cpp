@@ -19,7 +19,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_story.h"
 #include "data/data_todo_list.h"
 #include "data/data_user.h"
+#include "data/data_zen_mode.h"
 #include "history/view/history_view_item_preview.h"
+#include "history/view/history_view_zen_mode_emoji.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
@@ -422,11 +424,15 @@ void Reply::update(
 	_hasQuoteIcon = hasQuoteIcon ? 1 : 0;
 
 	const auto repaint = [=] { item->customEmojiRepaint(); };
-	auto helper = Ui::Text::CustomEmojiHelper(Core::TextContext({
+	const auto hideEmoji = Data::ZenModeHides(Data::ZenModeFlag::Emoji);
+	auto context = Core::TextContext({
 		.session = &view->history()->session(),
 		.repaint = repaint,
-	}));
-	const auto text = (!_displaying && data->unavailable())
+	});
+	auto helper = Ui::Text::CustomEmojiHelper(hideEmoji
+		? HiddenEmojiContext(std::move(context))
+		: std::move(context));
+	auto text = (!_displaying && data->unavailable())
 		? TextWithEntities()
 		: task
 		? Ui::Text::Colorized(task->completionDate
@@ -467,7 +473,7 @@ void Reply::update(
 		: TextWithEntities();
 	_text.setMarkedText(
 		st::defaultTextStyle,
-		text,
+		hideEmoji ? HideEmojiInPreview(std::move(text)) : std::move(text),
 		_multiline ? Ui::ItemTextDefaultOptions() : Ui::DialogTextOptions(),
 		helper.context());
 	if (view->context() == Context::MediaEditor) {

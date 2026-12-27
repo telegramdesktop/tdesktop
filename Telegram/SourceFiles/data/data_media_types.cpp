@@ -31,6 +31,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_todo_list.h"
 #include "data/data_user.h"
 #include "data/data_web_page.h"
+#include "data/data_zen_mode.h"
 #include "dialogs/ui/dialogs_message_view.h"
 #include "history/view/media/history_view_birthday_suggestion.h"
 #include "history/view/media/history_view_call.h"
@@ -924,7 +925,7 @@ bool MediaPhoto::canBeGrouped() const {
 }
 
 bool MediaPhoto::hasReplyPreview() const {
-	return !_photo->isNull();
+	return !_photo->isNull() && !ZenModeHides(_photo);
 }
 
 Image *MediaPhoto::replyPreview() const {
@@ -958,13 +959,14 @@ ItemPreview MediaPhoto::toPreview(ToPreviewOptions options) const {
 		? ImageRoundRadius::Ellipse
 		: ImageRoundRadius::Small;
 	const auto spoilered = hasSpoilerForPreview();
+	const auto hidden = ZenModeHides(_photo);
 	if (auto found = FindCachedPreview(
-			options.existing,
+			hidden ? nullptr : options.existing,
 			_photo,
 			radius,
 			spoilered)) {
 		images.push_back(std::move(found));
-	} else {
+	} else if (!hidden) {
 		const auto media = _photo->createMediaView();
 		if (auto prepared = PreparePhotoPreview(
 				parent(),
@@ -1195,7 +1197,7 @@ bool MediaFile::canBeGrouped() const {
 }
 
 bool MediaFile::hasReplyPreview() const {
-	return _document->hasThumbnail();
+	return _document->hasThumbnail() && !ZenModeHides(_document);
 }
 
 Image *MediaFile::replyPreview() const {
@@ -1219,12 +1221,13 @@ ItemPreview MediaFile::toPreview(ToPreviewOptions options) const {
 	}
 	auto images = std::vector<ItemPreviewImage>();
 	auto context = std::any();
-	const auto existing = options.existing;
+	const auto hidden = ZenModeHides(_document);
+	const auto existing = hidden ? nullptr : options.existing;
 	const auto spoilered = hasSpoilerForPreview();
 	const auto radius = _document->isVideoMessage()
 		? ImageRoundRadius::Ellipse
 		: ImageRoundRadius::Small;
-	if (_videoCover) {
+	if (_videoCover && !hidden) {
 		if (auto found = FindCachedPreview(
 				existing,
 				not_null{ _videoCover },
@@ -1251,7 +1254,7 @@ ItemPreview MediaFile::toPreview(ToPreviewOptions options) const {
 			radius,
 			spoilered)) {
 		images.push_back(std::move(found));
-	} else if (TryFilePreview(_document)) {
+	} else if (!hidden && TryFilePreview(_document)) {
 		const auto media = _document->createMediaView();
 		if (auto prepared = PrepareFilePreview(
 				parent(),
@@ -1323,7 +1326,7 @@ ItemPreview MediaFile::toPreview(ToPreviewOptions options) const {
 
 TextWithEntities MediaFile::notificationText() const {
 	if (_document->sticker()) {
-		const auto text = _emoji.isEmpty()
+		const auto text = (_emoji.isEmpty() || ZenModeHides(ZenModeFlag::Emoji))
 			? tr::lng_in_dlg_sticker(tr::now)
 			: tr::lng_in_dlg_sticker_emoji(tr::now, lt_emoji, _emoji);
 		return Ui::Text::Colorized(text);
@@ -2062,7 +2065,9 @@ Storage::SharedMediaTypesMask MediaWebPage::sharedMediaTypes() const {
 }
 
 bool MediaWebPage::hasReplyPreview() const {
-	if (const auto document = MediaWebPage::document()) {
+	if (ZenModeHides(_page)) {
+		return false;
+	} else if (const auto document = MediaWebPage::document()) {
 		return document->hasThumbnail()
 			&& !document->isPatternWallPaper();
 	} else if (const auto photo = MediaWebPage::photo()) {
@@ -2102,7 +2107,8 @@ ItemPreview MediaWebPage::toPreview(ToPreviewOptions options) const {
 	const auto pageTypeWithPreview = _page->type == WebPageType::Photo
 		|| _page->type == WebPageType::Video
 		|| _page->type == WebPageType::Document;
-	if (pageTypeWithPreview || !_page->collage.items.empty()) {
+	if ((pageTypeWithPreview || !_page->collage.items.empty())
+		&& !ZenModeHides(_page)) {
 		const auto radius = ImageRoundRadius::Small;
 		if (auto found = FindCachedPreview(
 				options.existing,
@@ -2362,13 +2368,14 @@ ItemPreview MediaInvoice::toPreview(ToPreviewOptions options) const {
 	auto context = std::vector<std::any>();
 	const auto existing = options.existing;
 	const auto spoiler = HasUnpaidMedia(_invoice);
+	const auto hidden = ZenModeHides(parent());
 	for (const auto &media : _invoice.extendedMedia) {
 		const auto raw = media.get();
 		const auto photo = raw->photo();
 		const auto document = raw->document();
 		if (!photo && !document) {
 			continue;
-		} else if (images.size() < kMaxPreviewImages) {
+		} else if (!hidden && images.size() < kMaxPreviewImages) {
 			const auto radius = ImageRoundRadius::Small;
 			auto found = photo
 				? FindCachedPreview(
