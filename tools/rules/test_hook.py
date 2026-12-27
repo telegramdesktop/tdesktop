@@ -436,6 +436,23 @@ class StagedHook(unittest.TestCase):
             "}\n")})
         self.assertEqual((code, why), (0, ""))
 
+    def test_qstring_literal_checks_staged_calls(self):
+        old = 'const auto old = QStringLiteral("old");\n'
+        self.repo.commit({"a.cpp": old})
+        self.repo.put({"a.cpp": old + 'setTitle(QStringLiteral("new"));\n'})
+        Path(self.repo.path, "a.cpp").write_text(old)
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1, why)
+        self.assertEqual(why.strip(),
+            'a.cpp:2: Use u"..."_q instead of QStringLiteral(...).')
+
+    def test_qstring_literal_ignores_mentions_and_other_calls(self):
+        self.assertEqual(self.stage({"a.cpp": (
+            '// QStringLiteral("example")\n'
+            'const auto text = u"QStringLiteral(value)"_q;\n'
+            'const auto raw = R"tag(QStringLiteral("raw"))tag";\n'
+            'const auto other = MyQStringLiteral("value");\n')}), (0, ""))
+
     def test_new_qobject_class_in_index(self):
         self.repo.put({"widget.h": "class Widget final : public QObject {\n"
             "\tQ_OBJECT\n\npublic:\n\tWidget();\n\n};\n"})

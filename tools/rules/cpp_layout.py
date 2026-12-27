@@ -30,6 +30,7 @@ SUM_MESSAGE = "Start each continuation term on its own line with + or -."
 LOGICAL_MESSAGE = "Start the continuation with {operator} and its right operand."
 ASSIGNMENT_MESSAGE = "Start the continuation with = and its right operand."
 EMPTY_MARKED_MESSAGE = "Use tr::marked() to create empty TextWithEntities."
+QSTRING_LITERAL_MESSAGE = 'Use u"..."_q instead of QStringLiteral(...).'
 PAINTER_QUALITY_MESSAGE = (
     'Replace the manual high-quality render hints with a named guard: include'
     ' "ui/painter.h" and declare auto hq = PainterHighQualityEnabler(p); using your'
@@ -1187,6 +1188,10 @@ def layout_errors(source, added_lines, path="", deletion_lines=()):
             if change < len(added_lines) and added_lines[change] <= last:
                 yield first, message
         if node.type == "call_expression":
+            function = node.child_by_field_name("function")
+            if (function.type == "identifier" and function.text == b"QStringLiteral"
+                    and line_at(function.start_byte) in added_set):
+                yield line_at(function.start_byte), QSTRING_LITERAL_MESSAGE
             if qstring_chain_edit(node, source, line_starts, line_at) is not None:
                 yield line_at(node.start_byte), ARG_CHAIN_MESSAGE
             compact = single_line_call_edit(node, source, line_starts, line_at)

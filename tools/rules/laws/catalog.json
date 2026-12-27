@@ -39,6 +39,20 @@
       }
     },
     {
+      "id": "text.qstring-literal",
+      "scope": "QStringLiteral calls on staged C++ lines.",
+      "exceptions": "Calls outside the staged lines are unchanged.",
+      "diagnostic": "Use u\"...\"_q instead of QStringLiteral(...).",
+      "fix": "Replace the macro with a UTF-16 literal and the _q suffix.",
+      "implementations": {
+        "python": {
+          "match": "^Use u\"\\.\\.\\.\"_q instead of QStringLiteral\\(\\.\\.\\.\\)\\.$",
+          "inputs": "Parsed C++ and staged line ranges.",
+          "modes": ["staged"]
+        }
+      }
+    },
+    {
       "id": "initializer.single-multiline",
       "scope": "A multiline designated entry sharing its containing braces.",
       "exceptions": "Only staged changes are checked.",
@@ -716,6 +730,17 @@
         "python": [
           { "rule": "expression.void-cast", "line": 2, "fix": false },
           { "rule": "expression.void-cast", "line": 3, "fix": false }
+        ]
+      }
+    },
+    {
+      "id": "text-qstring-literal",
+      "before": "fixtures/text-qstring-literal/before.cpp",
+      "parent": "fixtures/text-qstring-literal/parent.cpp",
+      "changed": [2, 3],
+      "expect": {
+        "python": [
+          { "rule": "text.qstring-literal", "line": 2, "fix": false }
         ]
       }
     },

@@ -306,8 +306,6 @@ file when that helps: `Runner::finish()` in `test_runner.cpp`, not
 **Prefer `auto`** (or `const auto`, `const auto &`) to explicit types:
 `auto title = tr::lng_settings_title(tr::now);`, not `QString title = ...`.
 
-**`QString` literals** are `u"..."_q`, not `QStringLiteral("...")`.
-
 **Trailing return types only when the normal form is too long.** Keep the
 normal form while the opening line
 `{attributes} {return-type} {class-name::}{function-name(}` fits comfortably,
