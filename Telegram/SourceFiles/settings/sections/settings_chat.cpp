@@ -2246,12 +2246,7 @@ void SetupDefaultThemes(
 		}
 		settings.setSystemAccentColorEnabled(checked);
 		Local::writeSettings();
-
-		const auto type = chosen();
-		const auto scheme = ranges::find(kSchemesList, type, &Scheme::type);
-		if (scheme != end(kSchemesList)) {
-			apply(*scheme);
-		}
+		Background()->applyAccentColor();
 	}, container->lifetime());
 
 	if (highlights) {
@@ -2327,8 +2322,7 @@ void SetupDefaultThemes(
 			return;
 		}
 		const auto type = chosen();
-		const auto scheme = ranges::find(kSchemesList, type, &Scheme::type);
-		if (scheme == end(kSchemesList)) {
+		if (type == Type(-1)) {
 			return;
 		}
 		auto &settings = Core::App().settings();
@@ -2345,8 +2339,8 @@ void SetupDefaultThemes(
 		}
 		if (changed) {
 			Local::writeSettings();
+			Background()->applyAccentColor();
 		}
-		apply(*scheme);
 	}, container->lifetime());
 
 	Ui::AddSkip(container);
