@@ -734,6 +734,47 @@ class StagedHook(unittest.TestCase):
         self.assertIn(".style", why)
         self.assertIn("st::sharePreviewInset", why)
 
+    def test_widget_size_literals_warn(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        calls = [
+            "w->setFixedHeight(48)",
+            "w.setFixedWidth((12))",
+            "setFixedSize(0, 48)",
+            "QWidget::setMinimumHeight(0x0F)",
+            "setMinimumWidth(+ 2)",
+            "setMinimumSize(QSize(40, st::height))",
+            "setMaximumHeight(16U)",
+            "setMaximumWidth(12.5)",
+            "setMaximumSize(QSize{ st::width, 40 })",
+            "setFixedSize({ 20, 30 })",
+        ]
+        source = "void resize() {\n" + "".join(f"\t{call};\n" for call in calls) + "}\n"
+        code, why = self.stage({path: source})
+        self.assertEqual(code, 0, why)
+        self.assertEqual(why.count("hardcoded dimension"), len(calls), why)
+        for line, call in enumerate(calls, 2):
+            name = call[call.index("set"):call.index("(")]
+            self.assertIn(f"{path}:{line}: warning: {name}()", why)
+        self.assertIn(".style", why)
+        self.assertIn("st::", why)
+
+    def test_widget_size_only_new_nonzero_literals(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        existing = "void resize() {\n\tsetFixedHeight(48);\n"
+        self.repo.commit({path: existing + "}\n"})
+        source = (existing
+            + '\tsetFixedHeight(st::height);\n'
+            '\tsetFixedSize(QSize(0, (0x0U)));\n'
+            '\tsetMinimumSize(-0, 0.0f);\n'
+            '\tsetMaximumWidth(st::width * 2);\n'
+            '\tsetFixedWidth(scale(12));\n'
+            '\tresetFixedHeight(48);\n'
+            '\tauto text = "setFixedHeight(48)";\n'
+            '\t// setFixedWidth(48);\n}\n')
+        code, why = self.stage({path: source})
+        self.assertEqual(code, 0, why)
+        self.assertNotIn("hardcoded dimension", why)
+
     def test_widget_paint_handler(self):
         path = "Telegram/SourceFiles/ui/widget.cpp"
         for capture in ("[=]", "[&]()", "[this]() mutable"):

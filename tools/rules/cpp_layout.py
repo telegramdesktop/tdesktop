@@ -1002,13 +1002,41 @@ def is_void_cast(node):
         and function.parent.type == "call_expression")
 
 
-def is_native_tooltip_call(node):
+def call_name(node):
     name = node.child_by_field_name("function")
     if name is not None and name.type == "field_expression":
         name = name.child_by_field_name("field")
     while name is not None and name.type == "qualified_identifier":
         name = name.child_by_field_name("name")
-    return name is not None and name.text == b"setToolTip"
+    return name
+
+
+SIZE_SETTER = re.compile(rb"set(?:Fixed|Minimum|Maximum)(?:Width|Height|Size)")
+ZERO_DIMENSION = re.compile(
+    rb"[+-]?(?:(?:0[xX]0+|0[bB]0+|0+)[uUlLzZ]*"
+    rb"|(?:0[xX][0.]+[pP][+-]?\d+|[0.]+(?:[eE][+-]?\d+)?)[fFlL]?)")
+
+
+def size_literals(node):
+    if node.type == "number_literal":
+        if not ZERO_DIMENSION.fullmatch(node.text.replace(b"'", b"")):
+            yield node
+        return
+    if node.type == "call_expression":
+        if node.child_by_field_name("function").text != b"QSize":
+            return
+        node = node.child_by_field_name("arguments")
+    elif node.type == "compound_literal_expression":
+        if node.child_by_field_name("type").text != b"QSize":
+            return
+        node = node.child_by_field_name("value")
+    elif node.type == "unary_expression":
+        if node.child_by_field_name("operator").type not in ("+", "-"):
+            return
+    elif node.type not in ("argument_list", "initializer_list", "parenthesized_expression"):
+        return
+    for child in node.named_children:
+        yield from size_literals(child)
 
 
 def convert_scale_integer(node):
@@ -1132,7 +1160,7 @@ def new_class_qobject(node, added, line_at):
     return False
 
 
-def layout_errors(source, added_lines, path="", deletion_lines=()):
+def layout_errors(source, added_lines, path="", deletion_lines=(), *, warnings=None):
     file = Path(path)
     application = file.parts[:2] == ("Telegram", "SourceFiles")
     check_tooltips = (application
@@ -1244,8 +1272,20 @@ def layout_errors(source, added_lines, path="", deletion_lines=()):
                 yield line_at(node.start_byte), "Keep the call on one line when it fits."
             if application and convert_scale_integer(node):
                 yield line_at(node.start_byte), CONVERT_SCALE_MESSAGE
-            if check_tooltips and is_native_tooltip_call(node):
+            name = call_name(node) if application else None
+            if check_tooltips and name is not None and name.text == b"setToolTip":
                 yield line_at(node.start_byte), NATIVE_TOOLTIP_MESSAGE
+            if (warnings is not None and name is not None
+                    and name.type in ("identifier", "field_identifier")
+                    and SIZE_SETTER.fullmatch(name.text)):
+                setter_line = line_at(name.start_byte)
+                for literal in size_literals(node.child_by_field_name("arguments")):
+                    number = line_at(literal.start_byte)
+                    if number in added_set or setter_line in added_set:
+                        warnings.add((number if number in added_set else setter_line,
+                            f"{name.text.decode()}() uses a hardcoded dimension."
+                            " Define it in a .style file and use st:: for runtime scaling."))
+                        break
             if manual_painter_quality(node):
                 yield line_at(node.start_byte), PAINTER_QUALITY_MESSAGE
             split = member_call_layout(node, source, line_starts, line_at)

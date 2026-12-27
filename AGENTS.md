@@ -419,11 +419,8 @@ primaryButton: MyButtonStyle(defaultButton) {
   `icon{ { "gui/icons/background", bgColor }, { "gui/icons/foreground", fgColor } }`.
 - Borders are typically separate fields: `border: 1px;` for the width and
   `borderFg: defaultInputFieldBorder;` for the color.
-- **Never hardcode sizes in code.** The app supports several interface
-  scales: style `px` values are scaled at runtime, raw integers in code are
-  not. Define every margin, padding, spacing, size, coordinate or other
-  dimension in a `.style` file and use it through `st::`, as in
-  `widget->setFixedHeight(st::myWidgetHeight)`, never `setFixedHeight(48)`.
+- Never hardcode UI dimensions. Define them in `.style` files
+  and access them through `st::` for runtime scaling.
 - Animation durations do not go in `.style` files, which is a legacy
   approach: prefer `constexpr auto kName = crl::time(N);` in an anonymous
   namespace of the relevant `.cpp` file.

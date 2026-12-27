@@ -349,9 +349,13 @@ def staged():
         deleted = deletion_lines.get(path, ())
         if clang_source(path):
             clang_sources[path] = (set(added_lines).union(deleted), blob.stdout)
-        for number, message in sorted(set(layout_errors(blob.stdout, added_lines, path, deleted))):
+        warnings = set()
+        errors = layout_errors(blob.stdout, added_lines, path, deleted, warnings=warnings)
+        for number, message in sorted(set(errors)):
             print(f"{path}:{number}: {message}", file=sys.stderr)
             bad += 1
+        for number, message in sorted(warnings):
+            print(f"{path}:{number}: warning: {message}", file=sys.stderr)
         for number in zero_timer_lines(code, added_lines):
             print(f"{path}:{number}: {ZERO_TIMER_DIAGNOSTIC}", file=sys.stderr)
             bad += 1
