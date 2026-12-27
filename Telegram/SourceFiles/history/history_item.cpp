@@ -1559,11 +1559,11 @@ void HistoryItem::setCommentsItemId(FullMsgId id) {
 		}
 	} else if (const auto views = Get<HistoryMessageViews>()) {
 		if (const auto channelId = peerToChannel(id.peer)) {
+			views->commentsRootId = id.msg;
 			if (views->commentsMegagroupId != channelId) {
 				views->commentsMegagroupId = channelId;
-				_history->owner().requestItemResize(this);
+				refreshRepliesText(views, true);
 			}
-			views->commentsRootId = id.msg;
 		}
 	}
 }
@@ -4435,19 +4435,20 @@ void HistoryItem::setReplies(HistoryMessageRepliesData &&data, bool notify) {
 		})
 		: views->commentsInboxReadTillId;
 	const auto maxId = data.maxId ? data.maxId : views->commentsMaxId;
-	const auto countsChanged = (views->replies.count != count)
-		|| (views->commentsInboxReadTillId != readTillId)
-		|| (views->commentsMaxId != maxId);
+	const auto countChanged = (views->replies.count != count);
 	const auto megagroupChanged = (views->commentsMegagroupId != channelId);
 	const auto recentChanged = (views->recentRepliers != repliers);
-	if (!countsChanged && !megagroupChanged && !recentChanged) {
+	if (!countChanged
+		&& !megagroupChanged
+		&& !recentChanged
+		&& views->commentsInboxReadTillId == readTillId
+		&& views->commentsMaxId == maxId) {
 		return;
 	}
 	views->replies.count = count;
 	if (recentChanged) {
 		views->recentRepliers = repliers;
 	}
-	const auto wasUnread = areCommentsUnread();
 	views->commentsMegagroupId = channelId;
 	views->commentsInboxReadTillId = readTillId;
 	views->commentsMaxId = maxId;
@@ -4455,12 +4456,11 @@ void HistoryItem::setReplies(HistoryMessageRepliesData &&data, bool notify) {
 		// Called while the item is still being constructed: fill the cached
 		// text, but publish nothing about an item that does not exist yet.
 		updateRepliesText(views);
-		return;
-	}
-	if (wasUnread != areCommentsUnread()) {
+	} else if (countChanged || megagroupChanged) {
+		refreshRepliesText(views, megagroupChanged);
+	} else {
 		history()->owner().requestItemRepaint(this);
 	}
-	refreshRepliesText(views, megagroupChanged);
 }
 
 void HistoryItem::clearReplies() {
