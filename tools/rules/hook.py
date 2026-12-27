@@ -32,6 +32,10 @@ QT_TIMER = re.compile(r"\bQTimer\b")
 QUOTED_INCLUDE = re.compile(r'\s*#\s*include\s*(?=\0)')
 QT_TIMER_HEADER = re.compile(r'"(?:[^"\n]*/)?QTimer"')
 QT_TIMER_DIAGNOSTIC = "QTimer is banned -- use base::Timer from base/timer.h."
+LINUX_MACRO = re.compile(r"\bQ_OS_LINUX\b")
+LINUX_SUGGESTION = (
+    "Q_OS_LINUX excludes BSD and other Unix platforms. For all platforms"
+    " except Windows and macOS, use #if !defined Q_OS_WIN && !defined Q_OS_MAC.")
 MIDDLE_DOT = "\u00B7"
 MIDDLE_DOT_DIAGNOSTIC = (
     r"Replace literal U+00B7 with \u00B7 in C++ string or character literals."
@@ -364,6 +368,8 @@ def staged():
             if uses_qtimer(line, code_lines[number - 1]):
                 print(f"{path}:{number}: {QT_TIMER_DIAGNOSTIC}", file=sys.stderr)
                 bad += 1
+            if LINUX_MACRO.search(code_lines[number - 1]):
+                print(f"{path}:{number}: warning: {LINUX_SUGGESTION}", file=sys.stderr)
             width = line_width(line)
             if width > MAX_COLUMNS:
                 print(f"{path}:{number}: {width} columns (limit {MAX_COLUMNS},"

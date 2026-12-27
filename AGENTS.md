@@ -306,15 +306,6 @@ file when that helps: `Runner::finish()` in `test_runner.cpp`, not
 **Prefer `auto`** (or `const auto`, `const auto &`) to explicit types:
 `auto title = tr::lng_settings_title(tr::now);`, not `QString title = ...`.
 
-**Platforms are Windows, macOS and all-other.** The all-other branch covers
-Linux, the BSD variants and more, and is almost always the one you want.
-Write it as `#if !defined Q_OS_WIN && !defined Q_OS_MAC` at compile time, or
-as `Platform::IsLinux()` at runtime, which despite its name means exactly
-that and not Linux alone. Never use `Q_OS_LINUX` in new code: it silently
-excludes FreeBSD and the other non-Linux Unix platforms. It is only for the
-rare path that is genuinely exactly Linux, as its existing uses in
-`core/sandbox.cpp` and `platform/linux/specific_linux.cpp` are; those stay.
-
 CMake `LINUX` is the same all-other branch:
 `cmake/validate_special_target.cmake` sets it in the final `else()` after
 checking `WIN32` and `APPLE`, so it means `NOT WIN32 AND NOT APPLE`, not

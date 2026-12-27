@@ -512,6 +512,23 @@ class StagedHook(unittest.TestCase):
         self.repo.commit({"a.cpp": source})
         self.assertEqual(self.stage({"a.cpp": source.replace("0", "1")}), (0, ""))
 
+    def test_q_os_linux_warns_without_blocking_the_commit(self):
+        self.repo.put({"a.cpp": "#if defined(Q_OS_LINUX)\n#endif\n"})
+        Path(self.repo.path, "a.cpp").write_text("")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 0, why)
+        self.assertIn("a.cpp:1: warning: Q_OS_LINUX", why)
+        self.assertIn("#if !defined Q_OS_WIN && !defined Q_OS_MAC", why)
+
+    def test_q_os_linux_ignores_old_checks_and_mentions(self):
+        old = "#ifdef Q_OS_LINUX\n#endif\n"
+        self.repo.commit({"a.cpp": old})
+        self.assertEqual(self.stage({"a.cpp": old + (
+            "#if !defined Q_OS_WIN && !defined Q_OS_MAC\n"
+            "#endif // Q_OS_LINUX\n"
+            'const auto text = u"Q_OS_LINUX"_q;\n'
+            "#ifdef Q_OS_LINUX_EXTRA\n#endif\n")}), (0, ""))
+
     def test_new_qobject_class_in_index(self):
         self.repo.put({"widget.h": "class Widget final : public QObject {\n"
             "\tQ_OBJECT\n\npublic:\n\tWidget();\n\n};\n"})
