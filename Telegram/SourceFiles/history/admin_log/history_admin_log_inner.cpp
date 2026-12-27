@@ -2588,7 +2588,8 @@ void InnerWidget::copyContextText(FullMsgId itemId) {
 void InnerWidget::showUnbanMenu(
 		not_null<Ui::PopupMenu*> parent,
 		not_null<PeerData*> participant) {
-	if (parent->isHidden()) {
+	if (parent->isHidden()
+		|| ranges::any_of(parent->items(), &Ui::Menu::ItemBase::isDown)) {
 		return;
 	}
 	using Phase = Ui::PopupMenu::AnimatePhase;
@@ -2653,6 +2654,10 @@ void InnerWidget::showUnbanMenu(
 		const auto insideMenu = menu->geometry().contains(global);
 		const auto insideParent = weakParent
 			&& weakParent->geometry().contains(global);
+		if (insideParent && e->type() == QEvent::MouseButtonPress) {
+			menu->setAttribute(Qt::WA_NoMouseReplay);
+			weakParent->setAttribute(Qt::WA_NoMouseReplay);
+		}
 		if (!insideMenu && !insideParent) {
 			if (e->type() == QEvent::MouseButtonPress) {
 				menu->hideMenu(true);
