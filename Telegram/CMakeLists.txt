@@ -980,6 +980,8 @@ PRIVATE
     data/data_wall_paper.h
     data/data_web_page.cpp
     data/data_web_page.h
+    data/data_zen_mode.cpp
+    data/data_zen_mode.h
     dialogs/ui/dialogs_layout.cpp
     dialogs/ui/dialogs_layout.h
     dialogs/ui/dialogs_message_view.cpp
@@ -1293,6 +1295,8 @@ PRIVATE
     history/view/media/history_view_video_status.h
     history/view/media/history_view_web_page.cpp
     history/view/media/history_view_web_page.h
+    history/view/media/history_view_zen_mode_notice.cpp
+    history/view/media/history_view_zen_mode_notice.h
     history/view/reactions/history_view_reactions.cpp
     history/view/reactions/history_view_reactions.h
     history/view/reactions/history_view_reactions_button.cpp
@@ -1426,6 +1430,8 @@ PRIVATE
     history/view/history_view_visit_actions.h
     history/view/history_view_welcome_messages_section.cpp
     history/view/history_view_welcome_messages_section.h
+    history/view/history_view_zen_mode_emoji.cpp
+    history/view/history_view_zen_mode_emoji.h
     history/history.cpp
     history/history.h
     history/history_drag_area.cpp
@@ -2256,6 +2262,8 @@ PRIVATE
     settings/settings_scale_preview.cpp
     settings/settings_scale_preview.h
     settings/settings_type.h
+    settings/settings_zen_mode.cpp
+    settings/settings_zen_mode.h
     settings/sections/settings_shortcuts.cpp
     settings/sections/settings_shortcuts.h
     settings/sections/settings_sticker_pack_selection.cpp

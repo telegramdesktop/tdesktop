@@ -16,8 +16,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_poll.h"
 #include "data/data_session.h"
 #include "data/data_web_page.h"
+#include "data/data_zen_mode.h"
 #include "history/view/history_view_pinned_tracker.h"
 #include "history/view/history_view_reply.h"
+#include "history/view/history_view_zen_mode_emoji.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
@@ -38,13 +40,18 @@ namespace {
 [[nodiscard]] Ui::MessageBarContent ContentWithoutPreview(
 		not_null<HistoryItem*> item,
 		Fn<void()> repaint) {
-	return Ui::MessageBarContent{
+	auto result = Ui::MessageBarContent{
 		.text = item->inReplyText(),
 		.context = Core::TextContext({
 			.session = &item->history()->session(),
 			.repaint = std::move(repaint),
 		}),
 	};
+	if (Data::ZenModeHides(Data::ZenModeFlag::Emoji)) {
+		result.text = HideEmojiInPreview(std::move(result.text));
+		result.context = HiddenEmojiContext(std::move(result.context));
+	}
+	return result;
 }
 
 class PreviewImage final : public Ui::DynamicImage {

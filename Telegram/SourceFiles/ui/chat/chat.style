@@ -760,6 +760,8 @@ msgServiceGiftThemeStickerSize: 64px;
 msgServiceGiftThemeStickerPadding: margins(18px, 18px, 18px, 18px);
 msgServiceCommunityAddedPhoto: 66px; // About 2/3 of msgServicePhotoWidth.
 
+zenModeNoticeSkip: 8px;
+
 unsupportedNoticePadding: margins(0px, 7px, 12px, 7px);
 unsupportedNoticeBadgeSize: 36px;
 unsupportedNoticeBadgeSkip: 10px;

@@ -6393,11 +6393,9 @@ void ListWidget::refreshAttachmentsAtIndex(int index) {
 	Expects(index >= 0 && index < _items.size());
 
 	const auto from = [&] {
-		if (index > 0) {
-			for (auto i = index - 1; i != 0; --i) {
-				if (!_items[i]->isHidden()) {
-					return i;
-				}
+		for (auto i = index; i != 0;) {
+			if (!_items[--i]->isHidden()) {
+				return i;
 			}
 		}
 		return index;
@@ -6507,6 +6505,7 @@ void ListWidget::refreshItem(not_null<const Element*> view) {
 
 		viewReplaced(view, i->second.get());
 
+		now->setDisplayDate(view->displayDate());
 		refreshAttachmentsAtIndex(index);
 	}
 }

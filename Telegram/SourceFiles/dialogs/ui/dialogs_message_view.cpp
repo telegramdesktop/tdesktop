@@ -7,12 +7,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/ui/dialogs_message_view.h"
 
+#include "core/application.h"
+#include "core/core_settings.h"
 #include "core/ui_integration.h"
 #include "dialogs/ui/dialogs_layout.h"
 #include "dialogs/ui/dialogs_topics_view.h"
 #include "dialogs/dialogs_three_state_icon.h"
 #include "history/view/history_view_element.h"
 #include "history/view/history_view_item_preview.h"
+#include "history/view/history_view_zen_mode_emoji.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
@@ -152,6 +155,7 @@ bool MessageView::prepared(
 		Data::Forum *forum,
 		Data::SavedMessages *monoforum) const {
 	return (_textCachedFor == item.get())
+		&& (_zenModeHidden == Core::App().settings().zenModeHidden())
 		&& (_unreadMedia == item->isUnreadMedia())
 		&& (!_quoteTargetMissing || !QuoteTargetLoaded(item))
 		&& ((!forum && !monoforum)
@@ -185,7 +189,9 @@ void MessageView::prepare(
 			_topics->prepare(item->sublistPeerId(), customEmojiRepaint);
 		}
 	}
+	const auto zenModeHidden = Core::App().settings().zenModeHidden();
 	if (_textCachedFor == item.get()
+		&& (_zenModeHidden == zenModeHidden)
 		&& (!_quoteTargetMissing || !QuoteTargetLoaded(item))) {
 		_unreadMedia = item->isUnreadMedia();
 		return;
@@ -206,6 +212,10 @@ void MessageView::prepare(
 		.repaint = customEmojiRepaint,
 		.customEmojiLoopLimit = kEmojiLoopCount,
 	});
+	const auto hideEmoji = (zenModeHidden & Data::ZenModeFlag::Emoji);
+	if (hideEmoji) {
+		context = HistoryView::HiddenEmojiContext(std::move(context));
+	}
 	const auto senderTill = (preview.arrowInTextPosition > 0)
 		? preview.arrowInTextPosition
 		: preview.imagesInTextPosition;
@@ -327,12 +337,16 @@ void MessageView::prepare(
 	}
 	_hasPlainLinkAtBegin = !textToCache.entities.empty()
 		&& (textToCache.entities.front().type() == EntityType::Colorized);
+	if (hideEmoji) {
+		textToCache = HistoryView::HideEmojiInPreview(std::move(textToCache));
+	}
 	_textCache.setMarkedText(
 		st::dialogsTextStyle,
 		std::move(textToCache),
 		DialogTextOptions(),
 		std::move(context));
 	_textCachedFor = item;
+	_zenModeHidden = zenModeHidden;
 	_unreadMedia = item->isUnreadMedia();
 	_imagesCache = std::move(preview.images);
 	if (!ranges::any_of(_imagesCache, &ItemPreviewImage::hasSpoiler)) {

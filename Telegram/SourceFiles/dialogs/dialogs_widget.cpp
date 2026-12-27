@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/message_field.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
+#include "core/core_settings.h"
 #include "core/shortcuts.h"
 #include "core/update_checker.h"
 #include "data/components/recent_peers.h"
@@ -294,6 +295,11 @@ Widget::Widget(
 	controller->activeChatsFilter(
 	) | rpl::on_next([=](FilterId id) {
 		switchToChatsFilter(id);
+	}, lifetime());
+	Core::App().settings().zenModeHiddenChanges(
+	) | rpl::on_next([=] {
+		updateStoriesVisibility();
+		_inner->update();
 	}, lifetime());
 	rpl::combine(
 		_scroll->heightValue(),
@@ -2897,6 +2903,7 @@ void Widget::updateStoriesVisibility(anim::type animated) {
 	const auto hiddenInstant = _showAnimation
 		|| _openedForum
 		|| _openedCommunity
+		|| Data::ZenModeHides(Data::ZenModeFlag::Stories)
 		|| showingSuggestionsDuringWidthAnimation()
 		|| (widthAnimation && _openedFolder)
 		|| _childList

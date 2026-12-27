@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "core/core_settings_proxy.h"
+#include "data/data_zen_mode.h"
 #include "media/media_common.h"
 #include "dialogs/ui/dialogs_quick_action.h"
 #include "ui/widgets/chat_filters_tabs_mode.h"
@@ -481,6 +482,21 @@ public:
 	[[nodiscard]] rpl::producer<bool> largeEmojiChanges() const {
 		return _largeEmoji.changes();
 	}
+	void setZenMode(bool value);
+	[[nodiscard]] bool zenMode() const {
+		return _zenMode.current();
+	}
+	[[nodiscard]] rpl::producer<bool> zenModeValue() const {
+		return _zenMode.value();
+	}
+	void setZenModeFlags(Data::ZenModeFlags value);
+	[[nodiscard]] Data::ZenModeFlags zenModeFlags() const {
+		return _zenModeFlags.current();
+	}
+	[[nodiscard]] Data::ZenModeFlags zenModeHidden() const {
+		return zenMode() ? zenModeFlags() : Data::ZenModeFlags();
+	}
+	[[nodiscard]] rpl::producer<> zenModeHiddenChanges() const;
 	void setReplaceEmoji(bool value) {
 		_replaceEmoji = value;
 	}
@@ -1123,6 +1139,8 @@ private:
 	bool _ipRevealWarning = true;
 	bool _loopAnimatedStickers = true;
 	rpl::variable<bool> _largeEmoji = true;
+	rpl::variable<bool> _zenMode = false;
+	rpl::variable<Data::ZenModeFlags> _zenModeFlags = Data::kZenModeAllFlags;
 	rpl::variable<bool> _replaceEmoji = true;
 	rpl::variable<bool> _systemTextReplace = true;
 	bool _suggestEmoji = true;

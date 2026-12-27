@@ -27,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_todo_list.h"
 #include "data/data_user.h"
+#include "data/data_zen_mode.h"
 #include "history/view/media/history_view_community_added.h"
 #include "history/view/media/history_view_custom_emoji.h"
 #include "history/view/media/history_view_gram_transfer.h"
@@ -39,6 +40,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_sticker.h"
 #include "history/view/media/history_view_suggest_decision.h"
 #include "history/view/media/history_view_unsupported_notice.h"
+#include "history/view/media/history_view_zen_mode_notice.h"
 #include "history/view/reactions/history_view_reactions.h"
 #include "history/view/reactions/history_view_reactions_button.h"
 #include "history/view/history_view_cursor_state.h"
@@ -49,6 +51,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_rich_quote.h"
 #include "history/view/history_view_service_message.h"
 #include "history/view/history_view_text_helper.h"
+#include "history/view/history_view_zen_mode_emoji.h"
 #include "history/history.h"
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h"
@@ -1403,6 +1406,42 @@ void Element::hideSpoilers() {
 	if (const auto rich = richpage()) {
 		rich->article.hideSpoilers();
 	}
+	setZenModeRevealed(false);
+}
+
+void Element::setZenModeRevealed(bool revealed) {
+	if (revealed == bool(_flags & Flag::ZenModeRevealed)) {
+		return;
+	} else if (revealed) {
+		_flags |= Flag::ZenModeRevealed;
+		history()->owner().registerShownSpoiler(this);
+	} else {
+		_flags &= ~Flag::ZenModeRevealed;
+	}
+	itemTextUpdated();
+	if (data()->media()) {
+		refreshMedia(nullptr);
+	}
+	history()->owner().requestViewResize(this);
+}
+
+bool Element::canHideByZenMode() const {
+	return !(_flags & Flag::ZenModeRevealed)
+		&& (_context != Context::TTLViewer)
+		&& (_context != Context::MediaEditor);
+}
+
+bool Element::hidesEmojiByZenMode() const {
+	return canHideByZenMode()
+		&& Data::ZenModeHides(Data::ZenModeFlag::Emoji);
+}
+
+bool Element::hidesMediaByZenMode(const HistoryItemsList &items) const {
+	return canHideByZenMode()
+		&& !data()->isUserpicSuggestion()
+		&& ranges::any_of(items, [](not_null<HistoryItem*> item) {
+			return Data::ZenModeHides(item);
+		});
 }
 
 void Element::customEmojiRepaint() {
@@ -1751,9 +1790,15 @@ void Element::refreshMedia(Element *replacing) {
 					_media = nullptr;
 					_flags |= Flag::HiddenByGroup;
 				} else {
-					_media = std::make_unique<GroupedMedia>(
-						this,
-						group->items);
+					if (hidesMediaByZenMode(group->items)) {
+						_media = std::make_unique<ZenModeNotice>(
+							this,
+							group->items);
+					} else {
+						_media = std::make_unique<GroupedMedia>(
+							this,
+							group->items);
+					}
 					if (!pendingResize()) {
 						history()->owner().requestViewResize(this);
 					}
@@ -1761,7 +1806,15 @@ void Element::refreshMedia(Element *replacing) {
 				return;
 			}
 		}
-		_media = media->createView(this, replacing);
+		if (!hidesMediaByZenMode({ item })) {
+			_media = media->createView(this, replacing);
+		} else if (item->isService()) {
+			_media = nullptr;
+		} else {
+			_media = std::make_unique<ZenModeNotice>(
+				this,
+				HistoryItemsList{ item });
+		}
 	} else if (item->Has<HistoryServiceGramTransfer>()) {
 		_media = CreateGramTransferMedia(this, replacing);
 	} else if (item->showSimilarChannels()) {
@@ -1834,6 +1887,11 @@ void Element::refreshMedia(Element *replacing) {
 		}
 	} else if (item->isLegacyMessage() && !item->richPage()) {
 		_media = std::make_unique<UnsupportedNotice>(this);
+	} else if (!item->isService()
+		&& !_text.isEmpty()
+		&& !_text.hasNotEmojiAndSpaces()
+		&& hidesEmojiByZenMode()) {
+		_media = std::make_unique<ZenModeNotice>(this);
 	} else {
 		_media = nullptr;
 	}
@@ -2318,13 +2376,20 @@ void Element::validateText() {
 }
 
 void Element::setTextWithLinks(
-		const TextWithEntities &text,
+		const TextWithEntities &original,
 		const std::vector<ClickHandlerPtr> &links) {
 	_flags &= ~Flag::UnavailableReasonShown;
-	const auto context = Core::TextContext({
+	auto context = Core::TextContext({
 		.session = &history()->session(),
 		.repaint = [=] { customEmojiRepaint(); },
 	});
+	auto withHidden = TextWithEntities();
+	const auto hideEmoji = hidesEmojiByZenMode();
+	if (hideEmoji) {
+		context = HiddenEmojiContext(std::move(context));
+		withHidden = HideEmoji(original);
+	}
+	const auto &text = hideEmoji ? withHidden : original;
 	if (_flags & Flag::ServiceMessage) {
 		const auto &options = Ui::ItemTextServiceOptions();
 		_text.setMarkedText(st::serviceTextStyle, text, options, context);

@@ -90,6 +90,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_todo_list.h"
 #include "data/data_user.h"
 #include "data/data_web_page.h"
+#include "data/data_zen_mode.h"
 #include "dialogs/dialogs_key.h"
 #include "history/admin_log/history_admin_log_section.h"
 #include "history/view/controls/compose_controls_common.h"
@@ -830,6 +831,11 @@ HistoryWidget::HistoryWidget(
 		crl::on_main(this, [=] {
 			updateHistoryGeometry();
 		});
+	}, lifetime());
+	Core::App().settings().zenModeHiddenChanges(
+	) | rpl::on_next([=] {
+		updateControlsVisibility();
+		updateControlsGeometry();
 	}, lifetime());
 	Core::App().settings().sendSubmitWayValue(
 	) | rpl::on_next([=] {
@@ -4714,13 +4720,13 @@ void HistoryWidget::updateControlsVisibility() {
 			_botCommandStart->hide();
 		} else if (_kbReplyTo) {
 			_kbScroll->hide();
-			_tabbedSelectorToggle->show();
+			showTabbedSelectorToggle();
 			_botKeyboardHide->hide();
 			_botKeyboardShow->hide();
 			_botCommandStart->hide();
 		} else {
 			_kbScroll->hide();
-			_tabbedSelectorToggle->show();
+			showTabbedSelectorToggle();
 			_botKeyboardHide->hide();
 			if (_keyboard->hasMarkup()) {
 				_botKeyboardShow->show();
@@ -7776,7 +7782,7 @@ void HistoryWidget::toggleKeyboard(bool manual) {
 	if (_botKeyboardHide->isHidden()
 		&& canWriteMessage()
 		&& !_showAnimation) {
-		_tabbedSelectorToggle->show();
+		showTabbedSelectorToggle();
 	} else {
 		_tabbedSelectorToggle->hide();
 	}
@@ -8134,7 +8140,7 @@ void HistoryWidget::moveFieldControls() {
 	_voiceRecordBar->moveToLeft(0, bottom - _voiceRecordBar->height());
 	_tabbedSelectorToggle->moveToRight(right, buttonsBottom);
 	_botKeyboardHide->moveToRight(right, buttonsBottom);
-	right += _botKeyboardHide->width();
+	right += tabbedSelectorToggleWidth();
 	_botKeyboardShow->moveToRight(right, buttonsBottom);
 	_botCommandStart->moveToRight(right, buttonsBottom);
 	if (_silent) {
@@ -8194,13 +8200,24 @@ void HistoryWidget::moveFieldControls() {
 	}
 }
 
+void HistoryWidget::showTabbedSelectorToggle() {
+	_tabbedSelectorToggle->setVisible(
+		!Data::ZenModeHides(Data::ZenModeFlag::EmojiButton));
+}
+
+int HistoryWidget::tabbedSelectorToggleWidth() const {
+	return (_kbShown || !Data::ZenModeHides(Data::ZenModeFlag::EmojiButton))
+		? _tabbedSelectorToggle->width()
+		: 0;
+}
+
 void HistoryWidget::updateFieldSize() {
 	const auto kbShowShown = _history && !_kbShown && _keyboard->hasMarkup();
 	auto fieldWidth = width()
 		- _attachToggle->width()
 		- st::historySendRight
 		- _send->width()
-		- _tabbedSelectorToggle->width();
+		- tabbedSelectorToggleWidth();
 	if (_botMenu) {
 		fieldWidth -= st::historyBotMenuSkip + _botMenu->width();
 	}
@@ -9644,7 +9661,7 @@ void HistoryWidget::updateBotKeyboard(History *h, bool force) {
 					showKeyboardHideButton();
 				} else {
 					_kbScroll->hide();
-					_tabbedSelectorToggle->show();
+					showTabbedSelectorToggle();
 					_botKeyboardHide->hide();
 				}
 				_botKeyboardShow->hide();
@@ -9668,7 +9685,7 @@ void HistoryWidget::updateBotKeyboard(History *h, bool force) {
 		} else {
 			if (!_showAnimation) {
 				_kbScroll->hide();
-				_tabbedSelectorToggle->show();
+				showTabbedSelectorToggle();
 				_botKeyboardHide->hide();
 				_botKeyboardShow->show();
 				_botCommandStart->hide();
@@ -9687,7 +9704,7 @@ void HistoryWidget::updateBotKeyboard(History *h, bool force) {
 	} else {
 		if (!_scroll->isHidden()) {
 			_kbScroll->hide();
-			_tabbedSelectorToggle->show();
+			showTabbedSelectorToggle();
 			_botKeyboardHide->hide();
 			_botKeyboardShow->hide();
 			_botCommandStart->setVisible(!_editMsgId);
