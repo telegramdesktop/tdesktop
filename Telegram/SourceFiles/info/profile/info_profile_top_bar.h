@@ -357,6 +357,7 @@ private:
 
 	base::unique_qptr<Ui::AbstractButton> _userpicButton;
 	Fn<void()> _refreshUserpicInteraction;
+	FullMsgId _previousChatPhoto;
 
 	Ui::PeerUserpicView _userpicView;
 	InMemoryKey _userpicUniqueKey;

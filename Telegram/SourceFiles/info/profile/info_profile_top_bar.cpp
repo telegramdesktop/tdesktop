@@ -56,6 +56,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/channel_statistics/boosts/info_boosts_widget.h"
 #include "info/profile/info_profile_badge.h"
 #include "info/profile/info_profile_birthday_effect.h"
+#include "info/profile/info_profile_chat_photos.h"
 #include "info/profile/info_profile_cover.h" // LargeCustomEmojiMargins
 #include "info/profile/info_profile_pills.h"
 #include "info/profile/info_profile_status_label.h"
@@ -1581,10 +1582,7 @@ Fn<void()> TopBar::setupUserpicButton(
 	};
 
 	const auto hasMenu = [=] {
-		if (canChangePhoto()) {
-			return true;
-		}
-		if (canSuggestPhoto()) {
+		if (_previousChatPhoto || canChangePhoto() || canSuggestPhoto()) {
 			return true;
 		}
 		if (_hasStories || canReport()) {
@@ -1600,6 +1598,18 @@ Fn<void()> TopBar::setupUserpicButton(
 			!hasLeftButton && !hasMenu());
 		_userpicButton->setPointerCursor(hasLeftButton);
 	};
+	if (_source == Source::Profile
+		&& !_topic
+		&& !_key.sublist()
+		&& !_peer->isUser()
+		&& !_peer->isMonoforum()) {
+		PreviousChatPhotoValue(
+			_peer
+		) | rpl::on_next([=](FullMsgId id) {
+			_previousChatPhoto = id;
+			_refreshUserpicInteraction();
+		}, _userpicButton->lifetime());
+	}
 	const auto invalidate = [=] {
 		_userpicUniqueKey = InMemoryKey();
 		_refreshUserpicInteraction();
@@ -1747,6 +1757,11 @@ Fn<void()> TopBar::setupUserpicButton(
 					tr::lng_profile_open_photo(tr::now),
 					openPhoto,
 					&st::menuIconPhoto);
+			} else if (const auto id = _previousChatPhoto) {
+				(*menu)->addAction(
+					tr::lng_mediaview_photos_all(tr::now),
+					[=] { OpenChatPhoto(controller, id); },
+					&st::menuIconShowAll);
 			}
 
 			if (canReport()) {
