@@ -789,6 +789,22 @@ template <typename Type, typename Value, typename Expected>
 				"24 hours",
 		},
 		{
+			.id = 81,
+			.name = "setMessagesTTLTwoDays",
+			.type = mtpc_messageActionSetMessagesTTL,
+			.action = [] {
+				return MTP_messageActionSetMessagesTTL(
+					MTP_flags(0),
+					MTP_int(172800),
+					MTPlong());
+			},
+			.alternative = Alternative<ActionSetMessagesTTL>(),
+			.json = R"("id": 81, "date": "2023-12-31T04:21:00",
+				"date_unixtime": "1703985660", "action": "set_messages_ttl",
+				"period": 172800)",
+			.html = "Alice Example has set messages to auto-delete in 2 days",
+		},
+		{
 			.id = 27,
 			.name = "groupCallScheduled",
 			.type = mtpc_messageActionGroupCallScheduled,
@@ -1936,6 +1952,7 @@ std::vector<ActionRow> ActionRows() {
 		auto rows = family();
 		result.insert(end(result), begin(rows), end(rows));
 	}
+	ranges::sort(result, ranges::less(), &ActionRow::id);
 	return result;
 }
 
@@ -2017,9 +2034,9 @@ QString CheckActionInventory(const Outputs &) {
 		ExpectNames(u"writer-only rows"_q, writerOnly, {
 			u"phoneNumberRequest"_q,
 		}),
-		ExpectNumber(u"TL fixtures"_q, fixtures, 79),
+		ExpectNumber(u"TL fixtures"_q, fixtures, 80),
 		ExpectNumber(u"TL constructors"_q, int(constructors.size()), 73),
-		ExpectNumber(u"parsed TL fixtures"_q, int(slice.wire.size()), 79),
+		ExpectNumber(u"parsed TL fixtures"_q, int(slice.wire.size()), 80),
 		ExpectNumber(u"direct fixtures"_q, int(slice.direct.size()), 1),
 		ExpectNumber(u"null fallbacks"_q, nulls, 6),
 		ExpectNumber(

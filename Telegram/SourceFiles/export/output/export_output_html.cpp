@@ -4102,20 +4102,24 @@ auto HtmlWriter::Wrap::pushMessage(
 			+ peers.wrapUserNames(data.userIds)
 			+ " to the voice chat";
 	}, [&](const ActionSetMessagesTTL &data) {
-		const auto periodText = (data.period == 7 * 86400)
-			? "7 days"
-			: (data.period == 86400)
-			? "24 hours"
-			: QByteArray();
+		if (!data.period) {
+			return isChannel
+				? QByteArray("New messages will not auto-delete")
+				: (serviceFrom + " has set messages not to auto-delete");
+		}
+		constexpr auto kSecondsInDay = 86400;
+		const auto periodText = (data.period == kSecondsInDay)
+			? QByteArray("24 hours")
+			: (data.period % kSecondsInDay == 0)
+			? (NumberToString(data.period / kSecondsInDay) + " days")
+			: (data.period == 1)
+			? QByteArray("1 second")
+			: (NumberToString(data.period) + " seconds");
 		return isChannel
-			? (data.period
-				? "New messages will auto-delete in " + periodText
-				: "New messages will not auto-delete")
-			: (data.period
-				? (serviceFrom
-					+ " has set messages to auto-delete in " + periodText)
-				: (serviceFrom
-					+ " has set messages not to auto-delete"));
+			? ("New messages will auto-delete in " + periodText)
+			: (serviceFrom
+				+ " has set messages to auto-delete in "
+				+ periodText);
 	}, [&](const ActionGroupCallScheduled &data) {
 		const auto dateText = FormatDateTime(data.date);
 		return isChannel
