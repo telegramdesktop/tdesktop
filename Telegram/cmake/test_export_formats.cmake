@@ -47,6 +47,7 @@ PRIVATE
     tests/test_export_formats.cpp
     tests/test_export_formats.h
     tests/test_export_formats_actions.cpp
+    tests/test_export_formats_media.cpp
     tests/test_export_formats_rich.cpp
     ui/text/format_values.cpp
     ui/text/format_values.h

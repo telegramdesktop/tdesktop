@@ -1670,6 +1670,7 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 		{ "message.channel-post", CheckChannelPosts },
 		{ "message.photo", CheckPhotoMessage },
 		{ "message.document", CheckDocumentMessage },
+		{ "message.video-folders", CheckVideoFolders },
 		{ "message.skipped-file", CheckSkippedFile },
 		{ "message.unsupported", CheckUnsupportedMedia },
 		{ "message.empty", CheckEmptyMessage },
@@ -1757,7 +1758,9 @@ MTPDocument DocumentFixture(
 		BareId id,
 		const char *name,
 		const char *mime,
-		int64 size) {
+		int64 size,
+		QVector<MTPDocumentAttribute> attributes) {
+	attributes.push_back(MTP_documentAttributeFilename(MTP_string(name)));
 	return MTP_document(
 		MTP_flags(0),
 		MTP_long(id),
@@ -1769,9 +1772,7 @@ MTPDocument DocumentFixture(
 		MTPVector<MTPPhotoSize>(),
 		MTPVector<MTPVideoSize>(),
 		MTP_int(2),
-		MTP_vector<MTPDocumentAttribute>(
-			1,
-			MTP_documentAttributeFilename(MTP_string(name))));
+		MTP_vector<MTPDocumentAttribute>(std::move(attributes)));
 }
 
 MTPMessageReplyHeader ReplyHeader(int32 id, PeerId peerId) {

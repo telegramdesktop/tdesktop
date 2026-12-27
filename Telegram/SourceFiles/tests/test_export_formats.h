@@ -114,6 +114,7 @@ struct ActionRow {
 	const Outputs &outputs,
 	const ActionRow &row);
 [[nodiscard]] QString CheckActionInventory(const Outputs &outputs);
+[[nodiscard]] QString CheckVideoFolders(const Outputs &outputs);
 [[nodiscard]] SliceFixture RichSlice();
 [[nodiscard]] std::vector<std::pair<QString, QString>> RichChecks(
 	const Outputs &outputs);
@@ -126,7 +127,8 @@ struct ActionRow {
 	BareId id,
 	const char *name,
 	const char *mime,
-	int64 size);
+	int64 size,
+	QVector<MTPDocumentAttribute> attributes = {});
 [[nodiscard]] Data::Message AliceGroupMessage(int32 id, TimeId date);
 
 [[nodiscard]] MTPMessage TextMessage(const TextFixture &data);

@@ -1488,18 +1488,18 @@ QString ComputeDocumentName(
 }
 
 QString DocumentFolder(const Document &data) {
-	if (data.isVideoFile) {
-		return "video_files";
-	} else if (data.isAnimated) {
-		return "animations";
-	} else if (data.isSticker) {
-		return "stickers";
-	} else if (data.isVoiceMessage) {
-		return "voice_messages";
+	if (data.isSticker) {
+		return u"stickers"_q;
 	} else if (data.isVideoMessage) {
-		return "round_video_messages";
+		return u"round_video_messages"_q;
+	} else if (data.isVoiceMessage) {
+		return u"voice_messages"_q;
+	} else if (data.isAnimated) {
+		return u"animations"_q;
+	} else if (data.isVideoFile) {
+		return u"video_files"_q;
 	}
-	return "files";
+	return u"files"_q;
 }
 
 Image ParseDocumentThumb(
