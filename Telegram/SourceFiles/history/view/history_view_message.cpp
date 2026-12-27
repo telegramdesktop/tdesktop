@@ -2448,14 +2448,21 @@ void Message::paintCommentsButton(
 		_comments = std::make_unique<CommentsButton>();
 		history()->owner().registerHeavyViewPart(const_cast<Message*>(this));
 	}
-	const auto stm = context.messageStyle();
-	const auto views = data()->Get<HistoryMessageViews>();
-
 	const auto plain = bubbleless();
-	const auto row = plain ? plainCommentsGeometry() : QRect();
+	const auto top = rect::bottom(g) - st::historyCommentsButtonHeight;
 	g.setHeight(g.height()
 		- (plain ? plainFooterHeight() : st::historyCommentsButtonHeight));
-	const auto top = plain ? row.y() : (g.top() + g.height());
+	if (!media()
+		&& !_comments->ripple
+		&& context.skipDrawingParts == PaintContext::SkipDrawingParts::None
+		&& (context.clip.bottom() < top
+			|| context.clip.top() >= top + st::historyCommentsButtonHeight)) {
+		return;
+	}
+
+	const auto stm = context.messageStyle();
+	const auto views = data()->Get<HistoryMessageViews>();
+	const auto row = plain ? plainCommentsGeometry() : QRect();
 	auto left = g.left();
 	auto width = plain ? row.width() : g.width();
 
@@ -2534,8 +2541,7 @@ void Message::paintCommentsButton(
 			GenerateUserpicsInRow(
 				_comments->cachedUserpics,
 				list,
-				st::historyCommentsUserpics,
-				limit);
+				st::historyCommentsUserpics);
 		}
 		p.drawImage(
 			left,
@@ -2559,8 +2565,10 @@ void Message::paintCommentsButton(
 			- (unread ? (st::mediaUnreadSkip + st::mediaUnreadSize) : 0)
 			- st::historyCommentsSkipRight
 			- open.width();
-		text = st::semiboldFont->elided(text, available);
-		textWidth = st::semiboldFont->width(text);
+		if (textWidth < 0 || textWidth > available) {
+			text = st::semiboldFont->elided(text, available);
+			textWidth = st::semiboldFont->width(text);
+		}
 	}
 	const auto textTop = top + (st::historyCommentsButtonHeight - st::semiboldFont->height) / 2;
 	Ui::DrawTextLeft(p, left, textTop, width, text, textWidth);
@@ -3812,7 +3820,23 @@ void Message::createCommentsButtonRipple() {
 	_comments->ripple = std::make_unique<Ui::RippleAnimation>(
 		st::defaultRippleAnimation,
 		std::move(mask.image),
-		[=] { repaint(); });
+		[=] {
+			if (media()) {
+				repaint();
+				return;
+			}
+			auto bottom = height() - marginBottom();
+			if (!bubbleless()) {
+				if (const auto keyboard = inlineReplyKeyboard()) {
+					bottom -= keyboardSkip() + keyboard->naturalHeight();
+				}
+				if (_reactions && !embedReactionsInBubble()) {
+					bottom -= reactionsSkip() + _reactions->height();
+				}
+			}
+			const auto h = st::historyCommentsButtonHeight;
+			repaint(QRect(0, bottom - h, width(), h));
+		});
 	_comments->rippleShift = mask.shift;
 }
 
