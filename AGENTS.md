@@ -89,32 +89,10 @@ version.
 
 ### Build Commands
 
-Every configure, build or compile an agent starts in this checkout, of `out/`
-or any other tree, runs the build-reservation wait on the line before it:
-`python3 .agents/skills/process-inbox/scripts/workspace.py build-wait` (with
-`python` where that is the host's Python 3). It returns at once, silently,
-when no build reservation is held on this host; otherwise it waits until the
-timing leg holding one (`.agents/shared/test-loop.md`) releases it or it
-expires, at most 20 minutes, and it always exits 0. Allow for that in a
-foreground command's timeout, or run the guarded sequence in the background.
-
-From the repository root:
-
-```bash
-python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
-cmake --build out --config Debug --target Telegram
-```
-
-The result is `out/Debug/Telegram.exe` (`Telegram.app` on macOS). In a native
-Windows shell that does not support `cd`, give both lines quoted absolute
-paths: `"SOURCE_ROOT\.agents\skills\process-inbox\scripts\workspace.py"` and
-`"SOURCE_ROOT\out"`. A WSL/Linux checkout replaces the `cmake` line with the
-Linux Docker build `Telegram/build/docker/centos_env/build_debug.sh`, which
-produces `out/Debug/Telegram`. On a Windows machine the build reservation is
-the native Windows one: `build-wait` in a WSL checkout reaches it through the
-`TDESKTOP_WINDOWS_BUILD_WAIT` shim that `.agents/shared/wsl-checkout.md` sets
-up, and when that setting is missing or unusable or the shim fails, it prints
-a diagnostic and goes on.
+Build Telegram in Debug with `python3 .agents/shared/scripts/build.py`.
+Allow up to 20 minutes for the build reservation. Run
+`python3 .agents/skills/process-inbox/scripts/workspace.py build-wait`
+immediately before any direct configure, build or compile.
 
 **Low memory is not a result.** A configure, build or test run killed for
 low memory by the system or the agent host, or failing only for lack of
@@ -126,10 +104,10 @@ asks it here. Never stop or block a task over it.
 **Test changes with Debug builds.** Build Release only to measure
 performance, and only without link-time optimization: `out/CMakeCache.txt`
 must read `DESKTOP_APP_ENABLE_LTO:BOOL=OFF` before the build, and nothing may
-configure it ON. Use the same lines with `--config Release`; the app lands in
-`out/Release`. To drive it with the `-testagent` harness, follow "Release
-builds with the harness" in `Telegram/SourceFiles/test/docs/launch.md`; on
-macOS reconfigure with
+configure it ON. Run `cmake --build out --config Release --target Telegram`
+after `build-wait`. The app lands in `out/Release`. For `-testagent`, follow
+"Release builds with the harness" in `Telegram/SourceFiles/test/docs/launch.md`.
+On macOS reconfigure with
 `env -u QT cmake -S . -B out -DTDESKTOP_RELEASE_TEST_HARNESS=ON`, and switch
 it back OFF the same way when the measurement is done. A Release build never
 replaces the Debug build that proves a change compiles.
