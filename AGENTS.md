@@ -306,26 +306,6 @@ file when that helps: `Runner::finish()` in `test_runner.cpp`, not
 **Prefer `auto`** (or `const auto`, `const auto &`) to explicit types:
 `auto title = tr::lng_settings_title(tr::now);`, not `QString title = ...`.
 
-**Trailing return types only when the normal form is too long.** Keep the
-normal form while the opening line
-`{attributes} {return-type} {class-name::}{function-name(}` fits comfortably,
-in roughly 77 characters. Only when it would be too long, or would force the
-return type onto its own line, use `auto` and put the arrow and the return
-type on the next line. Never write a one-line trailing return type
-(`auto ComputeTitle() -> QString;`) or put it after `)` on the same line.
-This applies to declarations and definitions alike.
-
-```cpp
-// BAD:
-not_null<HistoryView::Controls::ComposeAiButton*>
-HistoryView::Controls::SetupCaptionAiButton(SetupCaptionAiButtonArgs &&args);
-
-// GOOD:
-auto HistoryView::Controls::SetupCaptionAiButton(
-		SetupCaptionAiButtonArgs &&args)
--> not_null<HistoryView::Controls::ComposeAiButton*>;
-```
-
 **Platforms are Windows, macOS and all-other.** The all-other branch covers
 Linux, the BSD variants and more, and is almost always the one you want.
 Write it as `#if !defined Q_OS_WIN && !defined Q_OS_MAC` at compile time, or

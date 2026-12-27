@@ -453,6 +453,65 @@ class StagedHook(unittest.TestCase):
             'const auto raw = R"tag(QStringLiteral("raw"))tag";\n'
             'const auto other = MyQStringLiteral("value");\n')}), (0, ""))
 
+    def test_trailing_return_width_counts_only_the_opening_line(self):
+        prefix = "    [[nodiscard]] static QString "
+        for width in (77, 78):
+            name = "f" * (width - len(prefix) - 1)
+            code, why = self.stage({"widget.h": (
+                "struct Widget {\n"
+                f"\t[[nodiscard]] static auto {name}(\n"
+                "\t\tconst QString &parameter)\n"
+                "\t-> QString;\n\n"
+                "};\n")})
+            if width == 77:
+                self.assertEqual(code, 1, why)
+                self.assertIn("Use a leading return type", why)
+            else:
+                self.assertEqual((code, why), (0, ""))
+
+    def test_trailing_return_arrow_and_qualified_definition(self):
+        name = "HistoryView::Controls::SetupCaptionAiButton"
+        result = "not_null<HistoryView::Controls::ComposeAiButton*>"
+        source = (f"auto {name}(\n"
+            "\t\tSetupCaptionAiButtonArgs &&args) const\n"
+            f"-> {result} {{\n"
+            "\treturn button;\n"
+            "}\n")
+        self.assertEqual(self.stage({"a.cpp": source}), (0, ""))
+        inline = source.replace("SetupCaptionAiButtonArgs &&args", "int n")
+        code, why = self.stage({"a.cpp": inline.replace("\n->", " ->")})
+        self.assertEqual(code, 1, why)
+        self.assertIn("Start the trailing return type", why)
+        self.assertNotIn("columns (limit", why)
+
+    def test_trailing_return_rejects_short_declaration_and_definition(self):
+        code, why = self.stage({"a.cpp": (
+            "auto title() -> QString;\n\n"
+            "auto Widget::name() const\n"
+            "-> const QString & {\n"
+            "\treturn _name;\n"
+            "}\n")})
+        self.assertEqual(code, 1, why)
+        for line in (1, 4):
+            self.assertIn(f"a.cpp:{line}: Use a leading return type", why)
+
+    def test_trailing_return_excludes_other_arrows(self):
+        self.assertEqual(self.stage({"a.cpp": (
+            "using Callback = auto(int) -> int;\n"
+            "const auto get = [](int n) -> int { return n; };\n"
+            "auto callback()\n"
+            "-> void (*)(int);\n"
+            "auto self() const\n"
+            "-> decltype(this);\n"
+            "template <typename T>\n"
+            "auto value(const T &t)\n"
+            "-> decltype(t.value());\n")}), (0, ""))
+
+    def test_trailing_return_ignores_body_only_edit(self):
+        source = "auto value() -> int {\n\treturn 0;\n}\n"
+        self.repo.commit({"a.cpp": source})
+        self.assertEqual(self.stage({"a.cpp": source.replace("0", "1")}), (0, ""))
+
     def test_new_qobject_class_in_index(self):
         self.repo.put({"widget.h": "class Widget final : public QObject {\n"
             "\tQ_OBJECT\n\npublic:\n\tWidget();\n\n};\n"})

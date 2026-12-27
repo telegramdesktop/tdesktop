@@ -20,6 +20,8 @@ ARG_CHAIN_MESSAGE = "Align multiline QString .arg links, one per line."
 CALL_MESSAGE = ("Put each argument of the multiline call on its own line"
     " after the opening parenthesis.")
 PARAMETER_MESSAGE = "Put each parameter of a multiline function signature on its own line."
+SHORT_RETURN_MESSAGE = "Use a leading return type when the opening fits in 77 columns."
+RETURN_ARROW_MESSAGE = "Start the trailing return type on a new line with ->."
 CLOSE_ARGUMENT_MESSAGE = "Keep the closing parenthesis with the final argument."
 LAMBDA_PARAMETER_MESSAGE = "Keep the sole lambda parameter on the same line as the capture."
 LAMBDA_BODY_MESSAGE = "Keep the short lambda body on one line."
@@ -328,6 +330,49 @@ def fix_includes(source, path):
 
     root = Parser(CPP).parse(source).root_node
     return apply_layout_edits(source, include_edits(source, root, path, line_starts, line_at))
+
+
+def leading_return_fits(result, prefix, name, parameters):
+    declarator = result.child_by_field_name("declarator")
+    if declarator and declarator.type not in (
+            "abstract_pointer_declarator", "abstract_reference_declarator"):
+        return False
+    words = set(re.findall(rb"\w+", result.text))
+    if b"this" in words:
+        return False
+    for parameter in parameters.named_children:
+        variable = parameter.child_by_field_name("declarator")
+        if variable and words.intersection(re.findall(rb"\w+", variable.text)):
+            return False
+    spelling = re.sub(rb" ([*&]+)$", rb"\1", b" ".join(result.text.split()))
+    opening = prefix + spelling + b" " + name.text + b"("
+    return line_width(opening.decode("utf-8")) <= 77
+
+
+def trailing_return_error(node, source, starts, line_at):
+    owner = node.parent
+    if owner.type not in ("declaration", "field_declaration", "function_definition"):
+        return None
+    trailing = next((child for child in node.named_children
+        if child.type == "trailing_return_type"), None)
+    if trailing is None or node.has_error:
+        return None
+    placeholder = owner.child_by_field_name("type")
+    name = node.child_by_field_name("declarator")
+    if (placeholder is None or placeholder.text != b"auto"
+            or name.type == "parenthesized_declarator"):
+        return None
+    result = next((child for child in trailing.named_children
+        if child.type == "type_descriptor"), None)
+    arrow = line_at(trailing.start_byte)
+    start = starts[line_at(placeholder.start_byte) - 1]
+    parameters = node.child_by_field_name("parameters")
+    prefix = source[start:placeholder.start_byte]
+    if result and leading_return_fits(result, prefix, name, parameters):
+        return arrow, SHORT_RETURN_MESSAGE
+    if source[starts[arrow - 1]:trailing.start_byte].strip():
+        return arrow, RETURN_ARROW_MESSAGE
+    return None
 
 
 def inline_method_error(node, added_lines, line_at):
@@ -1210,6 +1255,10 @@ def layout_errors(source, added_lines, path="", deletion_lines=()):
                 if change < len(added_lines) and added_lines[change] <= arrow:
                     yield first, MEMBER_CALL_MESSAGE
             error = None if compact else call_layout_error(node, source, line_starts, line_at)
+            if error is not None:
+                yield error
+        elif node.type == "function_declarator":
+            error = trailing_return_error(node, source, line_starts, line_at)
             if error is not None:
                 yield error
         elif (node.type == "parameter_list"

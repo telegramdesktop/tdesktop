@@ -259,6 +259,32 @@
       }
     },
     {
+      "id": "function.short-return",
+      "scope": "Named functions whose leading return type fits through the opening parenthesis in 77 columns.",
+      "exceptions": "Return types referencing parameters or this, and complex declarators.",
+      "diagnostic": "Use a leading return type for short signatures.",
+      "fix": "Move the return type before the function name.",
+      "implementations": {
+        "python": {
+          "match": "^Use a leading return type when the opening fits in 77 columns\\.$",
+          "inputs": "Parsed C++ and staged line ranges."
+        }
+      }
+    },
+    {
+      "id": "function.return-arrow",
+      "scope": "Trailing returns on named functions.",
+      "exceptions": "Lambdas, deduction guides and function types.",
+      "diagnostic": "Start the trailing return type on a new line.",
+      "fix": "Move the arrow and return type to the next line.",
+      "implementations": {
+        "python": {
+          "match": "^Start the trailing return type on a new line with ->\\.$",
+          "inputs": "Parsed C++ and staged line ranges."
+        }
+      }
+    },
+    {
       "id": "function.parameter-lines",
       "scope": "Multiline function parameter lists with multiple parameters that intersect added lines.",
       "exceptions": "Lambda parameter lists and malformed syntax.",
@@ -1632,6 +1658,18 @@
       "after": "fixtures/remove-repeated-nodiscard/after.cpp"
     },
     {
+      "id": "function-trailing-return",
+      "before": "fixtures/function-trailing-return/before.cpp",
+      "parent": "fixtures/function-trailing-return/parent.cpp",
+      "changed": [2, 3, 4],
+      "expect": {
+        "python": [
+          { "rule": "function.short-return", "line": 2, "fix": false },
+          { "rule": "function.return-arrow", "line": 4, "fix": false }
+        ]
+      }
+    },
+    {
       "id": "orphaned-pointer-return-type",
       "before": "fixtures/orphaned-pointer-return-type/before.cpp",
       "expect": {
@@ -1642,7 +1680,9 @@
             "line": 4
           }
         ],
-        "python": []
+        "python": [
+          { "rule": "function.short-return", "line": 7, "fix": false }
+        ]
       }
     },
     {
