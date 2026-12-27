@@ -23,6 +23,22 @@
       }
     },
     {
+      "id": "expression.void-cast",
+      "scope": "C-style casts and static_cast expressions that discard a result.",
+      "exceptions": "Only staged changes are checked.",
+      "diagnostic": "Do not discard a result with a cast to void.",
+      "fix": "Use the result or revise the API.",
+      "implementations": {
+        "python": {
+          "match": "^Do not discard a result with a cast to void\\..*$",
+          "inputs": "Parsed C++ and staged line ranges.",
+          "modes": [
+            "staged"
+          ]
+        }
+      }
+    },
+    {
       "id": "initializer.single-multiline",
       "scope": "A multiline designated entry sharing its containing braces.",
       "exceptions": "Only staged changes are checked.",
@@ -688,6 +704,18 @@
             "line": 1,
             "fix": false
           }
+        ]
+      }
+    },
+    {
+      "id": "expression-void-cast",
+      "before": "fixtures/expression-void-cast/before.cpp",
+      "parent": "fixtures/expression-void-cast/parent.cpp",
+      "changed": [2, 3, 4, 5, 6],
+      "expect": {
+        "python": [
+          { "rule": "expression.void-cast", "line": 2, "fix": false },
+          { "rule": "expression.void-cast", "line": 3, "fix": false }
         ]
       }
     },

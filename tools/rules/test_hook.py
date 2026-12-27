@@ -415,6 +415,27 @@ class StagedHook(unittest.TestCase):
         self.repo.git("rm", "manifest.sig")
         self.assertEqual(self.repo.staged(), (0, ""))
 
+    def test_void_cast_checks_only_staged_casts(self):
+        original = "void run() {\n\t(void)oldValue;\n}\n"
+        self.repo.commit({"a.cpp": original})
+        updated = original.replace("}", "\tstatic_cast< void >(read());\n\t(void)read();\n}")
+        self.repo.put({"a.cpp": updated})
+        Path(self.repo.path, "a.cpp").write_text(original)
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1, why)
+        self.assertIn("a.cpp:3: Do not discard a result", why)
+        self.assertIn("a.cpp:4: Do not discard a result", why)
+        self.assertNotIn("a.cpp:2:", why)
+
+    def test_void_cast_ignores_other_void_types(self):
+        code, why = self.stage({"a.cpp": (
+            "void run(void) {\n"
+            "\t// (void)oldValue;\n"
+            "\tinvoke<void>();\n"
+            "\tconst auto fn = static_cast<void (*)(int)>(callback);\n"
+            "}\n")})
+        self.assertEqual((code, why), (0, ""))
+
     def test_new_qobject_class_in_index(self):
         self.repo.put({"widget.h": "class Widget final : public QObject {\n"
             "\tQ_OBJECT\n\npublic:\n\tWidget();\n\n};\n"})

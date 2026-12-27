@@ -303,10 +303,6 @@ drift with every edit. Name the function, member, constant or type, and its
 file when that helps: `Runner::finish()` in `test_runner.cpp`, not
 `test_runner.cpp:NNN`. Quoted log or crash text stays verbatim.
 
-**Never discard a result with a cast:** `static_cast<void>(...)` and
-`(void)expr` are banned; instead of silencing `[[nodiscard]]`, fix the
-design.
-
 **Prefer `auto`** (or `const auto`, `const auto &`) to explicit types:
 `auto title = tr::lng_settings_title(tr::now);`, not `QString title = ...`.
 

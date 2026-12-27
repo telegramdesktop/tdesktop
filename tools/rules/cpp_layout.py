@@ -71,6 +71,9 @@ TERNARY_BRACE_MESSAGE = "Align the closing brace with the ternary branch marker.
 NEW_EXPRESSION_MESSAGE = (
     'Raw new is forbidden. For a UI child, use '
     'Ui::CreateChild<Type>(parent, args...) from "ui/qt_object_factory.h".')
+VOID_CAST_MESSAGE = (
+    "Do not discard a result with a cast to void. Use the result or revise"
+    " the API instead of silencing [[nodiscard]].")
 SUM_OPERATORS = ("+", "-")
 LOGICAL_OPERATORS = ("&&", "||")
 
@@ -939,6 +942,20 @@ def alignment_pair(node, added_lines, line_at):
     return None
 
 
+def is_void_cast(node):
+    if node.text != b"void":
+        return False
+    parent = node.parent
+    if parent.type == "cast_expression":
+        return True
+    if parent.type != "template_argument_list":
+        return False
+    function = parent.parent
+    return (function.type == "template_function"
+        and function.child_by_field_name("name").text == b"static_cast"
+        and function.parent.type == "call_expression")
+
+
 def is_native_tooltip_call(node):
     name = node.child_by_field_name("function")
     if name is not None and name.type == "field_expression":
@@ -1226,6 +1243,8 @@ def layout_errors(source, added_lines, path="", deletion_lines=()):
                     yield error
         elif node.type == "new_expression":
             yield line_at(node.start_byte), NEW_EXPRESSION_MESSAGE
+        elif node.type == "type_descriptor" and is_void_cast(node):
+            yield line_at(node.start_byte), VOID_CAST_MESSAGE
 
 
 def format_braced_argument_indentation(source, added_lines, *, keep_width=False):
