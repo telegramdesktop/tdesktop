@@ -460,16 +460,9 @@ auto filesProducer = tr::lng_files_selected(
   `rpl::producer<float64>`, made with `| tr::to_count()`, in the reactive one.
 - Keep `{count}` in every plural form, including `#one`.
   Use a separate non-plural key for exactly 1.
-- Rich text: the `tr::` helpers work both as the **last argument**, a
-  projector that makes the result `TextWithEntities`, and as wrappers of
-  individual **placeholder values**. Always prefer them to `Ui::Text::Bold()`,
-  `Ui::Text::RichLangValue` and the like; `REVIEW.md` has the full mapping.
-  `tr::marked` converts `QString` to `TextWithEntities`; `tr::rich`
-  interprets `**bold**` / `__italic__` markup in the string; `tr::bold`,
-  `tr::italic` and `tr::underline` wrap text in that formatting; `tr::link`
-  wraps it as a clickable link; `tr::url(u"https://..."_q)` returns a
-  projection that turns text into a link to that URL, to pass to `rpl::map`
-  or directly to a `tr::lng_...` call.
+- Use `tr::` helpers for placeholder values and final projections.
+  See `REVIEW.md` for mappings. Use `tr::url(link)` for URL
+  projections and `tr::link` for clickable text.
 
 ```cpp
 auto title = tr::lng_export_progress_title(tr::now, tr::bold);

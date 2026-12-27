@@ -1002,6 +1002,27 @@ def is_void_cast(node):
         and function.parent.type == "call_expression")
 
 
+TEXT_PROJECTIONS = {
+    b"Ui::Text::Bold": "tr::bold",
+    b"Ui::Text::Italic": "tr::italic",
+    b"Ui::Text::RichLangValue": "tr::rich",
+    b"Ui::Text::WithEntities": "tr::marked",
+}
+TRANSLATION_CALL = re.compile(rb"(?:::\s*)?tr\s*::\s*lng_\w+")
+
+
+def in_translation_arguments(node):
+    parent = node.parent
+    while parent is not None and parent.type != "lambda_expression":
+        if parent.type == "argument_list" and parent.parent.type == "call_expression":
+            function = parent.parent.child_by_field_name("function")
+            if (function.type == "qualified_identifier"
+                    and TRANSLATION_CALL.fullmatch(function.text)):
+                return True
+        parent = parent.parent
+    return False
+
+
 def call_name(node):
     name = node.child_by_field_name("function")
     if name is not None and name.type == "field_expression":
@@ -1229,6 +1250,13 @@ def layout_errors(source, added_lines, path="", deletion_lines=(), *, warnings=N
             alias = QT_STYLE_ALIASES.get(qt_style_name(node))
             if alias:
                 yield line_at(node.start_byte), f"Use style::{alias} instead of the Qt spelling."
+            if warnings is not None:
+                helper = b"".join(node.text.split()).removeprefix(b"::")
+                projection = TEXT_PROJECTIONS.get(helper)
+                if projection and in_translation_arguments(node):
+                    number = added_lines[bisect_left(added_lines, line_at(node.start_byte))]
+                    warnings.add((number,
+                        f"Use {projection} instead of {helper.decode()} in tr::lng_* calls."))
         if application and bitwise_or(node):
             body = simple_widget_paint(node)
             if body is not None:

@@ -800,6 +800,49 @@ class StagedHook(unittest.TestCase):
         self.assertIn(".style", why)
         self.assertIn("st::sharePreviewInset", why)
 
+    def test_translation_helpers_warn_for_wrappers_and_projections(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        self.repo.put({path: (
+            "auto a = tr::lng_name(lt_name, Ui::Text::Bold(name));\n"
+            "auto b = ::tr::lng_name(lt_name, ::Ui::Text::Italic(name));\n"
+            "auto c = tr::lng_title(tr::now, Ui::Text::RichLangValue);\n"
+            "auto d = tr::lng_title(Ui::Text::WithEntities);\n"), path[:-4] + ".h": ""})
+        Path(self.repo.path, path).write_text("")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 0, why)
+        self.assertEqual(why.count("warning:"), 4, why)
+        for number, (helper, replacement) in enumerate([
+                ("Bold", "bold"), ("Italic", "italic"),
+                ("RichLangValue", "rich"), ("WithEntities", "marked")], 1):
+            self.assertIn(f"{path}:{number}: warning: Use tr::{replacement}"
+                f" instead of Ui::Text::{helper}", why)
+
+    def test_translation_helpers_only_warn_for_changed_arguments(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        old = ("auto title = tr::lng_some_key(\n"
+            "\ttr::now,\n"
+            "\tlt_name,\n"
+            "\ttr::bold(name),\n"
+            "\tUi::Text::RichLangValue);\n")
+        self.repo.commit({path: old})
+        code, why = self.stage({path: old.replace("tr::bold", "Ui::Text::Bold")})
+        self.assertEqual(code, 0, why)
+        self.assertIn(f"{path}:4: warning: Use tr::bold", why)
+        self.assertNotIn("RichLangValue", why)
+
+    def test_translation_helpers_ignore_unrelated_and_unchanged_uses(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        old = "auto a = tr::lng_title(Ui::Text::RichLangValue);\n"
+        self.repo.commit({path: old})
+        self.assertEqual(self.stage({path: old + (
+            "auto b = Ui::Text::Bold(name);\n"
+            "auto c = other::lng_title(Ui::Text::WithEntities);\n"
+            "auto d = tr::other(Ui::Text::Italic(name));\n"
+            "auto e = tr::lng_title(lt_name, tr::bold(name), tr::rich);\n"
+            "auto f = tr::lng_title(Other::Ui::Text::WithEntities);\n"
+            'auto g = u"tr::lng_title(Ui::Text::WithEntities)"_q;\n'
+            "// tr::lng_title(Ui::Text::RichLangValue);\n")}), (0, ""))
+
     def test_widget_size_literals_warn(self):
         path = "Telegram/SourceFiles/boxes/panel.cpp"
         calls = [
