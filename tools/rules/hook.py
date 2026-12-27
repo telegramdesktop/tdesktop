@@ -10,6 +10,9 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 SOURCES = (".cpp", ".h", ".mm", ".cxx")
+TEXT_SUFFIXES = SOURCES + (".c", ".cc", ".hpp", ".m", ".cmake", ".txt",
+    ".py", ".sh", ".bat", ".ps1", ".json", ".yaml", ".yml", ".toml",
+    ".style", ".strings", ".tl", ".qrc", ".xml")
 LICENSE = "This file is part of "
 HARNESS = "/SourceFiles/test/"
 PLATFORM_CPP = ("_win.cpp", "_mac.cpp", "_linux.cpp", "_posix.cpp",
@@ -226,7 +229,7 @@ def staged_changes():
         "git", "-c", "core.quotePath=true", "diff", "--cached", "-U0", "-M",
         "--no-color", "--no-ext-diff", "--no-textconv",
         "--src-prefix=a/", "--dst-prefix=b/", "--ignore-submodules=all",
-    ], text=True)
+    ], encoding="utf-8", errors="surrogateescape")
     path, number, added, dropped, in_hunk = "", 0, {}, set(), False
     deletion_lines = {}
     for line in diff.split("\n"):
@@ -253,6 +256,18 @@ def staged_changes():
             if product_source(path):
                 added.setdefault(path, []).append((number, line[1:]))
     return added, dropped, deletion_lines
+
+
+def staged_text_paths():
+    changes = subprocess.check_output([
+        "git", "diff", "--cached", "--numstat", "-z", "--diff-filter=AMT",
+        "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all",
+    ])
+    for entry in changes.split(b"\0")[:-1]:
+        added, _, name = entry.split(b"\t", 2)
+        path = os.fsdecode(name)
+        if added != b"-" or path.endswith(TEXT_SUFFIXES):
+            yield path
 
 
 def unpaired_staged_sources():
@@ -288,6 +303,7 @@ def staged():
                     file=sys.stderr)
             return 1
         added, dropped, deletion_lines = staged_changes()
+        paths = list(staged_text_paths())
     except subprocess.CalledProcessError as error:
         return error.returncode
     for path in deletion_lines:
@@ -303,11 +319,22 @@ def staged():
     plain, bad = 0, 0
     clang_sources = {}
     geometry_sources = {}
-    for path, lines in added.items():
-        blob = subprocess.run(["git", "show", ":" + path], stdout=subprocess.PIPE)
+    for path in paths:
+        blob = subprocess.run(["git", "cat-file", "blob", ":" + path], stdout=subprocess.PIPE)
         if blob.returncode:
             return blob.returncode
-        syntax, code = lexical_views(blob.stdout.decode("utf-8", "surrogateescape"))
+        try:
+            text = blob.stdout.decode("utf-8")
+        except UnicodeDecodeError:
+            text = None
+        if text is None or text.startswith("\ufeff") or "\0" in text:
+            print(f"{path}: Save as UTF-8 without BOM.", file=sys.stderr)
+            bad += 1
+            continue
+        if path not in added:
+            continue
+        lines = added[path]
+        syntax, code = lexical_views(text)
         code_lines = code.split("\n")
         added_lines = [number for number, _ in lines]
         if path.startswith("Telegram/SourceFiles/"):

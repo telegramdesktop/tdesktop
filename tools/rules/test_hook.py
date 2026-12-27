@@ -379,6 +379,42 @@ class StagedHook(unittest.TestCase):
         self.repo.put({**headers, **files})
         return self.repo.staged()
 
+    def test_encoding_checks_only_the_index(self):
+        self.repo.put({"new file.style": "\ufeffname: 1px;\n"})
+        path = Path(self.repo.path, "new file.style")
+        path.write_bytes("name: 1px; // caf\u00e9\r\n".encode())
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1)
+        self.assertIn("new file.style: Save as UTF-8 without BOM", why)
+        self.repo.git("add", "new file.style")
+        path.write_bytes(b"\xff")
+        self.assertEqual(self.repo.staged(), (0, ""))
+
+    def test_invalid_encoding_in_modified_source_and_new_config(self):
+        Path(self.repo.path, "a.cpp").write_bytes(b"// \xff\n")
+        config = Path(self.repo.path, "CMakeLists.txt")
+        config.write_bytes("project(x)".encode("utf-16"))
+        self.repo.git("add", "a.cpp", "CMakeLists.txt")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1)
+        for name in ("a.cpp", "CMakeLists.txt"):
+            self.assertIn(name + ": Save as UTF-8 without BOM", why)
+        self.assertNotIn("Traceback", why)
+
+    def test_encoding_ignores_binary_files_and_old_content(self):
+        self.repo.put({".gitattributes": "*.sig binary\n"})
+        Path(self.repo.path, "manifest.sig").write_bytes(b"\xff")
+        Path(self.repo.path, "image.png").write_bytes(b"\x00\xff")
+        Path(self.repo.path, "lang.strings").write_bytes(b"\xff\n")
+        self.repo.git("add", "manifest.sig", "image.png", "lang.strings")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1)
+        self.assertEqual(why.strip(), "lang.strings: Save as UTF-8 without BOM.")
+        self.repo.git("commit", "-qm", "base")
+        self.repo.put({"lang.strings": "valid\n"})
+        self.repo.git("rm", "manifest.sig")
+        self.assertEqual(self.repo.staged(), (0, ""))
+
     def test_new_qobject_class_in_index(self):
         self.repo.put({"widget.h": "class Widget final : public QObject {\n"
             "\tQ_OBJECT\n\npublic:\n\tWidget();\n\n};\n"})

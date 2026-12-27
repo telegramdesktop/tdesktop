@@ -201,12 +201,8 @@ reading every helper page.
 
 ## Text File Format
 
-- In a native Windows checkout, keep project text files with CRLF line
-  endings; in a WSL/Linux checkout keep them LF-only, unless a file already
-  uses another convention.
-- Save source, header, build/config, style and localization files as UTF-8
-  without BOM. When rewriting a file for normalization, preserve its content
-  otherwise and do not introduce a BOM.
+Preserve existing line endings. Default to CRLF on native Windows
+and LF on WSL/Linux. Use UTF-8 without BOM.
 
 ## Commits
 
