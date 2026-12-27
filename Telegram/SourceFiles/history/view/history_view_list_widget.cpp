@@ -4628,14 +4628,21 @@ void ListWidget::setupHighlightedMenuShortcut() {
 	}, lifetime());
 	Shortcuts::Requests(
 	) | rpl::on_next([=](not_null<Shortcuts::Request*> request) {
-		if (const auto id = _highlighter.highlightedId(); id
-			&& isVisible()
-			&& window()->isActiveWindow()
-			&& controllerOrNull()
-			&& !controller()->isLayerShown()
+		if (!isVisible()
+			|| !window()->isActiveWindow()
+			|| !controllerOrNull()
+			|| controller()->isLayerShown()) {
+			return;
+		}
+		const auto highlighted = _highlighter.highlightedId();
+		const auto id = highlighted
+			? highlighted
+			: controller()->activeChatEntryCurrent().fullId;
+		if (id
+			&& (highlighted || viewForItem(id))
 			&& request->check(
 				Shortcuts::Command::ShowHighlightedMessageMenu,
-				2)) {
+				highlighted ? 2 : 1)) {
 			request->handle([=] {
 				if (const auto view = viewForItem(id)) {
 					showHighlightedMenu(view);
@@ -4648,6 +4655,16 @@ void ListWidget::setupHighlightedMenuShortcut() {
 }
 
 void ListWidget::showHighlightedMenu(not_null<Element*> view) {
+	if (view->isHiddenByGroup()) {
+		const auto group = session().data().groups().find(view->data());
+		const auto leader = group
+			? viewForItem(group->items.front())
+			: nullptr;
+		if (!leader) {
+			return;
+		}
+		view = leader;
+	}
 	const auto local = view->countGeometry().translated(0, itemTop(view));
 	if (!visibleRegion().intersects(local)) {
 		return;

@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_messages_search_merged.h"
 #include "boxes/peer_list_box.h"
 #include "core/click_handler_types.h"
+#include "core/shortcuts.h"
 #include "core/ui_integration.h"
 #include "data/data_message_reactions.h"
 #include "data/data_saved_messages.h"
@@ -417,6 +418,14 @@ TopBar::TopBar(
 	}, lifetime());
 
 	setupQueryChangedCallback();
+
+	const auto focused = lifetime().make_state<rpl::variable<bool>>();
+	_select->setFocusedChangedCallback([=](bool value) { *focused = value; });
+	SetupSearchResultMenuShortcut(
+		_select.get(),
+		window,
+		focused->value(),
+		queryChanges());
 
 	_select->setSubmittedCallback([=](Qt::KeyboardModifiers) {
 		requestSearch();
@@ -904,6 +913,27 @@ void BottomBar::buttonCalendarToggleOn(rpl::producer<bool> &&visible) {
 }
 
 } // namespace
+
+void SetupSearchResultMenuShortcut(
+		not_null<Ui::RpWidget*> field,
+		not_null<Window::SessionController*> window,
+		rpl::producer<bool> focused,
+		rpl::producer<> queryChanges) {
+	auto selected = rpl::merge(
+		window->activeChatEntryChanges() | rpl::map([=](
+				const Dialogs::RowDescriptor &row) {
+			return IsServerMsgId(row.fullId.msg) && Ui::InFocusChain(field);
+		}),
+		std::move(queryChanges) | rpl::map_to(false));
+	rpl::combine(
+		std::move(focused),
+		std::move(selected),
+		rpl::mappers::_1 && rpl::mappers::_2
+	) | rpl::distinct_until_changed(
+	) | rpl::on_next([=](bool enabled) {
+		Shortcuts::SetHighlightedMenuShortcut(field, enabled);
+	}, field->lifetime());
+}
 
 class ComposeSearch::Inner final {
 public:

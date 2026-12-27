@@ -50,6 +50,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_quick_action.h"
 #include "dialogs/dialogs_search_from_controllers.h"
 #include "dialogs/dialogs_top_bar_suggestion.h"
+#include "history/view/controls/history_view_compose_search.h"
 #include "history/view/history_view_contact_status.h"
 #include "history/view/history_view_group_call_bar.h"
 #include "history/view/history_view_requests_bar.h"
@@ -1856,6 +1857,12 @@ void Widget::trackScroll(not_null<Ui::RpWidget*> widget) {
 }
 
 void Widget::setupShortcuts() {
+	HistoryView::SetupSearchResultMenuShortcut(
+		_search.data(),
+		controller(),
+		_search->focusedChanges(),
+		_search->changes());
+
 	const auto install = [=](not_null<QWidget*> target) {
 		const auto shortcut = Ui::CreateChild<QShortcut>(target);
 		shortcut->setKey(QKeySequence(Qt::SHIFT | Qt::Key_Space));
