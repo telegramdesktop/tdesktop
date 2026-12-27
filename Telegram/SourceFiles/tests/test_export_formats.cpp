@@ -857,6 +857,41 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 		{ "lists/stories.html", "lists/profile_music.html" });
 }
 
+[[nodiscard]] QString CheckStoryCaptions(const Outputs &) {
+	const auto directory = QTemporaryDir();
+	if (!directory.isValid()) {
+		return directory.errorString();
+	}
+	auto settings = FixtureSettings(directory.path() + '/');
+	settings.types = Settings::Type::Stories;
+	const auto writer = Output::CreateWriter(Output::Format::Json);
+	auto slice = StoriesSlice();
+	slice.list.resize(3);
+	for (auto &story : slice.list) {
+		story.media.content = Photo();
+		story.file().skipReason = File::SkipReason::Unavailable;
+	}
+	slice.list[0].caption = { { TextPart::Type::Text, "Plain" } };
+	slice.list[1].caption = { { TextPart::Type::Bold, "Bold" } };
+	if (!writer->start(settings, FixtureEnvironment(), nullptr)
+		|| !writer->writeStoriesStart({ int(slice.list.size()) })
+		|| !writer->writeStoriesSlice(slice)
+		|| !writer->writeStoriesEnd()
+		|| !writer->finish()) {
+		return u"story export failed"_q;
+	}
+	const auto json = QJsonDocument::fromJson(
+		ReadFile(writer->mainFilePath()));
+	const auto stories = json.object().value("stories").toArray();
+	const auto bold = Json(R"({ "type": "bold", "text": "Bold" })");
+	return (stories.size() == 3
+		&& stories[0].toObject().value("caption") == u"Plain"_q
+		&& stories[1].toObject().value("caption") == QJsonArray{ bold }
+		&& !stories[2].toObject().contains("caption"))
+		? QString()
+		: u"incorrect or missing story captions"_q;
+}
+
 [[nodiscard]] QString CheckChannelUsernames(const Outputs &) {
 	const auto inactive = MTP_username(MTP_flags(0), MTP_string("oldname"));
 	const auto active = MTP_username(
@@ -1615,6 +1650,7 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 	return {
 		{ "export.lifecycle", CheckLifecycle },
 		{ "export.empty-profile-sections", CheckEmptyProfileSections },
+		{ "export.story-captions", CheckStoryCaptions },
 		{ "export.channel-usernames", CheckChannelUsernames },
 		{ "export.dialogs", CheckDialogs },
 		{ "sequence.streamOrder", CheckStreamOrder },
