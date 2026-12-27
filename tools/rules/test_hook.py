@@ -925,6 +925,37 @@ class StagedHook(unittest.TestCase):
             "\treturn events | rpl::on_next_error_done(show, fail, finish);\n"
             "}\n")}), (0, ""))
 
+    def test_discarded_rpl_start_and_paired_subscriptions(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        code, why = self.stage({path: (
+            "void subscribe() {\n"
+            "\tevents | rpl::start();\n"
+            "\tevents | rpl::on_next_error(show, fail);\n"
+            "\tevents | ::rpl::on_next_done(show, finish);\n"
+            "\tevents | rpl::on_error_done(fail, finish);\n"
+            "}\n")})
+        self.assertEqual(code, 0, why)
+        handlers = ("start", "on_next_error", "on_next_done", "on_error_done")
+        self.assertEqual(why.count("warning:"), len(handlers), why)
+        for line, handler in enumerate(handlers, 2):
+            self.assertIn(f"{path}:{line}: warning: Pass a lifetime to rpl::{handler} ", why)
+
+    def test_owned_rpl_start_and_paired_subscriptions(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        self.assertEqual(self.stage({path: (
+            "auto subscribe() {\n"
+            "\tevents | rpl::start(lifetime);\n"
+            "\tevents | rpl::on_next_error(show, fail, lifetime);\n"
+            "\tevents | rpl::on_next_done(show, finish, lifetime);\n"
+            "\tevents | rpl::on_error_done(fail, finish, lifetime);\n"
+            "\tauto sub = events | rpl::start();\n"
+            "\t_sub = events | rpl::on_next_error(show, fail);\n"
+            "\tkeep(events | rpl::on_next_done(show, finish));\n"
+            "\tevents | other::start();\n"
+            "\tevents | rpl::map(convert);\n"
+            "\treturn events | rpl::on_error_done(fail, finish);\n"
+            "}\n")}), (0, ""))
+
     def test_on_next_ignores_owned_subscriptions_and_other_calls(self):
         path = "Telegram/SourceFiles/boxes/panel.cpp"
         code, why = self.stage({path: (

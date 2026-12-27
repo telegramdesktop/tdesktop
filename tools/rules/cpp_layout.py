@@ -961,6 +961,18 @@ def bitwise_or(node):
         and node.child_by_field_name("operator").type == "|")
 
 
+RPL_CALLBACK_COUNTS = {
+    b"start": 0,
+    b"on_next": 1,
+    b"on_error": 1,
+    b"on_done": 1,
+    b"on_next_error": 2,
+    b"on_next_done": 2,
+    b"on_error_done": 2,
+    b"on_next_error_done": 3,
+}
+
+
 def discarded_subscription_warning(node, added, line_at):
     stage = node.child_by_field_name("right")
     while stage.type == "parenthesized_expression":
@@ -970,11 +982,10 @@ def discarded_subscription_warning(node, added, line_at):
     if stage.type != "call_expression":
         return None
     function = stage.child_by_field_name("function")
-    handler = re.fullmatch(
-        rb"(?:::\s*)?rpl\s*::\s*(on_next|on_error|on_done|on_next_error_done)", function.text)
-    if not handler:
+    handler = re.fullmatch(rb"(?:::\s*)?rpl\s*::\s*(\w+)", function.text)
+    if not handler or handler[1] not in RPL_CALLBACK_COUNTS:
         return None
-    callbacks = 3 if handler[1] == b"on_next_error_done" else 1
+    callbacks = RPL_CALLBACK_COUNTS[handler[1]]
     arguments = stage.child_by_field_name("arguments")
     if sum(not child.is_extra for child in arguments.named_children) != callbacks:
         return None
