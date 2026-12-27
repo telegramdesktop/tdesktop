@@ -421,9 +421,8 @@ primaryButton: MyButtonStyle(defaultButton) {
   `borderFg: defaultInputFieldBorder;` for the color.
 - Never hardcode UI dimensions. Define them in `.style` files
   and access them through `st::` for runtime scaling.
-- Animation durations do not go in `.style` files, which is a legacy
-  approach: prefer `constexpr auto kName = crl::time(N);` in an anonymous
-  namespace of the relevant `.cpp` file.
+- Define animation durations in the `.cpp` file's anonymous namespace
+  as `constexpr auto kName = crl::time(N);`, outside `.style` files.
 
 ## Input Method Hints
 

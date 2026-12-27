@@ -36,6 +36,10 @@ LINUX_MACRO = re.compile(r"\bQ_OS_LINUX\b")
 LINUX_SUGGESTION = (
     "Q_OS_LINUX excludes BSD and other Unix platforms. For all platforms"
     " except Windows and macOS, use #if !defined Q_OS_WIN && !defined Q_OS_MAC.")
+STYLE_DURATION = re.compile(r"\b(\w*Duration)\s*:\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*;")
+STYLE_DURATION_SUGGESTION = (
+    "Define animation durations as constexpr auto kName = crl::time(N);"
+    " in the .cpp file's anonymous namespace.")
 MIDDLE_DOT = "\u00B7"
 MIDDLE_DOT_DIAGNOSTIC = (
     r"Replace literal U+00B7 with \u00B7 in C++ string or character literals."
@@ -98,17 +102,21 @@ def uses_qtimer(line, code):
         include and QT_TIMER_HEADER.match(line, include.end()))
 
 
+def first_changed_line(code, changed, start, end):
+    first = code.count("\n", 0, start) + 1
+    last = first + code.count("\n", start, end)
+    return min(changed.intersection(range(first, last + 1)), default=None)
+
+
 def zero_timer_lines(code, added_lines):
     changed = set(added_lines)
     for method in ZERO_TIMER.finditer(code):
         timeout = ZERO_TIMEOUT.match(code, method.end())
         if timeout is None:
             continue
-        first = code.count("\n", 0, method.start()) + 1
-        last = first + code.count("\n", method.start(), timeout.end())
-        touched = changed.intersection(range(first, last + 1))
-        if touched:
-            yield min(touched)
+        number = first_changed_line(code, changed, method.start(), timeout.end())
+        if number:
+            yield number
 
 
 def comment_start(body):
@@ -257,7 +265,7 @@ def staged_changes():
             number += 1
         elif in_hunk and line.startswith("+"):
             number += 1
-            if product_source(path):
+            if product_source(path) or path.endswith(".style"):
                 added.setdefault(path, []).append((number, line[1:]))
     return added, dropped, deletion_lines
 
@@ -312,7 +320,7 @@ def staged():
         return error.returncode
     for path in deletion_lines:
         added.setdefault(path, [])
-    if added:
+    if any(product_source(path) for path in added):
         try:
             from cpp_layout import MAX_COLUMNS, TAB_WIDTH, layout_errors, line_width
         except ImportError:
@@ -339,8 +347,16 @@ def staged():
             continue
         lines = added[path]
         syntax, code = lexical_views(text)
-        code_lines = code.split("\n")
         added_lines = [number for number, _ in lines]
+        if path.endswith(".style"):
+            changed = set(added_lines)
+            for match in STYLE_DURATION.finditer(code):
+                number = first_changed_line(code, changed, *match.span())
+                if number:
+                    print(f"{path}:{number}: warning: {match[1]}."
+                        f" {STYLE_DURATION_SUGGESTION}", file=sys.stderr)
+            continue
+        code_lines = code.split("\n")
         if path.startswith("Telegram/SourceFiles/"):
             candidates = {number for number in added_lines
                 if QRECT_METHOD.search(code_lines[number - 1])}

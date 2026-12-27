@@ -512,6 +512,30 @@ class StagedHook(unittest.TestCase):
         self.repo.commit({"a.cpp": source})
         self.assertEqual(self.stage({"a.cpp": source.replace("0", "1")}), (0, ""))
 
+    def test_style_duration_warns_only_for_staged_numbers(self):
+        path = "panel.style"
+        self.repo.commit({path: "oldDuration: 300;\nslideDuration:\n\t100;\n"})
+        self.repo.put({path: "oldDuration: 300;\nslideDuration:\n\t150;\n"
+            "fadeDuration: 0; // disabled\n"})
+        Path(self.repo.path, path).write_text("otherDuration: 200;\n")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 0, why)
+        self.assertEqual(why.count("warning:"), 2, why)
+        self.assertIn("panel.style:3: warning: slideDuration", why)
+        self.assertIn("panel.style:4: warning: fadeDuration", why)
+        self.assertIn("constexpr auto kName = crl::time(N);", why)
+
+    def test_style_duration_ignores_references_and_mentions(self):
+        self.assertEqual(self.stage({"panel.style": (
+            "slideDuration: universalDuration;\n"
+            "fadeDuration: int;\n"
+            "fadeDurationWidth: 20px;\n"
+            "fadeDuration: 12px;\n"
+            "duration: 100;\n"
+            "// fadeDuration: 50;\n"
+            "/*\nfadeDuration: 60;\n*/\n"
+            'text: "fadeDuration: 70;";\n')}), (0, ""))
+
     def test_q_os_linux_warns_without_blocking_the_commit(self):
         self.repo.put({"a.cpp": "#if defined(Q_OS_LINUX)\n#endif\n"})
         Path(self.repo.path, "a.cpp").write_text("")
