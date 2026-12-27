@@ -494,10 +494,8 @@ time, and an `rpl::lifetime` owns subscriptions to it.
 
 ### Per-subscription state
 
-`rpl::on_next` stores the handler by value. Each emission invokes a *copy* of
-that stored handler, so a nested emit does not re-enter the running callable.
-Writes a `mutable` lambda makes to its own captures land on the copy and are
-discarded, so they never become per-subscription state.
+`rpl::on_next` invokes a fresh handler copy per emission.
+Mutations of by-value captures do not persist.
 
 ```cpp
 // BAD - compiles, runs, and grew is just value > 0 every time:

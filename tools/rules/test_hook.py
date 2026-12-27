@@ -884,6 +884,74 @@ class StagedHook(unittest.TestCase):
         self.assertEqual(code, 0, why)
         self.assertNotIn("hardcoded dimension", why)
 
+    def test_on_next_capture_writes_warn_without_blocking(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        code, why = self.stage({path: (
+            "void subscribe(int total) {\n"
+            "\tauto count = 0;\n"
+            "\tevents | rpl::on_next([last = 0](int v) mutable {\n"
+            "\t\tshow(last);\n"
+            "\t\tlast = v;\n"
+            "\t}, life);\n"
+            "\tevents | rpl::on_next([count]() mutable { ++count; }, life);\n"
+            "\tevents | rpl::on_next([=](int v) mutable { total += v; }, life);\n"
+            "\tevents | rpl::on_next([=]() mutable { count++; }, life);\n"
+            "}\n")})
+        self.assertEqual(code, 0, why)
+        self.assertEqual(why.count("warning:"), 4, why)
+        for line, name in ((5, "last"), (7, "count"), (8, "total"), (9, "count")):
+            self.assertIn(f"{path}:{line}: warning: rpl::on_next", why)
+            self.assertIn(f"captured {name}", why)
+        self.assertIn("lifetime.make_state", why)
+
+    def test_on_next_capture_ignores_references_locals_and_nested_lambdas(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        code, why = self.stage({path: (
+            "void subscribe(int count, int *state) {\n"
+            "\tevents | rpl::on_next([=, &count](int v) mutable {\n"
+            "\t\tcount++;\n"
+            "\t\t*state = v;\n"
+            "\t\t++v;\n"
+            "\t\tauto local = 0;\n"
+            "\t\tlocal += v;\n"
+            "\t}, life);\n"
+            "\tevents | rpl::on_next([&n = count]() mutable { ++n; }, life);\n"
+            "\tevents | rpl::on_next([count]() mutable {\n"
+            "\t\tshow(count);\n"
+            "\t\tpost([count]() mutable { ++count; });\n"
+            "\t}, life);\n"
+            "\tevents | rpl::on_done([count]() mutable { ++count; }, life);\n"
+            "}\n")})
+        self.assertEqual((code, why), (0, ""))
+
+    def test_on_next_capture_warns_only_on_changed_writes_or_capture(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        source = ("void subscribe(int n) {\n"
+            "\tevents | rpl::on_next([n]() mutable {\n"
+            "\t\tshow(n);\n"
+            "\t\t++n;\n"
+            "\t}, life);\n}\n")
+        self.repo.commit({path: source})
+        self.assertEqual(self.stage({path: source.replace("show(n)", "print(n)")}), (0, ""))
+        code, why = self.stage({path: source.replace("++n", "--n")})
+        self.assertEqual(code, 0, why)
+        self.assertIn(f"{path}:4: warning: rpl::on_next", why)
+        code, why = self.stage({path: source.replace("[n]", "[=]")})
+        self.assertEqual(code, 0, why)
+        self.assertIn(f"{path}:2: warning: rpl::on_next", why)
+
+    def test_on_next_capture_ignores_take_one_only(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        source = ("void subscribe() {\n"
+            "\tevents | rpl::take(1) | rpl::on_next([n = 0]() mutable {\n"
+            "\t\tshow(n);\n"
+            "\t\t++n;\n"
+            "\t}, life);\n}\n")
+        self.assertEqual(self.stage({path: source}), (0, ""))
+        code, why = self.stage({path: source.replace("take(1)", "take(2)")})
+        self.assertEqual(code, 0, why)
+        self.assertIn(f"{path}:4: warning: rpl::on_next", why)
+
     def test_discarded_on_next_warns_without_blocking_the_commit(self):
         path = "Telegram/SourceFiles/boxes/panel.cpp"
         code, why = self.stage({path: (
@@ -2157,7 +2225,7 @@ class CommitMsgHook(unittest.TestCase):
         repo.commit({name: "before\n", "ordinary.txt": "before\n",
             ".clang-tidy": "",
             **{"tools/rules/" + source: (Path(HERE) / source).read_text()
-                for source in ("hook.py", "clang_style.py", "cpp_layout.py",
+                for source in ("hook.py", "clang_style.py", "cpp_layout.py", "rpl_captures.py",
                     "laws/catalog.json", "laws/closing_parenthesis.py")}})
         self.install(repo)
 

@@ -8,6 +8,7 @@ import re
 from tree_sitter import Parser
 
 from laws import closing_parenthesis
+from rpl_captures import capture_warnings
 
 
 CATALOG = Path(os.environ.get("STYLECHECK_CATALOG",
@@ -1294,6 +1295,8 @@ def layout_errors(source, added_lines, path="", deletion_lines=(), *, warnings=N
                     warnings.add((number,
                         f"Use {projection} instead of {helper.decode()} in tr::lng_* calls."))
         if application and bitwise_or(node):
+            if warnings is not None:
+                warnings.update(capture_warnings(node, added_set, line_at))
             body = simple_widget_paint(node)
             if body is not None:
                 first, last = line_at(node.start_byte), line_at(body.start_byte)
