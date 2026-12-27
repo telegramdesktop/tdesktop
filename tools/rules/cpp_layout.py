@@ -961,6 +961,27 @@ def bitwise_or(node):
         and node.child_by_field_name("operator").type == "|")
 
 
+def discarded_on_next_line(node, added, line_at):
+    stage = node.child_by_field_name("right")
+    while stage.type == "parenthesized_expression":
+        stage = next((child for child in stage.named_children if not child.is_extra), None)
+        if stage is None:
+            return None
+    if stage.type != "call_expression":
+        return None
+    function = stage.child_by_field_name("function")
+    if not re.fullmatch(rb"(?:::\s*)?rpl\s*::\s*on_next", function.text):
+        return None
+    arguments = stage.child_by_field_name("arguments")
+    if sum(not child.is_extra for child in arguments.named_children) != 1:
+        return None
+    for offset in (function.start_byte, arguments.end_byte - 1, node.start_byte):
+        number = line_at(offset)
+        if number in added:
+            return number
+    return None
+
+
 def alignment_pair(node, added_lines, line_at):
     pending = [node]
     horizontal, vertical, changed = [], [], []
@@ -1266,6 +1287,11 @@ def layout_errors(source, added_lines, path="", deletion_lines=(), *, warnings=N
             parent = node.parent
             while parent.type == "parenthesized_expression":
                 parent = parent.parent
+            if warnings is not None and parent.type == "expression_statement":
+                number = discarded_on_next_line(node, added_set, line_at)
+                if number:
+                    warnings.add((number, "Pass a lifetime to rpl::on_next or store"
+                        " the lifetime returned by the pipeline."))
             if not bitwise_or(parent):
                 pair = alignment_pair(node, added_set, line_at)
                 if pair:

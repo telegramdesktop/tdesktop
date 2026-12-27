@@ -482,22 +482,7 @@ auto linked = tr::lng_settings_birthday_contacts(
 An `rpl::producer<Type, Error = rpl::no_error>` is a stream of values over
 time, and an `rpl::lifetime` owns subscriptions to it.
 
-```cpp
-std::move(counter) | rpl::on_next([=](int value) {
-}, lifetime);
-
-// Without the lifetime argument the returned lifetime MUST be stored:
-auto subscription = std::move(counter) | rpl::on_next([=](int value) {
-});
-
-// rpl::combine - the latest value of each, unpacked into the arguments:
-rpl::combine(
-	std::move(countProducer),
-	std::move(textProducer)
-) | rpl::on_next([=](int count, const QString &text) {
-}, lifetime);
-```
-
+- `rpl::combine` emits the latest values of all input producers.
 - `rpl::single(value)` emits one value; `rpl::map` and `rpl::filter`
   transform a producer; `rpl::merge(std::move(sourceA), std::move(sourceB))`
   merges producers of the same type.

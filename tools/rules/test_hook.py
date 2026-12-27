@@ -884,6 +884,50 @@ class StagedHook(unittest.TestCase):
         self.assertEqual(code, 0, why)
         self.assertNotIn("hardcoded dimension", why)
 
+    def test_discarded_on_next_warns_without_blocking_the_commit(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        code, why = self.stage({path: (
+            "void subscribe() {\n"
+            "\tupdates() | rpl::on_next([=] {\n"
+            "\t\trefresh();\n"
+            "\t\tnotify();\n"
+            "\t});\n"
+            "\t(events | ::rpl::on_next(consume));\n"
+            "\tvalues | rpl::map(convert) | rpl::on_next(show);\n"
+            "}\n")})
+        self.assertEqual(code, 0, why)
+        self.assertEqual(why.count("warning:"), 3, why)
+        for line in (2, 6, 7):
+            self.assertIn(f"{path}:{line}: warning: Pass a lifetime to rpl::on_next", why)
+
+    def test_on_next_ignores_owned_subscriptions_and_other_calls(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        code, why = self.stage({path: (
+            "auto subscribe() {\n"
+            "\tevents | rpl::on_next(show, lifetime);\n"
+            "\tauto sub = updates() | rpl::on_next(refresh);\n"
+            "\t_sub = events | rpl::on_next(show);\n"
+            "\tkeep(events | rpl::on_next(show));\n"
+            "\tevents | other::on_next(show);\n"
+            "\treturn updates() | rpl::on_next(refresh);\n"
+            "}\n")})
+        self.assertEqual((code, why), (0, ""))
+
+    def test_on_next_removing_lifetime_warns_but_body_edit_does_not(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        source = ("void subscribe() {\n"
+            "\tupdates() | rpl::on_next([=] {\n"
+            "\t\trefresh();\n"
+            "\t\tnotify();\n"
+            "\t}, lifetime);\n}\n")
+        self.repo.commit({path: source})
+        dropped = source.replace("}, lifetime);", "});")
+        code, why = self.stage({path: dropped})
+        self.assertEqual(code, 0, why)
+        self.assertIn(f"{path}:5: warning: Pass a lifetime", why)
+        self.repo.commit({path: dropped})
+        self.assertEqual(self.stage({path: dropped.replace("refresh", "update")}), (0, ""))
+
     def test_widget_paint_handler(self):
         path = "Telegram/SourceFiles/ui/widget.cpp"
         for capture in ("[=]", "[&]()", "[this]() mutable"):
