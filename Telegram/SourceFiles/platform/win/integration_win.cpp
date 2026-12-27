@@ -22,8 +22,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 
 #include <QtCore/QAbstractNativeEventFilter>
+#include <QtCore/QQueue>
+#include <QtGui/QGuiApplication>
+#include <qpa/qwindowsysteminterface.h>
 #include <private/qguiapplication_p.h>
 
+#include <mutex>
 #include <propvarutil.h>
 #include <propkey.h>
 #include <winsock2.h>
@@ -34,6 +38,36 @@ namespace Platform {
 namespace {
 
 constexpr auto kPowerBroadcastDebounce = crl::time(1000);
+
+HHOOK gVkPacketHook = nullptr;
+std::mutex gVkPacketMutex;
+QQueue<QChar> gVkPacketQueue;
+QChar gVkPacketHighSurrogate;
+
+bool IsCurrentProcessForeground() {
+	const auto fg = GetForegroundWindow();
+	if (!fg) {
+		return false;
+	}
+	DWORD pid = 0;
+	GetWindowThreadProcessId(fg, &pid);
+	return (pid == GetCurrentProcessId());
+}
+
+LRESULT CALLBACK VkPacketKeyboardHook(int nCode, WPARAM wParam, LPARAM lParam) {
+	if (nCode == HC_ACTION
+		&& (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN)) {
+		const auto info = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lParam);
+		if (info && info->vkCode == VK_PACKET && IsCurrentProcessForeground()) {
+			const auto ch = QChar(static_cast<ushort>(info->scanCode));
+			if (!ch.isNull()) {
+				std::lock_guard<std::mutex> lock(gVkPacketMutex);
+				gVkPacketQueue.enqueue(ch);
+			}
+		}
+	}
+	return CallNextHookEx(gVkPacketHook, nCode, wParam, lParam);
+}
 
 VOID CALLBACK RouteChanged(
 		PVOID context,
@@ -73,10 +107,21 @@ void WindowsIntegration::init() {
 	}
 #endif // Qt >= 6.5.0
 	QCoreApplication::instance()->installNativeEventFilter(this);
+	if (!gVkPacketHook) {
+		gVkPacketHook = SetWindowsHookExW(
+			WH_KEYBOARD_LL,
+			VkPacketKeyboardHook,
+			GetModuleHandleW(nullptr),
+			0);
+	}
 	_taskbarCreatedMsgId = RegisterWindowMessage(L"TaskbarButtonCreated");
 }
 
 WindowsIntegration::~WindowsIntegration() {
+	if (gVkPacketHook) {
+		UnhookWindowsHookEx(gVkPacketHook);
+		gVkPacketHook = nullptr;
+	}
 	if (_routeChangesNotification) {
 		CancelMibChangeNotify2(_routeChangesNotification);
 	}
@@ -191,12 +236,83 @@ void WindowsIntegration::setupTaskbarButtons(HWND window) {
 	_taskbarButtons->buttonsCreated();
 }
 
+bool WindowsIntegration::handleVkPacket(
+		HWND hWnd,
+		UINT msg,
+		WPARAM wParam,
+		LPARAM lParam,
+		LRESULT *result) {
+	if (msg == WM_KEYDOWN
+		&& wParam == VK_PACKET
+		&& !_synthesizingVkPacketUp) {
+		// Synchronously clear any stale VK_PACKET entry from Qt's
+		// QWindowsKeyMapper::key_recorder before Qt translates this
+		// WM_KEYDOWN and its paired WM_CHAR.
+		_synthesizingVkPacketUp = true;
+		SendMessage(hWnd, WM_KEYUP, VK_PACKET, lParam | 0xC0000000);
+		_synthesizingVkPacketUp = false;
+		return false;
+	}
+	if (msg == WM_CHAR && wParam >= 0x20 && wParam != 0x7f) {
+		auto queued = QChar();
+		{
+			std::lock_guard<std::mutex> lock(gVkPacketMutex);
+			if (!gVkPacketQueue.isEmpty()) {
+				queued = gVkPacketQueue.dequeue();
+			}
+		}
+		if (!queued.isNull()) {
+			if (queued.isHighSurrogate()) {
+				gVkPacketHighSurrogate = queued;
+				if (result) {
+					*result = 0;
+				}
+				return true;
+			}
+			auto text = QString();
+			if (queued.isLowSurrogate() && !gVkPacketHighSurrogate.isNull()) {
+				const QChar pair[2] = { gVkPacketHighSurrogate, queued };
+				text = QString(pair, 2);
+				gVkPacketHighSurrogate = QChar();
+			} else {
+				gVkPacketHighSurrogate = QChar();
+				if (queued.unicode() < 0x20) {
+					return false;
+				}
+				text = QString(queued);
+			}
+			if (const auto focusWindow = QGuiApplication::focusWindow()) {
+				QWindowSystemInterface::handleKeyEvent(
+					focusWindow,
+					QEvent::KeyPress,
+					0,
+					Qt::NoModifier,
+					text);
+				QWindowSystemInterface::handleKeyEvent(
+					focusWindow,
+					QEvent::KeyRelease,
+					0,
+					Qt::NoModifier,
+					text);
+			}
+			if (result) {
+				*result = 0;
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
 bool WindowsIntegration::processEvent(
 		HWND hWnd,
 		UINT msg,
 		WPARAM wParam,
 		LPARAM lParam,
 		LRESULT *result) {
+	if (handleVkPacket(hWnd, msg, wParam, lParam, result)) {
+		return true;
+	}
 	if (msg && msg == _taskbarCreatedMsgId) {
 		if (!_taskbarList) {
 			_taskbarList = base::WinRT::TryCreateInstance<ITaskbarList3>(
