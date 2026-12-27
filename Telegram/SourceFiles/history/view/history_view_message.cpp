@@ -3820,24 +3820,22 @@ void Message::createCommentsButtonRipple() {
 	_comments->ripple = std::make_unique<Ui::RippleAnimation>(
 		st::defaultRippleAnimation,
 		std::move(mask.image),
-		[=] {
-			if (media()) {
-				repaint();
-				return;
-			}
-			auto bottom = height() - marginBottom();
-			if (!bubbleless()) {
-				if (const auto keyboard = inlineReplyKeyboard()) {
-					bottom -= keyboardSkip() + keyboard->naturalHeight();
-				}
-				if (_reactions && !embedReactionsInBubble()) {
-					bottom -= reactionsSkip() + _reactions->height();
-				}
-			}
-			const auto h = st::historyCommentsButtonHeight;
-			repaint(QRect(0, bottom - h, width(), h));
-		});
+		[=] { repaintCommentsButton(); });
 	_comments->rippleShift = mask.shift;
+}
+
+void Message::repaintCommentsButton() const {
+	if (media()) {
+		return repaint();
+	}
+	auto bottom = height() - marginBottom();
+	if (const auto keyboard = bubbleless()
+			? nullptr
+			: inlineReplyKeyboard()) {
+		bottom -= keyboardSkip() + keyboard->naturalHeight();
+	}
+	const auto h = st::historyCommentsButtonHeight;
+	repaint(QRect(0, bottom - h, width(), h));
 }
 
 void Message::toggleTopicButtonRipple(bool pressed) {

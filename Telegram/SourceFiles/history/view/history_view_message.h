@@ -348,6 +348,7 @@ private:
 
 	void toggleCommentsButtonRipple(bool pressed);
 	void createCommentsButtonRipple();
+	void repaintCommentsButton() const;
 
 	void toggleTopicButtonRipple(bool pressed);
 	void createTopicButtonRipple();
