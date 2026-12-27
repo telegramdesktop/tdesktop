@@ -130,9 +130,14 @@ struct Check {
 		MTPChatBannedRights());
 }
 
-[[nodiscard]] MTPChat ChannelFixture(BareId id, const char *title) {
+[[nodiscard]] MTPChat ChannelFixture(
+		BareId id,
+		const char *title,
+		QVector<MTPUsername> usernames = {}) {
+	using Flag = MTPDchannel::Flag;
 	return MTP_channel(
-		MTP_flags(MTPDchannel::Flag::f_broadcast),
+		MTP_flags(Flag::f_broadcast
+			| (usernames.empty() ? Flag() : Flag::f_usernames)),
 		MTP_long(id),
 		MTPlong(),
 		MTP_string(title),
@@ -144,7 +149,7 @@ struct Check {
 		MTPChatBannedRights(),
 		MTPChatBannedRights(),
 		MTPint(),
-		MTPVector<MTPUsername>(),
+		MTP_vector<MTPUsername>(std::move(usernames)),
 		MTPRecentStory(),
 		MTPPeerColor(),
 		MTPPeerColor(),
@@ -828,6 +833,24 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 
 [[nodiscard]] QString CheckLifecycle(const Outputs &outputs) {
 	return outputs.failure;
+}
+
+[[nodiscard]] QString CheckChannelUsernames(const Outputs &) {
+	const auto inactive = MTP_username(MTP_flags(0), MTP_string("oldname"));
+	const auto active = MTP_username(
+		MTP_flags(MTPDusername::Flag::f_active),
+		MTP_string("newname"));
+	const auto channel = ParseChat(
+		ChannelFixture(kChannelId, "Channel", { inactive, active }));
+	if (channel.username != "newname"
+		|| DialogTypeFromChat(channel) != DialogInfo::Type::PublicChannel) {
+		return u"active channel username missing from export"_q;
+	}
+	const auto hidden = ParseChat(
+		ChannelFixture(kChannelId, "Channel", { inactive }));
+	return (DialogTypeFromChat(hidden) == DialogInfo::Type::PrivateChannel)
+		? QString()
+		: u"inactive username made channel public"_q;
 }
 
 [[nodiscard]] QString CheckDialogs(const Outputs &outputs) {
@@ -1569,6 +1592,7 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 [[nodiscard]] std::vector<Check> Checks() {
 	return {
 		{ "export.lifecycle", CheckLifecycle },
+		{ "export.channel-usernames", CheckChannelUsernames },
 		{ "export.dialogs", CheckDialogs },
 		{ "sequence.streamOrder", CheckStreamOrder },
 		{ "sequence.sliceSeamJoin", CheckSliceSeamJoin },

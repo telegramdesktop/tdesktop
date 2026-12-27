@@ -799,6 +799,19 @@ RichRelatedArticle ParseRichRelatedArticle(
 	return result;
 }
 
+std::optional<Utf8String> ParseChannelUsername(const MTPDchannel &data) {
+	if (const auto usernames = data.vusernames()) {
+		for (const auto &name : usernames->v) {
+			if (name.data().is_active()) {
+				return ParseString(name.data().vusername());
+			}
+		}
+	} else if (const auto username = data.vusername()) {
+		return ParseString(*username);
+	}
+	return std::nullopt;
+}
+
 RichChannel ParseRichChannel(const MTPChat &chat) {
 	using Source = RichChannel::Source;
 	return chat.match([](const MTPDchatEmpty &data) {
@@ -829,9 +842,7 @@ RichChannel ParseRichChannel(const MTPChat &chat) {
 		if (const auto accessHash = data.vaccess_hash()) {
 			result.accessHash = int64(accessHash->v);
 		}
-		if (const auto username = data.vusername()) {
-			result.username = ParseString(*username);
-		}
+		result.username = ParseChannelUsername(data);
 		return result;
 	}, [](const MTPDchannelForbidden &data) {
 		auto result = RichChannel();
@@ -2126,9 +2137,7 @@ Chat ParseChat(const MTPChat &data) {
 		result.monoforumLinkId
 			= data.vlinked_monoforum_id().value_or_empty();
 		result.title = ParseString(data.vtitle());
-		if (const auto username = data.vusername()) {
-			result.username = ParseString(*username);
-		}
+		result.username = ParseChannelUsername(data).value_or(Utf8String());
 		result.input = MTP_inputPeerChannel(
 			MTP_long(result.bareId),
 			MTP_long(data.vaccess_hash().value_or_empty()));
