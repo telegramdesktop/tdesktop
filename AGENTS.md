@@ -486,11 +486,8 @@ time, and an `rpl::lifetime` owns subscriptions to it.
 - `rpl::single(value)` emits one value; `rpl::map` and `rpl::filter`
   transform a producer; `rpl::merge(std::move(sourceA), std::move(sourceB))`
   merges producers of the same type.
-- Besides `rpl::on_next`, a pipeline starts with
-  `rpl::on_error([=](Error &&e) { ... }, lifetime)`,
-  `rpl::on_done([=] { ... }, lifetime)` or
-  `rpl::on_next_error_done(nextCb, errorCb, doneCb, lifetime)`. Pass each a
-  lifetime or store the one it returns.
+- Pass a lifetime to `rpl::on_next`, `on_error`, `on_done` and
+  `on_next_error_done`, or store the returned lifetime.
 - Explicitly `std::move` producers into pipelines; use
   `rpl::duplicate(producer)` to use one more than once.
 - Combined values are unpacked into lambda arguments by `rpl::map` and
