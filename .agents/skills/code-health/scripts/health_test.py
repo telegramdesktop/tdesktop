@@ -186,6 +186,25 @@ class TextTests(unittest.TestCase):
         text = 'base::options::toggle OptionFoo({\n\t.id = kOptionFoo,\n});\n'
         self.assertEqual(cpp_text.functions(text), [])
 
+    def test_template_arguments_do_not_name_a_function(self):
+        for head, name in (
+            ('Fn<void()> Make()', 'Make'),
+            ('Fn<void(Fn<void(int)>, void (*)(int))> Owner<int>::Make()', 'Make'),
+            ('std::array<Fn<void()>, kSize> &Make ()', 'Make'),
+            # read as if nothing was known about function types
+            ('std::array<Fn<void()>, Size() + 1> Make()', 'void'),
+            ('std::array<Fn<void()>, (Max() > Size()) ? 1 : 2> Make()', 'void'),
+            ('Fn<void()> // see Size()\nMake()', 'void'),
+            ('std::array<Fn<void()>, Get()->Size()> Make()', 'void'),
+            ('std::array<int, Max() >= Size() ? 1 : 2> Make()', 'Max'),
+            ('std::array<int, Max() >>= Size()> Make()', 'Max'),
+            ('decltype(Fn<void()>(Factory{}.type())) Make()', 'void'),
+            ('Range::operator std::pair<int, std::array<Fn<void()>, Size() + 1>>()', 'void'),
+        ):
+            with self.subTest(head=head):
+                [found] = cpp_text.functions(head + ' {\n\treturn {};\n}\n')
+                self.assertEqual(found.name.split('::')[-1], name)
+
     def test_class_members_are_counted(self):
         text = dedent('''
             class Foo final : public Bar {
@@ -333,6 +352,17 @@ class UnusedTests(unittest.TestCase):
         tree = sources.from_worktree(repo.root)
         names = {item['name'] for item in metrics.unused_candidates(tree)}
         self.assertNotIn('Label', names)
+
+    def test_function_types_and_conversions_keep_the_scan_running(self):
+        idle = 'Fn<void()> Idle() {\n\treturn nullptr;\n}\n\n'
+        conversion = 'Range::operator std::pair<int, int>() const {\n\treturn { 0, 1 };\n}\n'
+        repo = Repo(dict(fixture(), **{
+            'Telegram/SourceFiles/low/low.cpp': LOW + '\n' + idle + conversion,
+        }))
+        self.addCleanup(repo.temp.cleanup)
+        tree = sources.from_worktree(repo.root)
+        names = {item['name'] for item in metrics.unused_candidates(tree)}
+        self.assertIn('Idle', names)
 
 
 class MapTests(unittest.TestCase):
@@ -653,6 +683,70 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(len(stranded), 1)
         self.assertIn(platform, stranded[0])
         self.assertIn('low/low.h', stranded[0])
+
+    def test_function_returning_a_function_type_is_known_by_its_name(self):
+        src = 'Telegram/SourceFiles/'
+        make = 'Fn<void()> Make(int value) {\n\treturn nullptr;\n}\n'
+        header = 'Fn<void()> Make(int value);\n'
+        owner = 'class Owner {\n\tFn<void()> handler() const;\n\tFn<void(void (*)(int))> _done;\n};\n'
+        use = 'std::array<Fn<void()>, (Max() > Make(1)) ? 2 : 1> list;\n'
+        members = 'void Use() {\n\thandler();\n\t_done();\n}\n'
+        platform = src + 'platform/mac/use_mac.mm'
+        self.repo.write({src + 'low/make.h': header + owner, src + 'low/make.cpp': make,
+                         platform: use + members})
+        self.repo.git('add', '-A')
+        self.repo.git('commit', '-qm', 'Make.')
+
+        self.repo.write({src + 'low/make.cpp': '\n'})
+        tree = sources.from_worktree(self.repo.root)
+        with self.subTest('the definition was removed'):
+            self.assertEqual(review.stranded(tree, 'HEAD', False), [
+                ('Make', [(src + 'low/make.h', 1), (platform, 1)])])
+        for head in ('std::array<Fn<void()>, // more than > zero\n\tMake(1)> Get()',
+                     'decltype(std::array<Fn<void()>,\n\tMake(1) + 1>{}) Get()'):
+            with self.subTest('a use in a return type', head=head):
+                tree.files[platform] = head + ' {\n\treturn {};\n}\n'
+                self.assertEqual(review.stranded(tree, 'HEAD', False), [
+                    ('Make', [(src + 'low/make.h', 1), (platform, 2)])])
+
+        self.repo.write({src + 'low/make.cpp': make, platform: '\n'})
+        tree = sources.from_worktree(self.repo.root)
+        with self.subTest('the last uses were removed'):
+            self.assertEqual([name for name, _ in review.orphaned(tree, 'HEAD', False)],
+                             ['Make', '_done', 'handler'])
+        for text in (use, use.replace('Max()', "Max(u')')"), 'std::array<Fn<void()>, Make(1)> slots;\n',
+                     'std::array<Fn<void()>, Get()->Make(1)> slots;\n',
+                     'Fn<void()> slots[Make(1)];\n',
+                     '\t&& std::is_same_v<decltype(a), int> && Make(1)\n',
+                     'Fn<int()> Make = &Other::Make;\n',
+                     'Fn<int()> Make(QString url = u"https://example.org"_q, int f = Other::Make());\n'):
+            with self.subTest('a use remains', text=text):
+                tree.files[platform] = text
+                self.assertEqual([name for name, _ in review.orphaned(tree, 'HEAD', False)],
+                                 ['_done', 'handler'])
+
+    def test_use_after_a_web_address_is_a_use(self):
+        src = 'Telegram/SourceFiles/'
+        platform = src + 'platform/mac/use_mac.mm'
+        use = ('auto a = Combine("https://example.org/Twice", Low::Twice(1)); // Twice\n'
+               'auto b = "https://" "Twice"; // see "https://example.org", Twice()\n')
+        self.repo.write({platform: use})
+        self.repo.git('add', '-A')
+        self.repo.git('commit', '-qm', 'Platform.')
+        self.repo.write({src + 'low/low.cpp': 'namespace Low {\n}\n', src + 'low/low.h': '#pragma once\n',
+                         src + 'app/app.cpp': APP.replace('Low::Twice(value)', 'value')})
+        tree = sources.from_worktree(self.repo.root)
+        with self.subTest('the definition was removed'):
+            self.assertEqual(review.stranded(tree, 'HEAD', False), [('Twice', [(platform, 1)])])
+
+        self.repo.write({src + 'low/low.cpp': LOW})
+        with self.subTest('the use after the address remains'):
+            self.assertEqual(self.run_check(), ([], []))
+        self.repo.git('commit', '-qam', 'The address stands beside the last use.')
+        self.repo.write({platform: use.replace('Low::Twice(1)', '1')})
+        with self.subTest('the change removed it'):
+            _, warnings = self.run_check()
+            self.assertEqual([w.split(':')[0] for w in warnings if 'last use' in w], ['Twice'])
 
     def test_enum_names_are_not_mentions_of_a_removed_function(self):
         src = 'Telegram/SourceFiles/'

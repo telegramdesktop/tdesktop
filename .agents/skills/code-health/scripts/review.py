@@ -14,6 +14,7 @@ import subprocess
 import clones
 import cmake_model
 import cpp_text
+import harness
 import includes
 import metrics
 from report import LIMITS, file_limit
@@ -37,6 +38,7 @@ CONTROL = ('if ', 'for ', 'while ', 'switch ', 'return ', '} else')
 DECLARATION = re.compile(r'^(?!return )[\w:<>*&\[\], ]+ [*&]?~?\w+\(')
 NOT_TYPE = r'(?!(?:return|co_return|else|case|throw|new|delete|co_await|not|and|or)\b)'
 TOKEN = re.compile(r"\.?[0-9](?:[eEpP][+-]|[\w.]|'\w)*|([A-Za-z_]\w*)")
+TYPE_BEFORE = re.compile(r'(?:\[\[\w+\]\]|<>|::|[\w\s])*[*&]*')
 CODE_WORDS = frozenset('''
     auto bool break case catch char class const constexpr continue default
     delete double else enum explicit false float for friend if inline int long
@@ -323,9 +325,28 @@ def definitions(text, path=''):
     return result | {(item.name, None) for item in cpp_text.classes(text)}
 
 
+def without_comments(line):
+    """`line` without its `//` comment. A `//` inside a literal, as in a web
+    address, hides the rest of that literal and the text of the later ones,
+    but not the code after it."""
+    cut = line.find('//')
+    if cut < 0:
+        return line
+
+    def code(match):
+        literal = match[0]
+        if literal.startswith(('//', '/*')):
+            return ''
+        if match.end() <= cut:
+            return literal
+        return line[match.start():cut] + literal[-1]
+
+    return harness.NON_CODE.sub(code, line)
+
+
 def mention_lines(text):
     """Lines with comments blanked, numbering preserved."""
-    return [line.split('//')[0] for line in cpp_text.code_lines(text)]
+    return [without_comments(line) for line in cpp_text.code_lines(text)]
 
 
 def identifiers(text):
@@ -370,6 +391,10 @@ def defines(path, line, name, branch=False):
         return re.match(r'\s*"' + escaped + r'(?:#\w+)?"\s*=', line) is not None
     if path.endswith('.style'):
         return re.match(r'\s*' + escaped + r'\s*:', line) is not None
+    before, *after = re.split(r'\b' + escaped + r'\b', line)
+    before = cpp_text.plain_templates(before)
+    if len(after) == 1 and TYPE_BEFORE.fullmatch(before):
+        line = before + name + after[0]
     stripped = line.strip()
     if re.match(r'[,:]\s*' + escaped + r'\s*[({]', stripped):
         return not branch
@@ -401,7 +426,8 @@ def orphaned(tree, base, staged):
     for path, (minus, plus) in diff_lines(tree.repo, base, staged).items():
         before = None
         for number, line in minus:
-            names = set(identifiers(line.split('//')[0]))
+            line = without_comments(line)
+            names = set(identifiers(line))
             removed.update(names)
             branch = False
             if line.lstrip().startswith(':'):
@@ -409,7 +435,7 @@ def orphaned(tree, base, staged):
                 branch = else_branch(before, number - 1)
             used |= {name for name in names if not defines(path, line, name, branch)}
         for line in plus:
-            added.update(identifiers(line.split('//')[0]))
+            added.update(identifiers(without_comments(line)))
     candidates = {
         name for name, count in removed.items()
         if count > added.get(name, 0) and name in used and len(name) >= 4

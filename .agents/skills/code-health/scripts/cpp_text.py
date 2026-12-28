@@ -7,6 +7,10 @@ from dataclasses import dataclass
 INCLUDE = re.compile(r'^\s*#\s*(?:include|import)\s*"([^"]+)"')
 IDENT = re.compile(r'[A-Za-z_]\w*')
 CALLEE = re.compile(r'(~?[A-Za-z_][\w:~]*|operator\s*\S+?)\s*\(')
+CONVERSION = re.compile(r'\boperator\s+[\w:]')
+TYPE_TEXT = r'[\w\s:.,*&\0]'
+TEMPLATE_ARGUMENTS = re.compile(
+    rf'(?<=\w)(?<!operator)<(?:{TYPE_TEXT}|\((?:{TYPE_TEXT}|\({TYPE_TEXT}*\))*\))*>(?!>?=)')
 CLASS_START = re.compile(
     r'^(?:template\s*<.*>\s*)?(class|struct)\s+(?:\[\[[^\]]*\]\]\s*)?'
     r'([A-Za-z_]\w*)\b')
@@ -82,12 +86,34 @@ def functions(text):
         if end >= count:
             break
         if not lines[end].startswith(('};', '})')):
-            name = definition_name(' '.join(
-                part.strip() for part in lines[i:opening + 1]))
+            header = ' '.join(part.strip() for part in lines[i:opening + 1])
+            plain = header if CONVERSION.search(header) else plain_templates(header)
+            match = CALLEE.search(plain)
+            if (match and match.end() - 1 == plain.find('(')
+                and match[1].split('::')[-1] not in CONTROL):
+                name = match[1]
+            else:
+                name = definition_name(header)
             if name:
                 result.append(Function(name, i + 1, end + 1))
         i = end + 1
     return result
+
+
+def plain_templates(code):
+    """`code` with template arguments emptied, `Fn<void()> Make(` as
+    `Fn<> Make(`, so that no word inside them reads as a function's name;
+    unchanged if none of them holds a parenthesis. Arguments that are more
+    than names, `*`, `&` and parentheses stay, because there a `>` may not be
+    their end; if they or a comment stand before the first parenthesis that is
+    left, `code` is unchanged too."""
+    plain = code
+    count = 1
+    while count:
+        plain, count = TEMPLATE_ARGUMENTS.subn('\0', plain)
+    if plain.count('(') == code.count('(') or re.search('<|//', plain.split('(')[0]):
+        return code
+    return plain.replace('\0', '<>')
 
 
 def definition_name(header):
