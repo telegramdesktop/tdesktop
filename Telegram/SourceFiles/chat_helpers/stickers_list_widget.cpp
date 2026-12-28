@@ -2572,7 +2572,7 @@ void StickersListWidget::clipCallback(
 		}
 
 		updateSet(info);
-		return false;
+		return (setId == SearchEmojiSectionSetId());
 	});
 }
 
