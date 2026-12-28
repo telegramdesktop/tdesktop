@@ -1,3 +1,17 @@
+7.6 (29.12.26)
+
+- Undo deleting chats and messages, archiving, unpinning, bans and more.
+- Show chats without bubbles using the Plain style in Chat Settings.
+- Record video messages in different shapes with Telegram Premium.
+- Link collectible usernames to your profile, channels, bots or wallet.
+- Connect your own AI provider key to AI agent bots and pick the model.
+- Craft with gifts stored in your wallet.
+- Choose a date range for chats when exporting all your data.
+- Add quotes with Markdown and replace media with a GIF when editing.
+- Mute the microphone or toggle the camera in calls by shortcuts.
+- Manage proxies, themes and notifications from the command line.
+- Many crash fixes and other bug fixes.
+
 7.5.4 (22.12.26)
 
 - Select several chats in the list to archive, mute or delete together.
