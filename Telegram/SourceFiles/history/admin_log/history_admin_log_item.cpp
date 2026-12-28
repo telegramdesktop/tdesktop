@@ -501,7 +501,7 @@ QString GenerateInviteLinkText(const MTPExportedChatInvite &data) {
 
 TextWithEntities GenerateInviteLinkLink(const MTPExportedChatInvite &data) {
 	const auto text = GenerateInviteLinkText(data);
-	return text.endsWith(Ui::kQEllipsis)
+	return ExtractInviteLink(data).endsWith(Ui::kQEllipsis)
 		? TextWithEntities{ .text = text }
 		: tr::link(text, InternalInviteLinkUrl(data));
 }
@@ -1643,7 +1643,8 @@ void GenerateItems(
 			ClickHandlerPtr additional = nullptr) {
 		auto message = PreparedServiceText{ text };
 		message.links.push_back(fromLink);
-		if (!ExtractInviteLink(data).endsWith(Ui::kQEllipsis)) {
+		const auto link = ExtractInviteLink(data);
+		if (link != PublicJoinLink() && !link.endsWith(Ui::kQEllipsis)) {
 			message.links.push_back(std::make_shared<UrlClickHandler>(
 				InternalInviteLinkUrl(data)));
 		}
