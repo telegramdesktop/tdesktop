@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/layers/generic_box.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
+#include "ui/widgets/box_content_divider.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/slide_wrap.h"
@@ -337,6 +338,19 @@ void AddProvidersSection(
 		st::infoSharedMediaButtonIconPosition);
 	add->setClickedCallback(ConnectBoxOpener(controller, bot));
 
+	if (bot->botInfo->hasMainApp) {
+		const auto skip = st::infoProfileSkip;
+		const auto divider = inner->add(
+			object_ptr<Ui::SlideWrap<Ui::BoxContentDivider>>(
+				inner,
+				object_ptr<Ui::BoxContentDivider>(inner),
+				QMargins{ 0, skip, 0, skip }));
+		divider->setDuration(st::infoSlideDuration);
+		divider->toggleOn(AgentKeysShownValue(bot, [](int count) {
+			return count == 1;
+		}));
+	}
+
 	const auto show = controller->uiShow();
 	raw->toggledValue(
 	) | rpl::filter(
@@ -345,7 +359,7 @@ void AddProvidersSection(
 		raw->lifetime().make_state<ProvidersList>(rows, bot, show);
 	}, raw->lifetime());
 
-	blocks.addAbout({
+	blocks.addNote({
 		.text = tr::lng_agent_delete_hint(tr::marked),
 		.shown = AgentKeysShownValue(bot, [](int count) {
 			return count > 1;
@@ -387,7 +401,7 @@ void AddAgentBotSections(
 		}
 	}, raw->lifetime());
 
-	blocks.addAbout({
+	blocks.addNote({
 		.text = tr::lng_agent_add_key_about(tr::marked),
 		.shown = raw->toggledValue(),
 	});
