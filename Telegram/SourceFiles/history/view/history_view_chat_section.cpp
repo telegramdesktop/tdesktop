@@ -1510,7 +1510,7 @@ Data::ForumTopic *ChatWidget::resolvedTopic() {
 		return _topic;
 	}
 	const auto forum = _history->asForum();
-	if (!forum) {
+	if (!forum || (_peer->isBot() && forum->topicDeleted(rootId))) {
 		return nullptr;
 	}
 	return forum->enforceTopicFor(rootId);
