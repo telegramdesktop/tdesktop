@@ -58,8 +58,7 @@ void AddGifAction(
 		return;
 	}
 	auto &data = document->owner();
-	const auto index = data.stickers().savedGifs().indexOf(document);
-	const auto saved = (index >= 0);
+	const auto saved = data.stickers().savedGifs().contains(document);
 	const auto text = (saved
 		? tr::lng_context_delete_gif
 		: tr::lng_context_save_gif)(tr::now);
@@ -74,8 +73,7 @@ void AddGifAction(
 			!saved);
 
 		const auto &data = document->owner();
-		if (saved) {
-			data.stickers().savedGifsRef().remove(index);
+		if (saved && data.stickers().savedGifsRef().removeOne(document)) {
 			document->session().local().writeSavedGifs();
 		}
 		data.stickers().notifySavedGifsUpdated();
