@@ -120,12 +120,10 @@ void InitCaptureButton(
 		base::Timer timer;
 	};
 	const auto level = container->add(
-		object_ptr<Ui::LevelMeter>(
-			container,
-			st::defaultLevelMeter),
+		object_ptr<Ui::LevelMeter>(container, st::settingsLevelMeter),
 		st::settingsLevelMeterPadding);
 	const auto state = level->lifetime().make_state<LevelState>();
-	level->resize(QSize(0, st::defaultLevelMeter.height));
+	level->resize(QSize(0, st::settingsLevelMeter.height));
 
 	state->timer.setCallback([=] {
 		level->animateTo(

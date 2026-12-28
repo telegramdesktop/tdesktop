@@ -362,6 +362,9 @@ chatThemeGiftTaken: icon {{ "mediaview/mini_repost", msgFileInBg }};
 autoDownloadLimitButton: SettingsButton(settingsButtonNoIcon) {
 	padding: margins(22px, 10px, 22px, 0px);
 }
+settingsLevelMeter: LevelMeter(defaultLevelMeter) {
+	lineCount: 0;
+}
 settingsLevelMeterPadding: margins(22px, 10px, 20px, 10px);
 
 settingsForwardPrivacyPadding: 10px;
