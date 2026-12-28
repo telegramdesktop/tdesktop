@@ -138,7 +138,7 @@ const QString &TagPreviewDelegate::tagText() const {
 }
 
 bool TagPreviewDelegate::elementAnimationsPaused() {
-	return _parent->window()->isActiveWindow();
+	return !_parent->window()->isActiveWindow();
 }
 
 auto TagPreviewDelegate::elementPathShiftGradient()

@@ -76,7 +76,7 @@ PreviewDelegate::PreviewDelegate(
 }
 
 bool PreviewDelegate::elementAnimationsPaused() {
-	return _parent->window()->isActiveWindow();
+	return !_parent->window()->isActiveWindow();
 }
 
 not_null<Ui::PathShiftGradient*> PreviewDelegate::elementPathShiftGradient() {
