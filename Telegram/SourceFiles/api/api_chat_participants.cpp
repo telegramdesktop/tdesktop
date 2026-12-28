@@ -664,11 +664,21 @@ ChatParticipants::Parsed ChatParticipants::ParseRecent(
 	const auto result = Parse(channel, data);
 	const auto applyLast = channel->isMegagroup()
 		&& channel->canViewMembers()
-		&& (channel->mgInfo->lastParticipants.size() <= result.list.size());
+		&& ((channel->mgInfo->lastParticipants.size() <= result.list.size())
+			|| ListsAllMembers(channel, result.availableCount, result.list));
 	if (applyLast) {
 		ApplyLastList(channel, result.availableCount, result.list);
 	}
 	return result;
+}
+
+bool ChatParticipants::ListsAllMembers(
+		not_null<ChannelData*> channel,
+		int availableCount,
+		Members list) {
+	return channel->membersCountKnown()
+		&& (availableCount == int(list.size()))
+		&& (availableCount >= channel->membersCount());
 }
 
 void ChatParticipants::Restrict(

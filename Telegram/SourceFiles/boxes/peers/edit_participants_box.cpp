@@ -295,6 +295,18 @@ void SaveChatParticipantKick(
 	}).send();
 }
 
+void RemoveRowsNotIn(
+		not_null<PeerListDelegate*> delegate,
+		Api::ChatParticipants::Members list) {
+	for (auto i = delegate->peerListFullRowsCount(); i != 0;) {
+		const auto row = delegate->peerListRowAt(--i);
+		const auto id = row->peer()->id;
+		if (ranges::find(list, id, &Api::ChatParticipant::id) == end(list)) {
+			delegate->peerListRemoveRow(row);
+		}
+	}
+}
+
 } // namespace
 
 void SaveMemberRank(
@@ -1815,6 +1827,18 @@ void ParticipantsBoxController::loadMoreRows() {
 			const auto &[availableCount, list] = wasRecentRequest
 				? Api::ChatParticipants::ParseRecent(channel, data)
 				: Api::ChatParticipants::Parse(channel, data);
+			if (wasRecentRequest
+				&& (_role == Role::Profile)
+				&& channel->isMegagroup()
+				&& Api::ChatParticipants::ListsAllMembers(
+					channel,
+					availableCount,
+					list)) {
+				RemoveRowsNotIn(delegate(), list);
+				if (availableCount > channel->membersCount()) {
+					channel->session().api().reloadFullPeer(channel);
+				}
+			}
 			for (const auto &data : list) {
 				if (const auto participant = _additional.applyParticipant(
 						data)) {

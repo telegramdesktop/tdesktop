@@ -107,6 +107,10 @@ public:
 	static Parsed ParseRecent(
 		not_null<ChannelData*> channel,
 		const TLMembers &data);
+	[[nodiscard]] static bool ListsAllMembers(
+		not_null<ChannelData*> channel,
+		int availableCount,
+		Members list);
 	static void Restrict(
 		not_null<ChannelData*> channel,
 		not_null<PeerData*> participant,

@@ -67,6 +67,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "mainwidget.h"
 #include "mainwindow.h"
+#include "mtproto/mtproto_config.h"
 #include "payments/payments_checkout_process.h"
 #include "spellcheck/spellcheck_types.h"
 #include "storage/localstorage.h"
@@ -124,6 +125,12 @@ using UpdateFlag = Data::HistoryUpdate::Flag;
 		&& bot->isBot()
 		&& bot->botInfo
 		&& bot->botInfo->supportsGuestChat) ? bot : nullptr;
+}
+
+[[nodiscard]] bool IsSmallMegagroup(not_null<ChannelData*> megagroup) {
+	return megagroup->membersCountKnown()
+		&& (megagroup->membersCount()
+			<= megagroup->session().serverConfig().chatSizeMax);
 }
 
 [[nodiscard]] std::unique_ptr<Data::Draft> CloneDraftForThread(
@@ -1198,23 +1205,24 @@ not_null<HistoryItem*> History::addNewToBack(
 				*lastAuthors,
 				user,
 				[](not_null<UserData*> user) { return user.get(); });
-			const auto index = (prev != lastAuthors->end())
-				? (lastAuthors->end() - prev)
-				: -1;
-			if (index > 0) {
-				// nothing is outdated if just reordering
-				lastAuthors->erase(prev);
-			} else if (index < 0 && peer->isMegagroup()) {
-				// admins information outdated
-			}
-			if (index) {
+			const auto found = (prev != lastAuthors->end());
+			const auto megagroup = peer->asMegagroup();
+			const auto full = megagroup
+				&& IsSmallMegagroup(megagroup)
+				&& (int(lastAuthors->size()) >= megagroup->membersCount());
+			// An author absent from a full list may not be a member.
+			if (found || !full) {
+				if (found) {
+					// nothing is outdated if just reordering
+					lastAuthors->erase(prev);
+				}
 				lastAuthors->push_front(user);
-			}
-			if (const auto megagroup = peer->asMegagroup()) {
-				session().changes().peerUpdated(
-					peer,
-					Data::PeerUpdate::Flag::Members);
-				owner().addNewMegagroupParticipant(megagroup, user);
+				if (megagroup) {
+					session().changes().peerUpdated(
+						peer,
+						Data::PeerUpdate::Flag::Members);
+					owner().addNewMegagroupParticipant(megagroup, user);
+				}
 			}
 		}
 	}
@@ -1306,6 +1314,12 @@ void History::applyServiceChanges(
 			not_null<UserData*> user) {
 		if (!base::contains(mgInfo->lastParticipants, user)
 			&& megagroup->canViewMembers()) {
+			// A count that arrived first already includes this join.
+			if (IsSmallMegagroup(megagroup)
+				&& (int(mgInfo->lastParticipants.size())
+					== megagroup->membersCount())) {
+				megagroup->setMembersCount(megagroup->membersCount() + 1);
+			}
 			mgInfo->lastParticipants.push_front(user);
 			session().changes().peerUpdated(
 				peer,
