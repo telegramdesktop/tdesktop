@@ -171,6 +171,10 @@ int Message::bubblelessColumnWidth(int width) const {
 			st::historyFastShareLeft + actionWidth,
 		});
 	}
+	const auto &check = st::msgSelectionCheck;
+	right = std::max(
+		right,
+		check.size + check.width + st::historyScroll.deltax);
 	return std::max(width - bubblelessColumnLeft() - right, 1);
 }
 
