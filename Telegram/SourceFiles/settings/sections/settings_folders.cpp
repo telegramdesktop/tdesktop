@@ -965,13 +965,15 @@ void BuildTopContent(SectionBuilder &builder, rpl::producer<> showFinished) {
 		}, verticalLayout->lifetime());
 		verticalLayout->add(std::move(icon.widget));
 
-		verticalLayout->add(
+		const auto about = verticalLayout->add(
 			object_ptr<Ui::FlatLabel>(
 				verticalLayout,
 				tr::lng_filters_about(),
 				st::settingsFilterDividerLabel),
 			st::settingsFilterDividerLabelPadding,
-			style::al_top)->setTryMakeSimilarLines(true);
+			style::al_top);
+		about->setTryMakeSimilarLines(true);
+		about->setNaturalWidth(st::boxWidth);
 
 		verticalLayout->geometryValue(
 		) | rpl::on_next([=](const QRect &r) {
