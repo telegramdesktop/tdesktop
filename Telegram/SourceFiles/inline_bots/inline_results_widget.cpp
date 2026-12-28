@@ -442,7 +442,7 @@ void Widget::queryInlineBot(UserData *bot, PeerData *peer, QString query) {
 		force = true;
 	}
 
-	if (_inlineQuery != query || force) {
+	if (_inlineNextQuery != query || force) {
 		if (_inlineRequestId) {
 			_api.request(_inlineRequestId).cancel();
 			_inlineRequestId = 0;
