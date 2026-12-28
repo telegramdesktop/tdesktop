@@ -749,11 +749,11 @@ int main(int argc, char *argv[])
 	}
 
 #ifdef Q_OS_MACOS
-	const auto executable = (targetarmac && V2Channel)
+	const auto executable = V2Channel
 		? files.indexOf(
 			QFileInfo(remove + "Telegram.app/Contents/MacOS/Telegram"))
 		: -1;
-	if (executable >= 0) {
+	if (targetarmac && executable >= 0) {
 		// This path aligns ARM64 code to 4 bytes when packed first.
 		files.move(executable, 0);
 	}
@@ -861,10 +861,13 @@ int main(int argc, char *argv[])
 		if (lzma_lzma_preset(&options, preset)) {
 			return -1;
 		}
-		options.lc = 2;
-		options.lp = 2;
+		if (targetarmac) {
+			options.lc = 2;
+			options.lp = 2;
+		}
+		const auto filter = targetarmac ? LZMA_FILTER_ARM64 : LZMA_FILTER_X86;
 		lzma_filter filters[] = {
-			{ LZMA_FILTER_ARM64, nullptr },
+			{ filter, nullptr },
 			{ LZMA_FILTER_LZMA2, &options },
 			{ LZMA_VLI_UNKNOWN, nullptr },
 		};
