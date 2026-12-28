@@ -365,7 +365,7 @@ void KeyboardStyle::paintButtonLoading(
 	}
 
 	const auto glareColor = page
-		? st->msgServiceFg()->c
+		? st->activeButtonBg()->c
 		: st::premiumButtonFg->c;
 	const auto key = CacheKey{ rounding.key(), color };
 	auto &cachedBg = _cachedBg[key];
@@ -414,6 +414,10 @@ void KeyboardStyle::paintButtonLoading(
 					QPainter::CompositionMode_DestinationIn);
 				painter.drawImage(0, 0, cachedBg.image);
 			}
+			constexpr auto kPageGlareOpacity = 0.3;
+			const auto opacity = ScopedPainterOpacity(
+				p,
+				p.opacity() * (page ? kPageGlareOpacity : 1.));
 			p.drawImage(rect.x(), rect.y(), frame);
 		}
 	}
