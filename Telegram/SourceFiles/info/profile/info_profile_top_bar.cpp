@@ -385,6 +385,7 @@ TopBar::TopBar(
 , _peer(descriptor.peer
 	? descriptor.peer
 	: descriptor.key.peer())
+, _profilePeer(ProfilePeer(_peer))
 , _topic(descriptor.key.topic())
 , _key(descriptor.key)
 , _wrap(std::move(descriptor.wrap))
@@ -397,7 +398,7 @@ TopBar::TopBar(
 	this,
 	st::infoBotVerifyBadge,
 	&_peer->session(),
-	BotVerifyBadgeForPeer(_peer),
+	BotVerifyBadgeForPeer(_profilePeer),
 	nullptr,
 	Fn<bool()>([=, controller = descriptor.controller] {
 		return controller->isGifPausedAtLeastFor(
@@ -405,7 +406,7 @@ TopBar::TopBar(
 	})))
 , _badgeContent(_savedMessages
 	? rpl::producer<Badge::Content>(rpl::single(Badge::Content()))
-	: BadgeContentForPeer(_peer))
+	: BadgeContentForPeer(_profilePeer))
 , _gifPausedChecker([=, controller = descriptor.controller] {
 	return controller->isGifPausedAtLeastFor(Window::GifPauseReason::Layer);
 })
@@ -420,7 +421,7 @@ TopBar::TopBar(
 	this,
 	st::infoPeerBadge,
 	&_peer->session(),
-	VerifiedContentForPeer(_peer),
+	VerifiedContentForPeer(_profilePeer),
 	nullptr,
 	_gifPausedChecker))
 , _hasActions(!_savedMessages
@@ -439,12 +440,12 @@ TopBar::TopBar(
 			: st::infoProfileTopBarActionButtonsHeight);
 }())
 , _title(this, nameValue(), _st.title)
-, _starsRating((_peer->isUser() && !_savedMessages)
+, _starsRating((_profilePeer->isUser() && !_savedMessages)
 	? std::make_unique<Ui::StarsRating>(
 		this,
 		descriptor.controller->uiShow(),
 		_peer->isSelf() ? QString() : _peer->shortName(),
-		Data::StarsRatingValue(_peer),
+		Data::StarsRatingValue(_profilePeer),
 		(_peer->isSelf()
 			? [=] { return _peer->owner().pendingStarsRating(); }
 			: Fn<Data::StarsRatingPending()>()))
@@ -540,7 +541,7 @@ TopBar::TopBar(
 			std::move(badgeUpdates),
 			_badge->updated());
 
-		_badge->setPremiumClickCallback([controller, peer = _peer] {
+		_badge->setPremiumClickCallback([controller, peer = _profilePeer] {
 			::Settings::ShowEmojiStatusPremium(controller, peer);
 		});
 	}
@@ -645,12 +646,13 @@ TopBar::TopBar(
 			return false;
 		}) | rpl::to_empty,
 		_peer->session().changes().peerFlagsValue(
-			_peer,
+			_profilePeer,
 			Data::PeerUpdate::Flag::EmojiStatus
 				| Data::PeerUpdate::Flag::ColorProfile) | rpl::to_empty
 	) | rpl::on_next([=] {
 		if (_pinnedToTopGiftsFirstTimeShowed) {
-			_peer->session().recentSharedGifts().clearLastRequestTime(_peer);
+			_peer->session().recentSharedGifts().clearLastRequestTime(
+				_profilePeer);
 			setupPinnedToTopGifts(controller);
 		} else {
 			updateCollectibleStatus();
@@ -828,7 +830,7 @@ void TopBar::updateCollectibleStatus() {
 		? *_localPatternEmojiId
 		: collectible && collectible->patternDocumentId
 		? collectible->patternDocumentId
-		: _peer->profileBackgroundEmojiId();
+		: _profilePeer->profileBackgroundEmojiId();
 	if (patternEmojiId) {
 		const auto document = _peer->owner().document(patternEmojiId);
 		if (!_patternEmoji
@@ -2097,7 +2099,7 @@ std::optional<Data::ColorProfileSet> TopBar::effectiveColorProfile() const {
 			*_localColorProfileIndex)
 		: _source == Source::Preview
 		? std::nullopt
-		: _peer->session().api().peerColors().colorProfileFor(_peer);
+		: _peer->session().api().peerColors().colorProfileFor(_profilePeer);
 }
 
 auto TopBar::effectiveCollectible() const
@@ -2106,7 +2108,7 @@ auto TopBar::effectiveCollectible() const
 		? _localCollectible
 		: _localColorProfileIndex
 		? nullptr
-		: _peer->emojiStatusId().collectible;
+		: _profilePeer->emojiStatusId().collectible;
 }
 
 bool TopBar::clipTouchesRoundedCorners(const QRect &clip) const {
@@ -3686,14 +3688,17 @@ void TopBar::setupPinnedToTopGifts(
 		updateCollectibleStatus();
 		setupNewGifts(controller, gifts);
 	});
-	_peer->session().recentSharedGifts().request(_peer, requestDone, true);
+	_peer->session().recentSharedGifts().request(
+		_profilePeer,
+		requestDone,
+		true);
 }
 
 void TopBar::setupNewGifts(
 		not_null<Window::SessionController*> controller,
 		const std::vector<Data::SavedStarGift> &gifts) {
-	const auto emojiStatusId = _peer->emojiStatusId().collectible
-		? _peer->emojiStatusId().collectible->id
+	const auto emojiStatusId = _profilePeer->emojiStatusId().collectible
+		? _profilePeer->emojiStatusId().collectible->id
 		: CollectibleId(0);
 	auto filteredGifts = std::vector<Data::SavedStarGift>();
 	const auto subtract = emojiStatusId ? 1 : 0;
@@ -3767,7 +3772,9 @@ void TopBar::setupNewGifts(
 		}());
 		entry.button->show();
 
-		entry.button->setClickedCallback([=, giftData = gift, peer = _peer] {
+		entry.button->setClickedCallback([=,
+				giftData = gift,
+				peer = _profilePeer] {
 			::Settings::ShowSavedStarGiftBox(controller, peer, giftData);
 		});
 
@@ -4010,7 +4017,8 @@ void TopBar::setupStoryOutline(const QRect &geometry) {
 			rpl::empty_value) {
 		const auto geometry = QRectF(userpicGeometry());
 		const auto colorProfile
-			= _peer->session().api().peerColors().colorProfileFor(_peer);
+			= _peer->session().api().peerColors().colorProfileFor(
+				_profilePeer);
 		const auto hasProfileColor = colorProfile
 			&& colorProfile->story.size() > 1;
 		if (hasProfileColor) {

@@ -275,6 +275,7 @@ private:
 	const -> std::shared_ptr<Data::EmojiStatusCollectible>;
 
 	const not_null<PeerData*> _peer;
+	const not_null<PeerData*> _profilePeer;
 	Data::ForumTopic *_topic = nullptr;
 	const Key _key;
 	rpl::variable<Wrap> _wrap;

@@ -526,7 +526,8 @@ base::weak_qptr<Ui::RpWidget> InnerWidget::createPinnedToTop(
 				? SavedChatsCountStatus(&_peer->session())
 				: rpl::producer<TextWithEntities>()),
 			.showSavedMusic = [controller = _controller, shown] {
-				controller->showSection(Info::Saved::MakeMusic(shown));
+				controller->showSection(
+					Info::Saved::MakeMusic(ProfilePeer(shown)));
 			},
 		});
 	content->backRequest(

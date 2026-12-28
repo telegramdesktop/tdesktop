@@ -172,7 +172,7 @@ void PillsRow::layout() {
 void TopBar::setupPills(
 		not_null<Window::SessionController*> controller,
 		Fn<void()> showSavedMusic) {
-	const auto user = _peer->asUser();
+	const auto user = _profilePeer->asUser();
 	if (!user
 		|| _savedMessages
 		|| _topic

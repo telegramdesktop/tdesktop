@@ -32,6 +32,8 @@ enum class SharedMediaType : signed char;
 
 namespace Info::Profile {
 
+[[nodiscard]] not_null<PeerData*> ProfilePeer(not_null<PeerData*> peer);
+
 inline auto ToSingleLine() {
 	return rpl::map([](const QString &text) {
 		return TextUtilities::SingleLine(text);
