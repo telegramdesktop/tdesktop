@@ -38,6 +38,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session_settings.h"
 #include "mainwindow.h"
 #include "media/audio/media_audio.h"
+#include "media/audio/media_audio_capture.h"
 #include "media/audio/media_audio_track.h"
 #include "mtproto/mtproto_config.h"
 #include "platform/platform_notifications_manager.h"
@@ -715,13 +716,13 @@ void System::clearIncomingFromTopic(not_null<Data::ForumTopic*> topic) {
 	_shownIncoming.remove(topic);
 }
 
-void System::clearIncomingFromSublist(
-		not_null<Data::SavedSublist*> sublist) {
-	if (_manager) {
-		_manager->clearFromSublist(sublist);
-	}
-	sublist->clearIncomingNotifications();
-	_whenAlerts.remove(sublist);
+void System::clearReadFromReplies(
+		not_null<History*> history,
+		MsgId rootId,
+		MsgId readTillId) {
+	clearReadIncoming(history, [=](not_null<HistoryItem*> item) {
+		return (item->id <= readTillId) && item->inThread(rootId);
+	});
 }
 
 void System::clearReadFromTopic(
@@ -808,32 +809,6 @@ void System::rememberShownIncoming(
 void System::clearFromItem(not_null<HistoryItem*> item) {
 	if (_manager) {
 		_manager->clearFromItem(item);
-	}
-}
-
-void System::clearIncomingFromItem(not_null<HistoryItem*> item) {
-	clearFromItem(item);
-
-	const auto thread = item->notificationThread();
-	thread->removeNotification(item);
-	const auto i = _whenMaps.find(thread);
-	if (i == end(_whenMaps)) {
-		return;
-	}
-	const auto j = i->second.find(NotificationInHistoryKey(
-		item->id,
-		Data::ItemNotificationType::Message));
-	if (j == end(i->second)) {
-		return;
-	}
-	const auto when = j->second;
-	i->second.erase(j);
-	const auto k = _whenAlerts.find(thread);
-	if (k != end(_whenAlerts)) {
-		k->second.remove(when);
-		if (k->second.empty()) {
-			_whenAlerts.erase(k);
-		}
 	}
 }
 
@@ -1305,12 +1280,35 @@ void System::playSound(
 	lookupSound(&session->data(), id)->playOnce(volumeOverride);
 }
 
-void System::playInChatSound(InChatSound sound) {
+void System::playInChatSound(
+		not_null<HistoryItem*> item,
+		InChatSound sound) {
 	auto &settings = Core::App().settings();
-	if (!settings.inChatSounds() || !settings.soundNotify()) {
+	const auto capture = Media::Capture::instance();
+	if (!settings.inChatSounds()
+		|| !settings.soundNotify()
+		|| item->isSilent()
+		|| !capture
+		|| capture->started()) {
 		return;
 	}
 	const auto incoming = (sound == InChatSound::Incoming);
+	if (incoming) {
+		const auto thread = item->notificationThread();
+		const auto &notify = thread->owner().notifySettings();
+		if (item->out()
+			|| notify.isMuted(thread)
+			|| notify.sound(thread).none) {
+			return;
+		}
+	} else {
+		const auto saved = item->history()->peer->isSelf()
+			&& item->isRegular()
+			&& !item->isFromScheduled();
+		if (item->isScheduled() || (!item->out() && !saved)) {
+			return;
+		}
+	}
 	const auto now = crl::now();
 	auto &played = incoming
 		? _inChatIncomingPlayed

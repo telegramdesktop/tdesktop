@@ -5748,13 +5748,11 @@ void ChatWidget::setupInChatSounds() {
 }
 
 void ChatWidget::playIncomingInChatSound(not_null<HistoryItem*> item) {
-	if (item->isSilent()
-		|| _composeControls->isRecording()
-		|| session().data().notifySettings().isMuted(
-			item->notificationThread())) {
+	if (_composeControls->isRecording()) {
 		return;
 	}
 	Core::App().notifications().playInChatSound(
+		item,
 		Window::Notifications::InChatSound::Incoming);
 }
 
@@ -5767,14 +5765,12 @@ void ChatWidget::playOutgoingInChatSound(FullMsgId newId, MsgId oldId) {
 	const auto item = _history->owner().message(newId);
 	if (!item
 		|| (item->history() != _history)
-		|| !item->out()
-		|| item->isSilent()
-		|| item->isScheduled()
 		|| (_repliesRootId && !item->inThread(_repliesRootId))
 		|| (_sublist && item->savedSublist() != _sublist)) {
 		return;
 	}
 	Core::App().notifications().playInChatSound(
+		item,
 		Window::Notifications::InChatSound::Outgoing);
 }
 
@@ -5817,7 +5813,7 @@ void ChatWidget::listItemsAddedToEnd(
 	if (_replies || _sublist) {
 		readTill->markClientSideAsRead();
 		listMarkReadTill(readTill);
-		Core::App().notifications().clearIncomingFromItem(readTill);
+		Core::App().notifications().clearFromItem(readTill);
 	} else {
 		session().data().histories().readInboxOnNewMessage(readTill);
 	}

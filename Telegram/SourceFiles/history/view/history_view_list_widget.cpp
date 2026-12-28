@@ -948,7 +948,7 @@ void ListWidget::refreshRows(const Data::MessagesSlice &old) {
 	const auto saved = Tgw::ListScroll::CaptureSaved(this);
 
 	const auto wasKnownTillEnd = _itemsKnownTillEnd;
-	const auto scrolledTillEnd = _itemsKnownTillEnd
+	const auto scrolledTillEnd = wasKnownTillEnd
 		&& atNewestEdge()
 		&& (_visibleBottom > _visibleTop);
 
@@ -1050,8 +1050,14 @@ void ListWidget::refreshRows(const Data::MessagesSlice &old) {
 
 	pruneAccessibilityIdentities();
 
-	if (scrolledTillEnd && addedToEndCount > 0) {
-		_delegate->listItemsAddedToEnd(_items, addedToEndCount);
+	if (scrolledTillEnd && _itemsKnownTillEnd) {
+		const auto fromEmpty = old.ids.empty()
+			&& (old.skippedBefore == 0)
+			&& (_slice.skippedBefore == 0);
+		const auto added = fromEmpty ? int(_items.size()) : addedToEndCount;
+		if (added > 0) {
+			_delegate->listItemsAddedToEnd(_items, added);
+		}
 	}
 	const auto markLastAsRead = (scrolledTillEnd && markingMessagesRead());
 	checkUnreadBarCreation(markLastAsRead);

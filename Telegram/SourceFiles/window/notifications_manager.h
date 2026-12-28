@@ -116,8 +116,11 @@ public:
 	void clearFromSublist(not_null<Data::SavedSublist*> sublist);
 	void clearFromHistory(not_null<History*> history);
 	void clearIncomingFromTopic(not_null<Data::ForumTopic*> topic);
-	void clearIncomingFromSublist(not_null<Data::SavedSublist*> sublist);
 	void clearIncomingFromHistory(not_null<History*> history);
+	void clearReadFromReplies(
+		not_null<History*> history,
+		MsgId rootId,
+		MsgId readTillId);
 	void clearReadFromTopic(
 		not_null<Data::ForumTopic*> topic,
 		MsgId readTillId);
@@ -131,7 +134,6 @@ public:
 	void selectAccounts(Main::Session *onlyChange, bool enabled);
 	void clearFromSession(not_null<Main::Session*> session);
 	void clearFromItem(not_null<HistoryItem*> item);
-	void clearIncomingFromItem(not_null<HistoryItem*> item);
 	void clearAll();
 	void clearAllFast();
 	void updateAll();
@@ -149,7 +151,9 @@ public:
 	[[nodiscard]] QByteArray lookupSoundBytes(
 		not_null<Data::Session*> owner,
 		DocumentId id);
-	void playInChatSound(InChatSound sound);
+	void playInChatSound(
+		not_null<HistoryItem*> item,
+		InChatSound sound);
 
 	[[nodiscard]] rpl::lifetime &lifetime() {
 		return _lifetime;

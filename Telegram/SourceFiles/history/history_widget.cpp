@@ -5294,15 +5294,11 @@ void HistoryWidget::windowShown() {
 }
 
 void HistoryWidget::playIncomingInChatSound(not_null<HistoryItem*> item) {
-	if (isHidden()
-		|| item->out()
-		|| item->isSilent()
-		|| isRecording()
-		|| session().data().notifySettings().isMuted(
-			item->notificationThread())) {
+	if (isHidden() || isRecording()) {
 		return;
 	}
 	Core::App().notifications().playInChatSound(
+		item,
 		Window::Notifications::InChatSound::Incoming);
 }
 
@@ -5311,14 +5307,11 @@ void HistoryWidget::playOutgoingInChatSound(FullMsgId newId, MsgId oldId) {
 		return;
 	}
 	const auto item = session().data().message(newId);
-	if (!item
-		|| (item->history() != _history)
-		|| !item->out()
-		|| item->isSilent()
-		|| item->isScheduled()) {
+	if (!item || (item->history() != _history)) {
 		return;
 	}
 	Core::App().notifications().playInChatSound(
+		item,
 		Window::Notifications::InChatSound::Outgoing);
 }
 
