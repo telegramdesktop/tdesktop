@@ -1,0 +1,50 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#pragma once
+
+namespace Window {
+class SectionMemento;
+struct SectionShow;
+} // namespace Window
+
+namespace Info {
+
+class ContentWidget;
+class Memento;
+class WrapWidget;
+
+class WideSettings final {
+public:
+	explicit WideSettings(not_null<WrapWidget*> content);
+	~WideSettings();
+
+	[[nodiscard]] static bool Fits(int width);
+	[[nodiscard]] static bool Applies(not_null<WrapWidget*> content);
+	[[nodiscard]] static bool IsMenuRequest(
+		not_null<Window::SectionMemento*> memento);
+	[[nodiscard]] int widthFor(QSize parent) const;
+	QRect layout(QSize parent, int width);
+	void paint(QPainter &p, QRect rect) const;
+	void showFinished();
+	void collapse();
+
+	bool navigate(
+		not_null<Memento*> memento,
+		const Window::SectionShow &params);
+	bool back();
+
+private:
+	void refreshTop();
+
+	const not_null<WrapWidget*> _content;
+	std::unique_ptr<WrapWidget> _sidebar;
+	QPointer<ContentWidget> _defaultPage;
+
+};
+
+} // namespace Info

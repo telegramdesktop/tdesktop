@@ -1814,6 +1814,8 @@ PRIVATE
     info/info_controller.h
     info/info_layer_widget.cpp
     info/info_layer_widget.h
+    info/info_wide_settings.cpp
+    info/info_wide_settings.h
     info/info_memento.cpp
     info/info_memento.h
     info/info_section_widget.cpp

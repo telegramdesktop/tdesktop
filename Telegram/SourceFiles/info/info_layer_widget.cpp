@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "info/info_content_widget.h"
 #include "info/info_memento.h"
+#include "info/info_wide_settings.h"
 #include "main/main_session.h"
 #include "ui/widgets/buttons.h"
 #include "ui/cached_round_corners.h"
@@ -92,9 +93,7 @@ void LayerWidget::setupHeightConsumers() {
 		}
 		_pendingResize = true;
 		return false;
-	}) | rpl::on_next([this] {
-		resizeToWidth(width());
-	}, lifetime());
+	}) | rpl::on_next([this] { resizeToWidth(width()); }, _heightLifetime);
 
 	_contentWrap->grabbingForExpanding(
 	) | rpl::on_next([=](bool grabbing) {
@@ -106,7 +105,7 @@ void LayerWidget::setupHeightConsumers() {
 			_heightAnimation = base::take(_savedHeightAnimation);
 			setContentHeight(_savedHeight);
 		}
-	}, lifetime());
+	}, _heightLifetime);
 
 	_contentWrap->desiredHeightValue(
 	) | rpl::on_next([this](int height) {
@@ -131,7 +130,7 @@ void LayerWidget::setupHeightConsumers() {
 				resizeToWidth(width());
 			}
 		}
-	}, lifetime());
+	}, _heightLifetime);
 }
 
 void LayerWidget::setContentHeight(int height) {
@@ -154,6 +153,9 @@ void LayerWidget::showFinished() {
 		return;
 	}
 	floatPlayerShowVisible();
+	if (_wide) {
+		_wide->showFinished();
+	}
 	_contentWrap->showFast();
 }
 
@@ -162,8 +164,20 @@ void LayerWidget::parentResized() {
 		return;
 	}
 
-	auto parentSize = parentWidget()->size();
-	auto parentWidth = parentSize.width();
+	const auto parentSize = parentWidget()->size();
+	const auto parentWidth = parentSize.width();
+	if (_wide && !WideSettings::Fits(parentWidth)) {
+		_wide->collapse();
+		_wide = nullptr;
+		setupHeightConsumers();
+	} else if (!_wide
+			&& WideSettings::Fits(parentWidth)
+			&& WideSettings::Applies(_contentWrap)) {
+		_heightLifetime.destroy();
+		_heightAnimation.stop();
+		_desiredHeight = 0;
+		_wide = std::make_unique<WideSettings>(_contentWrap);
+	}
 	if (parentWidth < MinimalSupportedWidth()) {
 		Ui::FocusPersister persister(this);
 		restoreFloatPlayerDelegate();
@@ -199,7 +213,9 @@ void LayerWidget::parentResized() {
 	//} else if (_controller->canShowThirdSectionWithoutResize()) {
 	//	takeToThirdSection();
 	} else {
-		resizeToWidth(MaxVisibleSize(parentSize).width());
+		resizeToWidth(_wide
+			? _wide->widthFor(parentSize)
+			: MaxVisibleSize(parentSize).width());
 	}
 }
 
@@ -238,13 +254,20 @@ bool LayerWidget::takeToThirdSection() {
 bool LayerWidget::showSectionInternal(
 		not_null<Window::SectionMemento*> memento,
 		const Window::SectionShow &params) {
-	if (_contentWrap && _contentWrap->showInternal(memento, params)) {
-		if (params.activation != anim::activation::background) {
-			_controller->parentController()->hideLayer();
-		}
-		return true;
+	if (!_contentWrap) {
+		return false;
 	}
-	return false;
+	const auto menu = WideSettings::IsMenuRequest(memento);
+	if (menu && !_wide && !WideSettings::Applies(_contentWrap)) {
+		return false;
+	}
+	if (!(_wide && menu) && !_contentWrap->showInternal(memento, params)) {
+		return false;
+	}
+	if (params.activation != anim::activation::background) {
+		_controller->parentController()->hideLayer();
+	}
+	return true;
 }
 
 bool LayerWidget::closeByOutsideClick() const {
@@ -301,7 +324,10 @@ int LayerWidget::resizeGetHeight(int newWidth) {
 }
 
 QRect LayerWidget::countGeometry(int newWidth) {
-	const auto &parentSize = parentWidget()->size();
+	const auto parentSize = parentWidget()->size();
+	if (_wide) {
+		return _wide->layout(parentSize, newWidth);
+	}
 	const auto windowWidth = parentSize.width();
 	const auto windowHeight = parentSize.height();
 	const auto maxVisibleHeight = MaxVisibleSize(parentSize).height();
@@ -360,6 +386,10 @@ void LayerWidget::paintEvent(QPaintEvent *e) {
 		return;
 	}
 	auto p = QPainter(this);
+	if (_wide) {
+		_wide->paint(p, rect());
+		return;
+	}
 
 	const auto clip = e->rect();
 	const auto radius = st::boxRadius;

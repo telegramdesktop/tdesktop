@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/info_controller.h"
 #include "info/info_memento.h"
 #include "info/info_top_bar.h"
+#include "info/info_wide_settings.h"
 #include "lang/lang_keys.h"
 #include "lang/lang_numbers_animation.h"
 #include "main/main_session.h"
@@ -114,11 +115,6 @@ const style::InfoTopBar &TopBarStyle(Wrap wrap) {
 
 } // namespace
 
-struct WrapWidget::StackItem {
-	std::shared_ptr<ContentMemento> section;
-//	std::shared_ptr<ContentMemento> anotherTab;
-};
-
 SelectedItems::SelectedItems(Section::MediaType mediaType)
 : title(SelectedTitleForMedia(mediaType)) {
 }
@@ -127,8 +123,10 @@ WrapWidget::WrapWidget(
 	QWidget *parent,
 	not_null<Window::SessionController*> window,
 	Wrap wrap,
-	not_null<Memento*> memento)
+	not_null<Memento*> memento,
+	WideSettings *sidebarFor)
 : SectionWidget(parent, window, rpl::producer<PeerData*>())
+, _sidebarFor(sidebarFor)
 , _isSeparatedWindow(
 	window->windowId().type == Window::SeparateType::SharedMedia)
 , _wrap(wrap)
@@ -263,7 +261,7 @@ void WrapWidget::removeThreadFromStack(not_null<Data::Thread*> thread) {
 }
 
 void WrapWidget::setupShortcuts() {
-	if (_shortcutsSetup) {
+	if (_sidebarFor || _shortcutsSetup) {
 		return;
 	}
 	_shortcutsSetup = true;
@@ -503,7 +501,7 @@ void WrapWidget::createTopBar() {
 			_controller->parentController()->openPeerStories(peer->id);
 		}
 	}, _topBar->lifetime());
-	if (wrapValue == Wrap::Layer) {
+	if (wrapValue == Wrap::Layer && !_sidebarFor) {
 		auto close = _topBar->addButton(
 			base::make_unique_q<Ui::IconButton>(
 				_topBar,
@@ -815,6 +813,9 @@ void WrapWidget::showContent(object_ptr<ContentWidget> content) {
 	_content->applyMaxVisibleHeight(_maxVisibleHeight);
 	_content->show();
 	finishShowContent();
+
+	_content->scrollBottomSkipValue(
+	) | rpl::on_next([=] { updateContentGeometry(); }, _content->lifetime());
 }
 
 void WrapWidget::finishShowContent() {
@@ -845,11 +846,6 @@ void WrapWidget::finishShowContent() {
 	_bottomShadow->raise();
 	_bottomShadow->finishAnimating();
 	_contentChanges.fire({});
-
-	_content->scrollBottomSkipValue(
-	) | rpl::on_next([=] {
-		updateContentGeometry();
-	}, _content->lifetime());
 }
 
 rpl::producer<bool> WrapWidget::topShadowToggledValue() const {
@@ -982,6 +978,9 @@ bool WrapWidget::showInternal(
 	if (auto infoMemento = dynamic_cast<Memento*>(memento.get())) {
 		if (_mementoTaken || infoMemento->stackSize() > 1) {
 			return false;
+		}
+		if (_sidebarFor) {
+			return _sidebarFor->navigate(infoMemento, params);
 		}
 		auto content = infoMemento->content();
 		auto skipInternal = hasStackHistory()
@@ -1180,6 +1179,9 @@ void WrapWidget::keyPressEvent(QKeyEvent *e) {
 }
 
 bool WrapWidget::closeByBackButton() {
+	if (_sidebarFor) {
+		return _sidebarFor->back();
+	}
 	if (!hasStackHistory() && wrap() != Wrap::Layer) {
 		return false;
 	}

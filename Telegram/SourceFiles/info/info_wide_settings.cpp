@@ -1,0 +1,238 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#include "info/info_wide_settings.h"
+
+#include "info/settings/info_settings_widget.h"
+#include "info/info_content_widget.h"
+#include "info/info_memento.h"
+#include "info/info_top_bar.h"
+#include "main/main_session.h"
+#include "settings/sections/settings_credits.h"
+#include "settings/sections/settings_information.h"
+#include "settings/sections/settings_main.h"
+#include "settings/sections/settings_news.h"
+#include "settings/sections/settings_notifications.h"
+#include "settings/sections/settings_premium.h"
+#include "ui/cached_round_corners.h"
+#include "ui/focus_persister.h"
+#include "ui/round_rect.h"
+#include "window/window_session_controller.h"
+
+#include "styles/style_info.h"
+#include "styles/style_layers.h"
+#include "styles/style_window.h"
+
+namespace Info {
+namespace {
+
+using Way = Window::SectionShow::Way;
+
+[[nodiscard]] bool IsMenu(const Section &section) {
+	return (section.type() == Section::Type::Settings)
+		&& (section.settingsType() == ::Settings::MainId());
+}
+
+[[nodiscard]] int Padding(QSize parent) {
+	return std::clamp(
+		parent.height() / 24,
+		st::infoLayerTopMinimal,
+		st::infoLayerTopMaximal);
+}
+
+} // namespace
+
+bool WideSettings::Fits(int width) {
+	const auto columns = st::settingsSidebarMinWidth
+		+ st::infoDesiredWidth
+		+ 2 * st::infoLayerTopMaximal;
+	return width >= std::max(
+		columns,
+		int(base::SafeRound(st::windowDefaultWidth * 1.5)));
+}
+
+bool WideSettings::Applies(not_null<WrapWidget*> content) {
+	const auto section = content->hasStackHistory()
+		? content->_historyStack.front().section->section()
+		: content->controller()->section();
+	const auto root = (section.type() == Section::Type::Settings)
+		? section.settingsType()
+		: nullptr;
+	return root
+		&& root != ::Settings::PremiumId()
+		&& root != ::Settings::CreditsId()
+		&& root != ::Settings::CurrencyId()
+		&& root != ::Settings::NewsId();
+}
+
+WideSettings::WideSettings(not_null<WrapWidget*> content)
+: _content(content) {
+	auto &history = content->_historyStack;
+	auto &session = content->session();
+	auto menu = std::shared_ptr<ContentMemento>();
+	if (IsMenu(content->controller()->section())) {
+		menu = content->content()->createMemento();
+		auto page = Settings::Memento(
+			session.user(),
+			(session.supportMode()
+				? ::Settings::NotificationsId()
+				: ::Settings::InformationId()));
+		content->showNewContent(
+			&page,
+			{ Way::ClearStack, anim::type::instant });
+		_defaultPage = content->content().get();
+		if (content->isVisible()) {
+			content->showFast();
+		}
+	} else if (!history.empty()
+			&& IsMenu(history.front().section->section())) {
+		menu = std::move(history.front().section);
+		history.erase(history.begin());
+		if (history.empty()) {
+			refreshTop();
+		}
+	} else {
+		menu = std::make_shared<Settings::Memento>(
+			session.user(),
+			::Settings::MainId());
+	}
+	auto memento = Memento(std::vector{ std::move(menu) });
+	_sidebar = std::make_unique<WrapWidget>(
+		content->parentWidget(),
+		content->controller()->parentController(),
+		Wrap::Layer,
+		&memento,
+		this);
+	if (content->isVisible()) {
+		showFinished();
+	}
+}
+
+WideSettings::~WideSettings() = default;
+
+void WideSettings::showFinished() {
+	Ui::FocusPersister persister(_content);
+	_sidebar->showFast();
+}
+
+void WideSettings::refreshTop() {
+	const auto custom = !_content->_topBar;
+	if (custom) {
+		_content->refreshContent(_content->content());
+	} else {
+		_content->setupTop();
+		_content->finishShowContent();
+	}
+	if (_content->isVisible() && (custom || _content->animatingShow())) {
+		_content->showFast();
+	}
+}
+
+void WideSettings::collapse() {
+	auto menu = _sidebar->content()->createMemento();
+	if (_defaultPage) {
+		_content->showNewContent(
+			menu.get(),
+			{ Way::ClearStack, anim::type::instant });
+		if (_content->isVisible()) {
+			_content->showFast();
+		}
+	} else {
+		auto &history = _content->_historyStack;
+		history.insert(
+			history.begin(),
+			WrapWidget::StackItem{ std::move(menu) });
+		if (history.size() == 1) {
+			refreshTop();
+		}
+	}
+}
+
+bool WideSettings::IsMenuRequest(not_null<Window::SectionMemento*> memento) {
+	const auto info = dynamic_cast<Memento*>(memento.get());
+	return info
+		&& (info->stackSize() == 1)
+		&& IsMenu(info->content()->section());
+}
+
+bool WideSettings::navigate(
+		not_null<Memento*> memento,
+		const Window::SectionShow &params) {
+	const auto section = memento->content()->section();
+	if (section.type() != Section::Type::Settings) {
+		return _content->showInternal(memento, params);
+	}
+	const auto current = _content->controller()->section();
+	_defaultPage.clear();
+	if (!_content->hasStackHistory()
+		&& current.type() == Section::Type::Settings
+		&& current.settingsType() == section.settingsType()) {
+		_content->setInnerFocus();
+		return true;
+	}
+	const auto next = memento->takeStack().front();
+	_content->checkBeforeClose(crl::guard(_sidebar.get(), [=] {
+		_content->showNewContent(next.get(), params.withWay(Way::ClearStack));
+		if (params.animated == anim::type::instant) {
+			_content->showFast();
+		}
+	}));
+	return true;
+}
+
+bool WideSettings::back() {
+	return _content->closeByBackButton();
+}
+
+int WideSettings::widthFor(QSize parent) const {
+	return std::min(
+		parent.width() - 2 * Padding(parent),
+		st::settingsSidebarMaxWidth
+			+ st::lineWidth
+			+ st::settingsContentMaxWidth);
+}
+
+QRect WideSettings::layout(QSize parent, int width) {
+	const auto top = Padding(parent);
+	const auto height = parent.height() - 2 * top;
+	const auto sidebar = std::max(
+		st::settingsSidebarMinWidth,
+		width - st::lineWidth - st::settingsContentMaxWidth);
+	const auto left = sidebar + st::lineWidth;
+	const auto inner = height - st::boxRadius;
+	_sidebar->updateGeometry(
+		{ 0, 0, sidebar, inner },
+		false,
+		false,
+		0,
+		height);
+	_content->updateGeometry(
+		{ left, 0, width - left, inner },
+		false,
+		false,
+		0,
+		height);
+	return { (parent.width() - width) / 2, top, width, height };
+}
+
+void WideSettings::paint(QPainter &p, QRect rect) const {
+	const auto &corners = Ui::CachedCornerPixmaps(Ui::BoxCorners);
+	Ui::FillRoundRect(p, rect, st::boxBg, corners);
+	if (const auto rounding = _content->bottomSkipRounding()) {
+		p.setClipRect(_content->x(), 0, _content->width(), rect.height());
+		rounding->paint(p, rect, RectPart::FullBottom);
+		p.setClipping(false);
+	}
+	p.fillRect(
+		_sidebar->width(),
+		0,
+		st::lineWidth,
+		rect.height(),
+		st::shadowFg);
+}
+
+} // namespace Info

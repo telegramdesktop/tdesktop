@@ -47,6 +47,7 @@ class MoveMemento;
 class ContentMemento;
 class ContentWidget;
 class TopBar;
+class WideSettings;
 struct MementoThreadLifetime;
 
 enum class Wrap {
@@ -101,7 +102,8 @@ public:
 		QWidget *parent,
 		not_null<Window::SessionController*> window,
 		Wrap wrap,
-		not_null<Memento*> memento);
+		not_null<Memento*> memento,
+		WideSettings *sidebarFor = nullptr);
 
 	[[nodiscard]] Key key() const;
 	Dialogs::RowDescriptor activeChat() const override;
@@ -184,7 +186,11 @@ protected:
 private:
 	using SlideDirection = Window::SlideDirection;
 	using SectionSlideParams = Window::SectionSlideParams;
-	struct StackItem;
+	friend class WideSettings;
+	struct StackItem {
+		std::shared_ptr<ContentMemento> section;
+	//	std::shared_ptr<ContentMemento> anotherTab;
+	};
 
 	void startInjectingActivePeerProfiles();
 	void injectActiveProfile(Dialogs::Key key);
@@ -237,6 +243,7 @@ private:
 	void addProfileCallsButton();
 	void showTopBarMenu();
 
+	WideSettings *const _sidebarFor;
 	const bool _isSeparatedWindow = false;
 
 	rpl::variable<Wrap> _wrap;
