@@ -35,7 +35,8 @@ namespace Settings {
 Webrtc::VideoTrack *AddCameraSubsection(
 	std::shared_ptr<Ui::Show> show,
 	not_null<Ui::VerticalLayout*> content,
-	bool saveToSettings);
+	bool saveToSettings,
+	rpl::producer<> ready = rpl::single(rpl::empty));
 
 inline constexpr auto kMicTestUpdateInterval = crl::time(100);
 inline constexpr auto kMicTestAnimationDuration = crl::time(200);

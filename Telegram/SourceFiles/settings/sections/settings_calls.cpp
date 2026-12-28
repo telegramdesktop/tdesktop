@@ -46,12 +46,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_settings.h"
 
 namespace Settings {
-
-Webrtc::VideoTrack *AddCameraSubsection(
-	std::shared_ptr<Ui::Show> show,
-	not_null<Ui::VerticalLayout*> content,
-	bool saveToSettings);
-
 namespace {
 
 using namespace Webrtc;
@@ -60,7 +54,11 @@ using namespace Builder;
 [[nodiscard]] rpl::producer<QString> DeviceNameValue(
 		DeviceType type,
 		rpl::producer<QString> id) {
-	return std::move(id) | rpl::map([type](const QString &id) {
+	return std::move(id) | rpl::map([type](
+			const QString &id) -> rpl::producer<QString> {
+		if (id == kDefaultDeviceId) {
+			return tr::lng_settings_call_device_default();
+		}
 		return Core::App().mediaDevices().devicesValue(
 			type
 		) | rpl::map([id](const std::vector<DeviceInfo> &list) {
@@ -271,14 +269,7 @@ void BuildCallDevicesSection(SectionBuilder &builder) {
 		}, same->lifetime());
 	}
 
-	builder.add([controller, settings, same](const WidgetContext &ctx) {
-		const auto container = ctx.container.get();
-		const auto different = container->add(
-			object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
-				container,
-				object_ptr<Ui::VerticalLayout>(container)));
-		const auto calls = different->entity();
-
+	const auto fill = [=](not_null<Ui::VerticalLayout*> calls) {
 		InitPlaybackButton(
 			controller,
 			calls,
@@ -308,19 +299,34 @@ void BuildCallDevicesSection(SectionBuilder &builder) {
 					Core::App().saveSettingsDelayed();
 				}));
 		});
+	};
+	builder.add(
+		[fill, same](const WidgetContext &ctx) {
+			const auto container = ctx.container.get();
+			const auto different = container->add(
+				object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+					container,
+					object_ptr<Ui::VerticalLayout>(container)));
+			const auto calls = different->entity();
 
-		if (same) {
-			different->toggleOn(
-				same->toggledValue() | rpl::map(!rpl::mappers::_1));
-		}
-		return SectionBuilder::WidgetToAdd{};
-	}, [] {
-		return SearchEntry{
-			.id = u"calls/call-speakers"_q,
-			.title = tr::lng_group_call_speakers(tr::now),
-			.keywords = { u"speakers"_q, u"calls"_q },
-		};
-	});
+			auto shown = same
+				? same->toggledValue() | rpl::map(!rpl::mappers::_1)
+				: rpl::producer<bool>(rpl::single(true));
+			rpl::duplicate(shown) | rpl::filter(
+				rpl::mappers::_1
+			) | rpl::take(1) | rpl::on_next([=] {
+				fill(calls);
+			}, calls->lifetime());
+			different->toggleOn(std::move(shown));
+			return SectionBuilder::WidgetToAdd{};
+		},
+		[] {
+			return SearchEntry{
+				.id = u"calls/call-speakers"_q,
+				.title = tr::lng_group_call_speakers(tr::now),
+				.keywords = { u"speakers"_q, u"calls"_q },
+			};
+		});
 	builder.add(nullptr, [] {
 		return SearchEntry{
 			.id = u"calls/call-microphone"_q,
@@ -350,16 +356,22 @@ void BuildCameraSection(SectionBuilder &builder) {
 		.keywords = { u"camera"_q, u"video"_q, u"webcam"_q },
 	});
 
-	builder.add([controller](const WidgetContext &ctx) {
-		AddCameraSubsection(controller->uiShow(), ctx.container, true);
-		return SectionBuilder::WidgetToAdd{};
-	}, [] {
-		return SearchEntry{
-			.id = u"calls/camera/device"_q,
-			.title = tr::lng_settings_call_input_device(tr::now),
-			.keywords = { u"camera"_q, u"video"_q, u"webcam"_q },
-		};
-	});
+	builder.add(
+		[controller](const WidgetContext &ctx) {
+			AddCameraSubsection(
+				controller->uiShow(),
+				ctx.container,
+				true,
+				rpl::duplicate(ctx.showFinished));
+			return SectionBuilder::WidgetToAdd{};
+		},
+		[] {
+			return SearchEntry{
+				.id = u"calls/camera/device"_q,
+				.title = tr::lng_settings_call_input_device(tr::now),
+				.keywords = { u"camera"_q, u"video"_q, u"webcam"_q },
+			};
+		});
 }
 
 void BuildOtherSection(SectionBuilder &builder) {
@@ -667,10 +679,12 @@ Calls::Calls(
 	QWidget *parent,
 	not_null<Window::SessionController*> controller)
 : Section(parent, controller) {
-	controller->session().api().authorizations().reload();
-
 	setupContent();
-	requestPermissionAndStartTestingMicrophone();
+	showFinishes() | rpl::take(1) | rpl::on_next([=] {
+		crl::on_main(this, [=] {
+			requestPermissionAndStartTestingMicrophone();
+		});
+	}, lifetime());
 }
 
 Calls::~Calls() = default;
@@ -710,6 +724,7 @@ void Calls::setupContent() {
 			.controller = controller,
 			.showOther = std::move(showOther),
 			.isPaused = isPaused,
+			.showFinished = std::move(showFinished),
 		});
 		BuildCallsSectionContent(builder, testingMicrophone);
 	};
@@ -769,7 +784,8 @@ Type CallsId() {
 Webrtc::VideoTrack *AddCameraSubsection(
 		std::shared_ptr<Ui::Show> show,
 		not_null<Ui::VerticalLayout*> content,
-		bool saveToSettings) {
+		bool saveToSettings,
+		rpl::producer<> ready) {
 	auto &lifetime = content->lifetime();
 
 	const auto hasCall = (Core::App().calls().currentCall() != nullptr);
@@ -872,8 +888,12 @@ Webrtc::VideoTrack *AddCameraSubsection(
 	};
 	rpl::combine(
 		Core::App().calls().currentCallValue(),
-		Core::App().calls().currentGroupCallValue()
-	) | rpl::on_next([=](::Calls::Call *call, ::Calls::GroupCall *group) {
+		Core::App().calls().currentGroupCallValue(),
+		std::move(ready) | rpl::take(1)
+	) | rpl::on_next([=](
+			::Calls::Call *call,
+			::Calls::GroupCall *group,
+			rpl::empty_value) {
 		if (call || group) {
 			if (!(call && call->isSharingCamera())
 				&& !(group && group->isSharingCamera())) {
