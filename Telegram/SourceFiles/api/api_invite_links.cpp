@@ -475,7 +475,7 @@ void InviteLinks::processRequest(
 		user->inputUser()
 	)).done([=](const MTPUpdates &result) {
 		if (const auto chat = peer->asChat()) {
-			if (chat->count > 0) {
+			if (approved && chat->count > 0) {
 				if (chat->participants.size() >= chat->count) {
 					chat->participants.emplace(user);
 				}
