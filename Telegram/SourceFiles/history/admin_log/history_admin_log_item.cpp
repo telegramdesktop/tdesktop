@@ -321,6 +321,9 @@ TextWithEntities GenerateAdminChangeText(
 		{ Flag::ManageTopics, tr::lng_admin_log_admin_manage_topics },
 		{ Flag::PinMessages, tr::lng_admin_log_admin_pin_messages },
 		{ Flag::ManageCall, tr::lng_admin_log_admin_manage_calls },
+		{ Flag::PostStories, tr::lng_rights_channel_post_stories },
+		{ Flag::EditStories, tr::lng_rights_channel_edit_stories },
+		{ Flag::DeleteStories, tr::lng_rights_channel_delete_stories },
 		{ Flag::ManageDirect, tr::lng_admin_log_admin_manage_direct },
 		{ Flag::ManageRanks, tr::lng_admin_log_admin_manage_ranks },
 		{
