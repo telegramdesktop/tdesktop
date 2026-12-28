@@ -152,7 +152,7 @@ void EditTimeBox(
 			startIndex);
 	};
 
-	const auto hoursCount = (high - low + 3600) / 3600;
+	const auto hoursCount = (high / 3600) - (low / 3600) + 1;
 	const auto hoursStartIndex = (value / 3600) - (low / 3600);
 	const auto hoursPaint = [=](QPainter &p, QRectF rect, int index) {
 		p.drawText(
