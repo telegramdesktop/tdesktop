@@ -120,12 +120,14 @@ void SetupCheckIcon(
 		subtitle,
 		st::settingsSearchResultDetails);
 	details->show();
-	button->widthValue() | rpl::on_next([=](int width) {
-		const auto available = width - st.padding.left() - st.padding.right();
+	button->sizeValue() | rpl::on_next([=, &st](QSize size) {
+		const auto available = size.width()
+			- st.padding.left()
+			- st.padding.right();
 		details->resizeToWidth(std::min(details->textMaxWidth(), available));
 		details->moveToLeft(
 			st.padding.left(),
-			st.padding.top() + st.height - details->height());
+			size.height() - st.padding.bottom() - details->height());
 	}, details->lifetime());
 	details->setAttribute(Qt::WA_TransparentForMouseEvents);
 	return button;
