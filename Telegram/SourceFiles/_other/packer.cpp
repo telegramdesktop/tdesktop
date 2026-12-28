@@ -748,6 +748,16 @@ int main(int argc, char *argv[])
 		}
 	}
 
+#ifdef Q_OS_MACOS
+	const auto executable = (targetarmac && V2Channel)
+		? files.indexOf(
+			QFileInfo(remove + "Telegram.app/Contents/MacOS/Telegram"))
+		: -1;
+	if (executable >= 0) {
+		// This path aligns ARM64 code to 4 bytes when packed first.
+		files.move(executable, 0);
+	}
+#endif
 	QByteArray result;
 	{
 		QBuffer buffer(&result);
@@ -843,8 +853,27 @@ int main(int argc, char *argv[])
 
 	lzma_stream stream = LZMA_STREAM_INIT;
 
-	int preset = 9 | LZMA_PRESET_EXTREME;
-	lzma_ret ret = lzma_easy_encoder(&stream, preset, LZMA_CHECK_CRC64);
+	constexpr auto preset = 9 | LZMA_PRESET_EXTREME;
+	auto ret = LZMA_OK;
+#ifdef Q_OS_MACOS
+	if (executable >= 0) {
+		auto options = lzma_options_lzma();
+		if (lzma_lzma_preset(&options, preset)) {
+			return -1;
+		}
+		options.lc = 2;
+		options.lp = 2;
+		lzma_filter filters[] = {
+			{ LZMA_FILTER_ARM64, nullptr },
+			{ LZMA_FILTER_LZMA2, &options },
+			{ LZMA_VLI_UNKNOWN, nullptr },
+		};
+		ret = lzma_stream_encoder(&stream, filters, LZMA_CHECK_CRC64);
+	} else
+#endif
+	{
+		ret = lzma_easy_encoder(&stream, preset, LZMA_CHECK_CRC64);
+	}
 	if (ret != LZMA_OK) {
 		const char *msg;
 		switch (ret) {
