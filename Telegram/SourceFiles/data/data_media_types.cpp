@@ -2020,7 +2020,7 @@ QString MediaCall::pinnedTextSubstring() const {
 }
 
 TextForMimeData MediaCall::clipboardText() const {
-	return { .rich = notificationText() };
+	return TextForMimeData::Rich(notificationText());
 }
 
 bool MediaCall::allowsForward() const {
@@ -2746,7 +2746,7 @@ QString MediaDice::pinnedTextSubstring() const {
 }
 
 TextForMimeData MediaDice::clipboardText() const {
-	return { .rich = notificationText() };
+	return TextForMimeData::Rich(notificationText());
 }
 
 bool MediaDice::forceForwardedInfo() const {
