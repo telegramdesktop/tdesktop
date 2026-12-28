@@ -20,7 +20,7 @@ namespace {
 constexpr auto kPartSize = Loader::kPartSize;
 constexpr auto kPartsInSlice = 64;
 constexpr auto kInSlice = uint32(kPartsInSlice * kPartSize);
-constexpr auto kMaxPartsInHeader = 64;
+constexpr auto kMaxPartsInHeader = 128;
 constexpr auto kMaxOnlyInHeader = 80 * kPartSize;
 constexpr auto kPartsOutsideFirstSliceGood = 8;
 constexpr auto kSlicesInMemory = 2;
@@ -1216,6 +1216,10 @@ void Reader::putToCache(SerializedSlice &&slice) {
 	Expects(_cacheHelper != nullptr);
 	Expects(slice.number >= 0);
 
+	// Extended streaming headers can exceed the 10 MiB cache entry limit.
+	if (!slice.number && slice.data.size() > kMaxOnlyInHeader) {
+		return;
+	}
 	_cache->put(_cacheHelper->key(slice.number), std::move(slice.data));
 }
 
