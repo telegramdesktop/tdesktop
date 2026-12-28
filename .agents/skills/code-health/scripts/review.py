@@ -344,9 +344,20 @@ def without_comments(line):
     return harness.NON_CODE.sub(code, line)
 
 
-def mention_lines(text):
-    """Lines with comments blanked, numbering preserved."""
-    return [without_comments(line) for line in cpp_text.code_lines(text)]
+def mention_line(path, line):
+    """The part of `line` that can name something: all but its `//` comment,
+    or in the language file only the key, because the rest is prose."""
+    if path != LANG_FILE:
+        return without_comments(line)
+    key = LANG_DEFINITION.match(line)
+    return f'"{key[1]}" =' if key else ''
+
+
+def mention_lines(path, text):
+    """`mention_line()` of every line, block comments blanked too, numbering
+    preserved. A text of the language file may hold a `/*`."""
+    lines = text.split('\n') if path == LANG_FILE else cpp_text.code_lines(text)
+    return [mention_line(path, line) for line in lines]
 
 
 def identifiers(text):
@@ -426,16 +437,16 @@ def orphaned(tree, base, staged):
     for path, (minus, plus) in diff_lines(tree.repo, base, staged).items():
         before = None
         for number, line in minus:
-            line = without_comments(line)
+            line = mention_line(path, line)
             names = set(identifiers(line))
             removed.update(names)
             branch = False
             if line.lstrip().startswith(':'):
-                before = before or mention_lines(base_text(tree.repo, base, path))
+                before = before or mention_lines(path, base_text(tree.repo, base, path))
                 branch = else_branch(before, number - 1)
             used |= {name for name in names if not defines(path, line, name, branch)}
         for line in plus:
-            added.update(identifiers(without_comments(line)))
+            added.update(identifiers(mention_line(path, line)))
     candidates = {
         name for name, count in removed.items()
         if count > added.get(name, 0) and name in used and len(name) >= 4
@@ -457,7 +468,7 @@ def orphaned(tree, base, staged):
         pattern = re.compile(r'\b' + re.escape(name) + r'\b')
         places = []
         for path in paths:
-            lines = mention_lines(tree.files[path])
+            lines = mention_lines(path, tree.files[path])
             for number, line in enumerate(lines, 1):
                 if not pattern.search(line):
                     continue
@@ -504,7 +515,7 @@ def enum_mentions(tree, gone, name, places):
             texts[path] = '\n'.join(
                 '(' if re.search(r"""^\s*#|["']""", line) or '*/' in whole
                 or above.rstrip().endswith('\\') else line.rstrip()
-                for line, whole, above in zip(mention_lines(text), lines, [''] + lines))
+                for line, whole, above in zip(mention_lines(path, text), lines, [''] + lines))
     tag = rf'\benum class {name}\b'
     listed = (rf'\benum class (\w+)(?: : \w+)? \{{(?:[\w\s,]*,)?\s*({name})\s*'
               r'(?:,[\w\s,]*)?\}')
@@ -538,13 +549,63 @@ def enum_mentions(tree, gone, name, places):
     return Counter((path, texts[path].count('\n', 0, offset) + 1) for path, offset in found)
 
 
+MACRO = re.compile(
+    r'(?=\bdefine\b(?:[ \t\v\f]|/\*(?:(?!\*/)(?s:.))*\*/)+(\w+)'
+    r'((?:/\*(?s:.*?)\*/|[^\n])*))')
+
+
+def local_mentions(tree, gone, name, places):
+    """Places where a removed const method's name can only be a variable.
+    Every base occurrence must be a plain const declarator. Macros can rewrite
+    either form or provide an alternate spelling for a removed overload."""
+    escaped = re.escape(name)
+    word = re.compile(rf'\b{escaped}\b')
+    declarator = re.compile(
+        rf'[ \t]*\w+(?:::\w+)* (?:\w+::)*{escaped}\(\) const(?:;| \{{)')
+    proof_words = set()
+    for text in gone:
+        for line in text.splitlines():
+            count = len(word.findall(line))
+            if count:
+                if count != 1 or not declarator.fullmatch(line):
+                    return Counter()
+                proof_words.update(re.findall(r'\w+', line))
+    if not proof_words:
+        return Counter()
+
+    local = re.compile(
+        rf"""[ \t]+(?:(?:const )?auto {escaped} = [^;*/"'\\]+;"""
+        rf'|\w+(?:\.|->)\w+\((?:[\w:.]+, )*{escaped}(?:, [\w:.]+)*\);)')
+    found = {}
+    for path in {path for path, _ in places if code_path(path)}:
+        above = ''
+        for number, line in enumerate(tree.files[path].split('\n'), 1):
+            if local.fullmatch(line) and not above.rstrip().endswith('\\'):
+                found[path, number] = set(re.findall(r'\w+', line))
+            above = line
+    if not found:
+        return Counter()
+
+    macros = set()
+    for text in gone + [text for path, text in tree.files.items() if code_path(path)]:
+        spliced = re.sub(r'\\[ \t\v\f\r]*\n', '', text)
+        for macro, body in MACRO.findall(spliced):
+            if word.search(body):
+                return Counter()
+            macros.add(macro)
+    if not macros.isdisjoint(proof_words):
+        return Counter()
+    return Counter(place for place, words in found.items() if macros.isdisjoint(words))
+
+
 def stranded(tree, base, staged):
     """Functions and classes whose definitions the change removed, with every
     remaining mention in the tree, when nothing defines the name any more.
     Platform files are scanned too, so this catches what a local build misses.
     A removed method counts only mentions in platform files and in files
     naming its class, because method names repeat across unrelated classes
-    and locals. A removed free function does not count `enum_mentions()`."""
+    and locals. A removed method does not count `local_mentions()`, a removed
+    free function `enum_mentions()`."""
     before = set()
     after = set()
     gone = []
@@ -582,14 +643,19 @@ def stranded(tree, base, staged):
             if None in qualifiers or platform_only(path)
             or any(q in text for q in qualifiers)
         }
-        for number, line in enumerate(mention_lines(text), 1):
+        for number, line in enumerate(mention_lines(path, text), 1):
             for match in pattern.finditer(line):
                 if match.group(1) in relevant:
                     mentions.setdefault(match.group(1), []).append((path, number))
     for name in mentions.keys() - still_defined - other:
         if owners[name] == {None}:
-            left = Counter(mentions[name]) - enum_mentions(tree, gone, name, mentions[name])
-            mentions[name] = list(left.elements())
+            unrelated = enum_mentions(tree, gone, name, mentions[name])
+        elif None not in owners[name]:
+            unrelated = local_mentions(tree, gone, name, mentions[name])
+        else:
+            continue
+        left = Counter(mentions[name]) - unrelated
+        mentions[name] = list(left.elements())
     return sorted(
         (name, places) for name, places in mentions.items()
         if places and name not in still_defined)

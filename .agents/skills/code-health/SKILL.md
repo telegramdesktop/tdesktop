@@ -212,7 +212,10 @@ Warnings alone leave the exit code at 0, so read the output: any new warning
 fails a Q0 proof (`references/classes.md`). For a removed free function the
 "still mentioned" warning leaves out only what must name an unrelated enum:
 a position where C++ takes a type and never a function, and `Enum::name`
-when `Enum` lists that name and no namespace or macro is called `Enum`.
+when `Enum` lists that name and no namespace or macro is called `Enum`. For
+a removed `const` method without parameters it leaves out only a variable of
+the same name: a line `auto name = ...;`, and the bare name as an argument on
+a line `object.call(name, other);`, when no macro can change what they mean.
 Calls, taken addresses and everything unclear stay reported.
 
 `moves` proves a Q1 change only moves code; it lists every added line that was

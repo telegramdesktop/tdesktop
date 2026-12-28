@@ -896,6 +896,95 @@ class CheckTests(unittest.TestCase):
         self.assertIn('app/user.cpp', stranded[0])
         self.assertNotIn('app/other.cpp', stranded[0])
 
+    def test_local_variables_are_not_mentions_of_a_removed_method(self):
+        src = 'Telegram/SourceFiles/'
+        path = src + 'app/paint.cpp'
+        local = dedent('''
+            void Paint(PanelStyle st) {
+            	const auto radius = 2;
+            	const auto left = st.wide ? (st.skip / 2) : 0;
+            	p.drawText(left, radius, st.text);
+        ''')
+        self.repo.write({
+            src + 'low/low.cpp': LOW + ''.join(
+                f'\nint Panel::{name}() const {{\n\treturn 4;\n}}\n'
+                for name in ('radius', 'shared', 'height', 'width')
+            ) + '\nint Panel::shared/* static */(int index) {\n\treturn index;\n}\n'
+                '\nint Panel::WIDTH_ALIAS(int index) {\n\treturn index;\n}\n',
+            src + 'app/app.h': '// Windows callbacks we define:\n'
+                '#define/**/ member(name) take(&Panel::name)\n'
+                'constexpr auto kHelp = "#define' + ' ' * 40 + '<name>";\n',
+            src + 'app/names.h': '#define height ptr = MEMBER(height); const auto other\n'
+                '#define WIDTH_ALIAS width\n',
+            path: local + '}\n',
+        })
+        self.repo.git('add', '-A')
+        self.repo.git('commit', '-qm', 'Panel.')
+        self.repo.write({src + 'low/low.cpp': LOW + '\n'})
+        self.assertEqual(self.run_check(), ([], []))
+
+        tree = sources.from_worktree(self.repo.root)
+        for text, *lines in (
+            ('\tp.drawText(st.panel->radius(), radius);\n', 5, 5),
+            ('\tp.drawText(&Panel::radius);\n', 5),
+            ('\tp.drawText(&Panel::\\\nradius);\n', 6),
+            ('\tp.drawText(radius());\n', 5),
+            ('\tauto radius = radius();\n', 5),
+            ('\tp.member(radius);\n', 5),
+            ('#define USE(call) \\\n\tp.call(radius);\n', 2, 4, 6),
+            ('#define USE(call) /*\n*/ p.call(radius);\n', 2, 4, 6),
+        ):
+            with self.subTest(text=text):
+                tree.files[path] = local + text + '}\n'
+                self.assertEqual(review.stranded(tree, 'HEAD', False), [
+                    ('radius', [(path, number) for number in lines])])
+
+        win = src + 'platform/win/window_win.cpp'
+        tree.files[path] = local + '}\n'
+        tree.files[win] = 'void Paint() {\n\tpanel->radius();\n}\n'
+        self.assertEqual(review.stranded(tree, 'HEAD', False), [('radius', [(win, 2)])])
+        del tree.files[win]
+
+        derived = 'struct Other : Panel {\n\tvoid paint() {\n\t\tp.drawText(shared);\n\t}\n};\n'
+        for name, reason, text, *lines in (
+            ('shared', 'a static overload is removed too', derived, 3),
+            ('width', 'a macro spells the static overload', derived.replace('shared', 'width'), 3),
+            ('height', 'a macro has the name', local.replace('radius', 'height'), 2, 4),
+        ):
+            with self.subTest(reason):
+                tree.files[path] = text
+                self.assertIn((name, [(path, number) for number in lines]),
+                              review.stranded(tree, 'HEAD', False))
+
+    def test_language_file_mentions_only_its_keys(self):
+        src = 'Telegram/SourceFiles/'
+        lang = dedent('''
+            /*
+            Licence.
+            */
+            "lng_links" = "Only **t.me/** links.";
+            "lng_low#one" = "{count} Boosts";
+            "lng_low#other" = "{count} Boosts";
+            "lng_kept" = "Helper";
+        ''')
+        helper = 'int Helper() {\n\treturn 1;\n}\n'
+        self.repo.write({
+            sources.LANG_FILE: lang,
+            src + 'low/words.cpp': helper + '\nint Boosts() {\n\treturn 1;\n}\n'
+                '\nint other() {\n\treturn 1;\n}\n',
+            src + 'app/use.cpp': 'void Use() {\n\ttr::lng_low(tr::now);\n}\n',
+        })
+        self.repo.git('add', '-A')
+        self.repo.git('commit', '-qm', 'Texts.')
+        self.repo.write({
+            sources.LANG_FILE: lang.replace('Helper', 'Kept'),
+            src + 'low/words.cpp': helper,
+            src + 'app/use.cpp': 'void Use() {\n}\n',
+        })
+        self.assertEqual(self.run_check(), ([], [
+            'lng_low: the change removed its last use; only its definition remains at '
+            f'{sources.LANG_FILE}:5, {sources.LANG_FILE}:6; remove it too.']))
+
     def test_removed_last_use_reports_orphaned_helper(self):
         src = 'Telegram/SourceFiles/'
         helper = 'int Helper(int value) {\n\treturn value + 1;\n}\n\n'
