@@ -44,10 +44,37 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_window.h"
 #include "styles/style_window_lock_widgets.h"
 
+#include <QtCore/QThreadPool>
+
 namespace Window {
 namespace {
 
 constexpr auto kSystemUnlockDelay = crl::time(1000);
+
+void WarmUpChatListFonts(not_null<PasscodeLockWidget*> lock) {
+	// Keep the worker alive when unlocking destroys the lock screen.
+	const auto pool = lock->window()->lifetime().make_state<QThreadPool>();
+	// Warm up font fallback for bidi controls before showing chats.
+	const auto text = st::wrap_rtl(QString());
+	const auto finish = crl::guard(lock, [=] {
+		if (!lock->isVisible() || Core::App().domain().started()) {
+			return;
+		}
+		auto sample = Ui::Text::String();
+		sample.setText(st::defaultTextStyle, text);
+		sample.setText(st::semiboldTextStyle, text);
+	});
+	pool->start([
+		normal = QFont(st::normalFont),
+		semibold = QFont(st::semiboldFont),
+		text,
+		finish
+	] {
+		QFontMetricsF(normal).horizontalAdvance(text);
+		QFontMetricsF(semibold).horizontalAdvance(text);
+		crl::on_main(finish);
+	});
+}
 
 } // namespace
 
@@ -189,6 +216,12 @@ PasscodeLockWidget::PasscodeLockWidget(
 	_logout->setClickedCallback([=] {
 		window->showLogoutConfirmation();
 	});
+
+	if (!Core::App().domain().started()) {
+		paintRequest() | rpl::take(1) | rpl::on_next([=] {
+			crl::on_main(this, [=] { WarmUpChatListFonts(this); });
+		}, lifetime());
+	}
 
 	using namespace rpl::mappers;
 	if (Core::App().settings().systemUnlockEnabled()) {
