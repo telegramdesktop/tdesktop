@@ -3970,10 +3970,17 @@ auto HtmlWriter::Wrap::pushMessage(
 			? QByteArray("Channel photo removed")
 			: (serviceFrom + " removed group photo");
 	}, [&](const ActionChatAddUser &data) {
+		if (data.userIds.size() == 1
+			&& peerFromUser(data.userIds.front()) == message.fromId) {
+			return serviceFrom + " joined the group";
+		}
 		return serviceFrom
 			+ " invited "
 			+ peers.wrapUserNames(data.userIds);
 	}, [&](const ActionChatDeleteUser &data) {
+		if (peerFromUser(data.userId) == message.fromId) {
+			return serviceFrom + " left the group";
+		}
 		return serviceFrom
 			+ " removed "
 			+ peers.wrapUserName(data.userId);
