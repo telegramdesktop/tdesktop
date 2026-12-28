@@ -1915,10 +1915,10 @@ TextForMimeData MediaLocation::clipboardText() const {
 		_description,
 		TextParseLinks | TextParseMultiline);
 	if (!titleResult.empty()) {
-		result.append(std::move(titleResult));
+		result.append(std::move(titleResult)).append('\n');
 	}
 	if (!descriptionResult.text.isEmpty()) {
-		result.append(std::move(descriptionResult));
+		result.append(std::move(descriptionResult)).append('\n');
 	}
 	result.append(LocationClickHandler(_point).url());
 	return result;
