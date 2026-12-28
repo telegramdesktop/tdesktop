@@ -66,10 +66,9 @@ void ItemCanvas::releasePixmap() {
 	_pixmap = QPixmap();
 }
 
-void ItemCanvas::preparePixmap() {
+void ItemCanvas::preparePixmap(const QRectF &canvas) {
 	releasePixmap();
-
-	const auto canvas = canvasRect();
+	_pixmapOrigin = canvas.topLeft();
 	_pixmap = QPixmap(
 		(canvas.size() * style::DevicePixelRatio()).toSize());
 	_pixmap.setDevicePixelRatio(style::DevicePixelRatio());
@@ -77,10 +76,20 @@ void ItemCanvas::preparePixmap() {
 
 	_p = std::make_unique<QPainter>(&_pixmap);
 	_hq = std::make_unique<PainterHighQualityEnabler>(*_p);
-	_p->translate(-canvas.topLeft());
+	_p->translate(-_pixmapOrigin);
 	_p->setClipRect(drawableRect());
 	_p->setPen(Qt::NoPen);
 	_p->setBrush(_brushData.color);
+}
+
+void ItemCanvas::drawDot() {
+	_contentRect &= drawableRect();
+	preparePixmap(_contentRect);
+	const auto &point = _currentStroke.front();
+	const auto radius = strokeWidth(point.pressure) / 2.;
+	_p->setBrush(strokeColor());
+	_p->drawEllipse(point.pos, radius, radius);
+	update(_contentRect);
 }
 
 void ItemCanvas::applyBrush(const QColor &color, float size, Brush::Tool tool) {
@@ -240,30 +249,18 @@ void ItemCanvas::renderSegment(
 	_rectToUpdate |= outline.boundingRect() + _brushMargins;
 }
 
-void ItemCanvas::drawIncrementalStroke() {
-	if (_currentStroke.size() < 2) {
-		return;
-	}
-	const auto startIdx = std::max(
-		0,
-		_lastRenderedIndex - kSegmentOverlap);
+void ItemCanvas::drawIncrementalStroke(int previousCount) {
+	const auto first = std::max(0, previousCount - kSegmentOverlap);
+	const auto startIdx = std::max(0, first - kSegmentOverlap);
 	auto segment = std::vector<StrokePoint>(
 		_currentStroke.begin() + startIdx,
 		_currentStroke.end());
-	if (segment.size() < 2) {
-		return;
-	}
 	if (segment.size() >= 4) {
 		for (auto i = 0; i < 2; ++i) {
 			segment = smoothStroke(segment);
 		}
 	}
-	renderSegment(
-		segment,
-		std::min(kSegmentOverlap, int(segment.size()) - 1));
-	_lastRenderedIndex = std::max(
-		0,
-		int(_currentStroke.size()) - kSegmentOverlap);
+	renderSegment(segment, first - startIdx);
 }
 
 void ItemCanvas::drawArrowHead() {
@@ -383,23 +380,31 @@ void ItemCanvas::addStrokePoint(const QPointF &point, int64 time) {
 }
 
 void ItemCanvas::handleMousePressEvent(
-		not_null<QGraphicsSceneMouseEvent*> e) {
-	_lastPoint = e->scenePos();
-	if (!IsValidPoint(_lastPoint)) {
+		not_null<QGraphicsSceneMouseEvent*> e,
+		bool allowDot) {
+	const auto point = e->scenePos();
+	if (!IsValidPoint(point)) {
 		_drawing = false;
 		return;
 	}
-	preparePixmap();
 	_rectToUpdate = QRectF();
 	_contentRect = QRectF();
 	_currentStroke.clear();
-	_lastRenderedIndex = 0;
 	_lastPointTime = 0;
 	const auto now = crl::now();
-	addStrokePoint(_lastPoint, now);
-	_contentRect = QRectF(_lastPoint, _lastPoint) + _brushMargins;
+	addStrokePoint(point, now);
+	_contentRect = QRectF(point, point) + _brushMargins;
 	_drawing = true;
-	_dragging = false;
+	_dot = allowDot
+		&& (e->button() == Qt::LeftButton)
+		&& (_brushData.tool == Brush::Tool::Pen
+			|| _brushData.tool == Brush::Tool::Marker);
+	_dragging = _dot;
+	if (_dot) {
+		drawDot();
+	} else {
+		preparePixmap(canvasRect());
+	}
 }
 
 void ItemCanvas::handleMouseMoveEvent(
@@ -419,13 +424,22 @@ void ItemCanvas::handleMouseMoveEvent(
 	if (!IsValidPoint(scenePos)) {
 		return;
 	}
-	const auto now = crl::now();
-	addStrokePoint(scenePos, now);
-	_lastPoint = scenePos;
-	if (_currentStroke.size() - _lastRenderedIndex >= 3) {
-		drawIncrementalStroke();
-		update(_rectToUpdate);
+	const auto count = _currentStroke.size();
+	const auto previous = _contentRect;
+	addStrokePoint(scenePos, crl::now());
+	if (_currentStroke.size() == count) {
+		if (_dot && previous != _contentRect) {
+			update(previous);
+			drawDot();
+		}
+		return;
 	}
+	if (_dot) {
+		_dot = false;
+		preparePixmap(canvasRect());
+	}
+	drawIncrementalStroke(int(count));
+	update(_rectToUpdate);
 }
 
 void ItemCanvas::handleMouseReleaseEvent(
@@ -434,11 +448,9 @@ void ItemCanvas::handleMouseReleaseEvent(
 		return;
 	}
 	_drawing = false;
-	drawIncrementalStroke();
 	drawArrowHead();
-	update(_rectToUpdate);
-	if ((_currentStroke.size() >= 2) && _contentRect.isValid()) {
-		const auto local = _contentRect.translated(-canvasRect().topLeft());
+	if ((_dot || _currentStroke.size() >= 2) && _contentRect.isValid()) {
+		const auto local = _contentRect.translated(-_pixmapOrigin);
 		const auto scaledContentRect = QRectF(
 			local.x() * style::DevicePixelRatio(),
 			local.y() * style::DevicePixelRatio(),
@@ -452,11 +464,10 @@ void ItemCanvas::handleMouseReleaseEvent(
 		});
 	}
 	_currentStroke.clear();
-	_lastRenderedIndex = 0;
 	_lastPointTime = 0;
 	_currentPath = QPainterPath();
 	releasePixmap();
-	update();
+	update(_dot ? _contentRect : QRectF());
 }
 
 void ItemCanvas::paint(
@@ -464,7 +475,7 @@ void ItemCanvas::paint(
 		const QStyleOptionGraphicsItem *,
 		QWidget *) {
 	p->fillRect(_rectToUpdate, Qt::transparent);
-	const auto origin = canvasRect().topLeft();
+	const auto origin = _pixmapOrigin;
 	if (_brushData.tool == Brush::Tool::Eraser) {
 		p->save();
 		p->setOpacity(st::photoEditorEraserPreviewOpacity);
@@ -501,7 +512,6 @@ void ItemCanvas::cancelDrawing() {
 	_drawing = false;
 	_dragging = false;
 	_currentStroke.clear();
-	_lastRenderedIndex = 0;
 	_lastPointTime = 0;
 	_currentPath = QPainterPath();
 	_contentRect = QRectF();

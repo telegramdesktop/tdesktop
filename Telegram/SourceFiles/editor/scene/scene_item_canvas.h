@@ -41,7 +41,9 @@ public:
 		const QStyleOptionGraphicsItem *option,
 		QWidget *widget) override;
 
-	void handleMousePressEvent(not_null<QGraphicsSceneMouseEvent*> event);
+	void handleMousePressEvent(
+		not_null<QGraphicsSceneMouseEvent*> event,
+		bool allowDot);
 	void handleMouseReleaseEvent(not_null<QGraphicsSceneMouseEvent*> event);
 	void handleMouseMoveEvent(not_null<QGraphicsSceneMouseEvent*> event);
 
@@ -62,11 +64,12 @@ private:
 		int64 time = 0;
 	};
 
-	void preparePixmap();
+	void preparePixmap(const QRectF &rect);
+	void drawDot();
 	void releasePixmap();
 	void computeContentRect(const QPointF &p);
 	void addStrokePoint(const QPointF &point, int64 time);
-	void drawIncrementalStroke();
+	void drawIncrementalStroke(int previousCount);
 	void drawArrowHead();
 	std::vector<StrokePoint> smoothStroke(
 		const std::vector<StrokePoint> &points) const;
@@ -79,8 +82,8 @@ private:
 
 	bool _drawing = false;
 	bool _dragging = false;
+	bool _dot = false;
 	std::vector<StrokePoint> _currentStroke;
-	int _lastRenderedIndex = 0;
 	float64 _zoom = 1.0;
 	int64 _lastPointTime = 0;
 
@@ -92,8 +95,7 @@ private:
 	QRectF _canvasRect;
 	QMarginsF _brushMargins;
 
-	QPointF _lastPoint;
-
+	QPointF _pixmapOrigin;
 	QPixmap _pixmap;
 	QPainterPath _currentPath;
 
