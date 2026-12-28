@@ -293,8 +293,8 @@ void SetupEmailLockWidget::submit() {
 		_api.reset();
 		if (MTP::IsFloodError(type)) {
 			_error = tr::lng_flood_error(tr::now);
-		} else if (type == u"EMAIL_INVALID"_q) {
-			_error = tr::lng_cloud_password_bad_email(tr::now);
+		} else if (type == u"EMAIL_NOT_ALLOWED"_q) {
+			_error = tr::lng_settings_error_email_not_alowed(tr::now);
 		} else {
 			_error = tr::lng_cloud_password_bad_email(tr::now);
 		}
