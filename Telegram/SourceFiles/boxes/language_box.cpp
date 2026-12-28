@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/platform/base_platform_info.h"
 #include "boxes/abstract_box.h"
+#include "boxes/language_list_loader.h"
 #include "boxes/premium_preview_box.h"
 #include "boxes/translate_box.h"
 #include "core/application.h"
@@ -238,34 +239,6 @@ private:
 	}
 	return true;
 }
-
-class Content : public Ui::RpWidget {
-public:
-	Content(
-		QWidget *parent,
-		const Languages &recent,
-		const Languages &official);
-
-	Ui::ScrollToRequest jump(int rows);
-	void filter(const QString &query);
-	rpl::producer<Language> activations() const;
-	void changeChosen(const QString &chosen);
-	void activateBySubmit();
-	[[nodiscard]] rpl::producer<Ui::ScrollToRequest> mustScrollTo() const;
-
-private:
-	void setupContent(
-		const Languages &recent,
-		const Languages &official);
-
-	Fn<Ui::ScrollToRequest(int rows)> _jump;
-	Fn<void(const QString &query)> _filter;
-	Fn<rpl::producer<Language>()> _activations;
-	Fn<void(const QString &chosen)> _changeChosen;
-	Fn<void()> _activateBySubmit;
-	rpl::event_stream<Ui::ScrollToRequest> _mustScrollTo;
-
-};
 
 std::pair<Languages, Languages> PrepareLists() {
 	const auto projId = [](const Language &language) {
@@ -1222,19 +1195,17 @@ void Rows::accessibilityChildActivate(quintptr identity) {
 	});
 }
 
-Content::Content(
-	QWidget *parent,
-	const Languages &recent,
-	const Languages &official)
-: RpWidget(parent) {
-	setupContent(recent, official);
+} // namespace
+
+int LanguageList::RowHeight() {
+	return Rows::DefaultRowHeight();
 }
 
-void Content::setupContent(
-		const Languages &recent,
-		const Languages &official) {
+LanguageList::LanguageList(QWidget *parent)
+: RpWidget(parent) {
 	using namespace rpl::mappers;
 
+	const auto [recent, official] = PrepareLists();
 	const auto current = Lang::LanguageIdOrDefault(Lang::Id());
 	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
 	const auto add = [&](const Languages &list, bool areOfficial) {
@@ -1396,7 +1367,7 @@ void Content::setupContent(
 		filter(main, query);
 		filter(other, query);
 	};
-	_activations = [=] {
+	auto activations = [=] {
 		if (!main && !other) {
 			return rpl::never<Language>() | rpl::type_erased;
 		} else if (!main) {
@@ -1408,8 +1379,8 @@ void Content::setupContent(
 			main->activations(),
 			other->activations()
 		) | rpl::type_erased;
-	};
-	_changeChosen = [=](const QString &chosen) {
+	}();
+	const auto changeChosen = [=](const QString &chosen) {
 		if (main) {
 			main->changeChosen(chosen);
 		}
@@ -1443,33 +1414,45 @@ void Content::setupContent(
 	};
 	forwardScrollRequests(main);
 	forwardScrollRequests(other);
+
+	std::move(activations) | rpl::on_next([=](const Language &language) {
+		// "#custom" is applied each time it's passed to switchToLanguage().
+		// So we check that the language really has changed.
+		const auto currentId = [] {
+			return Lang::LanguageIdOrDefault(Lang::Id());
+		};
+		if (language.id != currentId()) {
+			const auto weak = base::make_weak(this);
+			Lang::CurrentCloudManager().switchToLanguage(language);
+			if (weak) {
+				changeChosen(currentId());
+			}
+		}
+	}, lifetime());
 }
 
-void Content::filter(const QString &query) {
+void LanguageList::filter(const QString &query) {
 	_filter(query);
 }
 
-rpl::producer<Language> Content::activations() const {
-	return _activations();
-}
-
-void Content::changeChosen(const QString &chosen) {
-	_changeChosen(chosen);
-}
-
-void Content::activateBySubmit() {
+void LanguageList::activateBySubmit() {
 	_activateBySubmit();
 }
 
-Ui::ScrollToRequest Content::jump(int rows) {
-	return _jump(rows);
+Ui::ScrollToRequest LanguageList::navigate(int key, int pageHeight) {
+	const auto rows = std::max(pageHeight / RowHeight(), 1);
+	switch (key) {
+	case Qt::Key_Up: return _jump(-1);
+	case Qt::Key_Down: return _jump(1);
+	case Qt::Key_PageUp: return _jump(-rows);
+	case Qt::Key_PageDown: return _jump(rows);
+	}
+	return Ui::ScrollToRequest(-1, -1);
 }
 
-rpl::producer<Ui::ScrollToRequest> Content::mustScrollTo() const {
+rpl::producer<Ui::ScrollToRequest> LanguageList::mustScrollTo() const {
 	return _mustScrollTo.events();
 }
-
-} // namespace
 
 LanguageBox::LanguageBox(
 	QWidget*,
@@ -1485,7 +1468,12 @@ void LanguageBox::prepare() {
 	setTitle(tr::lng_languages());
 
 	const auto topContainer = Ui::CreateChild<Ui::VerticalLayout>(this);
-	setupTop(topContainer);
+	if (_controller) {
+		_controls = SetupTranslationControls(
+			topContainer,
+			_controller,
+			uiShow());
+	}
 	const auto select = topContainer->add(
 		object_ptr<Ui::MultiSelect>(
 			topContainer,
@@ -1495,9 +1483,8 @@ void LanguageBox::prepare() {
 
 	using namespace rpl::mappers;
 
-	const auto &[recent, official] = PrepareLists();
 	const auto inner = setInnerWidget(
-		object_ptr<Content>(this, recent, official),
+		object_ptr<Ui::VerticalLayout>(this),
 		st::boxScroll,
 		topContainer->height());
 	inner->resizeToWidth(st::boxWidth);
@@ -1517,70 +1504,67 @@ void LanguageBox::prepare() {
 	}, inner->lifetime());
 
 	select->setSubmittedCallback([=](Qt::KeyboardModifiers) {
-		inner->activateBySubmit();
+		if (_list) {
+			_list->activateBySubmit();
+		}
 	});
 	select->setQueryChangedCallback([=](const QString &query) {
-		inner->filter(query);
+		if (_list) {
+			_list->filter(query);
+		}
 	});
 	select->setCancelledCallback([=] {
 		select->clearQuery();
 	});
 
-	inner->activations(
-	) | rpl::on_next([=](const Language &language) {
-		// "#custom" is applied each time it's passed to switchToLanguage().
-		// So we check that the language really has changed.
-		const auto currentId = [] {
-			return Lang::LanguageIdOrDefault(Lang::Id());
-		};
-		if (language.id != currentId()) {
-			Lang::CurrentCloudManager().switchToLanguage(language);
-			if (inner) {
-				inner->changeChosen(currentId());
-			}
-		}
-	}, inner->lifetime());
-
-	inner->mustScrollTo(
-	) | rpl::on_next([=](Ui::ScrollToRequest request) {
-		scrollToY(request.ymin, request.ymax);
-	}, inner->lifetime());
-
 	_setInnerFocus = [=] {
 		select->setInnerFocus();
 	};
-	_jump = [=](int rows) {
-		return inner->jump(rows);
+	auto available = topContainer->heightValue() | rpl::map([](int height) {
+		return std::max(st::boxMaxListHeight - height, 0);
+	});
+	const auto ready = [=](not_null<LanguageList*> list) {
+		_list = list.get();
+		list->mustScrollTo() | rpl::on_next([=](Ui::ScrollToRequest request) {
+			scrollToY(request.ymin, request.ymax);
+		}, list->lifetime());
+		list->filter(select->getQuery());
 	};
+	LoadLanguageList(inner.data(), std::move(available), ready);
 }
 
 void LanguageBox::showFinished() {
 	if (_controller && !_highlightId.isEmpty()) {
 		if (const auto window = Core::App().findWindow(this)) {
-			window->checkHighlightControl(
-				u"language/show-button"_q,
-				_showButtonToggle.data());
-			window->checkHighlightControl(
-				u"language/translate-chats"_q,
-				_translateChatsToggle.data());
-			window->checkHighlightControl(
-				u"language/do-not-translate"_q,
-				_doNotTranslateButton.data());
+			_controls.checkHighlight(window);
 		}
 	}
 }
 
-void LanguageBox::setupTop(not_null<Ui::VerticalLayout*> container) {
-	if (!_controller) {
-		return;
-	}
+void TranslationControls::checkHighlight(
+		not_null<Window::Controller*> window) const {
+	window->checkHighlightControl(
+		u"language/show-button"_q,
+		showButton.data());
+	window->checkHighlightControl(
+		u"language/translate-chats"_q,
+		translateChats.data());
+	window->checkHighlightControl(
+		u"language/do-not-translate"_q,
+		skipLanguages.data());
+	window->checkHighlightControl(u"language/platform"_q, platform.data());
+}
+
+TranslationControls SetupTranslationControls(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller,
+		std::shared_ptr<Ui::Show> show) {
 	const auto translateEnabled = container->add(
 		object_ptr<Ui::SettingsButton>(
 			container,
 			tr::lng_translate_settings_show(),
 			st::settingsButtonNoIcon))->toggleOn(
 				rpl::single(Core::App().settings().translateButtonEnabled()));
-	_showButtonToggle = translateEnabled;
 
 	translateEnabled->toggledValue(
 	) | rpl::filter([](bool checked) {
@@ -1590,6 +1574,7 @@ void LanguageBox::setupTop(not_null<Ui::VerticalLayout*> container) {
 		Core::App().saveSettingsDelayed();
 	}, translateEnabled->lifetime());
 
+	auto platform = (Ui::SettingsButton*)nullptr;
 	if (Platform::IsTranslateProviderAvailable()) {
 		const auto platformTranslateWrap = container->add(
 			object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
@@ -1608,6 +1593,7 @@ void LanguageBox::setupTop(not_null<Ui::VerticalLayout*> container) {
 				st::settingsButtonNoIcon))->toggleOn(
 					rpl::single(
 						Core::App().settings().usePlatformTranslation()));
+		platform = platformTranslateEnabled;
 		platformTranslateEnabled->toggledValue(
 		) | rpl::filter([](bool checked) {
 			return (checked
@@ -1626,7 +1612,9 @@ void LanguageBox::setupTop(not_null<Ui::VerticalLayout*> container) {
 	}
 
 	using namespace rpl::mappers;
-	auto premium = Data::AmPremiumValue(&_controller->session());
+	const auto turnOff = container->lifetime()
+		.make_state<rpl::event_stream<bool>>();
+	auto premium = Data::AmPremiumValue(&controller->session());
 	const auto translateChat = container->add(object_ptr<Ui::SettingsButton>(
 		container,
 		tr::lng_translate_settings_chat(),
@@ -1636,20 +1624,19 @@ void LanguageBox::setupTop(not_null<Ui::VerticalLayout*> container) {
 			Core::App().settings().translateChatEnabledValue(),
 			rpl::duplicate(premium),
 			_1 && _2),
-		_translateChatTurnOff.events()));
-	_translateChatsToggle = translateChat;
+		turnOff->events()));
 	std::move(premium) | rpl::on_next([=](bool value) {
 		translateChat->setToggleLocked(!value);
 	}, translateChat->lifetime());
 
 	translateChat->toggledValue(
 	) | rpl::filter([=](bool checked) {
-		const auto premium = _controller->session().premium();
+		const auto premium = controller->session().premium();
 		if (checked && !premium) {
 			ShowPremiumPreviewToBuy(
-				_controller,
+				controller,
 				PremiumFeature::RealTimeTranslation);
-			_translateChatTurnOff.fire(false);
+			turnOff->fire(false);
 		}
 		return premium
 			&& (checked != Core::App().settings().translateChatEnabled());
@@ -1680,13 +1667,13 @@ void LanguageBox::setupTop(not_null<Ui::VerticalLayout*> container) {
 				: Ui::LanguageName(list.front());
 		}),
 		st::settingsButtonNoIcon);
-	_doNotTranslateButton = translateSkip;
 
 	translateSkip->setClickedCallback([=] {
-		uiShow()->showBox(Ui::EditSkipTranslationLanguages());
+		show->showBox(Ui::EditSkipTranslationLanguages());
 	});
 	Ui::AddSkip(container);
 	Ui::AddDividerText(container, tr::lng_translate_settings_about());
+	return { translateEnabled, translateChat, translateSkip.get(), platform };
 }
 
 void LanguageBox::keyPressEvent(QKeyEvent *e) {
@@ -1695,58 +1682,21 @@ void LanguageBox::keyPressEvent(QKeyEvent *e) {
 		closeBox();
 		return;
 	}
-	const auto selected = [&] {
-		if (key == Qt::Key_Up) {
-			return _jump(-1);
-		} else if (key == Qt::Key_Down) {
-			return _jump(1);
-		} else if (key == Qt::Key_PageUp) {
-			return _jump(-rowsInPage());
-		} else if (key == Qt::Key_PageDown) {
-			return _jump(rowsInPage());
-		}
-		return Ui::ScrollToRequest(-1, -1);
-	}();
+	if (!_list) {
+		return;
+	}
+	const auto selected = _list->navigate(key, height());
 	if (selected.ymin >= 0 && selected.ymax >= 0) {
 		scrollToY(selected.ymin, selected.ymax);
 	}
-}
-
-int LanguageBox::rowsInPage() const {
-	return std::max(height() / Rows::DefaultRowHeight(), 1);
 }
 
 void LanguageBox::setInnerFocus() {
 	_setInnerFocus();
 }
 
-base::binary_guard LanguageBox::Show(
+void LanguageBox::Show(
 		Window::SessionController *controller,
 		const QString &highlightId) {
-	auto result = base::binary_guard();
-
-	auto &manager = Lang::CurrentCloudManager();
-	if (manager.languageList().empty()) {
-		const auto weak = base::make_weak(controller);
-		auto guard = std::make_shared<base::binary_guard>(
-			result.make_guard());
-		auto lifetime = std::make_shared<rpl::lifetime>();
-		manager.languageListChanged(
-		) | rpl::take(
-			1
-		) | rpl::on_next([=]() mutable {
-			const auto show = guard->alive();
-			if (lifetime) {
-				base::take(lifetime)->destroy();
-			}
-			if (show) {
-				Ui::show(Box<LanguageBox>(weak.get(), highlightId));
-			}
-		}, *lifetime);
-	} else {
-		Ui::show(Box<LanguageBox>(controller, highlightId));
-	}
-	manager.requestLanguageList();
-
-	return result;
+	Ui::show(Box<LanguageBox>(controller, highlightId));
 }

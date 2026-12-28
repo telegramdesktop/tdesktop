@@ -53,6 +53,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_folders.h"
 #include "settings/sections/settings_gift_market.h"
 #include "settings/sections/settings_information.h"
+#include "settings/sections/settings_language.h"
 #include "settings/sections/settings_notifications.h"
 #include "settings/sections/settings_premium.h"
 #include "settings/sections/settings_privacy_security.h"
@@ -85,15 +86,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 
-#include <QtGui/QClipboard>
-#include <QtGui/QGuiApplication>
-#include <QtGui/QWindow>
-
 #include "styles/style_chat_helpers.h"
 #include "styles/style_info.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
+
+#include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
+#include <QtGui/QWindow>
 
 namespace Settings {
 namespace {
@@ -458,16 +459,13 @@ void BuildSectionButtons(SectionBuilder &builder) {
 	builder.addButton({
 		.id = u"main/language"_q,
 		.title = tr::lng_settings_language(),
+		.targetSection = LanguageSectionId(),
 		.icon = { &st::menuIconTranslate },
 		.label = rpl::single(
 			Lang::GetInstance().id()
 		) | rpl::then(
 			Lang::GetInstance().idChanges()
 		) | rpl::map([] { return Lang::GetInstance().nativeName(); }),
-		.onClick = [=] {
-			static auto Guard = base::binary_guard();
-			Guard = LanguageBox::Show(controller);
-		},
 		.keywords = { u"translate"_q, u"localization"_q, u"language"_q },
 	});
 }
@@ -868,13 +866,12 @@ void SetupLanguageButton(
 		) | rpl::map([] { return Lang::GetInstance().nativeName(); }),
 		st::settingsButton,
 		{ &st::menuIconTranslate });
-	const auto guard = Ui::CreateChild<base::binary_guard>(button.get());
 	button->addClickHandler([=] {
 		const auto m = button->clickModifiers();
 		if ((m & Qt::ShiftModifier) && (m & Qt::AltModifier)) {
 			Lang::CurrentCloudManager().switchToLanguage({ u"#custom"_q });
 		} else {
-			*guard = LanguageBox::Show(window->sessionController());
+			LanguageBox::Show(window->sessionController());
 		}
 	});
 }

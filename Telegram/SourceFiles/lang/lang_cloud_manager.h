@@ -33,6 +33,7 @@ public:
 		return _languages;
 	}
 	[[nodiscard]] rpl::producer<> languageListChanged() const;
+	[[nodiscard]] rpl::producer<> languageListFailed() const;
 	[[nodiscard]] rpl::producer<> firstLanguageSuggestion() const;
 	void requestLangPackDifference(const QString &langId);
 	void applyLangPackDifference(const MTPLangPackDifference &difference);
@@ -103,6 +104,7 @@ private:
 	base::flat_map<QString, ValueRequest> _getValueForLangRequests;
 
 	rpl::event_stream<> _languageListChanged;
+	rpl::event_stream<> _languageListFailed;
 	rpl::event_stream<> _firstLanguageSuggestion;
 
 	rpl::lifetime _lifetime;

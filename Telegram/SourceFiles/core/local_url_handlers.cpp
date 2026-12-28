@@ -312,8 +312,7 @@ bool ShowAiStyle(
 }
 
 void ShowLanguagesBox(Window::SessionController *controller) {
-	static auto Guard = base::binary_guard();
-	Guard = LanguageBox::Show(controller);
+	LanguageBox::Show(controller);
 }
 
 bool SetLanguage(

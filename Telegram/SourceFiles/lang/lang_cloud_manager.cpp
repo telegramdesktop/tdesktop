@@ -181,6 +181,10 @@ Pack CloudManager::packTypeFromId(const QString &id) const {
 	return Pack::None;
 }
 
+rpl::producer<> CloudManager::languageListFailed() const {
+	return _languageListFailed.events();
+}
+
 rpl::producer<> CloudManager::languageListChanged() const {
 	return _languageListChanged.events();
 }
@@ -316,13 +320,16 @@ void CloudManager::requestLanguageList() {
 		for (const auto &language : result.v) {
 			languages.push_back(ParseLanguage(language));
 		}
-		if (_languages != languages) {
-			_languages = languages;
+		_languagesRequestId = 0;
+		if (languages.empty()) {
+			_languageListFailed.fire({});
+		} else if (_languages != languages) {
+			_languages = std::move(languages);
 			_languageListChanged.fire({});
 		}
-		_languagesRequestId = 0;
 	}).fail([=] {
 		_languagesRequestId = 0;
+		_languageListFailed.fire({});
 	}).send();
 }
 

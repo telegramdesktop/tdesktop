@@ -431,6 +431,8 @@ PRIVATE
     boxes/keys_legend.h
     boxes/language_box.cpp
     boxes/language_box.h
+    boxes/language_list_loader.cpp
+    boxes/language_list_loader.h
     boxes/max_invite_box.cpp
     boxes/max_invite_box.h
     boxes/message_video_edit.cpp
@@ -2346,6 +2348,8 @@ PRIVATE
     settings/sections/settings_local_passcode.h
     settings/sections/settings_local_storage.cpp
     settings/sections/settings_local_storage.h
+    settings/sections/settings_language.cpp
+    settings/sections/settings_language.h
     settings/sections/settings_main.cpp
     settings/sections/settings_main.h
     settings/sections/settings_news.cpp

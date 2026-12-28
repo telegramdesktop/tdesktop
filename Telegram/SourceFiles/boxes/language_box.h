@@ -7,20 +7,49 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "base/binary_guard.h"
 #include "ui/layers/box_content.h"
-
-struct LanguageId;
+#include "ui/widgets/scroll_area.h"
 
 namespace Ui {
-class MultiSelect;
-struct ScrollToRequest;
 class VerticalLayout;
 } // namespace Ui
 
 namespace Window {
+class Controller;
 class SessionController;
 } // namespace Window
+
+struct TranslationControls {
+	QPointer<Ui::RpWidget> showButton;
+	QPointer<Ui::RpWidget> translateChats;
+	QPointer<Ui::RpWidget> skipLanguages;
+	QPointer<Ui::RpWidget> platform;
+
+	void checkHighlight(not_null<Window::Controller*> window) const;
+};
+
+TranslationControls SetupTranslationControls(
+	not_null<Ui::VerticalLayout*> container,
+	not_null<Window::SessionController*> controller,
+	std::shared_ptr<Ui::Show> show);
+
+class LanguageList final : public Ui::RpWidget {
+public:
+	explicit LanguageList(QWidget *parent);
+
+	[[nodiscard]] static int RowHeight();
+	[[nodiscard]] Ui::ScrollToRequest navigate(int key, int pageHeight);
+	void filter(const QString &query);
+	void activateBySubmit();
+	[[nodiscard]] rpl::producer<Ui::ScrollToRequest> mustScrollTo() const;
+
+private:
+	Fn<Ui::ScrollToRequest(int rows)> _jump;
+	Fn<void(const QString &query)> _filter;
+	Fn<void()> _activateBySubmit;
+	rpl::event_stream<Ui::ScrollToRequest> _mustScrollTo;
+
+};
 
 class LanguageBox : public Ui::BoxContent {
 public:
@@ -31,7 +60,7 @@ public:
 
 	void setInnerFocus() override;
 
-	[[nodiscard]] static base::binary_guard Show(
+	static void Show(
 		Window::SessionController *controller,
 		const QString &highlightId = QString());
 
@@ -42,16 +71,10 @@ protected:
 	void keyPressEvent(QKeyEvent *e) override;
 
 private:
-	void setupTop(not_null<Ui::VerticalLayout*> container);
-	[[nodiscard]] int rowsInPage() const;
-
 	Window::SessionController *_controller = nullptr;
 	QString _highlightId;
-	QPointer<Ui::RpWidget> _showButtonToggle;
-	QPointer<Ui::RpWidget> _translateChatsToggle;
-	QPointer<Ui::RpWidget> _doNotTranslateButton;
-	rpl::event_stream<bool> _translateChatTurnOff;
+	TranslationControls _controls;
+	QPointer<LanguageList> _list;
 	Fn<void()> _setInnerFocus;
-	Fn<Ui::ScrollToRequest(int rows)> _jump;
 
 };
