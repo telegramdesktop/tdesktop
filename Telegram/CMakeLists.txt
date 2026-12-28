@@ -2440,6 +2440,8 @@ PRIVATE
     storage/serialize_peer.h
     storage/storage_account.cpp
     storage/storage_account.h
+    storage/storage_account_stickers.cpp
+    storage/storage_account_stickers.h
     storage/storage_cloud_blob.cpp
     storage/storage_cloud_blob.h
     storage/storage_domain.cpp

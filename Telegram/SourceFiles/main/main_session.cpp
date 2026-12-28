@@ -250,8 +250,6 @@ Session::Session(
 				[=] { local().readInstalledStickers(); },
 				[=] { local().readInstalledMasks(); },
 				[=] { local().readInstalledCustomEmoji(); },
-				[=] { local().readFeaturedStickers(); },
-				[=] { local().readFeaturedCustomEmoji(); },
 				[=] {
 					local().readRecentStickers();
 					local().readRecentMasks();
@@ -264,11 +262,15 @@ Session::Session(
 					data().stickers().notifyUpdated(Type::Masks);
 					data().stickers().notifyUpdated(Type::Emoji);
 					data().stickers().notifySavedGifsUpdated();
-					DEBUG_LOG(("Init: Account stored data load finished."));
 				},
+				[=] { local().readFeaturedSets(); },
 			});
 		style::ShortAnimationPlaying(
-		) | rpl::filter(!rpl::mappers::_1) | rpl::take(1) | rpl::on_next([
+		) | rpl::before_next([=](bool playing) {
+			if (playing) {
+				local().preloadStickerSets();
+			}
+		}) | rpl::filter(!rpl::mappers::_1) | rpl::take(1) | rpl::on_next([
 			load = std::move(load)
 		]() mutable {
 			load.dispatch();

@@ -155,8 +155,9 @@ public:
 	void writeFavedStickers();
 	void writeArchivedStickers();
 	void writeArchivedMasks();
+	void preloadStickerSets();
 	void readInstalledStickers();
-	void readFeaturedStickers();
+	void readFeaturedSets();
 	void readRecentStickers();
 	void readFavedStickers();
 	void readArchivedStickers();
@@ -170,7 +171,6 @@ public:
 	void writeInstalledCustomEmoji();
 	void writeFeaturedCustomEmoji();
 	void readInstalledCustomEmoji();
-	void readFeaturedCustomEmoji();
 
 	void writeRecentHashtagsAndBots();
 	void readRecentHashtagsAndBots();
@@ -267,6 +267,9 @@ public:
 	void reset();
 
 private:
+	static constexpr auto kStickersVersionTag = quint32(-1);
+	static constexpr auto kDefaultStickerInstallDate = TimeId(1);
+
 	enum class ReadMapResult {
 		Success,
 		IncorrectPasscode,
@@ -331,7 +334,10 @@ private:
 	void readStickerSets(
 		FileKey &stickersKey,
 		Data::StickersSetsOrder *outOrder = nullptr,
-		Data::StickersSetFlags readingFlags = 0);
+		Data::StickersSetFlags readingFlags = 0,
+		Fn<void()> done = nullptr);
+	struct StickerSetsRead;
+	void readStickerSetsPart(std::unique_ptr<StickerSetsRead> read);
 	void importOldRecentStickers();
 
 	void readTrustedPeers();
@@ -381,7 +387,11 @@ private:
 	FileKey _prefsKey = 0;
 	FileKey _locationsKey = 0;
 	FileKey _trustedPeersKey = 0;
+	base::flat_map<
+		FileKey,
+		std::unique_ptr<details::FileReadDescriptor>> _preloadedStickerSets;
 	FileKey _installedStickersKey = 0;
+	FileKey _readingFeatured = 0;
 	FileKey _featuredStickersKey = 0;
 	FileKey _recentStickersKey = 0;
 	FileKey _favedStickersKey = 0;

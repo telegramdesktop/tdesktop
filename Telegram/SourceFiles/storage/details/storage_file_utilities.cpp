@@ -628,6 +628,17 @@ FileReadDescriptor::~FileReadDescriptor() {
 	}
 }
 
+void FileReadDescriptor::setData(QByteArray bytes, qint64 position) {
+	stream.setDevice(nullptr);
+	buffer.close();
+	data = std::move(bytes);
+	buffer.setBuffer(&data);
+	buffer.open(QIODevice::ReadOnly);
+	buffer.seek(position);
+	stream.setDevice(&buffer);
+	stream.setVersion(QDataStream::Qt_5_1);
+}
+
 EncryptedDescriptor::EncryptedDescriptor() {
 }
 
@@ -921,18 +932,7 @@ bool ReadEncryptedFile(
 		return false;
 	}
 
-	result.stream.setDevice(0);
-	if (result.buffer.isOpen()) {
-		result.buffer.close();
-	}
-	result.buffer.setBuffer(0);
-	result.data = data.data;
-	result.buffer.setBuffer(&result.data);
-	result.buffer.open(QIODevice::ReadOnly);
-	result.buffer.seek(data.buffer.pos());
-	result.stream.setDevice(&result.buffer);
-	result.stream.setVersion(QDataStream::Qt_5_1);
-
+	result.setData(data.data, data.buffer.pos());
 	return true;
 }
 

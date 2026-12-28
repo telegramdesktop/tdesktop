@@ -50,6 +50,8 @@ inline constexpr auto kPasscodeSaltMinSize = 8;
 struct FileReadDescriptor final {
 	~FileReadDescriptor();
 
+	void setData(QByteArray bytes, qint64 position);
+
 	int32 version = 0;
 	QByteArray data;
 	QBuffer buffer;
