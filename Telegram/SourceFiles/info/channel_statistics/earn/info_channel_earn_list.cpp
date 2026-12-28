@@ -825,6 +825,9 @@ void InnerWidget::fill() {
 	Ui::AddSkip(container);
 	if (data.availableBalance) {
 		const auto value = data.availableBalance;
+		auto availableValue = std::move(
+			currencyStateValue
+		) | rpl::map(&Data::EarnStatistics::availableBalance);
 		AddHeader(container, tr::lng_channel_earn_balance_title);
 		Ui::AddSkip(container);
 
@@ -838,12 +841,20 @@ void InnerWidget::fill() {
 		{
 			const auto &m = st::channelEarnCurrencyCommonMargins;
 			const auto p = QMargins(m.left(), 0, m.right(), m.bottom());
-			AddEmojiToMajor(majorLabel, rpl::single(value), {}, p);
+			AddEmojiToMajor(
+				majorLabel,
+				rpl::duplicate(availableValue),
+				{},
+				p);
 		}
 		majorLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
 		const auto minorLabel = Ui::CreateChild<Ui::FlatLabel>(
 			labels,
-			MinorPart(value),
+			rpl::duplicate(
+				availableValue
+			) | rpl::map([](CreditsAmount v) {
+				return MinorPart(v);
+			}),
 			st::channelEarnBalanceMinorLabel);
 		minorLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
 		rpl::combine(
@@ -868,7 +879,11 @@ void InnerWidget::fill() {
 		container->add(
 			object_ptr<Ui::FlatLabel>(
 				container,
-				ToUsd(value, multiplier, 0),
+				std::move(
+					availableValue
+				) | rpl::map([=](CreditsAmount v) {
+					return ToUsd(v, multiplier, 0);
+				}),
 				st::channelEarnOverviewSubMinorLabel),
 			style::al_top);
 
@@ -1304,8 +1319,8 @@ void InnerWidget::fill() {
 					Data::EarnHistorySlice::OffsetToken token;
 					rpl::variable<int> showed = 0;
 				};
-				const auto state
-					= lifetime().make_state<ShowMoreState>(_peer);
+				const auto state = listsContainer->lifetime(
+				).make_state<ShowMoreState>(_peer);
 				state->token = firstSlice.token;
 				state->showed = firstSlice.list.size();
 				const auto wrap = tabCurrencyList->entity()->add(
