@@ -3166,6 +3166,12 @@ void ActionsFiller::addReportAction() {
 }
 
 void ActionsFiller::addBlockAction(not_null<UserData*> user) {
+	if (user->isSelf() || user->isSupport() || user->isVerifyCodes()) {
+		return;
+	}
+	const auto suggestReport = _peer->isSecretChat()
+		? std::variant<v::null_t, bool>(false)
+		: v::null;
 	const auto controller = _controller->parentController();
 	const auto window = &controller->window();
 
@@ -3206,7 +3212,7 @@ void ActionsFiller::addBlockAction(not_null<UserData*> user) {
 				Window::PeerMenuBlockUserBox,
 				window,
 				user,
-				v::null,
+				suggestReport,
 				v::null));
 		}
 	};
@@ -3290,9 +3296,7 @@ void ActionsFiller::fillUserActions(not_null<UserData*> user) {
 		_wrap->add(CreateSkipWidget(_wrap, st::infoBlockButtonSkip));
 		addReportAction();
 	}
-	if (!user->isSelf() && !user->isSupport() && !user->isVerifyCodes()) {
-		addBlockAction(user);
-	}
+	addBlockAction(user);
 }
 
 void ActionsFiller::fillChannelActions(
@@ -3347,15 +3351,15 @@ void ActionsFiller::fillSecretChatActions(
 	}, preview->lifetime());
 
 	if (const auto user = chat->user()) {
+		addShareContactAction(user);
+		addBlockAction(user);
 		AddActionButton(
 			_wrap,
 			tr::lng_report_spam(),
 			rpl::combine(
 				chat->flagsValue(),
 				IsContactValue(user)
-			) | rpl::map([=] {
-				return SecretChats::CanReportSpam(chat);
-			}),
+			) | rpl::map([=] { return SecretChats::CanReportSpam(chat); }),
 			[=] { SecretChats::ShowReportSecretChatBox(controller, chat); },
 			&st::infoIconReport,
 			st::infoBlockButton);
