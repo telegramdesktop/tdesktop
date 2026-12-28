@@ -226,7 +226,7 @@ void AddBusinessRecipientsSelector(
 							end(data.included.list));
 					}
 				}
-				if (!value.empty()) {
+				if (data.allButExcluded && !value.empty()) {
 					data.included = {};
 				}
 				data.excluded = std::move(value);
