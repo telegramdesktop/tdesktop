@@ -7,7 +7,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/unique_qptr.h"
 #include "settings/settings_type.h"
+#include "ui/effects/animations.h"
+
+namespace Ui {
+class RpWidget;
+} // namespace Ui
 
 namespace Window {
 class SectionMemento;
@@ -26,6 +32,7 @@ public:
 	~WideSettings();
 
 	[[nodiscard]] static bool Fits(int width);
+	[[nodiscard]] static float64 ProfileTintOpacity(QWidget *parent);
 	[[nodiscard]] static bool Applies(not_null<WrapWidget*> content);
 	[[nodiscard]] static const rpl::variable<::Settings::Type> *SelectionFor(
 		not_null<WrapWidget*> wrap);
@@ -46,10 +53,12 @@ private:
 	[[nodiscard]] bool searching() const;
 	[[nodiscard]] static ::Settings::Type Root(not_null<WrapWidget*> content);
 	void refreshTop();
+	void refreshDividers();
 
 	const not_null<WrapWidget*> _content;
 	rpl::variable<::Settings::Type> _selection;
 	std::unique_ptr<WrapWidget> _sidebar;
+	std::vector<base::unique_qptr<Ui::RpWidget>> _dividerTints;
 	QPointer<ContentWidget> _defaultPage;
 
 };

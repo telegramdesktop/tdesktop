@@ -20,9 +20,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_notifications.h"
 #include "settings/sections/settings_premium.h"
 #include "settings/settings_search.h"
+#include "ui/widgets/box_content_divider.h"
+#include "ui/wrap/padding_wrap.h"
 #include "ui/focus_persister.h"
 #include "ui/painter.h"
 #include "ui/round_rect.h"
+#include "ui/ui_utility.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_info.h"
@@ -33,6 +36,7 @@ namespace Info {
 namespace {
 
 using Way = Window::SectionShow::Way;
+constexpr auto kDividerTintOpacity = 0.6;
 
 [[nodiscard]] bool IsMenu(const Section &section) {
 	return (section.type() == Section::Type::Settings)
@@ -136,6 +140,7 @@ WideSettings::WideSettings(not_null<WrapWidget*> content)
 	_selection = rpl::single(rpl::empty) | rpl::then(
 		content->contentChanged()
 	) | rpl::map([=] {
+		refreshDividers();
 		const auto self = content->session().user();
 		const auto profile = (content->controller()->storiesPeer() == self)
 			|| ranges::any_of(content->_historyStack, [=](const auto &item) {
@@ -165,6 +170,43 @@ WideSettings::~WideSettings() = default;
 void WideSettings::showFinished() {
 	Ui::FocusPersister persister(_content);
 	_sidebar->showFast();
+}
+
+float64 WideSettings::ProfileTintOpacity(QWidget *parent) {
+	const auto wrap = parent
+		? dynamic_cast<WrapWidget*>(parent->parentWidget())
+		: nullptr;
+	return (wrap && wrap->_settingsSidebar) ? kDividerTintOpacity : 0.;
+}
+
+void WideSettings::refreshDividers() {
+	_dividerTints.clear();
+	const auto page = _content->content().get();
+	for (const auto child : page->findChildren<QWidget*>()) {
+		const auto divider = dynamic_cast<Ui::RpWidget*>(child);
+		if (!divider) {
+			continue;
+		}
+		if (const auto box = dynamic_cast<Ui::BoxContentDivider*>(divider)) {
+			if (box->color() != st::boxDividerBg) {
+				continue;
+			}
+		} else if (!dynamic_cast<Ui::PaddingWrap<>*>(divider->parentWidget())
+			|| divider->accessibilityRole() != QAccessible::Role::Separator) {
+			continue;
+		}
+		const auto tint = Ui::CreateChild<Ui::RpWidget>(divider);
+		_dividerTints.emplace_back(tint);
+		tint->setAttribute(Qt::WA_TransparentForMouseEvents);
+		divider->sizeValue() | rpl::on_next([=](QSize size) {
+			tint->resize(size);
+		}, tint->lifetime());
+		tint->paintOn([=](QPainter &p) {
+			p.setOpacity(kDividerTintOpacity);
+			p.fillRect(tint->rect(), st::boxBg);
+		});
+		tint->show();
+	}
 }
 
 void WideSettings::refreshTop() {

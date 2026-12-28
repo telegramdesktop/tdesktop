@@ -66,6 +66,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/userpic/info_userpic_emoji_builder_common.h"
 #include "info/userpic/info_userpic_emoji_builder_menu_item.h"
 #include "info/info_memento.h"
+#include "info/info_wide_settings.h"
 #include "lang/lang_keys.h"
 #include "lottie/lottie_animation.h"
 #include "lottie/lottie_multi_player.h"
@@ -2137,10 +2138,16 @@ void TopBar::paintEdges(
 }
 
 void TopBar::paintEdges(QPainter &p, const QRect &clip) const {
-	if (!_solidBg) {
-		paintEdges(p, clip, st::boxDividerBg);
-	} else {
+	if (_solidBg) {
 		paintEdges(p, clip, *_solidBg);
+		return;
+	}
+	paintEdges(p, clip, st::boxDividerBg);
+	if (const auto tint = WideSettings::ProfileTintOpacity(parentWidget())) {
+		const auto was = p.opacity();
+		p.setOpacity(was * tint);
+		paintEdges(p, clip, st::boxBg);
+		p.setOpacity(was);
 	}
 }
 
