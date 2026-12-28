@@ -948,9 +948,12 @@ template <typename Type, typename Value, typename Expected>
 			.alternative = Alternative<ActionTopicEdit>(),
 			.json = R"("id": 34, "date": "2023-12-31T03:34:00",
 				"date_unixtime": "1703982840", "action": "topic_edit",
-				"new_title": "Renamed", "new_icon_emoji_id": 5034)",
-			.html = "Alice Example changed topic title to &laquo;Renamed"
-				"&raquo;,icon to &laquo;5034&raquo;",
+				"reply_to_message_id": 33, "new_title": "Renamed",
+				"new_icon_emoji_id": 5034)",
+			.html = "Alice Example changed <a href=\"#go_to_message33\" "
+				"onclick=\"return GoToMessage(33)\">topic</a> title to "
+				"&laquo;Renamed&raquo;,icon to &laquo;5034&raquo;",
+			.replyToId = 33,
 		},
 		{
 			.id = 82,

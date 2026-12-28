@@ -4174,9 +4174,12 @@ auto HtmlWriter::Wrap::pushMessage(
 				+ QString::number(*data.iconEmojiId).toUtf8()
 				+ "&raquo;");
 		}
+		const auto topic = message.replyToMsgId
+			? wrapReplyToLink("topic")
+			: QByteArray("topic");
 		return parts.empty()
-			? (serviceFrom + " changed topic")
-			: (serviceFrom + " changed topic " + parts.join(','));
+			? (serviceFrom + " changed " + topic)
+			: (serviceFrom + " changed " + topic + ' ' + parts.join(','));
 	}, [&](const ActionSuggestProfilePhoto &data) {
 		return serviceFrom + " suggests to use this photo";
 	}, [&](const ActionRequestedPeer &data) {
