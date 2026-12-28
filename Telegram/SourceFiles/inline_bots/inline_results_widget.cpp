@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "inline_bots/inline_results_widget.h"
 
+#include "data/data_chat_participant_status.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "inline_bots/inline_bot_result.h"
@@ -466,7 +467,10 @@ void Widget::onInlineRequest() {
 	auto it = _inlineCache.find(_inlineQuery);
 	if (it != _inlineCache.cend()) {
 		nextOffset = it->second->nextOffset;
-		if (nextOffset.isEmpty()) {
+		if (nextOffset.isEmpty()
+			|| Data::RestrictionError(
+				_inlineQueryPeer,
+				ChatRestriction::SendInline)) {
 			return;
 		}
 	}
