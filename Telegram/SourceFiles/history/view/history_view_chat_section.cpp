@@ -80,7 +80,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_translate_tracker.h"
 #include "history/view/history_view_visit_actions.h"
 #include "history/history.h"
-#include "history/history_drag_area.h"
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h" // GetErrorForSending.
 #include "history/history_item_reply_markup.h"
@@ -1186,6 +1185,10 @@ void ChatWidget::orderWidgets() {
 	}
 	if (_chooseTheme) {
 		_chooseTheme->raise();
+	}
+	if (_attachDragAreas.document) {
+		_attachDragAreas.document->raise();
+		_attachDragAreas.photo->raise();
 	}
 }
 
@@ -6708,7 +6711,7 @@ void ChatWidget::setupDragArea() {
 			resolvedTopic(),
 			SendPermission::Files);
 	};
-	const auto areas = DragArea::SetupDragAreaToContainer(
+	_attachDragAreas = DragArea::SetupDragAreaToContainer(
 		this,
 		filter,
 		nullptr,
@@ -6722,9 +6725,10 @@ void ChatWidget::setupDragArea() {
 			Window::ActivateWindow(controller());
 		};
 	};
-	areas.document->setDroppedCallback(droppedCallback(false));
-	areas.photo->setDroppedCallback(droppedCallback(true));
-	areas.photo->setArchiveDroppedCallback([=](const QMimeData *data) {
+	_attachDragAreas.document->setDroppedCallback(droppedCallback(false));
+	_attachDragAreas.photo->setDroppedCallback(droppedCallback(true));
+	_attachDragAreas.photo->setArchiveDroppedCallback([=](
+			const QMimeData *data) {
 		const auto urls = Core::ReadMimeUrls(data);
 		if (!urls.isEmpty()) {
 			auto list = Ui::PreparedList();

@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_report.h"
 #include "history/view/history_view_corner_buttons.h"
 #include "history/view/history_view_list_widget.h"
+#include "history/history_drag_area.h"
 #include "history/history_item_helpers.h"
 #include "history/history_view_top_toast.h"
 #include "ui/controls/swipe_handler_data.h"
@@ -602,6 +603,7 @@ private:
 	std::unique_ptr<ComposeControls> _composeControls;
 	std::unique_ptr<ComposeSearch> _composeSearch;
 	std::unique_ptr<HistoryView::BottomControls> _bottom;
+	DragArea::Areas _attachDragAreas;
 	std::unique_ptr<HistoryView::AboutView> _aboutView;
 	std::unique_ptr<EmptyPainter> _emptyPainter;
 	std::unique_ptr<SubsectionTabs> _subsectionTabs;
