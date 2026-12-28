@@ -9119,10 +9119,14 @@ Data::SendError HistoryWidget::computeSendRestriction() const {
 
 void HistoryWidget::updateSendRestriction() {
 	const auto restriction = computeSendRestriction();
-	if (_sendRestrictionKey == restriction.text) {
+	auto key = restriction.text;
+	if (const auto lifting = restriction.boostsToLift) {
+		key += u":%1:%2"_q.arg(_peer->id.value).arg(lifting);
+	}
+	if (_sendRestrictionKey == key) {
 		return;
 	}
-	_sendRestrictionKey = restriction.text;
+	_sendRestrictionKey = key;
 	if (!restriction) {
 		_sendRestriction = nullptr;
 	} else if (restriction.frozen) {
