@@ -1744,7 +1744,7 @@ release:
 win_asserts:
     SET ASSERTS=-force-asserts
 win:
-    """ + removeDir('"%LIBS_DIR%\\Qt' + qt + '"') + """
+    """ + removeDir('"%LIBS_DIR%\\Qt-' + qt + '"') + """
     SET MOZJPEG_DIR=%LIBS_DIR%\\mozjpeg
     SET ZLIB_LIBS_DIR=%LIBS_DIR%\\zlib
     SET WEBP_DIR=%LIBS_DIR%\\libwebp
