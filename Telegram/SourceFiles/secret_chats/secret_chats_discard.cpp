@@ -3,6 +3,7 @@
 #include "apiwrap.h"
 #include "base/weak_ptr.h"
 #include "data/data_secret_chat.h"
+#include "data/data_user.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
@@ -135,11 +136,16 @@ Task<> Instance::retireTombstone(int32 rawId, mtpRequestId request) {
 	}
 }
 
+bool CanReportSpam(not_null<SecretChatData*> chat) {
+	const auto user = chat->user();
+	return user && !chat->out() && !user->isSelf() && !user->isContact();
+}
+
 mtpRequestId Instance::reportSpam(
 		not_null<SecretChatData*> peer,
 		Fn<void(bool)> done) {
 	const auto chat = chatByRawId(peer->rawId());
-	if (!chat || !chat->state().accessHash) {
+	if (!CanReportSpam(peer) || !chat || !chat->state().accessHash) {
 		done(false);
 		return 0;
 	}

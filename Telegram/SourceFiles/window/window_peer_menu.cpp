@@ -1175,8 +1175,7 @@ void Filler::addTranslate() {
 
 void Filler::addReport() {
 	if (const auto secretChat = _peer->asSecretChat()) {
-		const auto user = secretChat->user();
-		if (_topic || (user && user->isSelf())) {
+		if (_topic || !SecretChats::CanReportSpam(secretChat)) {
 			return;
 		}
 		const auto controller = _controller;

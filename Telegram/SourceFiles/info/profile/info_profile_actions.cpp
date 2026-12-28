@@ -3346,11 +3346,16 @@ void ActionsFiller::fillSecretChatActions(
 		p.drawImage(0, 0, *image);
 	}, preview->lifetime());
 
-	if (!chat->user() || !chat->user()->isSelf()) {
+	if (const auto user = chat->user()) {
 		AddActionButton(
 			_wrap,
 			tr::lng_report_spam(),
-			rpl::single(true),
+			rpl::combine(
+				chat->flagsValue(),
+				IsContactValue(user)
+			) | rpl::map([=] {
+				return SecretChats::CanReportSpam(chat);
+			}),
 			[=] { SecretChats::ShowReportSecretChatBox(controller, chat); },
 			&st::infoIconReport,
 			st::infoBlockButton);
