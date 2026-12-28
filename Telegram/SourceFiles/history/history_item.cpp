@@ -8657,9 +8657,9 @@ PreparedServiceText HistoryItem::preparePinnedText() {
 			for (; limit != 0;) {
 				--limit;
 				if (cutAt >= size) break;
-				if (original.text.at(cutAt).isLowSurrogate()
+				if (original.text.at(cutAt).isHighSurrogate()
 					&& (cutAt + 1 < size)
-					&& original.text.at(cutAt + 1).isHighSurrogate()) {
+					&& original.text.at(cutAt + 1).isLowSurrogate()) {
 					cutAt += 2;
 				} else {
 					++cutAt;
