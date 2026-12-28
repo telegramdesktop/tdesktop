@@ -10,6 +10,26 @@ using "ui/widgets/widgets.style";
 using "info/info.style";
 using "boxes/boxes.style";
 
+settingsSidebarInset: 8px;
+settingsSidebarCardSkip: 12px;
+settingsSidebarRadius: 10px;
+settingsSidebarVertical: 2px;
+settingsSidebarCardInset: 4px;
+
+settingsSuggestionTitle: FlatLabel(defaultSubsectionTitle) {
+	align: align(top);
+	textFg: windowFg;
+}
+settingsSuggestionAbout: FlatLabel(boxLabel) {
+	align: align(top);
+	style: TextStyle(defaultTextStyle) {
+		lineHeight: 18px;
+	}
+}
+settingsSuggestionTitlePadding: margins(20px, 18px, 20px, 8px);
+settingsSuggestionAboutPadding: margins(20px, 0px, 20px, 0px);
+settingsSuggestionButtonsPadding: margins(20px, 16px, 20px, 16px);
+
 settingsButton: SettingsButton(infoProfileButton) {
 	style: boxTextStyle;
 	padding: margins(60px, 10px, 22px, 10px);
@@ -66,6 +86,17 @@ settingsFaqKeysLegend: IconButton {
 	ripple: defaultRippleAnimation;
 	rippleAreaPosition: point(0px, 0px);
 	rippleAreaSize: 40px;
+}
+settingsSidebarKeysLegend: IconButton(settingsFaqKeysLegend) {
+	width: 32px;
+	height: 32px;
+	icon: icon {{ "menu/keyboard-22x22", menuIconColor }};
+	iconOver: icon {{ "menu/keyboard-22x22", windowBoldFgOver }};
+	iconPosition: point(5px, 5px);
+	ripple: RippleAnimation(defaultRippleAnimation) {
+		color: scrollBg;
+	}
+	rippleAreaSize: 32px;
 }
 settingsExperimentalTitle: FlatLabel(defaultFlatLabel) {
 	minWidth: 100px;

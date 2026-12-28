@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "settings/settings_type.h"
+
 namespace Window {
 class SectionMemento;
 struct SectionShow;
@@ -25,6 +27,8 @@ public:
 
 	[[nodiscard]] static bool Fits(int width);
 	[[nodiscard]] static bool Applies(not_null<WrapWidget*> content);
+	[[nodiscard]] static const rpl::variable<::Settings::Type> *SelectionFor(
+		not_null<WrapWidget*> wrap);
 	[[nodiscard]] static bool IsMenuRequest(
 		not_null<Window::SectionMemento*> memento);
 	[[nodiscard]] int widthFor(QSize parent) const;
@@ -39,9 +43,11 @@ public:
 	bool back();
 
 private:
+	[[nodiscard]] static ::Settings::Type Root(not_null<WrapWidget*> content);
 	void refreshTop();
 
 	const not_null<WrapWidget*> _content;
+	rpl::variable<::Settings::Type> _selection;
 	std::unique_ptr<WrapWidget> _sidebar;
 	QPointer<ContentWidget> _defaultPage;
 

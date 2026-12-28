@@ -455,6 +455,7 @@ rpl::producer<SelectedItems> ContentWidget::selectedListValue() const {
 
 void ContentWidget::setPaintPadding(const style::margins &padding) {
 	_paintPadding = padding;
+	setAttribute(Qt::WA_OpaquePaintEvent, padding.isNull());
 }
 
 void ContentWidget::setViewport(

@@ -8,13 +8,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/settings/info_settings_widget.h"
 
 #include "info/info_memento.h"
+#include "info/info_wide_settings.h"
 #include "menu/menu_send.h"
 #include "settings/sections/settings_information.h"
 #include "settings/sections/settings_main.h"
 #include "settings/settings_common_session.h"
 #include "ui/ui_utility.h"
 
+#include "styles/style_settings.h"
+
 #include <QtCore/QCoreApplication>
+#include <QtGui/QPainter>
 
 namespace Info {
 namespace Settings {
@@ -48,14 +52,23 @@ Widget::Widget(
 , _self(controller->key().settingsSelf())
 , _type(controller->section().settingsType())
 , _inner(setupFlexibleInnerWidget(
-		_type->create(
-			this,
-			controller->parentController(),
-			scroll(),
-			controller->wrapValue(
-			) | rpl::map([](Wrap wrap) { return (wrap == Wrap::Layer)
-				? ::Settings::Container::Layer
-				: ::Settings::Container::Section; })),
+		[&] {
+			if (const auto selection = WideSettings::SelectionFor(
+					controller->wrapWidget())) {
+				return ::Settings::CreateSidebar(
+					this,
+					controller->parentController(),
+					selection);
+			}
+			return _type->create(
+				this,
+				controller->parentController(),
+				scroll(),
+				controller->wrapValue(
+				) | rpl::map([](Wrap wrap) { return (wrap == Wrap::Layer)
+					? ::Settings::Container::Layer
+					: ::Settings::Container::Section; }));
+		}(),
 		_flexibleScroll,
 		[=](Ui::RpWidget*) {
 			controller->stepDataReference() = SectionCustomTopBarData{
@@ -217,6 +230,9 @@ const Ui::RoundRect *Widget::bottomSkipRounding() const {
 }
 
 rpl::producer<bool> Widget::desiredShadowVisibility() const {
+	if (WideSettings::SelectionFor(controller()->wrapWidget())) {
+		return rpl::single(false);
+	}
 	return (_type == ::Settings::MainId()
 		|| _type == ::Settings::InformationId())
 		? ContentWidget::desiredShadowVisibility()
@@ -250,7 +266,10 @@ rpl::producer<QString> Widget::titleBadge() {
 }
 
 void Widget::paintEvent(QPaintEvent *e) {
-	if (!_inner->paintOuter(this, maxVisibleHeight(), e->rect())) {
+	if (WideSettings::SelectionFor(controller()->wrapWidget())
+		&& _type == ::Settings::MainId()) {
+		QPainter(this).fillRect(e->rect(), st::boxDividerBg);
+	} else if (!_inner->paintOuter(this, maxVisibleHeight(), e->rect())) {
 		ContentWidget::paintEvent(e);
 	}
 }

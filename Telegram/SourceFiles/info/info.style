@@ -409,6 +409,7 @@ infoProfileTopBarBoostFooterColored: FlatLabel(infoProfileTopBarBoostFooter) {
 infoMinimalWidth: 324px;
 infoDesiredWidth: 392px;
 infoMinimalLayerMargin: 48px;
+settingsSheetInset: 14px;
 settingsSidebarMinWidth: 328px;
 settingsSidebarMaxWidth: 328px;
 settingsContentMaxWidth: 501px;

@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/info_wide_settings.h"
 
+#include "data/data_user.h"
 #include "info/settings/info_settings_widget.h"
 #include "info/info_content_widget.h"
 #include "info/info_memento.h"
@@ -18,8 +19,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_news.h"
 #include "settings/sections/settings_notifications.h"
 #include "settings/sections/settings_premium.h"
-#include "ui/cached_round_corners.h"
 #include "ui/focus_persister.h"
+#include "ui/painter.h"
 #include "ui/round_rect.h"
 #include "window/window_session_controller.h"
 
@@ -55,18 +56,27 @@ bool WideSettings::Fits(int width) {
 		int(base::SafeRound(st::windowDefaultWidth * 1.5)));
 }
 
-bool WideSettings::Applies(not_null<WrapWidget*> content) {
+::Settings::Type WideSettings::Root(not_null<WrapWidget*> content) {
 	const auto section = content->hasStackHistory()
 		? content->_historyStack.front().section->section()
 		: content->controller()->section();
-	const auto root = (section.type() == Section::Type::Settings)
+	return (section.type() == Section::Type::Settings)
 		? section.settingsType()
 		: nullptr;
+}
+
+bool WideSettings::Applies(not_null<WrapWidget*> content) {
+	const auto root = Root(content);
 	return root
 		&& root != ::Settings::PremiumId()
 		&& root != ::Settings::CreditsId()
 		&& root != ::Settings::CurrencyId()
 		&& root != ::Settings::NewsId();
+}
+
+const rpl::variable<::Settings::Type> *WideSettings::SelectionFor(
+		not_null<WrapWidget*> wrap) {
+	return wrap->_sidebarFor ? &wrap->_sidebarFor->_selection : nullptr;
 }
 
 WideSettings::WideSettings(not_null<WrapWidget*> content)
@@ -100,6 +110,16 @@ WideSettings::WideSettings(not_null<WrapWidget*> content)
 			session.user(),
 			::Settings::MainId());
 	}
+	_selection = rpl::single(rpl::empty) | rpl::then(
+		content->contentChanged()
+	) | rpl::map([=] {
+		const auto self = content->session().user();
+		const auto profile = (content->controller()->storiesPeer() == self)
+			|| ranges::any_of(content->_historyStack, [=](const auto &item) {
+				return item.section->storiesPeer() == self;
+			});
+		return profile ? ::Settings::InformationId() : Root(content);
+	});
 	auto memento = Memento(std::vector{ std::move(menu) });
 	_sidebar = std::make_unique<WrapWidget>(
 		content->parentWidget(),
@@ -203,36 +223,41 @@ QRect WideSettings::layout(QSize parent, int width) {
 		st::settingsSidebarMinWidth,
 		width - st::lineWidth - st::settingsContentMaxWidth);
 	const auto left = sidebar + st::lineWidth;
+	const auto inset = st::settingsSheetInset;
 	const auto inner = height - st::boxRadius;
 	_sidebar->updateGeometry(
-		{ 0, 0, sidebar, inner },
+		{ 0, inset, sidebar, inner - inset },
 		false,
 		false,
 		0,
-		height);
+		height - inset);
 	_content->updateGeometry(
-		{ left, 0, width - left, inner },
+		{ left, inset, width - left - inset, inner - 2 * inset },
 		false,
 		false,
 		0,
-		height);
+		height - 2 * inset);
 	return { (parent.width() - width) / 2, top, width, height };
 }
 
 void WideSettings::paint(QPainter &p, QRect rect) const {
-	const auto &corners = Ui::CachedCornerPixmaps(Ui::BoxCorners);
-	Ui::FillRoundRect(p, rect, st::boxBg, corners);
+	const auto hq = PainterHighQualityEnabler(p);
+	const auto radius = st::boxRadius;
+	p.setPen(Qt::NoPen);
+	p.setBrush(st::boxDividerBg);
+	p.drawRoundedRect(rect, radius, radius);
+	const auto sheet = _content->geometry().adjusted(0, 0, 0, radius);
+	const auto border = st::lineWidth;
+	p.setBrush(st::shadowFg);
+	p.drawRoundedRect(
+		sheet.adjusted(-border, -border, border, border),
+		radius + border,
+		radius + border);
+	p.setBrush(st::boxBg);
+	p.drawRoundedRect(sheet, radius, radius);
 	if (const auto rounding = _content->bottomSkipRounding()) {
-		p.setClipRect(_content->x(), 0, _content->width(), rect.height());
-		rounding->paint(p, rect, RectPart::FullBottom);
-		p.setClipping(false);
+		rounding->paint(p, sheet, RectPart::FullBottom);
 	}
-	p.fillRect(
-		_sidebar->width(),
-		0,
-		st::lineWidth,
-		rect.height(),
-		st::shadowFg);
 }
 
 } // namespace Info

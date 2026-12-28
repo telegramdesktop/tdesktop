@@ -2383,6 +2383,10 @@ PRIVATE
     settings/settings_faq_suggestions.h
     settings/settings_builder.cpp
     settings/settings_builder.h
+    settings/settings_sidebar.cpp
+    settings/settings_sidebar.h
+    settings/settings_sidebar_button.cpp
+    settings/settings_sidebar_button.h
     settings/sections/settings_notification_accounts.cpp
     settings/sections/settings_notification_accounts.h
     settings/sections/settings_notifications.cpp
