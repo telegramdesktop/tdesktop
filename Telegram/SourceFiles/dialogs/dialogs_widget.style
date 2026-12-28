@@ -28,8 +28,9 @@ dialogsMenuToggleUnreadMuted: icon {
 	{ "dialogs/dialogs_menu_unread", dialogsMenuIconFg },
 	{ "dialogs/dialogs_menu_unread_dot", dialogsMenuIconFg },
 };
+dialogsLockRight: 2px;
 dialogsLock: IconButton {
-	width: 36px;
+	width: 32px;
 	height: 38px;
 
 	icon: icon {{ "dialogs/dialogs_lock_off", dialogsMenuIconFg }};

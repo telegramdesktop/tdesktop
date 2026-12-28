@@ -2033,14 +2033,16 @@ void Widget::updateTopBarActionsPosition() {
 			stories.geometry.x(),
 			searchRight,
 			stories.expanded);
-	const auto lockLeft = lockRight - _lockUnlock->width();
+	const auto lockLeft = lockRight
+		- st::dialogsLockRight
+		- _lockUnlock->width();
 	_lockUnlock->move(lockLeft, st::dialogsFilterPadding.y());
 
 	const auto storyRight = session().domain().local().hasLocalPasscode()
 		? lockLeft
-		: searchRight;
+		: searchRight - st::dialogsAddStoryRight;
 	_addStory->move(
-		storyRight - st::dialogsAddStoryRight - _addStory->width(),
+		storyRight - _addStory->width(),
 		_search->y() + (_search->height() - _addStory->height()) / 2);
 }
 
