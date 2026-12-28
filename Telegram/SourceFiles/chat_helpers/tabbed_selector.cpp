@@ -1167,7 +1167,10 @@ void TabbedSelector::setCurrentPeer(PeerData *peer) {
 	if (hasGifsTab()) {
 		gifs()->setInlineQueryPeer(peer);
 	}
-	_currentPeer = peer;
+	if (_currentPeer != peer) {
+		_currentPeer = peer;
+		_restrictedLabelKey = QString();
+	}
 	checkRestrictedPeer();
 	if (hasEmojiTab()) {
 		emoji()->showMegagroupSet(peer ? peer->asMegagroup() : nullptr);
@@ -1210,42 +1213,43 @@ void TabbedSelector::setMarkedCustomPainter(
 }
 
 void TabbedSelector::checkRestrictedPeer() {
-	if (_currentPeer) {
-		const auto error = (_currentTabType == SelectorTab::Stickers)
-			? Data::RestrictionError(
-				_currentPeer,
-				ChatRestriction::SendStickers)
-			: (_currentTabType == SelectorTab::Gifs)
-			? Data::RestrictionError(
-				_currentPeer,
-				ChatRestriction::SendGifs)
-			: (_currentTabType == SelectorTab::Emoji && _mode == Mode::Full)
-			? ((true || Data::RestrictionError(
-				_currentPeer, // We don't allow input if texts are forbidden.
-				ChatRestriction::SendInline))
-				? Data::RestrictionError(
-					_currentPeer,
-					ChatRestriction::SendOther)
-				: Data::SendError())
-			: Data::SendError();
-		const auto changed = (_restrictedLabelKey != error.text);
+	if (const auto peer = _currentPeer) {
+		const auto compute = [=] {
+			return (_currentTabType == SelectorTab::Stickers)
+				? Data::RestrictionError(peer, ChatRestriction::SendStickers)
+				: (_currentTabType == SelectorTab::Gifs)
+				? Data::RestrictionError(peer, ChatRestriction::SendGifs)
+				: (_currentTabType == SelectorTab::Emoji
+					&& _mode == Mode::Full)
+				? ((true || Data::RestrictionError(
+					peer, // We don't allow input if texts are forbidden.
+					ChatRestriction::SendInline))
+					? Data::RestrictionError(peer, ChatRestriction::SendOther)
+					: Data::SendError())
+				: Data::SendError();
+		};
+		const auto error = compute();
+		const auto shown = (_restrictedLabel != nullptr);
+		const auto changed = (_restrictedLabelKey != error.text)
+			|| (shown != bool(error));
 		if (!changed) {
 			return;
 		}
 		_restrictedLabelKey = error.text;
 		if (error) {
 			const auto show = _show;
-			const auto peer = _currentPeer;
 			_restrictedLabel.create(
 				this,
 				rpl::single(error.boostsToLift
 					? tr::link(error.text)
 					: TextWithEntities{ error.text }),
 				st::stickersRestrictedLabel);
-			const auto lifting = error.boostsToLift;
 			_restrictedLabel->setClickHandlerFilter([=](auto...) {
-				const auto window = show->resolveWindow();
-				window->resolveBoostState(peer->asChannel(), lifting);
+				const auto lifting = compute().boostsToLift;
+				const auto window = lifting ? show->resolveWindow() : nullptr;
+				if (window) {
+					window->resolveBoostState(peer->asChannel(), lifting);
+				}
 				return false;
 			});
 			_restrictedLabel->show();

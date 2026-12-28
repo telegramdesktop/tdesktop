@@ -131,9 +131,15 @@ void Inner::checkRestrictedPeer() {
 					? tr::link(error.text)
 					: TextWithEntities{ error.text }),
 				st::stickersRestrictedLabel);
-			const auto lifting = error.boostsToLift;
 			_restrictedLabel->setClickHandlerFilter([=](auto...) {
-				window->resolveBoostState(peer->asChannel(), lifting);
+				const auto now = Data::RestrictionError(
+					peer,
+					ChatRestriction::SendInline);
+				if (now.boostsToLift) {
+					window->resolveBoostState(
+						peer->asChannel(),
+						now.boostsToLift);
+				}
 				return false;
 			});
 			_restrictedLabel->show();
@@ -448,6 +454,7 @@ void Inner::clearHeavyData() {
 
 void Inner::inlineBotChanged() {
 	refreshInlineRows(nullptr, nullptr, nullptr, true);
+	checkRestrictedPeer();
 }
 
 void Inner::clearInlineRows(bool resultsDeleted) {
