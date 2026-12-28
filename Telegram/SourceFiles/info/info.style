@@ -409,6 +409,26 @@ infoProfileTopBarBoostFooterColored: FlatLabel(infoProfileTopBarBoostFooter) {
 infoMinimalWidth: 324px;
 infoDesiredWidth: 392px;
 infoMinimalLayerMargin: 48px;
+settingsSidebarBack: IconButton(infoLayerTopBarBack) {
+	width: 50px;
+	ripple: RippleAnimation(defaultRippleAnimation) {
+		color: scrollBg;
+	}
+}
+settingsSidebarFilter: InputField(dialogsFilter) {
+	textBg: boxBg;
+	textBgActive: boxBg;
+	borderFg: boxBg;
+	borderFgActive: activeLineFg;
+}
+settingsSidebarMenu: IconButton(infoLayerTopBarMenu) {
+	width: 56px;
+	iconPosition: point(-1px, -1px);
+	rippleAreaPosition: point(8px, 8px);
+	ripple: RippleAnimation(defaultRippleAnimation) {
+		color: scrollBg;
+	}
+}
 settingsSheetInset: 14px;
 settingsSidebarMinWidth: 328px;
 settingsSidebarMaxWidth: 328px;

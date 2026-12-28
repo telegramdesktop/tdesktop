@@ -17,6 +17,7 @@ public:
 		Section,
 		Action,
 		Scale,
+		Result,
 	};
 
 	SidebarButton(
@@ -25,6 +26,11 @@ public:
 		const style::icon *icon,
 		Role role,
 		rpl::producer<bool> selected = rpl::single(false));
+
+	SidebarButton(
+		not_null<QWidget*> parent,
+		rpl::producer<QString> title,
+		const style::SettingsButton &st);
 
 	Ui::AccessibilityState accessibilityState() const override;
 

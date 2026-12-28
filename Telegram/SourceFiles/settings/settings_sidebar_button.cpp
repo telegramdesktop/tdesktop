@@ -54,6 +54,15 @@ SidebarButton::SidebarButton(
 	}, lifetime());
 }
 
+SidebarButton::SidebarButton(
+	not_null<QWidget*> parent,
+	rpl::producer<QString> title,
+	const style::SettingsButton &st)
+: SettingsButton(parent, std::move(title), st)
+, _icon(nullptr)
+, _role(Role::Result) {
+}
+
 Ui::AccessibilityState SidebarButton::accessibilityState() const {
 	return (_role == Role::Section)
 		? Ui::AccessibilityState{ .selectable = true, .selected = _selected }
@@ -61,7 +70,9 @@ Ui::AccessibilityState SidebarButton::accessibilityState() const {
 }
 
 QRect SidebarButton::background() const {
-	const auto x = (_role == Role::Scale)
+	const auto x = (_role == Role::Result)
+		? st::settingsSidebarCardInset
+		: (_role == Role::Scale)
 		? st::settingsSidebarInset + st::settingsSidebarCardInset
 		: st::settingsSidebarInset;
 	const auto y = st::settingsSidebarVertical;
@@ -79,6 +90,10 @@ QImage SidebarButton::prepareRippleMask() const {
 void SidebarButton::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 	const auto scale = (_role == Role::Scale);
+	const auto result = (_role == Role::Result);
+	if (result) {
+		p.fillRect(rect(), st::boxBg);
+	}
 	const auto over = (isOver() || isDown()) && !isDisabled();
 	if (_selected || over) {
 		const auto hq = PainterHighQualityEnabler(p);
@@ -86,7 +101,9 @@ void SidebarButton::paintEvent(QPaintEvent *e) {
 		p.setPen(Qt::NoPen);
 		p.setBrush(_selected
 			? (over ? st::activeButtonBgOver : st::activeButtonBg)
-			: scale ? st::windowBgOver : st::boxBg);
+			: result ? st::lightButtonBgOver
+			: scale ? st::windowBgOver
+			: st::boxBg);
 		p.drawRoundedRect(background(), radius, radius);
 	}
 	paintRipple(p, 0, 0, _selected ? &st::activeButtonBgRipple->c : nullptr);

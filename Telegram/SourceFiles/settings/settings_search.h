@@ -38,6 +38,9 @@ public:
 	[[nodiscard]] rpl::producer<QString> title() override;
 
 	void setInnerFocus() override;
+	void bindField(
+		not_null<Ui::SearchFieldController*> controller,
+		not_null<Ui::InputField*> field);
 	void sectionSaveState(std::any &state) override;
 	void sectionRestoreState(const std::any &state) override;
 	[[nodiscard]] base::weak_qptr<Ui::RpWidget> createPinnedToTop(
@@ -73,7 +76,8 @@ private:
 	void setupButtonMouseTracking(not_null<Ui::SettingsButton*> button);
 	void addButton(not_null<Ui::SettingsButton*> button);
 
-	std::unique_ptr<Ui::SearchFieldController> _searchController;
+	std::unique_ptr<Ui::SearchFieldController> _ownedController;
+	Ui::SearchFieldController *_searchController = nullptr;
 	Ui::InputField *_searchField = nullptr;
 	Ui::VerticalLayout *_list = nullptr;
 	base::flat_map<QString, ResultCustomization> _customizations;

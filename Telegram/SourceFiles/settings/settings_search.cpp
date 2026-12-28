@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_common.h"
 #include "settings/settings_faq_suggestions.h"
 #include "settings/settings_recent_searches.h"
+#include "settings/settings_sidebar_button.h"
 #include "ui/text/text_entity.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/fields/input_field.h"
@@ -100,17 +101,20 @@ void SetupCheckIcon(
 
 [[nodiscard]] not_null<Ui::SettingsButton*> CreateSearchResultButtonRaw(
 		not_null<QWidget*> parent,
+		bool sidebar,
 		const QString &title,
 		const QString &subtitle,
 		const style::SettingsButton &st,
 		IconDescriptor &&icon,
 		Builder::SearchEntryCheckIcon checkIcon) {
-	auto buttonObj = CreateButtonWithIcon(
-		parent,
-		rpl::single(title),
-		st,
-		std::move(icon));
-	const auto button = buttonObj.release();
+	auto result = sidebar
+		? object_ptr<SidebarButton>(parent, rpl::single(title), st)
+		: object_ptr<Ui::SettingsButton>(parent, rpl::single(title), st);
+	const auto button = result.release();
+	button->setAllowTextLines();
+	if (icon) {
+		AddButtonIcon(button, st, std::move(icon));
+	}
 	button->setPointerCursor(false);
 	if (checkIcon != Builder::SearchEntryCheckIcon::None) {
 		SetupCheckIcon(button, checkIcon, st);
@@ -139,7 +143,6 @@ Search::Search(
 	QWidget *parent,
 	not_null<Window::SessionController*> controller)
 : Section(parent, controller) {
-	setupContent();
 }
 
 rpl::producer<QString> Search::title() {
@@ -155,14 +158,22 @@ void Search::setInnerFocus() {
 base::weak_qptr<Ui::RpWidget> Search::createPinnedToTop(
 		not_null<QWidget*> parent) {
 	auto search = CreateSectionSearchRow(parent);
-	_searchController = std::move(search.controller);
-	const auto row = search.row;
-	_searchField = search.field;
-	_searchField->customUpDown(true);
+	_ownedController = std::move(search.controller);
+	bindField(_ownedController.get(), search.field);
+	return base::make_weak(search.row);
+}
 
-	_searchController->queryChanges() | rpl::on_next([=](QString &&query) {
+void Search::bindField(
+		not_null<Ui::SearchFieldController*> controller,
+		not_null<Ui::InputField*> field) {
+	_searchController = controller;
+	_searchField = field;
+	_searchField->customUpDown(true);
+	setupContent();
+
+	_searchController->queryValue() | rpl::on_next([=](QString &&query) {
 		rebuildResults(std::move(query));
-	}, row->lifetime());
+	}, lifetime());
 
 	_searchField->submits(
 	) | rpl::on_next([=](Qt::KeyboardModifiers) {
@@ -172,7 +183,7 @@ base::weak_qptr<Ui::RpWidget> Search::createPinnedToTop(
 				Qt::NoModifier,
 				Qt::LeftButton);
 		}
-	}, row->lifetime());
+	}, lifetime());
 
 	base::install_event_filter(_searchField, [=](not_null<QEvent*> e) {
 		if (e->type() != QEvent::KeyPress) {
@@ -192,18 +203,21 @@ base::weak_qptr<Ui::RpWidget> Search::createPinnedToTop(
 	if (!_pendingQuery.isEmpty()) {
 		_searchField->setText(base::take(_pendingQuery));
 	}
-
-	return base::make_weak(row);
 }
 
 void Search::setupContent() {
 	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
 
-	_list = content->add(object_ptr<Ui::VerticalLayout>(content));
+	const auto inset = _ownedController ? 0 : st::settingsSidebarInset;
+	const auto skip = _ownedController
+		? 0
+		: st::settingsSidebarCardInset - st::settingsSidebarVertical;
+	_list = content->add(
+		object_ptr<Ui::VerticalLayout>(content),
+		QMargins(inset, skip, inset, skip));
 
 	setupCustomizations();
 	buildIndex();
-	rebuildResults(QString());
 
 	controller()->session().faqSuggestions().loadedValue(
 	) | rpl::filter([](bool loaded) {
@@ -218,10 +232,9 @@ void Search::setupContent() {
 			}
 		}
 		buildIndex();
-		const auto query = _searchController
-			? _searchController->query()
-			: QString();
-		rebuildResults(query);
+		if (_searchController) {
+			rebuildResults(_searchController->query());
+		}
 	}, lifetime());
 
 	Ui::ResizeFitChild(this, content);
@@ -397,6 +410,7 @@ not_null<Ui::SettingsButton*> Search::createEntryButton(
 
 	const auto button = CreateSearchResultButtonRaw(
 		this,
+		!_ownedController,
 		entry.title,
 		subtitle,
 		st,
@@ -582,6 +596,7 @@ void Search::rebuildResults(const QString &query) {
 					+ indexed.faqSection;
 				const auto button = CreateSearchResultButtonRaw(
 					this,
+					!_ownedController,
 					entry.title,
 					subtitle,
 					st::settingsSearchResultNoIcon,
@@ -696,6 +711,7 @@ void Search::rebuildFaqResults() {
 		const auto subtitle = faqSubtitle + u" > "_q + indexed.faqSection;
 		const auto button = CreateSearchResultButtonRaw(
 			this,
+			!_ownedController,
 			indexed.entry.title,
 			subtitle,
 			st::settingsSearchResultNoIcon,

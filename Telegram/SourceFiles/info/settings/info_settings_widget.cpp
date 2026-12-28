@@ -9,10 +9,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "info/info_memento.h"
 #include "info/info_wide_settings.h"
+#include "info/info_wrap_widget.h"
 #include "menu/menu_send.h"
 #include "settings/sections/settings_information.h"
 #include "settings/sections/settings_main.h"
 #include "settings/settings_common_session.h"
+#include "settings/settings_search.h"
+#include "settings/settings_sidebar.h"
 #include "ui/ui_utility.h"
 
 #include "styles/style_settings.h"
@@ -53,8 +56,9 @@ Widget::Widget(
 , _type(controller->section().settingsType())
 , _inner(setupFlexibleInnerWidget(
 		[&] {
-			if (const auto selection = WideSettings::SelectionFor(
-					controller->wrapWidget())) {
+			const auto selection = WideSettings::SelectionFor(
+				controller->wrapWidget());
+			if (selection && _type == ::Settings::MainId()) {
 				return ::Settings::CreateSidebar(
 					this,
 					controller->parentController(),
@@ -76,7 +80,9 @@ Widget::Widget(
 				.wrapValue = controller->wrapValue(),
 			};
 		}))
-, _pinnedToTop(_inner->createPinnedToTop(this))
+, _pinnedToTop(controller->wrapWidget()->sidebarSearch()
+	? nullptr
+	: _inner->createPinnedToTop(this))
 , _pinnedToBottom(_inner->createPinnedToBottom(this)) {
 	_inner->sectionShowOther(
 	) | rpl::on_next([=](Type type) {
@@ -100,7 +106,13 @@ Widget::Widget(
 		controller->removeFromStack(sections);
 	}, _inner->lifetime());
 
-	if (_pinnedToTop) {
+	if (const auto bar = controller->wrapWidget()->sidebarSearch();
+		bar && _type == ::Settings::Search::Id()) {
+		const auto search = static_cast<::Settings::Search*>(_inner.get());
+		search->bindField(bar->controller(), bar->field());
+		setScrollTopSkip(0);
+		::Settings::RoundSidebarResults(scroll(), _inner);
+	} else if (_pinnedToTop) {
 		_inner->widthValue(
 		) | rpl::on_next([=](int w) {
 			_pinnedToTop->resizeToWidth(w);

@@ -10,6 +10,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/animations.h"
 #include "window/section_widget.h"
 
+namespace Settings {
+class SidebarSearch;
+} // namespace Settings
+
 namespace Storage {
 enum class SharedMediaType : signed char;
 } // namespace Storage
@@ -118,6 +122,9 @@ public:
 
 	[[nodiscard]] not_null<Controller*> controller() {
 		return _controller.get();
+	}
+	[[nodiscard]] ::Settings::SidebarSearch *sidebarSearch() const {
+		return _sidebarSearch;
 	}
 	[[nodiscard]] const object_ptr<ContentWidget> &content() const {
 		return _content;
@@ -244,6 +251,8 @@ private:
 	void showTopBarMenu();
 
 	WideSettings *const _sidebarFor;
+	::Settings::SidebarSearch *_sidebarSearch = nullptr;
+	QPointer<WrapWidget> _settingsSidebar;
 	const bool _isSeparatedWindow = false;
 
 	rpl::variable<Wrap> _wrap;

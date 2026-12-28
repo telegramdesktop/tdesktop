@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_news.h"
 #include "settings/sections/settings_notifications.h"
 #include "settings/sections/settings_premium.h"
+#include "settings/settings_search.h"
 #include "ui/focus_persister.h"
 #include "ui/painter.h"
 #include "ui/round_rect.h"
@@ -36,6 +37,11 @@ using Way = Window::SectionShow::Way;
 [[nodiscard]] bool IsMenu(const Section &section) {
 	return (section.type() == Section::Type::Settings)
 		&& (section.settingsType() == ::Settings::MainId());
+}
+
+[[nodiscard]] bool IsSearch(const Section &section) {
+	return (section.type() == Section::Type::Settings)
+		&& (section.settingsType() == ::Settings::Search::Id());
 }
 
 [[nodiscard]] int Padding(QSize parent) {
@@ -83,6 +89,23 @@ WideSettings::WideSettings(not_null<WrapWidget*> content)
 : _content(content) {
 	auto &history = content->_historyStack;
 	auto &session = content->session();
+	auto search = std::shared_ptr<ContentMemento>();
+	if (IsSearch(content->controller()->section())) {
+		search = content->content()->createMemento();
+		if (!history.empty()) {
+			content->showBackFromStackInternal({ anim::type::instant });
+		} else {
+			auto root = Settings::Memento(
+				session.user(),
+				::Settings::MainId());
+			content->showNewContent(
+				&root,
+				{ Way::ClearStack, anim::type::instant });
+		}
+		if (content->isVisible()) {
+			content->showFast();
+		}
+	}
 	auto menu = std::shared_ptr<ContentMemento>();
 	if (IsMenu(content->controller()->section())) {
 		menu = content->content()->createMemento();
@@ -120,13 +143,18 @@ WideSettings::WideSettings(not_null<WrapWidget*> content)
 			});
 		return profile ? ::Settings::InformationId() : Root(content);
 	});
-	auto memento = Memento(std::vector{ std::move(menu) });
+	auto stack = std::vector{ std::move(menu) };
+	if (search) {
+		stack.push_back(std::move(search));
+	}
+	auto memento = Memento(std::move(stack));
 	_sidebar = std::make_unique<WrapWidget>(
 		content->parentWidget(),
 		content->controller()->parentController(),
 		Wrap::Layer,
 		&memento,
 		this);
+	content->_settingsSidebar = _sidebar.get();
 	if (content->isVisible()) {
 		showFinished();
 	}
@@ -153,7 +181,12 @@ void WideSettings::refreshTop() {
 }
 
 void WideSettings::collapse() {
-	auto menu = _sidebar->content()->createMemento();
+	const auto search = searching()
+		? _sidebar->content()->createMemento()
+		: nullptr;
+	auto menu = search
+		? std::move(_sidebar->_historyStack.front().section)
+		: _sidebar->content()->createMemento();
 	if (_defaultPage) {
 		_content->showNewContent(
 			menu.get(),
@@ -170,6 +203,14 @@ void WideSettings::collapse() {
 			refreshTop();
 		}
 	}
+	if (search) {
+		_content->showNewContent(search.get(), { anim::type::instant });
+		_content->showFast();
+	}
+}
+
+bool WideSettings::searching() const {
+	return IsSearch(_sidebar->controller()->section());
 }
 
 bool WideSettings::IsMenuRequest(not_null<Window::SectionMemento*> memento) {
@@ -183,12 +224,33 @@ bool WideSettings::navigate(
 		not_null<Memento*> memento,
 		const Window::SectionShow &params) {
 	const auto section = memento->content()->section();
+	if (IsSearch(section)) {
+		if (!searching()) {
+			_sidebar->showNewContent(
+				memento->content(),
+				params.withWay(Way::Forward));
+			if (params.animated == anim::type::instant) {
+				_sidebar->showFast();
+			}
+		}
+		_sidebar->setInnerFocus();
+		return true;
+	}
+	const auto fromSearch = searching();
+	if (fromSearch) {
+		_sidebar->showBackFromStackInternal({ anim::type::instant });
+		_sidebar->showFast();
+		if (IsMenu(section)) {
+			return true;
+		}
+	}
 	if (section.type() != Section::Type::Settings) {
 		return _content->showInternal(memento, params);
 	}
 	const auto current = _content->controller()->section();
 	_defaultPage.clear();
-	if (!_content->hasStackHistory()
+	if (!fromSearch
+		&& !_content->hasStackHistory()
 		&& current.type() == Section::Type::Settings
 		&& current.settingsType() == section.settingsType()) {
 		_content->setInnerFocus();
@@ -205,7 +267,9 @@ bool WideSettings::navigate(
 }
 
 bool WideSettings::back() {
-	return _content->closeByBackButton();
+	return searching()
+		? _sidebar->showBackFromStackInternal({})
+		: _content->closeByBackButton();
 }
 
 int WideSettings::widthFor(QSize parent) const {

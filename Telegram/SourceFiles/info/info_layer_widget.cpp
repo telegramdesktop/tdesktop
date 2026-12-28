@@ -275,6 +275,9 @@ bool LayerWidget::closeByOutsideClick() const {
 }
 
 bool LayerWidget::closeByBackButton() {
+	if (_wide) {
+		return _wide->back();
+	}
 	return _contentWrap
 		? _contentWrap->closeByBackButton()
 		: Ui::LayerWidget::closeByBackButton();

@@ -43,6 +43,7 @@ public:
 	bool back();
 
 private:
+	[[nodiscard]] bool searching() const;
 	[[nodiscard]] static ::Settings::Type Root(not_null<WrapWidget*> content);
 	void refreshTop();
 
