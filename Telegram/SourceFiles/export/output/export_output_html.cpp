@@ -5271,7 +5271,7 @@ QByteArray HtmlWriter::Wrap::pushGiveaway(
 		: SerializeString("Giveaway Prize"));
 	result.append(popTag());
 
-	{
+	if (!data.additionalPrize.isEmpty()) {
 		result.append(pushDiv("section_body"));
 		result.append("<b>"
 			+ Data::NumberToString(data.quantity)
@@ -5281,7 +5281,7 @@ QByteArray HtmlWriter::Wrap::pushGiveaway(
 		result.append(pushDiv("section_title bold"));
 		result.append(SerializeString("with"));
 		result.append(popTag());
-	};
+	}
 	result.append(pushDiv("section_body"));
 	if (data.credits > 0) {
 		result.append("<b>"
@@ -5368,7 +5368,9 @@ QByteArray HtmlWriter::Wrap::pushGiveaway(
 		return "";
 	}();
 
-	result.append(SerializeString(participants)) + channels.join(", ");
+	result.append(SerializeString(participants)
+		+ ' '
+		+ channels.join(", "));
 	result.append(popTag());
 
 	{
