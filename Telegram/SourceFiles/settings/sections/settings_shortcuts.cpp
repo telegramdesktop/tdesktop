@@ -581,7 +581,7 @@ struct SetupShortcutsResult {
 			.text = tr::lng_shortcuts_reset_sure(),
 			.confirmed = crl::guard(content, [=](Fn<void()> close) {
 				for (auto &entry : state->entries) {
-					if (entry.now != entry.original) {
+					if (entry.wrap) {
 						entry.now = entry.original;
 						fill(entry);
 					}
