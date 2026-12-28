@@ -706,8 +706,6 @@ void OpenUnlistedGifts(
 				: tr::lng_gift_market_search_symbols()),
 			.rows = AttributePickerRows(marketState, current, type),
 			.chosen = ChosenAttributes(current, type),
-			.sortByPrice = model,
-			.floorsGiftId = model ? giftIds.front() : 0,
 			.apply = crl::guard(raw, [=](std::vector<uint64> ids) {
 				auto now = filter->current();
 				if (!backdrop && !SameGiftIds(now.giftIds, giftIds)) {

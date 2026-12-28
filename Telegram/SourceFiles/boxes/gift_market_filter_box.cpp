@@ -7,8 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/gift_market_filter_box.h"
 
-#include "api/api_premium.h"
-#include "base/timer.h"
 #include "base/unique_qptr.h"
 #include "boxes/star_gift_preview_box.h"
 #include "core/ui_integration.h"
@@ -49,9 +47,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Ui {
 namespace {
 
-constexpr auto kFloorsBatchLimit = 100;
-constexpr auto kFloorsDelay = crl::time(300);
-
 enum class PriceOrder {
 	Default,
 	Descending,
@@ -62,7 +57,6 @@ struct Entry {
 	GiftMarketFilterRow row;
 	base::unique_qptr<SettingsButton> button;
 	not_null<CheckView*> check;
-	FlatLabel *price = nullptr;
 };
 
 class StickerStill final : public DynamicImage {
@@ -344,26 +338,6 @@ void SetPriceText(not_null<FlatLabel*> label, CreditsAmount price) {
 	};
 }
 
-[[nodiscard]] uint64 VisibleWithoutFloor(
-		const std::vector<Entry> &entries,
-		const base::flat_map<uint64, CreditsAmount> &floors,
-		VisibleRange visible) {
-	auto result = (const Entry*)nullptr;
-	for (const auto &entry : entries) {
-		const auto button = entry.button.get();
-		const auto top = button->y();
-		if (button->isHidden()
-			|| top >= visible.bottom
-			|| top + button->height() <= visible.top
-			|| floors.contains(entry.row.id)
-			|| (result && result->button->y() < top)) {
-			continue;
-		}
-		result = &entry;
-	}
-	return result ? result->row.id : 0;
-}
-
 [[nodiscard]] Entry CreateEntry(
 		not_null<RpWidget*> parent,
 		const GiftMarketFilterRow &row,
@@ -430,7 +404,6 @@ void SetPriceText(not_null<FlatLabel*> label, CreditsAmount price) {
 		.row = row,
 		.button = std::move(button),
 		.check = check,
-		.price = price,
 	};
 }
 
@@ -491,18 +464,12 @@ void GiftMarketFilterBox(
 		rpl::variable<int> craftedCount = 0;
 		QString query;
 		rpl::variable<PriceOrder> order;
-		base::flat_map<uint64, CreditsAmount> floors;
-		VisibleRange visible;
-		rpl::lifetime floorsRequest;
-		base::Timer floorsTimer;
-		bool floorsSingles = false;
 	};
 	const auto state = box->lifetime().make_state<State>();
 	const auto session = args.session;
 	const auto limit = args.limit;
 	const auto limitError = args.limitError;
 	const auto sortByPrice = args.sortByPrice;
-	const auto floorsGiftId = args.floorsGiftId;
 	const auto apply = std::move(args.apply);
 	state->draft = std::move(args.chosen);
 	if (int(state->draft.size()) > limit) {
@@ -561,7 +528,7 @@ void GiftMarketFilterBox(
 	const auto selectAllCheck = AddButtonCheck(selectAll, false);
 
 	const auto container = box->addRow(
-		object_ptr<VisibleRangeWidget>(box),
+		object_ptr<RpWidget>(box),
 		QMargins());
 	const auto context = RowsContext(
 		session,
@@ -572,13 +539,6 @@ void GiftMarketFilterBox(
 	crafted->hide();
 	const auto craftedCheck = AddButtonCheck(crafted, false);
 
-	const auto scheduleFloor = [=] {
-		if (state->floorsSingles
-			&& !state->floorsRequest
-			&& !state->floorsTimer.isActive()) {
-			state->floorsTimer.callOnce(kFloorsDelay);
-		}
-	};
 	const auto refresh = [=] {
 		const auto &draft = state->draft;
 		const auto &query = state->query;
@@ -633,12 +593,7 @@ void GiftMarketFilterBox(
 			}
 		}
 		container->resize(container->width(), top);
-		const auto visibleTop = box->scrollTop() - container->y();
-		container->setVisibleTopBottom(
-			visibleTop,
-			visibleTop + box->scrollHeight());
 		reset->setVisible(!draft.empty());
-		scheduleFloor();
 	};
 	const auto toggle = [=](uint64 id) {
 		auto &draft = state->draft;
@@ -652,18 +607,6 @@ void GiftMarketFilterBox(
 			return;
 		}
 		refresh();
-	};
-	const auto installFloors = [=] {
-		auto changed = false;
-		for (auto &entry : state->entries) {
-			const auto i = state->floors.find(entry.row.id);
-			if (i != end(state->floors) && entry.row.price != i->second) {
-				entry.row.price = i->second;
-				SetPriceText(entry.price, i->second);
-				changed = true;
-			}
-		}
-		return changed;
 	};
 	const auto rebuild = [=](const std::vector<GiftMarketFilterRow> &rows) {
 		state->draft.erase(ranges::remove_if(state->draft, [&](uint64 id) {
@@ -684,7 +627,6 @@ void GiftMarketFilterBox(
 				toggle(id);
 			});
 		}
-		installFloors();
 		refresh();
 	};
 
@@ -771,64 +713,6 @@ void GiftMarketFilterBox(
 		state->draft.clear();
 		refresh();
 	});
-
-	if (floorsGiftId) {
-		const auto floorsFilter = Data::ResaleGiftsFilter{
-			.giftIds = { floorsGiftId },
-			.sort = Data::ResaleGiftsSort::Price,
-		};
-		const auto applyFloors = [=](const Data::ResaleGiftsDescriptor &slice) {
-			for (const auto &gift : slice.list) {
-				state->floors.emplace(
-					Data::IdFor(gift.unique->model).value,
-					Data::UniqueGiftResaleAsked(*gift.unique));
-			}
-			if (installFloors()
-				&& state->order.current() != PriceOrder::Default) {
-				refresh();
-			}
-		};
-		const auto floorsDone = [=] {
-			state->floorsRequest.destroy();
-			scheduleFloor();
-		};
-		state->floorsTimer.setCallback([=] {
-			const auto id = VisibleWithoutFloor(
-				state->entries,
-				state->floors,
-				state->visible);
-			if (!id) {
-				return;
-			}
-			auto filter = floorsFilter;
-			filter.attributes.emplace(Data::GiftAttributeId{
-				.value = id,
-				.type = Data::GiftAttributeIdType::Model,
-			});
-			state->floorsRequest = Api::ResaleGiftsMergedSlice(
-				session,
-				std::move(filter),
-				QString(),
-				1
-			) | rpl::on_next_done(applyFloors, [=] {
-				state->floors.emplace(id, CreditsAmount());
-				floorsDone();
-			});
-		});
-		state->floorsRequest = Api::ResaleGiftsMergedSlice(
-			session,
-			floorsFilter,
-			QString(),
-			kFloorsBatchLimit
-		) | rpl::on_next_done([=](const Data::ResaleGiftsDescriptor &slice) {
-			state->floorsSingles = !slice.offset.isEmpty();
-			applyFloors(slice);
-		}, floorsDone);
-		container->visibleRange() | rpl::on_next([=](VisibleRange range) {
-			state->visible = range;
-			scheduleFloor();
-		}, container->lifetime());
-	}
 
 	refresh();
 	std::move(args.rows) | rpl::on_next(rebuild, box->lifetime());

@@ -42,7 +42,6 @@ struct GiftMarketFilterArgs {
 	int limit = std::numeric_limits<int>::max();
 	QString limitError;
 	bool sortByPrice = false;
-	uint64 floorsGiftId = 0;
 	Fn<void(std::vector<uint64>)> apply;
 };
 
