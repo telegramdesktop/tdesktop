@@ -943,6 +943,9 @@ void Controller::rowRightActionClicked(not_null<PeerListRow*> row) {
 base::unique_qptr<Ui::PopupMenu> Controller::rowContextMenu(
 		QWidget *parent,
 		not_null<PeerListRow*> row) {
+	if (_role != Role::Requested) {
+		return nullptr;
+	}
 	auto result = createRowContextMenu(parent, row);
 
 	if (result) {
