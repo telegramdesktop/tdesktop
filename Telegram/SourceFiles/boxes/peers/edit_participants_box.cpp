@@ -3050,7 +3050,7 @@ void EditCustomRankBox(
 				}
 				close();
 			},
-			[=] { state->saving = false; });
+			crl::guard(box, [=] { state->saving = false; }));
 	};
 	field->submits(
 	) | rpl::on_next([=] { save(); }, field->lifetime());
