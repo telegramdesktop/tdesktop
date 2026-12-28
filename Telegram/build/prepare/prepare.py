@@ -450,9 +450,6 @@ def removeOldQt():
     if not (root / ('Qt-' + qt) / config).is_file():
         return
 
-    # An existing Telegram build may still need the old installation.
-    cache = pathlib.Path(scriptPath).parents[2] / 'out' / 'CMakeCache.txt'
-    settings = cache.read_bytes().lower() if cache.exists() else b''
     current = tuple(map(int, qt.split('.')))
     for key in keys.glob('qt_*'):
         match = re.fullmatch(r'qt_([0-9]+\.[0-9]+\.[0-9]+)', key.name)
@@ -464,9 +461,6 @@ def removeOldQt():
         source = root / key.name
         prefix = root / ('Qt-' + version)
         if not source.is_dir() or not prefix.is_dir():
-            continue
-        if any(p.name.lower().encode() in settings for p in (source, prefix)):
-            print('Keeping Qt ' + version + ' referenced by ' + str(cache))
             continue
         if (key.resolve(strict=True) != key or key.stat().st_size != 40
                 or not re.fullmatch(b'[0-9a-f]{40}', key.read_bytes())):
