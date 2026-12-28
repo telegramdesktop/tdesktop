@@ -5689,7 +5689,8 @@ Result HtmlWriter::Wrap::close() {
 }
 
 QString HtmlWriter::Wrap::relativePath(const QString &path) const {
-	return _base + path;
+	return _base
+		+ QString(path).replace('%', u"%25"_q).replace('#', u"%23"_q);
 }
 
 QString HtmlWriter::Wrap::relativePath(const Data::File &file) const {
