@@ -1849,8 +1849,8 @@ void GenerateItems(
 		if (newValue.size() == oldValue.size()) {
 			if (newValue.size() == 1) {
 				const auto tl = MTP_channelAdminLogEventActionChangeUsername(
-					newValue.front(),
-					oldValue.front());
+					oldValue.front(),
+					newValue.front());
 				tl.match([&](const LogUsername &data) {
 					createChangeUsername(data);
 				}, [](const auto &) {
