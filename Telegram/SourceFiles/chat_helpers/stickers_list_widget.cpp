@@ -810,7 +810,7 @@ void StickersListWidget::searchForSets(
 			0,
 			true);
 	}
-	if (_searchQuery != cleaned) {
+	if (_searchNextQuery != cleaned) {
 		toggleSearchLoading(false);
 		if (const auto requestId = base::take(_searchSetsRequestId)) {
 			_api.request(requestId).cancel();
@@ -829,8 +829,8 @@ void StickersListWidget::searchForSets(
 		_searchSelectedSetId = 0;
 		_searchShortcutsScroll = 0;
 		_searchShortcutsDragging = false;
-		showSearchResults();
 	}
+	showSearchResults();
 }
 
 void StickersListWidget::cancelSetsSearch() {

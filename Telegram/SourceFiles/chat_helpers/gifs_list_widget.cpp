@@ -910,7 +910,7 @@ void GifsListWidget::searchForGifs(const QString &query) {
 		return;
 	}
 
-	if (_inlineQuery != query) {
+	if (_inlineNextQuery != query) {
 		_search->setLoading(false);
 		if (_inlineRequestId) {
 			_api.request(_inlineRequestId).cancel();
