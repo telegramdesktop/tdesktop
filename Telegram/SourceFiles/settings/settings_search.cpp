@@ -411,11 +411,14 @@ not_null<Ui::SettingsButton*> Search::createEntryButton(
 
 	const auto controlId = entry.id;
 	const auto targetSection = entry.section;
+	const auto directSection = entry.directSection;
 	const auto deeplink = entry.deeplink;
 	if (!deeplink.isEmpty() || targetSection || !controlId.isEmpty()) {
 		button->addClickHandler([=] {
 			bumpRecentEntry(controlId);
-			if (!deeplink.isEmpty()) {
+			if (directSection) {
+				showOtherMethod()(directSection);
+			} else if (!deeplink.isEmpty()) {
 				Core::App().openLocalUrl(
 					deeplink,
 					QVariant::fromValue(ClickHandlerContext{

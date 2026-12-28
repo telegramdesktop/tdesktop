@@ -86,6 +86,7 @@ struct EditFlagsDescriptor {
 	rpl::producer<QString> forceDisabledMessage;
 	Flags highlightFlags = Flags();
 	bool roundNestedCheckboxes = false;
+	bool expandHighlighted = false;
 };
 
 using RestrictionLabel = EditFlagsLabel<ChatRestrictions>;
@@ -117,12 +118,12 @@ using AdminRightLabel = EditFlagsLabel<ChatAdminRights>;
 [[nodiscard]] ChatAdminRights AdminRightsForOwnershipTransfer(
 	Data::AdminRightsSetOptions options);
 
-[[nodiscard]] auto CreateEditPowerSaving(
+[[nodiscard]] EditFlagsControl<PowerSaving::Flags> CreateEditPowerSaving(
 	QWidget *parent,
 	PowerSaving::Flags flags,
 	rpl::producer<QString> forceDisabledMessage,
-	PowerSaving::Flags highlightFlags = PowerSaving::Flags()
-) -> EditFlagsControl<PowerSaving::Flags>;
+	PowerSaving::Flags highlightFlags,
+	bool expandHighlighted);
 
 [[nodiscard]] auto CreateEditAdminLogFilter(
 	QWidget *parent,

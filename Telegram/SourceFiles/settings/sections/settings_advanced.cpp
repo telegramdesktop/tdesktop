@@ -929,7 +929,6 @@ void BuildOpenGLOption(SectionBuilder &builder) {
 #endif
 
 void BuildPerformanceSection(SectionBuilder &builder) {
-	const auto controller = builder.controller();
 	builder.addDivider();
 	builder.addSkip();
 	builder.addSubsectionTitle({
@@ -941,10 +940,8 @@ void BuildPerformanceSection(SectionBuilder &builder) {
 	builder.addButton({
 		.id = u"advanced/power_saving"_q,
 		.title = tr::lng_settings_power_menu(),
+		.targetSection = PowerSavingId(),
 		.st = &st::settingsButtonNoIcon,
-		.onClick = [=] {
-			controller->window().show(Box(PowerSavingBox, PowerSaving::Flags()));
-		},
 		.keywords = { u"power"_q, u"saving"_q, u"battery"_q, u"animation"_q },
 	});
 

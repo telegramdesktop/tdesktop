@@ -245,7 +245,7 @@ std::vector<SearchEntry> SearchRegistry::collectAll(
 		not_null<Main::Session*> session) const {
 	auto result = std::vector<SearchEntry>();
 	for (const auto &[sectionId, meta] : _sections) {
-		if (meta->parentId) {
+		if (meta->parentId && meta->indexTitle) {
 			result.push_back({
 				.title = (*meta->title)(tr::now),
 				.section = sectionId,
@@ -390,22 +390,25 @@ Ui::RpWidget *SectionBuilder::addControl(ControlArgs &&args) {
 		}, std::move(shown));
 		return result;
 	}
-	return add([&](const WidgetContext &ctx) {
+	const auto widget = [&](const WidgetContext &ctx) {
 		return WidgetToAdd{
 			.widget = args.factory ? args.factory(ctx.container) : nullptr,
 			.margin = args.margin,
 			.align = args.align,
 			.highlight = std::move(args.highlight),
 		};
-	}, [&]() mutable {
+	};
+	const auto search = [&] {
 		return SearchEntry{
 			.id = std::move(args.id),
 			.title = ResolveTitle(std::move(args.title)),
 			.keywords = std::move(args.keywords),
+			.directSection = args.directSection,
 			.icon = std::move(args.searchIcon),
 			.checkIcon = args.searchCheckIcon,
 		};
-	});
+	};
+	return add(widget, search);
 }
 
 Ui::SettingsButton *SectionBuilder::addButton(ButtonArgs &&args) {
@@ -414,6 +417,7 @@ Ui::SettingsButton *SectionBuilder::addButton(ButtonArgs &&args) {
 	const auto preview = context
 		&& !args.id.isEmpty()
 		&& context->previewControlId() == args.id;
+	const auto direct = args.onClick ? nullptr : args.targetSection;
 	auto iconForSearch = IconDescriptor{ args.icon.icon };
 	const auto factory = [&](not_null<Ui::VerticalLayout*> container) {
 		auto button = CreateButtonWithIcon(
@@ -423,6 +427,10 @@ Ui::SettingsButton *SectionBuilder::addButton(ButtonArgs &&args) {
 			std::move(args.icon));
 		if (button && args.onClick) {
 			button->addClickHandler(std::move(args.onClick));
+		} else if (button && direct) {
+			button->addClickHandler([=, show = context->showOther] {
+				show(direct);
+			});
 		}
 		if (args.label && preview) {
 			AddPreviewValue(button.data(), std::move(args.label));
@@ -446,6 +454,7 @@ Ui::SettingsButton *SectionBuilder::addButton(ButtonArgs &&args) {
 		.shown = std::move(args.shown),
 
 		.keywords = std::move(args.keywords),
+		.directSection = direct,
 		.searchIcon = std::move(iconForSearch),
 	}));
 }
