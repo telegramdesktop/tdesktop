@@ -113,23 +113,25 @@ void DeleteMessagesBox::prepare() {
 		} else if (_wipeHistoryJustClear) {
 			const auto isChannel = peer->isChannel() && !peer->isMegagroup();
 			_revokeJustClearForChannel = isChannel;
-			details.text = isChannel
+			details = isChannel
 				? tr::lng_sure_delete_channel_history(
 					tr::now,
 					lt_channel,
-					peer->name())
+					tr::marked(peer->name()),
+					tr::rich)
 				: peer->isSelf()
-				? tr::lng_sure_delete_saved_messages(tr::now)
+				? tr::lng_sure_delete_saved_messages(tr::now, tr::rich)
 				: peer->isUser()
 				? tr::lng_sure_delete_history(
 					tr::now,
 					lt_contact,
-					peer->name())
+					tr::marked(peer->name()),
+					tr::rich)
 				: tr::lng_sure_delete_group_history(
 					tr::now,
 					lt_group,
-					peer->name());
-			details = tr::rich(details.text);
+					tr::marked(peer->name()),
+					tr::rich);
 			deleteStyle = &st::attentionBoxButton;
 		} else {
 			details.text = peer->isSelf()
