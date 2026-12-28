@@ -1890,6 +1890,7 @@ QByteArray SerializeMessage(
 	}, [&](const ActionTopicEdit &data) {
 		pushActor();
 		pushAction("topic_edit");
+		pushReplyToMsgId();
 		if (!data.title.isEmpty()) {
 			push("new_title", data.title);
 		}
