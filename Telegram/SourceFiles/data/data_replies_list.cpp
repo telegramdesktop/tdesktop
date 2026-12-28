@@ -959,8 +959,11 @@ void RepliesList::readTill(
 			_readRequestTimer.callOnce(0);
 		}
 	}
+	auto &notifications = Core::App().notifications();
 	if (const auto topic = _history->peer->forumTopicFor(_rootId)) {
-		Core::App().notifications().clearIncomingFromTopic(topic);
+		notifications.clearReadFromTopic(topic, now);
+	} else {
+		notifications.clearReadFromReplies(_history, _rootId, now);
 	}
 }
 

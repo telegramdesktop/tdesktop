@@ -38,6 +38,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session_settings.h"
 #include "mainwindow.h"
 #include "media/audio/media_audio.h"
+#include "media/audio/media_audio_capture.h"
 #include "media/audio/media_audio_track.h"
 #include "mtproto/mtproto_config.h"
 #include "platform/platform_notifications_manager.h"
@@ -62,6 +63,8 @@ namespace {
 constexpr auto kMinimalDelay = crl::time(100);
 constexpr auto kMinimalForwardDelay = crl::time(500);
 constexpr auto kMinimalAlertDelay = crl::time(500);
+constexpr auto kInChatIncomingSoundEach = crl::time(500);
+constexpr auto kInChatOutgoingSoundEach = crl::time(100);
 constexpr auto kWaitingForAllGroupedDelay = crl::time(1000);
 constexpr auto kReactionNotificationEach = 60 * 60 * crl::time(1000);
 
@@ -713,13 +716,13 @@ void System::clearIncomingFromTopic(not_null<Data::ForumTopic*> topic) {
 	_shownIncoming.remove(topic);
 }
 
-void System::clearIncomingFromSublist(
-		not_null<Data::SavedSublist*> sublist) {
-	if (_manager) {
-		_manager->clearFromSublist(sublist);
-	}
-	sublist->clearIncomingNotifications();
-	_whenAlerts.remove(sublist);
+void System::clearReadFromReplies(
+		not_null<History*> history,
+		MsgId rootId,
+		MsgId readTillId) {
+	clearReadIncoming(history, [=](not_null<HistoryItem*> item) {
+		return (item->id <= readTillId) && item->inThread(rootId);
+	});
 }
 
 void System::clearReadFromTopic(
@@ -1275,6 +1278,60 @@ void System::playSound(
 		DocumentId id,
 		float64 volumeOverride) {
 	lookupSound(&session->data(), id)->playOnce(volumeOverride);
+}
+
+void System::playInChatSound(
+		not_null<HistoryItem*> item,
+		InChatSound sound) {
+	auto &settings = Core::App().settings();
+	const auto capture = Media::Capture::instance();
+	if (!settings.inChatSounds()
+		|| !settings.soundNotify()
+		|| item->isSilent()
+		|| !capture
+		|| capture->started()) {
+		return;
+	}
+	const auto incoming = (sound == InChatSound::Incoming);
+	if (incoming) {
+		const auto thread = item->notificationThread();
+		const auto &notify = thread->owner().notifySettings();
+		if (item->out()
+			|| notify.isMuted(thread)
+			|| notify.sound(thread).none) {
+			return;
+		}
+	} else {
+		const auto saved = item->history()->peer->isSelf()
+			&& item->isRegular()
+			&& !item->isFromScheduled();
+		if (item->isScheduled() || (!item->out() && !saved)) {
+			return;
+		}
+	}
+	const auto now = crl::now();
+	auto &played = incoming
+		? _inChatIncomingPlayed
+		: _inChatOutgoingPlayed;
+	const auto each = incoming
+		? kInChatIncomingSoundEach
+		: kInChatOutgoingSoundEach;
+	if (played && (now - played <= each)) {
+		return;
+	}
+	played = now;
+
+	auto &track = incoming ? _inChatIncomingTrack : _inChatOutgoingTrack;
+	if (!track) {
+		track = Media::Audio::Current().createTrack();
+		track->fillFromFile(incoming
+			? u":/sounds/chat_incoming.wav"_q
+			: u":/sounds/chat_outgoing.wav"_q);
+	}
+	const auto raw = track.get();
+	_manager->maybePlayInChatSound([=] {
+		raw->playOnce();
+	});
 }
 
 Manager::DisplayOptions Manager::getNotificationOptions(

@@ -644,7 +644,7 @@ void SavedSublist::readTill(
 			_readRequestTimer.callOnce(0);
 		}
 	}
-	Core::App().notifications().clearIncomingFromSublist(this);
+	Core::App().notifications().clearReadFromSublist(this, now);
 }
 
 void SavedSublist::sendReadTillRequest() {

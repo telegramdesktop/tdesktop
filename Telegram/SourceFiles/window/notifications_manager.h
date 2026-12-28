@@ -87,6 +87,11 @@ extern const char kOptionHideReplyButton[];
 
 class Manager;
 
+enum class InChatSound : uchar {
+	Incoming,
+	Outgoing,
+};
+
 struct ActivateOptions {
 	TextWithTags draft;
 	bool allowNewWindow = false;
@@ -111,8 +116,11 @@ public:
 	void clearFromSublist(not_null<Data::SavedSublist*> sublist);
 	void clearFromHistory(not_null<History*> history);
 	void clearIncomingFromTopic(not_null<Data::ForumTopic*> topic);
-	void clearIncomingFromSublist(not_null<Data::SavedSublist*> sublist);
 	void clearIncomingFromHistory(not_null<History*> history);
+	void clearReadFromReplies(
+		not_null<History*> history,
+		MsgId rootId,
+		MsgId readTillId);
 	void clearReadFromTopic(
 		not_null<Data::ForumTopic*> topic,
 		MsgId readTillId);
@@ -143,6 +151,9 @@ public:
 	[[nodiscard]] QByteArray lookupSoundBytes(
 		not_null<Data::Session*> owner,
 		DocumentId id);
+	void playInChatSound(
+		not_null<HistoryItem*> item,
+		InChatSound sound);
 
 	[[nodiscard]] rpl::lifetime &lifetime() {
 		return _lifetime;
@@ -252,6 +263,10 @@ private:
 	base::flat_map<
 		DocumentId,
 		std::unique_ptr<Media::Audio::Track>> _customSoundTracks;
+	std::unique_ptr<Media::Audio::Track> _inChatIncomingTrack;
+	std::unique_ptr<Media::Audio::Track> _inChatOutgoingTrack;
+	crl::time _inChatIncomingPlayed = 0;
+	crl::time _inChatOutgoingPlayed = 0;
 
 	base::flat_map<
 		not_null<Data::ForumTopic*>,
@@ -375,6 +390,9 @@ public:
 		return doSkipToast();
 	}
 	void maybePlaySound(Fn<void()> playSound);
+	void maybePlayInChatSound(Fn<void()> playSound) {
+		doMaybePlaySound(std::move(playSound));
+	}
 	void maybeFlashBounce(Fn<void()> flashBounce) {
 		doMaybeFlashBounce(std::move(flashBounce));
 	}
