@@ -58,7 +58,7 @@ QString MinorPart(EarnInt value) {
 QString MinorPart(CreditsAmount value) {
 	static const int DecimalPointLength = DecimalPoint.length();
 
-	const auto fractional = std::abs(int(value.value() * 100)) % 100;
+	const auto fractional = int(value.abs().nano() / (kOneStarInNano / 100));
 	auto result = QString(DecimalPointLength + 2, Qt::Uninitialized);
 
 	for (int i = 0; i < DecimalPointLength; ++i) {
