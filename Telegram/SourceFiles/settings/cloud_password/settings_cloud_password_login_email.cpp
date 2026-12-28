@@ -110,6 +110,13 @@ void LoginEmail::setupContent() {
 				newInput->setFocus();
 				newInput->showError();
 				newInput->selectAll();
+			} else if (type == u"EMAIL_NOT_ALLOWED"_q) {
+				error->show();
+				error->setText(
+					tr::lng_settings_error_email_not_alowed(tr::now));
+				newInput->setFocus();
+				newInput->showError();
+				newInput->selectAll();
 			} else if (type == u"EMAIL_NOT_SETUP"_q) {
 				error->show();
 				error->setText(Lang::Hard::ServerError());
