@@ -4704,11 +4704,12 @@ void SetupRestrictionView(
 	};
 	const auto state = widget->lifetime().make_state<State>();
 	state->updateGeometries = [=] {
-		if (!state->label && state->button) {
+		if (state->button && !state->unlock) {
 			state->button->setGeometry(widget->rect());
-		} else if (!state->label) {
+		}
+		if (!state->label) {
 			return;
-		} else if (state->button) {
+		} else if (state->unlock) {
 			const auto available = widget->width()
 				- st->like.width
 				- st::historySendRight
@@ -4801,8 +4802,11 @@ void SetupRestrictionView(
 			state->button = nullptr;
 			state->label = makeLabel(value.text, st->restrictionLabel);
 		} else if (value.type == Type::PremiumRequired) {
-			state->icon = makeIcon();
-			state->unlock = makeUnlock(value.button, peer->shortName());
+			const auto unlock = !value.button.isEmpty();
+			state->icon = unlock ? makeIcon() : nullptr;
+			state->unlock = unlock
+				? makeUnlock(value.button, peer->shortName())
+				: nullptr;
 			state->button = std::make_unique<Ui::AbstractButton>(widget);
 			state->button->setClickedCallback([=] {
 				::Settings::ShowPremiumPromoToast(
@@ -4819,7 +4823,12 @@ void SetupRestrictionView(
 						tr::rich),
 					u"require_premium"_q);
 			});
-			state->label = makeLabel(value.text, st->premiumRequired.label);
+			state->label = makeLabel(
+				value.text,
+				unlock ? st->premiumRequired.label : st->restrictionLabel);
+		}
+		if (state->button) {
+			state->button->show();
 		}
 		state->updateGeometries();
 	}, widget->lifetime());

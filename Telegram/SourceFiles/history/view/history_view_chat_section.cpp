@@ -1589,13 +1589,14 @@ void ChatWidget::setupComposeControls() {
 			&& (update.topic->rootId() == resolvedTopicRootId());
 	}) | rpl::to_empty);
 	auto canSendTexts = rpl::combine(
+		session().frozenValue(),
 		session().changes().peerFlagsValue(
 			_peer,
 			Data::PeerUpdate::Flag::Rights),
 		Data::CanSendAnythingValue(_peer),
 		rpl::duplicate(replyThreadChanges),
 		rpl::duplicate(topicClosedChanges)
-	) | rpl::map([=](auto, auto, auto, auto) {
+	) | rpl::map([=] {
 		const auto topic = resolvedTopic();
 		return topic
 			? Data::CanSend(topic, ChatRestriction::SendOther)
@@ -1605,7 +1606,8 @@ void ChatWidget::setupComposeControls() {
 		session().frozenValue(),
 		session().changes().peerFlagsValue(
 			_peer,
-			Data::PeerUpdate::Flag::Rights),
+			(Data::PeerUpdate::Flag::Rights
+				| Data::PeerUpdate::Flag::FullInfo)),
 		Data::CanSendAnythingValue(_peer),
 		std::move(replyThreadChanges),
 		std::move(topicClosedChanges),
@@ -1617,9 +1619,6 @@ void ChatWidget::setupComposeControls() {
 			auto,
 			auto,
 			auto) {
-		if (_bottom->isButtonActive()) {
-			return Controls::WriteRestriction();
-		}
 		if (info) {
 			return Controls::WriteRestriction{
 				.type = Controls::WriteRestrictionType::Frozen,
@@ -1657,7 +1656,9 @@ void ChatWidget::setupComposeControls() {
 			: Data::SendError();
 		return text ? Controls::WriteRestriction{
 			.text = std::move(*text),
-			.type = Controls::WriteRestrictionType::Rights,
+			.type = (text.premiumToLift
+				? Controls::WriteRestrictionType::PremiumRequired
+				: Controls::WriteRestrictionType::Rights),
 			.boostsToLift = text.boostsToLift,
 		} : Controls::WriteRestriction();
 	});
