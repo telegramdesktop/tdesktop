@@ -450,11 +450,13 @@ void Domain::watchSession(not_null<Account*> account) {
 
 void Domain::closeAccountWindows(not_null<Main::Account*> account) {
 	auto another = (Main::Account*)nullptr;
+	auto otherHasWindow = false;
 	for (auto i = _accounts.begin(); i != _accounts.end(); ++i) {
 		const auto other = not_null(i->account.get());
 		if (other == account) {
 			continue;
 		} else if (Core::App().separateWindowFor(other)) {
+			otherHasWindow = true;
 			const auto that = Core::App().separateWindowFor(account);
 			if (that) {
 				that->close();
@@ -464,7 +466,7 @@ void Domain::closeAccountWindows(not_null<Main::Account*> account) {
 			another = other;
 		}
 	}
-	if (another) {
+	if (another && !otherHasWindow) {
 		activate(another);
 	}
 }
