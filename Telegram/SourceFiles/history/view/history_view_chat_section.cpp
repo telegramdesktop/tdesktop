@@ -1619,7 +1619,7 @@ void ChatWidget::setupComposeControls() {
 			auto,
 			auto,
 			auto) {
-		if (info) {
+		if (info && !_peer->isFreezeAppealChat()) {
 			return Controls::WriteRestriction{
 				.type = Controls::WriteRestrictionType::Frozen,
 			};
