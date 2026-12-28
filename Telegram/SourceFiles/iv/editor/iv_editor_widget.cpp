@@ -6798,12 +6798,11 @@ void Widget::refreshPalette() {
 	if (_article) {
 		_article->invalidatePaletteCache();
 	}
-	_fieldStyles.clear();
+	const auto oldStyles = base::take(_fieldStyles);
 	_retainedLeafFields.clear();
 	_activeFieldStyleKey = std::nullopt;
 	_inlineFieldTextColorOverride.reset();
-	_inlineFieldPlaceholderColorOverride.reset();
-	if (_field && !_field->isHidden()) {
+	if (_field) {
 		refreshInlineFieldTextColorOverride();
 		const auto &cached = inlineFieldStyleFor(
 			inlineFieldStyleForSegment(_activeSegmentIndex));
