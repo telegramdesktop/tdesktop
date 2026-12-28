@@ -234,11 +234,8 @@ DocumentData *Document::readFromStreamHelper(
 		// size letter ('s' or 'm') is lost, it was not saved in legacy.
 		return nullptr;
 	}
-	if (info) {
-		const auto existing = session->data().document(id);
-		if (existing->date) {
-			return existing;
-		}
+	if (const auto existing = session->data().document(id); existing->date) {
+		return existing;
 	}
 	return session->data().document(
 		id,

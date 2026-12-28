@@ -155,7 +155,7 @@ public:
 	void writeFavedStickers();
 	void writeArchivedStickers();
 	void writeArchivedMasks();
-	void preloadStickerSets();
+	void preloadStickerSets(Fn<void()> done);
 	void readInstalledStickers();
 	void readFeaturedSets();
 	void readRecentStickers();

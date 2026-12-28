@@ -2482,6 +2482,7 @@ void Account::readInstalledCustomEmoji() {
 }
 
 void Account::writeSavedGifs() {
+	_preloadedStickerSets.remove(_savedGifsKey);
 	const auto &saved = _owner->session().data().stickers().savedGifs();
 	if (saved.isEmpty()) {
 		if (_savedGifsKey) {
@@ -2512,28 +2513,27 @@ void Account::writeSavedGifs() {
 void Account::readSavedGifs() {
 	DEBUG_LOG(("Init: Read saved GIFs."));
 
-	if (!_savedGifsKey) {
+	const auto file = _preloadedStickerSets.take(
+		_savedGifsKey).value_or(nullptr);
+	if (!file) {
 		return;
 	}
-
-	FileReadDescriptor gifs;
-	if (!ReadEncryptedFile(gifs, _savedGifsKey, _basePath, _localKey)) {
-		ClearKey(_savedGifsKey, _basePath);
-		_savedGifsKey = 0;
-		writeMapDelayed();
-		return;
-	}
-
+	auto &gifs = *file;
 	auto &saved = _owner->session().data().stickers().savedGifsRef();
 	const auto failed = [&] {
 		ClearKey(_savedGifsKey, _basePath);
 		_savedGifsKey = 0;
+		writeMapDelayed();
 		saved.clear();
 	};
 	saved.clear();
 
-	quint32 cnt;
+	auto cnt = quint32();
 	gifs.stream >> cnt;
+	if (!CheckStreamStatus(gifs.stream)
+		|| cnt > gifs.buffer.bytesAvailable() / qint64(sizeof(quint64))) {
+		return failed();
+	}
 	saved.reserve(cnt);
 	OrderedSet<DocumentId> read;
 	for (uint32 i = 0; i < cnt; ++i) {

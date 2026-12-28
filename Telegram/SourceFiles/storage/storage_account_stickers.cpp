@@ -27,9 +27,11 @@ constexpr auto kReadBudget = crl::time(1);
 
 } // namespace
 
-void Account::preloadStickerSets() {
+void Account::preloadStickerSets(Fn<void()> done) {
 	using namespace details;
 
+	_preloadedStickerSets.clear();
+	const auto left = std::make_shared<int>(0);
 	for (const auto key : {
 			_installedStickersKey,
 			_installedMasksKey,
@@ -38,18 +40,23 @@ void Account::preloadStickerSets() {
 			_featuredCustomEmojiKey,
 			_recentStickersKey,
 			_recentMasksKey,
-			_favedStickersKey }) {
+			_favedStickersKey,
+			_savedGifsKey }) {
 		if (!key) {
 			continue;
 		}
+		++*left;
 		_preloadedStickerSets.emplace(key, nullptr);
 		const auto store = [=](QByteArray bytes, int version, qint64 pos) {
 			const auto i = _preloadedStickerSets.find(key);
-			if (i != _preloadedStickerSets.end()) {
+			if (version && i != _preloadedStickerSets.end()) {
 				auto file = std::make_unique<FileReadDescriptor>();
 				file->version = version;
 				file->setData(std::move(bytes), pos);
 				i->second = std::move(file);
+			}
+			if (!--*left) {
+				done();
 			}
 		};
 		crl::async([
@@ -59,18 +66,19 @@ void Account::preloadStickerSets() {
 			ready = crl::guard(&_owner->session(), store)
 		]() mutable {
 			auto file = FileReadDescriptor();
-			if (!ReadEncryptedFile(file, key, path, localKey)) {
-				return;
-			}
+			const auto ok = ReadEncryptedFile(file, key, path, localKey);
 			crl::on_main([
 				ready = std::move(ready),
 				bytes = file.data,
-				version = file.version,
-				position = file.buffer.pos()
+				version = ok ? file.version : 0,
+				position = ok ? file.buffer.pos() : 0
 			]() mutable {
 				ready(std::move(bytes), version, position);
 			});
 		});
+	}
+	if (!*left) {
+		done();
 	}
 }
 
@@ -135,13 +143,15 @@ void Account::readStickerSetsPart(std::unique_ptr<StickerSetsRead> read) {
 	const auto failed = [&] {
 		ClearKey(key, _basePath);
 		key = 0;
+		writeMapDelayed();
 	};
 	if (!read->file) {
+		if (&key != &_archivedStickersKey && &key != &_archivedMasksKey) {
+			return;
+		}
 		read->file = std::make_unique<FileReadDescriptor>();
 		if (!ReadEncryptedFile(*read->file, key, _basePath, _localKey)) {
-			failed();
-			writeMapDelayed();
-			return;
+			return failed();
 		}
 	}
 

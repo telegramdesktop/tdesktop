@@ -242,39 +242,35 @@ Session::Session(
 			saveSettingsDelayed();
 		}
 
-		// Steps are chained via crl::on_main so that paint events
-		// can be processed between heavy file reads.
-		auto load = crl::on_main_queue(
-			this,
-			{
-				[=] { local().readInstalledStickers(); },
-				[=] { local().readInstalledMasks(); },
-				[=] { local().readInstalledCustomEmoji(); },
-				[=] {
-					local().readRecentStickers();
-					local().readRecentMasks();
-					local().readFavedStickers();
-					local().readSavedGifs();
-				},
-				[=] {
-					using Type = Data::StickersType;
-					data().stickers().notifyUpdated(Type::Stickers);
-					data().stickers().notifyUpdated(Type::Masks);
-					data().stickers().notifyUpdated(Type::Emoji);
-					data().stickers().notifySavedGifsUpdated();
-				},
-				[=] { local().readFeaturedSets(); },
-			});
-		style::ShortAnimationPlaying(
-		) | rpl::before_next([=](bool playing) {
-			if (playing) {
-				local().preloadStickerSets();
-			}
-		}) | rpl::filter(!rpl::mappers::_1) | rpl::take(1) | rpl::on_next([
-			load = std::move(load)
-		]() mutable {
-			load.dispatch();
-		}, _lifetime);
+		const auto load = [=] {
+			crl::on_main_queue(
+				this,
+				{
+					[=] { local().readInstalledStickers(); },
+					[=] { local().readInstalledMasks(); },
+					[=] { local().readInstalledCustomEmoji(); },
+					[=] {
+						local().readRecentStickers();
+						local().readRecentMasks();
+						local().readFavedStickers();
+						local().readSavedGifs();
+					},
+					[=] {
+						using Type = Data::StickersType;
+						data().stickers().notifyUpdated(Type::Stickers);
+						data().stickers().notifyUpdated(Type::Masks);
+						data().stickers().notifyUpdated(Type::Emoji);
+						data().stickers().notifySavedGifsUpdated();
+					},
+					[=] { local().readFeaturedSets(); },
+				}).dispatch();
+		};
+		local().preloadStickerSets([=] {
+			style::ShortAnimationPlaying(
+			) | rpl::filter(!rpl::mappers::_1) | rpl::take(1) | rpl::on_next(
+				load,
+				_lifetime);
+		});
 	});
 
 	Spellchecker::Start(this);
