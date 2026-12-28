@@ -306,14 +306,6 @@ bool HasEditMessageAction(
 			&& context != Context::Monoforum)) {
 		return false;
 	}
-	const auto peer = item->history()->peer;
-	if (const auto channel = peer->asChannel()) {
-		if (!item->isRegular()
-			&& !channel->isMegagroup()
-			&& !channel->canEditMessages()) {
-			return false;
-		}
-	}
 	return true;
 }
 
@@ -717,8 +709,18 @@ bool AddRescheduleAction(
 		not_null<ListWidget*> list) {
 	const auto owner = &request.navigation->session().data();
 
-	const auto goodSingle = HasEditMessageAction(request, list)
-		&& request.item->allowsReschedule();
+	const auto goodSingle = [&] {
+		const auto item = request.item;
+		if (!HasEditMessageAction(request, list)
+			|| !item->allowsReschedule()) {
+			return false;
+		}
+		const auto channel = item->history()->peer->asChannel();
+		return !channel
+			|| channel->isMegagroup()
+			|| channel->canEditMessages()
+			|| item->out();
+	}();
 	const auto goodMany = [&] {
 		if (goodSingle) {
 			return false;
