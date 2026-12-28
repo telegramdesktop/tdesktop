@@ -10,11 +10,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "info/info_content_widget.h"
 #include "info/info_memento.h"
+#include "info/info_settings_transition.h"
 #include "info/info_wide_settings.h"
 #include "main/main_session.h"
 #include "ui/widgets/buttons.h"
 #include "ui/cached_round_corners.h"
 #include "ui/focus_persister.h"
+#include "ui/painter.h"
 #include "ui/rp_widget.h"
 #include "window/main_window.h"
 #include "window/section_widget.h"
@@ -166,19 +168,36 @@ void LayerWidget::parentResized() {
 
 	const auto parentSize = parentWidget()->size();
 	const auto parentWidth = parentSize.width();
-	if (_wide && !WideSettings::Fits(parentWidth)) {
-		_wide->collapse();
-		_wide = nullptr;
-		setupHeightConsumers();
-	} else if (!_wide
-			&& WideSettings::Fits(parentWidth)
-			&& WideSettings::Applies(_contentWrap)) {
-		_heightLifetime.destroy();
-		_heightAnimation.stop();
-		_desiredHeight = 0;
-		_wide = std::make_unique<WideSettings>(_contentWrap);
+	const auto wide = WideSettings::Fits(parentWidth)
+		&& (_wide || WideSettings::Applies(_contentWrap));
+	if (wide != bool(_wide)) {
+		const auto animate = isVisible()
+			&& !anim::Disabled()
+			&& parentWidth >= MinimalSupportedWidth();
+		_transition = animate
+			? std::make_unique<SettingsTransition>(
+				this,
+				_contentWrap->geometry())
+			: nullptr;
+		const auto fromMenu = wide && WideSettings::MenuVisible(_contentWrap);
+		if (wide) {
+			_heightLifetime.destroy();
+			_heightAnimation.stop();
+			_desiredHeight = 0;
+			_wide = std::make_unique<WideSettings>(_contentWrap);
+		} else {
+			_wide->collapse();
+			_wide = nullptr;
+			setupHeightConsumers();
+		}
+		if (_transition) {
+			_transition->start(
+				wide ? fromMenu : WideSettings::MenuVisible(_contentWrap),
+				wide ? st::settingsSheetInset : 0);
+		}
 	}
 	if (parentWidth < MinimalSupportedWidth()) {
+		_transition = nullptr;
 		Ui::FocusPersister persister(this);
 		restoreFloatPlayerDelegate();
 		unregisterActiveLayerSection();
@@ -213,9 +232,13 @@ void LayerWidget::parentResized() {
 	//} else if (_controller->canShowThirdSectionWithoutResize()) {
 	//	takeToThirdSection();
 	} else {
-		resizeToWidth(_wide
-			? _wide->widthFor(parentSize)
-			: MaxVisibleSize(parentSize).width());
+		const auto target = _wide
+			? WideSettings::WidthFor(parentSize)
+			: MaxVisibleSize(parentSize).width();
+		if (_transition && !_transition->advance()) {
+			_transition = nullptr;
+		}
+		resizeToWidth(_transition ? _transition->widthFor(target) : target);
 	}
 }
 
@@ -329,7 +352,7 @@ int LayerWidget::resizeGetHeight(int newWidth) {
 QRect LayerWidget::countGeometry(int newWidth) {
 	const auto parentSize = parentWidget()->size();
 	if (_wide) {
-		return _wide->layout(parentSize, newWidth);
+		return _wide->layout(parentSize, newWidth, _transition.get());
 	}
 	const auto windowWidth = parentSize.width();
 	const auto windowHeight = parentSize.height();
@@ -344,11 +367,14 @@ QRect LayerWidget::countGeometry(int newWidth) {
 	accumulate_min(desiredHeight, maxVisibleHeight - newBottom);
 
 	// First resize content to new width and get the new desired height.
-	const auto contentLeft = 0;
-	const auto contentTop = 0;
+	const auto contentWidth = _transition
+		? MaxVisibleSize(parentSize).width()
+		: newWidth;
+	const auto position = _transition
+		? _transition->offset(newWidth, contentWidth)
+		: QPoint();
 	const auto contentBottom = bottomRadius;
-	const auto contentWidth = newWidth;
-	auto contentHeight = desiredHeight - contentTop - contentBottom;
+	auto contentHeight = desiredHeight - contentBottom;
 	const auto scrollTillBottom = _contentWrap->scrollTillBottom(
 		contentHeight);
 	auto additionalScroll = std::min(scrollTillBottom, newBottom);
@@ -365,14 +391,21 @@ QRect LayerWidget::countGeometry(int newWidth) {
 	if (_contentTillBottom) {
 		contentHeight += contentBottom;
 	}
-	_contentWrap->updateGeometry({
-		contentLeft,
-		contentTop,
-		contentWidth,
-		contentHeight,
-	}, expanding, _contentTillBottom, additionalScroll, maxVisibleHeight);
+	if (_transition) {
+		contentHeight = _transition->contentHeightFor(contentHeight);
+	}
+	_contentWrap->updateGeometry(
+		{ position, QSize(contentWidth, contentHeight) },
+		expanding,
+		_contentTillBottom,
+		additionalScroll,
+		maxVisibleHeight);
 
-	return QRect(newLeft, newTop, newWidth, desiredHeight);
+	return QRect(
+		newLeft,
+		_transition ? _transition->topFor(newTop) : newTop,
+		newWidth,
+		_transition ? _transition->heightFor(desiredHeight) : desiredHeight);
 }
 
 void LayerWidget::doSetInnerFocus() {
@@ -396,6 +429,12 @@ void LayerWidget::paintEvent(QPaintEvent *e) {
 
 	const auto clip = e->rect();
 	const auto radius = st::boxRadius;
+	if (_transition) {
+		const auto hq = PainterHighQualityEnabler(p);
+		p.setBrush(st::boxBg);
+		p.setPen(Qt::NoPen);
+		p.drawRoundedRect(rect(), radius, radius);
+	}
 	const auto &corners = Ui::CachedCornerPixmaps(Ui::BoxCorners);
 	if (!_tillBottom) {
 		const auto bottom = QRect{ 0, height() - radius, width(), radius };

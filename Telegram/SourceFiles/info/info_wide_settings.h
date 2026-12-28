@@ -24,6 +24,7 @@ namespace Info {
 
 class ContentWidget;
 class Memento;
+class SettingsTransition;
 class WrapWidget;
 
 class WideSettings final {
@@ -38,8 +39,9 @@ public:
 		not_null<WrapWidget*> wrap);
 	[[nodiscard]] static bool IsMenuRequest(
 		not_null<Window::SectionMemento*> memento);
-	[[nodiscard]] int widthFor(QSize parent) const;
-	QRect layout(QSize parent, int width);
+	[[nodiscard]] static bool MenuVisible(not_null<WrapWidget*> content);
+	[[nodiscard]] static int WidthFor(QSize parent);
+	QRect layout(QSize parent, int width, SettingsTransition *transition);
 	void paint(QPainter &p, QRect rect) const;
 	void showFinished();
 	void collapse();

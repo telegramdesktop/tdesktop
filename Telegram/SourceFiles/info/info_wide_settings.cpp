@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/settings/info_settings_widget.h"
 #include "info/info_content_widget.h"
 #include "info/info_memento.h"
+#include "info/info_settings_transition.h"
 #include "info/info_top_bar.h"
 #include "main/main_session.h"
 #include "settings/sections/settings_credits.h"
@@ -87,6 +88,11 @@ bool WideSettings::Applies(not_null<WrapWidget*> content) {
 const rpl::variable<::Settings::Type> *WideSettings::SelectionFor(
 		not_null<WrapWidget*> wrap) {
 	return wrap->_sidebarFor ? &wrap->_sidebarFor->_selection : nullptr;
+}
+
+bool WideSettings::MenuVisible(not_null<WrapWidget*> content) {
+	const auto section = content->controller()->section();
+	return IsMenu(section) || IsSearch(section);
 }
 
 WideSettings::WideSettings(not_null<WrapWidget*> content)
@@ -314,7 +320,7 @@ bool WideSettings::back() {
 		: _content->closeByBackButton();
 }
 
-int WideSettings::widthFor(QSize parent) const {
+int WideSettings::WidthFor(QSize parent) {
 	return std::min(
 		parent.width() - 2 * Padding(parent),
 		st::settingsSidebarMaxWidth
@@ -322,27 +328,43 @@ int WideSettings::widthFor(QSize parent) const {
 			+ st::settingsContentMaxWidth);
 }
 
-QRect WideSettings::layout(QSize parent, int width) {
-	const auto top = Padding(parent);
-	const auto height = parent.height() - 2 * top;
+QRect WideSettings::layout(
+		QSize parent,
+		int width,
+		SettingsTransition *transition) {
+	const auto pad = Padding(parent);
+	const auto fullHeight = parent.height() - 2 * pad;
+	const auto fullWidth = WidthFor(parent);
 	const auto sidebar = std::max(
 		st::settingsSidebarMinWidth,
-		width - st::lineWidth - st::settingsContentMaxWidth);
+		fullWidth - st::lineWidth - st::settingsContentMaxWidth);
 	const auto left = sidebar + st::lineWidth;
 	const auto inset = st::settingsSheetInset;
-	const auto inner = height - st::boxRadius;
+	const auto height = transition
+		? transition->heightFor(fullHeight)
+		: fullHeight;
+	const auto top = transition ? transition->topFor(pad) : pad;
+	const auto contentHeight = fullHeight - st::boxRadius - 2 * inset;
+	const auto pageHeight = transition
+		? transition->contentHeightFor(contentHeight)
+		: contentHeight;
+	const auto offset = transition
+		? transition->offset(width, fullWidth)
+		: QPoint();
+	const auto x = offset.x();
+	const auto y = inset + offset.y();
 	_sidebar->updateGeometry(
-		{ 0, inset, sidebar, inner - inset },
+		{ x, y, sidebar, height - st::boxRadius - y },
 		false,
 		false,
 		0,
-		height - inset);
+		height - y);
 	_content->updateGeometry(
-		{ left, inset, width - left - inset, inner - 2 * inset },
+		{ x + left, y, fullWidth - left - inset, pageHeight },
 		false,
 		false,
 		0,
-		height - 2 * inset);
+		pageHeight + st::boxRadius);
 	return { (parent.width() - width) / 2, top, width, height };
 }
 
