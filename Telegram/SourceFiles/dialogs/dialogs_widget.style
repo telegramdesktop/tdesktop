@@ -37,7 +37,9 @@ dialogsLock: IconButton {
 	iconOver: icon {{ "dialogs/dialogs_lock_off", dialogsMenuIconFgOver }};
 	iconPosition: point(-1px, -1px);
 
-	ripple: emptyRippleAnimation;
+	rippleAreaPosition: point(3px, 6px);
+	rippleAreaSize: 26px;
+	ripple: defaultRippleAnimation;
 }
 dialogsUnlockIcon: icon {{ "dialogs/dialogs_lock_on", dialogsMenuIconFg }};
 dialogsUnlockIconOver: icon {{ "dialogs/dialogs_lock_on", dialogsMenuIconFgOver }};
