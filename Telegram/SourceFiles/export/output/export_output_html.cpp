@@ -6045,8 +6045,8 @@ Result HtmlWriter::writeStoriesSlice(const Data::StoriesSlice &data) {
 }
 
 Result HtmlWriter::writeStoriesEnd() {
-	pushStoriesSection();
 	if (_stories) {
+		pushStoriesSection();
 		return base::take(_stories)->close();
 	}
 	return Result::Success();
@@ -6132,8 +6132,8 @@ Result HtmlWriter::writeProfileMusicSlice(const Data::ProfileMusicSlice &data) {
 }
 
 Result HtmlWriter::writeProfileMusicEnd() {
-	pushProfileMusicSection();
 	if (_profileMusic) {
+		pushProfileMusicSection();
 		return base::take(_profileMusic)->close();
 	}
 	return Result::Success();
