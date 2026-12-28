@@ -79,7 +79,7 @@ enum class OrderedMarkerType {
 		return OrderedMarkerType::Decimal;
 	}
 	const auto &value = *type;
-	if (value.compare(u"a"_q, Qt::CaseInsensitive) == 0
+	if (value == u"a"_q
 		|| value.compare(u"lower-alpha"_q, Qt::CaseInsensitive) == 0
 		|| value.compare(u"lower-latin"_q, Qt::CaseInsensitive) == 0) {
 		return OrderedMarkerType::LowerAlpha;
