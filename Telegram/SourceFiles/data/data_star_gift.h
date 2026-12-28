@@ -409,6 +409,13 @@ enum class MyUniqueType {
 	MyUniqueType type,
 	QString offset = QString());
 
+struct ResaleGiftsAttributes {
+	std::vector<UniqueGiftModelCount> models;
+	std::vector<UniqueGiftBackdropCount> backdrops;
+	std::vector<UniqueGiftPatternCount> patterns;
+	uint64 hash = 0;
+};
+
 struct ResaleGiftsDescriptor {
 	uint64 giftId = 0;
 	QString title;
@@ -417,14 +424,12 @@ struct ResaleGiftsDescriptor {
 	std::vector<UniqueGiftModelCount> models;
 	std::vector<UniqueGiftBackdropCount> backdrops;
 	std::vector<UniqueGiftPatternCount> patterns;
-	std::optional<uint64> attributesHash;
 	int count = 0;
 	int unlistedCount = 0;
 	ResaleGiftsSort sort = ResaleGiftsSort::Date;
 };
 
 struct ResaleGiftsFilter {
-	std::optional<uint64> attributesHash;
 	base::flat_set<GiftAttributeId> attributes;
 	QString query;
 	std::vector<uint64> giftIds;

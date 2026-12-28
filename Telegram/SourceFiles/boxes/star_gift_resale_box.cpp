@@ -228,7 +228,6 @@ using MarketRows = std::optional<std::vector<GiftMarketFilterRow>>;
 
 struct GiftMarketState {
 	std::vector<uint64> giftIds;
-	std::optional<uint64> hash;
 	std::array<rpl::variable<MarketRows>, kAttributeTypesCount> rows;
 	base::flat_map<uint64, GiftMarketFilterRow> backdrops;
 	rpl::variable<std::vector<GiftMarketFilterRow>> *collections = nullptr;
@@ -342,7 +341,6 @@ void UpdateMarketCatalogue(
 	for (const auto &entry : slice.patterns) {
 		patterns.push_back(DocumentAttributeRow(entry.pattern));
 	}
-	market->hash = slice.attributesHash;
 	market->rows[int(GiftAttributeIdType::Model)] = std::move(models);
 	market->rows[int(GiftAttributeIdType::Backdrop)] = std::move(backdrops);
 	market->rows[int(GiftAttributeIdType::Pattern)] = std::move(patterns);
@@ -1855,13 +1853,9 @@ rpl::producer<> AddGiftMarketList(
 		.load = [=](ResaleGiftsFilter value, QString offset) {
 			if (!SameGiftIds(market->giftIds, value.giftIds)) {
 				market->giftIds = value.giftIds;
-				market->hash = std::nullopt;
 				for (auto &rows : market->rows) {
 					rows = std::nullopt;
 				}
-			}
-			if (!value.giftIds.empty()) {
-				value.attributesHash = market->hash.value_or(0);
 			}
 			return Api::ResaleGiftsMergedSlice(
 				session,
@@ -1869,9 +1863,7 @@ rpl::producer<> AddGiftMarketList(
 				offset,
 				kMarketGiftsPerPage
 			) | rpl::map([=](ResaleGiftsDescriptor &&slice) {
-				if (slice.attributesHash) {
-					UpdateMarketCatalogue(market, slice);
-				}
+				UpdateMarketCatalogue(market, slice);
 				return std::move(slice);
 			});
 		},

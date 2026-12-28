@@ -321,7 +321,7 @@ struct MessageMoneyRestriction {
 
 [[nodiscard]] Data::ResaleGiftsDescriptor ParseResaleGifts(
 	not_null<Main::Session*> session,
-	uint64 giftId,
+	const std::vector<uint64> &giftIds,
 	const MTPpayments_ResaleStarGifts &result);
 [[nodiscard]] auto ResaleGiftsMergedSlice(
 	not_null<Main::Session*> session,

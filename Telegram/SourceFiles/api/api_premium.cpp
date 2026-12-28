@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
 #include "base/random.h"
+#include "data/components/gift_auctions.h"
 #include "data/data_channel.h"
 #include "data/data_document.h"
 #include "data/data_peer.h"
@@ -1244,14 +1245,13 @@ MTPStarGiftAttributeId AttributeToTL(Data::GiftAttributeId id) {
 
 Data::ResaleGiftsDescriptor ParseResaleGifts(
 		not_null<Main::Session*> session,
-		uint64 giftId,
+		const std::vector<uint64> &giftIds,
 		const MTPpayments_ResaleStarGifts &result) {
 	const auto &data = result.data();
 	session->data().processUsers(data.vusers());
 	session->data().processChats(data.vchats());
 
 	auto info = Data::ResaleGiftsDescriptor{
-		.giftId = giftId,
 		.offset = qs(data.vnext_offset().value_or_empty()),
 		.list = ParseUniqueGifts(session, data.vgifts().v),
 		.count = data.vcount().v,
@@ -1259,45 +1259,55 @@ Data::ResaleGiftsDescriptor ParseResaleGifts(
 	if (info.offset.isEmpty()) {
 		info.unlistedCount = data.vunlisted_count().value_or_empty();
 	}
+
+	auto &known = session->giftAuctions().resaleAttributes(giftIds);
 	if (const auto hash = data.vattributes_hash()) {
-		info.attributesHash = hash->v;
-	}
-	const auto &attributes = data.vattributes()
-		? data.vattributes()->v
-		: QVector<MTPStarGiftAttribute>();
-	const auto &counters = data.vcounters()
-		? data.vcounters()->v
-		: QVector<MTPStarGiftAttributeCounter>();
-	auto counts = base::flat_map<Data::GiftAttributeId, int>();
-	counts.reserve(counters.size());
-	for (const auto &counter : counters) {
-		const auto &data = counter.data();
-		counts.emplace(FromTL(data.vattribute()), data.vcount().v);
-	}
-	const auto count = [&](Data::GiftAttributeId id) {
-		const auto i = counts.find(id);
-		return i != end(counts) ? i->second : 0;
-	};
-	info.models.reserve(attributes.size());
-	info.patterns.reserve(attributes.size());
-	info.backdrops.reserve(attributes.size());
-	for (const auto &attribute : attributes) {
-		attribute.match([&](const MTPDstarGiftAttributeModel &data) {
-			const auto parsed = FromTL(session, data);
-			info.models.push_back({
-				.model = parsed,
-				.count = count(Data::IdFor(parsed)),
-				.crafted = data.is_crafted(),
+		auto now = Data::ResaleGiftsAttributes{ .hash = uint64(hash->v) };
+		const auto &attributes = data.vattributes()
+			? data.vattributes()->v
+			: QVector<MTPStarGiftAttribute>();
+		now.models.reserve(attributes.size());
+		now.patterns.reserve(attributes.size());
+		now.backdrops.reserve(attributes.size());
+		for (const auto &attribute : attributes) {
+			attribute.match([&](const MTPDstarGiftAttributeModel &data) {
+				now.models.push_back({
+					.model = FromTL(session, data),
+					.crafted = data.is_crafted(),
+				});
+			}, [&](const MTPDstarGiftAttributePattern &data) {
+				now.patterns.push_back({ FromTL(session, data) });
+			}, [&](const MTPDstarGiftAttributeBackdrop &data) {
+				now.backdrops.push_back({ FromTL(data) });
+			}, [](const MTPDstarGiftAttributeOriginalDetails &data) {
 			});
-		}, [&](const MTPDstarGiftAttributePattern &data) {
-			const auto parsed = FromTL(session, data);
-			info.patterns.push_back({ parsed, count(Data::IdFor(parsed)) });
-		}, [&](const MTPDstarGiftAttributeBackdrop &data) {
-			const auto parsed = FromTL(data);
-			info.backdrops.push_back({ parsed, count(Data::IdFor(parsed)) });
-		}, [](const MTPDstarGiftAttributeOriginalDetails &data) {
-		});
+		}
+		known = std::move(now);
 	}
+	if (const auto counters = data.vcounters()) {
+		auto counts = base::flat_map<Data::GiftAttributeId, int>();
+		counts.reserve(counters->v.size());
+		for (const auto &counter : counters->v) {
+			const auto &data = counter.data();
+			counts.emplace(FromTL(data.vattribute()), data.vcount().v);
+		}
+		const auto count = [&](const auto &attribute) {
+			const auto i = counts.find(Data::IdFor(attribute));
+			return (i != end(counts)) ? i->second : 0;
+		};
+		for (auto &entry : known.models) {
+			entry.count = count(entry.model);
+		}
+		for (auto &entry : known.patterns) {
+			entry.count = count(entry.pattern);
+		}
+		for (auto &entry : known.backdrops) {
+			entry.count = count(entry.backdrop);
+		}
+	}
+	info.models = known.models;
+	info.patterns = known.patterns;
+	info.backdrops = known.backdrops;
 	return info;
 }
 
@@ -1318,13 +1328,15 @@ rpl::producer<Data::ResaleGiftsDescriptor> ResaleGiftsMergedSlice(
 			| ((filter.sort == Sort::Number) ? Flag::f_sort_by_num : Flag())
 			| (filter.starsOnly ? Flag::f_stars_only : Flag())
 			| (filter.tonOnly ? Flag::f_ton_only : Flag())
-			| (filter.attributesHash ? Flag::f_attributes_hash : Flag())
+			| Flag::f_attributes_hash
 			| (filter.attributes.empty() ? Flag() : Flag::f_attributes)
 			| (filter.query.isEmpty() ? Flag() : Flag::f_query);
+		const auto &known = session->giftAuctions().resaleAttributes(
+			filter.giftIds);
 		const auto requestId = session->api().request(
 			MTPpayments_GetResaleStarGiftsMerged(
 				MTP_flags(flags),
-				MTP_long(filter.attributesHash.value_or(0)),
+				MTP_long(known.hash),
 				MTP_vector_from_range(filter.giftIds
 					| ranges::views::transform(MTP_long)),
 				MTP_vector_from_range(filter.attributes
@@ -1333,7 +1345,10 @@ rpl::producer<Data::ResaleGiftsDescriptor> ResaleGiftsMergedSlice(
 				MTP_string(offset),
 				MTP_int(limit)
 			)).done([=](const MTPpayments_ResaleStarGifts &result) {
-			consumer.put_next(ParseResaleGifts(session, 0, result));
+			consumer.put_next(ParseResaleGifts(
+				session,
+				filter.giftIds,
+				result));
 			consumer.put_done();
 		}).fail([=] {
 			consumer.put_done();

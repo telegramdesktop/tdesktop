@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_premium.h"
 #include "apiwrap.h"
+#include "data/components/gift_auctions.h"
 #include "data/data_document.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
@@ -324,6 +325,8 @@ rpl::producer<ResaleGiftsDescriptor> ResaleGiftsSlice(
 		QString offset) {
 	return [=](auto consumer) {
 		using Flag = MTPpayments_GetResaleStarGifts::Flag;
+		const auto &known = session->giftAuctions().resaleAttributes(
+			{ giftId });
 		const auto requestId = session->api().request(
 			MTPpayments_GetResaleStarGifts(
 				MTP_flags(Flag::f_attributes_hash
@@ -341,14 +344,16 @@ rpl::producer<ResaleGiftsDescriptor> ResaleGiftsSlice(
 					| ((filter.fragmentOnly && !filter.forCraft)
 						? Flag::f_fragment_only
 						: Flag())),
-				MTP_long(filter.attributesHash.value_or(0)),
+				MTP_long(known.hash),
 				MTP_long(giftId),
 				MTP_vector_from_range(filter.attributes
 					| ranges::views::transform(Api::AttributeToTL)),
 				MTP_string(offset),
 				MTP_int(kResaleGiftsPerPage)
 			)).done([=](const MTPpayments_ResaleStarGifts &result) {
-			consumer.put_next(Api::ParseResaleGifts(session, giftId, result));
+			auto slice = Api::ParseResaleGifts(session, { giftId }, result);
+			slice.giftId = giftId;
+			consumer.put_next(std::move(slice));
 			consumer.put_done();
 		}).fail([=](const MTP::Error &error) {
 			consumer.put_next({});

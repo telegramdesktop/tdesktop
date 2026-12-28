@@ -247,6 +247,12 @@ void GiftAuctions::requestAttributes(uint64 giftId, Fn<void()> ready) {
 	}).send();
 }
 
+Data::ResaleGiftsAttributes &GiftAuctions::resaleAttributes(
+		std::vector<uint64> giftIds) {
+	ranges::sort(giftIds);
+	return _resaleAttributes[std::move(giftIds)];
+}
+
 rpl::producer<ActiveAuctions> GiftAuctions::active() const {
 	return _activeChanged.events_starting_with_copy(
 		rpl::empty

@@ -93,6 +93,8 @@ public:
 	[[nodiscard]] std::optional<Data::UniqueGiftAttributes> attributes(
 		uint64 giftId) const;
 	void requestAttributes(uint64 giftId, Fn<void()> ready = nullptr);
+	[[nodiscard]] Data::ResaleGiftsAttributes &resaleAttributes(
+		std::vector<uint64> giftIds);
 
 	[[nodiscard]] rpl::producer<ActiveAuctions> active() const;
 	[[nodiscard]] rpl::producer<bool> hasActiveChanges() const;
@@ -153,6 +155,9 @@ private:
 	base::flat_map<QString, SlugRequest> _slugRequests;
 	base::flat_map<QString, uint64> _slugToGiftId;
 	base::flat_map<uint64, Attributes> _attributes;
+	base::flat_map<
+		std::vector<uint64>,
+		Data::ResaleGiftsAttributes> _resaleAttributes;
 
 	rpl::event_stream<> _activeChanged;
 	mtpRequestId _activeRequestId = 0;
