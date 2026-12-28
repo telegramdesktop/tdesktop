@@ -13,12 +13,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/version.h"
 #include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
+#include "lang_auto_counts.h" // kKeysCount.
 #include "test/test_log.h"
 #include "test/test_runner.h"
 #include "test/test_text_reads.h"
 #include "ui/widgets/labels.h"
-
-#include "lang_auto_counts.h" // kKeysCount.
 
 #include "styles/style_widgets.h"
 

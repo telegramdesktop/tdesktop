@@ -7,13 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/update_checker.h"
 
-#include "platform/platform_specific.h"
-#include "base/platform/base_platform_info.h"
 #include "base/platform/base_platform_file_utilities.h"
-#include "base/timer.h"
+#include "base/platform/base_platform_info.h"
 #include "base/bytes.h"
+#include "base/timer.h"
 #include "base/unixtime.h"
-#include "storage/localstorage.h"
 #include "core/application.h"
 #include "core/changelogs.h"
 #include "core/click_handler_types.h"
@@ -25,22 +23,24 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/version.h"
 #include "data/data_channel.h"
 #include "data/data_session.h"
-#include "mainwindow.h"
-#include "main/main_account.h"
-#include "main/main_session.h"
-#include "main/main_domain.h"
-#include "info/info_memento.h"
 #include "info/info_controller.h"
-#include "window/window_controller.h"
-#include "window/window_session_controller.h"
+#include "info/info_memento.h"
+#include "main/main_account.h"
+#include "main/main_domain.h"
+#include "main/main_session.h"
+#include "mainwindow.h"
+#include "platform/platform_specific.h"
 #include "settings/sections/settings_advanced.h"
 #include "settings/settings_intro.h"
+#include "storage/localstorage.h"
 #include "test/test_agent.h"
 #include "ui/layers/box_content.h"
+#include "window/window_controller.h"
+#include "window/window_session_controller.h"
 
+#include <QtCore/QFileSystemWatcher>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
-#include <QtCore/QFileSystemWatcher>
 
 #include <ksandbox.h>
 

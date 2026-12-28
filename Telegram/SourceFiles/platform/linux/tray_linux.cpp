@@ -7,16 +7,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "platform/linux/tray_linux.h"
 
+#include "base/platform/linux/base_linux_dbus_utilities.h"
 #include "base/invoke_queued.h"
 #include "base/qt_signal_producer.h"
-#include "base/platform/linux/base_linux_dbus_utilities.h"
 #include "core/application.h"
 #include "core/sandbox.h"
 #include "core/version.h"
 #include "platform/platform_specific.h"
 #include "tray.h"
-#include "ui/ui_utility.h"
 #include "ui/widgets/popup_menu.h"
+#include "ui/ui_utility.h"
 #include "window/window_controller.h"
 
 #include <QtCore/QCoreApplication>

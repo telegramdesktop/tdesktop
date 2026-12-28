@@ -7,30 +7,30 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "platform/linux/specific_linux.h"
 
-#include "base/openssl_help.h"
-#include "base/random.h"
-#include "base/platform/base_platform_info.h"
+#include "base/platform/linux/base_linux_app_launch_context.h"
 #include "base/platform/linux/base_linux_dbus_utilities.h"
 #include "base/platform/linux/base_linux_xcb_utilities.h"
 #include "base/platform/linux/base_linux_xdp_utilities.h"
-#include "base/platform/linux/base_linux_app_launch_context.h"
+#include "base/platform/base_platform_info.h"
 #include "base/platform/base_platform_process.h"
-#include "lang/lang_keys.h"
+#include "base/openssl_help.h"
+#include "base/random.h"
+#include "core/application.h"
 #include "core/launcher.h"
 #include "core/sandbox.h"
-#include "core/application.h"
 #include "core/update_checker.h"
 #include "core/version.h"
 #include "data/data_location.h"
+#include "lang/lang_keys.h"
 #include "platform/linux/widget_helper_linux.h"
-#include "window/window_controller.h"
 #include "webview/platform/linux/webview_linux_webkitgtk.h"
+#include "window/window_controller.h"
 
+#include <QtCore/QProcess>
+#include <QtCore/QStandardPaths>
+#include <QtGui/QDesktopServices>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QSystemTrayIcon>
-#include <QtGui/QDesktopServices>
-#include <QtCore/QStandardPaths>
-#include <QtCore/QProcess>
 
 #include <kshell.h>
 #include <ksandbox.h>

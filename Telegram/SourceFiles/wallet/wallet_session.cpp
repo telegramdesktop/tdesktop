@@ -8,8 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_session.h"
 
 #include "apiwrap.h"
-#include "base/call_delayed.h"
 #include "base/platform/base_platform_info.h"
+#include "base/call_delayed.h"
 #include "base/openssl_help.h"
 #include "base/random.h"
 #include "base/unixtime.h"
@@ -51,7 +51,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_unlock.h"
 #include "wallet/wallet_user_addresses.h"
 #include "wallet/wallet_vault.h"
-
 #include "wallet_engine.hpp"
 
 #include <QtCore/QUuid>

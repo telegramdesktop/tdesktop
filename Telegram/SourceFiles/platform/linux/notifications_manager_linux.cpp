@@ -8,10 +8,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "platform/linux/notifications_manager_linux.h"
 
-#include "base/options.h"
-#include "base/platform/base_platform_info.h"
 #include "base/platform/linux/base_linux_dbus_utilities.h"
-#include "platform/platform_specific.h"
+#include "base/platform/base_platform_info.h"
+#include "base/options.h"
+#include "base/weak_ptr.h"
 #include "calls/group/calls_group_call.h"
 #include "calls/calls_call.h"
 #include "calls/calls_instance.h"
@@ -19,15 +19,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/sandbox.h"
 #include "core/version.h"
 #include "data/data_forum_topic.h"
-#include "data/data_saved_sublist.h"
 #include "data/data_peer.h"
+#include "data/data_saved_sublist.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "media/audio/media_audio_local_cache.h"
 #include "media/audio/media_audio_track.h"
-#include "lang/lang_keys.h"
-#include "base/weak_ptr.h"
+#include "platform/platform_specific.h"
 #include "window/notifications_utilities.h"
 
 #include <QtCore/QBuffer>

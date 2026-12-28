@@ -8,18 +8,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/shortcuts.h"
 
 #include "base/platform/base_platform_info.h"
+#include "base/qt/qt_possible_keys.h"
 #include "base/event_filter.h"
 #include "base/parse_helper.h"
-#include "base/qt/qt_possible_keys.h"
 #include "core/version.h"
 #include "lang/lang_keys.h"
 #include "window/window_controller.h"
 
 #include <QAction>
 #include <QShortcut>
+#include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
-#include <QtCore/QJsonArray>
 
 namespace Shortcuts {
 namespace {

@@ -15,11 +15,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "storage/localstorage.h"
 #include "tray.h"
+#include "ui/widgets/popup_menu.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
-#include "ui/widgets/popup_menu.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_window.h"
 
 #include <qpa/qplatformscreen.h>
@@ -27,8 +28,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <qpa/qplatformtheme.h>
 #include <private/qguiapplication_p.h>
 #include <private/qhighdpiscaling_p.h>
-#include <QSvgRenderer>
 #include <QBuffer>
+#include <QSvgRenderer>
 
 namespace Platform {
 
