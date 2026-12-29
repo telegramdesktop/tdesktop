@@ -4103,11 +4103,9 @@ auto HtmlWriter::Wrap::pushMessage(
 			+ peers.wrapUserNames(data.userIds)
 			+ " to the voice chat";
 	}, [&](const ActionSetMessagesTTL &data) {
-		const auto periodText = (data.period == 7 * 86400)
-			? "7 days"
-			: (data.period == 86400)
+		const auto periodText = (data.period == 86400)
 			? "24 hours"
-			: QByteArray();
+			: (NumberToString(data.period / 86400) + " days");
 		return isChannel
 			? (data.period
 				? "New messages will auto-delete in " + periodText
