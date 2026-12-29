@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/event_filter.h"
 #include "boxes/language_box.h"
 #include "boxes/language_list_loader.h"
+#include "boxes/translate_box.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "lang/lang_keys.h"
@@ -180,15 +181,14 @@ void IndexControls(Builder::SectionBuilder &builder) {
 		.title = tr::lng_translate_settings_chat(),
 	});
 	const auto &settings = Core::App().settings();
-	if (settings.translateButtonEnabled()
-		|| settings.translateChatEnabled()) {
+	const auto buttonEnabled = Ui::TranslateButtonEnabled(builder.session());
+	if (buttonEnabled || settings.translateChatEnabled()) {
 		builder.addControl({
 			.id = u"language/do-not-translate"_q,
 			.title = tr::lng_translate_settings_choose(),
 		});
 	}
-	if (settings.translateButtonEnabled()
-		&& Platform::IsTranslateProviderAvailable()) {
+	if (buttonEnabled && Platform::IsTranslateProviderAvailable()) {
 		builder.addControl({
 			.id = u"language/platform"_q,
 			.title = Platform::IsMac()

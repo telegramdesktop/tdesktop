@@ -13,6 +13,10 @@ class History;
 class PeerData;
 struct LanguageId;
 
+namespace Main {
+class Session;
+} // namespace Main
+
 namespace Ui {
 
 class BoxContent;
@@ -25,7 +29,10 @@ void TranslateBox(
 	TextWithEntities text,
 	bool hasCopyRestriction);
 
-[[nodiscard]] bool SkipTranslate(TextWithEntities textWithEntities);
+[[nodiscard]] bool TranslateButtonEnabled(not_null<Main::Session*> session);
+[[nodiscard]] bool SkipTranslate(
+	not_null<Main::Session*> session,
+	TextWithEntities textWithEntities);
 
 [[nodiscard]] object_ptr<BoxContent> EditSkipTranslationLanguages();
 [[nodiscard]] object_ptr<BoxContent> ChooseTranslateToBox(

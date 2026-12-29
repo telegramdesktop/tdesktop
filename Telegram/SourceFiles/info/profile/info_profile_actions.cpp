@@ -1529,7 +1529,7 @@ BlockPart DetailsFiller::makeInfo() {
 			const auto translate = selected
 				? label->toTextWithEntities(request.selection)
 				: about;
-			if (Ui::SkipTranslate(translate)) {
+			if (Ui::SkipTranslate(&peer->session(), translate)) {
 				return;
 			}
 			auto item = (selected

@@ -1928,7 +1928,9 @@ void FillContextMenuItems(
 	}
 	if (request.overSelection
 		&& view
-		&& !Ui::SkipTranslate(list->getSelectedText().rich)) {
+		&& !Ui::SkipTranslate(
+			&list->session(),
+			list->getSelectedText().rich)) {
 		const auto owner = &view->history()->owner();
 		result->addAction(tr::lng_context_translate_selected(tr::now), [=] {
 			if (const auto item = owner->message(itemId)) {
@@ -2012,7 +2014,7 @@ void FillContextMenuItems(
 				: item->originalText();
 			if ((!item->translation() || !item->history()->translatedTo())
 				&& !translate.text.isEmpty()
-				&& !Ui::SkipTranslate(translate)) {
+				&& !Ui::SkipTranslate(&list->session(), translate)) {
 				result->addAction(tr::lng_context_translate(tr::now), [=] {
 					const auto item = owner->message(itemId);
 					if (item && item->computeUnavailableReason().isEmpty()) {
@@ -2480,7 +2482,7 @@ void AddPollActions(
 		for (const auto &answer : poll->answers) {
 			text.append('\n').append(radio).append(answer.text);
 		}
-		if (!Ui::SkipTranslate(text)) {
+		if (!Ui::SkipTranslate(&poll->session(), text)) {
 			menu->addAction(tr::lng_context_translate(tr::now), [=] {
 				const auto item = poll->owner().message(itemId);
 				if (item && item->computeUnavailableReason().isEmpty()) {

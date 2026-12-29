@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/premium_preview_box.h"
 #include "boxes/translate_box.h"
 #include "core/application.h"
+#include "core/core_settings.h"
 #include "data/data_peer_values.h"
 #include "lang/lang_cloud_manager.h"
 #include "lang/lang_instance.h"
@@ -1564,13 +1565,14 @@ TranslationControls SetupTranslationControls(
 			container,
 			tr::lng_translate_settings_show(),
 			st::settingsButtonNoIcon))->toggleOn(
-				rpl::single(Core::App().settings().translateButtonEnabled()));
+				rpl::single(
+					Ui::TranslateButtonEnabled(&controller->session())));
 
-	translateEnabled->toggledValue(
-	) | rpl::filter([](bool checked) {
-		return (checked != Core::App().settings().translateButtonEnabled());
-	}) | rpl::on_next([=](bool checked) {
-		Core::App().settings().setTranslateButtonEnabled(checked);
+	translateEnabled->toggledChanges(
+	) | rpl::on_next([=](bool checked) {
+		auto &settings = Core::App().settings();
+		settings.setTranslateButtonEnabled(checked);
+		settings.writePref<bool>(Core::kTranslateButtonChosenKey, true);
 		Core::App().saveSettingsDelayed();
 	}, translateEnabled->lifetime());
 

@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "lang/translate_provider.h"
 #include "lang/translate_target.h"
+#include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "mtproto/sender.h"
 #include "spellcheck/platform/platform_language.h"
@@ -516,12 +517,23 @@ void TranslateBox(
 	});
 }
 
-bool SkipTranslate(TextWithEntities textWithEntities) {
+bool TranslateButtonEnabled(not_null<Main::Session*> session) {
+	auto &settings = Core::App().settings();
+	return settings.translateButtonEnabled()
+		|| (!settings.readPref<bool>(Core::kTranslateButtonChosenKey)
+			&& session->appConfig().get<bool>(
+				u"translations_manual_default"_q,
+				false));
+}
+
+bool SkipTranslate(
+		not_null<Main::Session*> session,
+		TextWithEntities textWithEntities) {
 	const auto &text = textWithEntities.text;
 	if (text.isEmpty()) {
 		return true;
 	}
-	if (!Core::App().settings().translateButtonEnabled()) {
+	if (!TranslateButtonEnabled(session)) {
 		return true;
 	}
 	constexpr auto kFirstChunk = size_t(100);

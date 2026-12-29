@@ -2420,7 +2420,7 @@ void InnerWidget::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					&& !row->previousRestricted();
 			};
 			if (item
-				&& !Ui::SkipTranslate(getSelectedText().rich)
+				&& !Ui::SkipTranslate(&session(), getSelectedText().rich)
 				&& selectionAllowed()) {
 				const auto peer = item->history()->peer;
 				_menu->addAction(tr::lng_context_translate_selected({}), [=] {
@@ -2461,7 +2461,7 @@ void InnerWidget::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					? FindOwnedItem(_items, itemId)
 					: nullptr;
 				if (!item->isService()
-					&& !Ui::SkipTranslate(item->originalText())
+					&& !Ui::SkipTranslate(&session(), item->originalText())
 					&& row
 					&& !row->restricted()) {
 					_menu->addAction(tr::lng_context_translate({}), [=] {
