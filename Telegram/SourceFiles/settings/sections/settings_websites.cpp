@@ -18,7 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_builder.h"
 #include "settings/settings_common_session.h"
 #include "ui/boxes/confirm_box.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/layers/generic_box.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/wrap/slide_wrap.h"
@@ -118,15 +118,14 @@ void InfoBox(
 		shown->fire({});
 	});
 
-	const auto userpic = box->addRow(
-		object_ptr<Ui::UserpicButton>(
+	box->addRow(
+		object_ptr<Ui::Userpic>(
 			box,
 			data.bot,
 			st::websiteBigUserpic,
 			Ui::PeerUserpicShape::Forum),
 		st::sessionBigCoverPadding,
 		style::al_top);
-	userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
 
 	box->addRow(
 		object_ptr<Ui::FlatLabel>(

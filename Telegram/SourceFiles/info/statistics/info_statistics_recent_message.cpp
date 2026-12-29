@@ -23,7 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/statistics/info_statistics_common.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic_painter.h"
 #include "ui/effects/outline_segments.h" // UnreadStoryOutlineGradient
 #include "ui/effects/ripple_animation.h"
 #include "ui/effects/spoiler_mess.h"
@@ -111,12 +111,10 @@ MessagePreview::MessagePreview(
 		}
 		if ((!_documentMedia || _documentMedia->thumbnailSize().isNull())
 			&& !_photoMedia) {
-			const auto userpic = Ui::CreateChild<Ui::UserpicButton>(
+			_userpic = lifetime().make_state<Ui::UserpicPainter>(
 				this,
 				item->history()->peer,
 				st::statisticsRecentPostUserpic);
-			userpic->move(st::peerListBoxItem.photoPosition);
-			userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
 		}
 	}
 }
@@ -294,6 +292,12 @@ void MessagePreview::paintEvent(QPaintEvent *e) {
 					_spoiler->index(crl::now(), paused)),
 				_cornerCache);
 		}
+	}
+	if (_userpic) {
+		const auto area = QRect(
+			st::peerListBoxItem.photoPosition,
+			st::statisticsRecentPostUserpic.size);
+		_userpic->paint(p, area);
 	}
 	const auto topTextTop = st::peerListBoxItem.namePosition.y();
 	const auto bottomTextTop = st::peerListBoxItem.statusPosition.y();

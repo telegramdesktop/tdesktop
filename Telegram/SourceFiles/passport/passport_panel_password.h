@@ -15,7 +15,7 @@ class PasswordInput;
 class FlatLabel;
 class LinkButton;
 class RoundButton;
-class UserpicButton;
+class Userpic;
 class VerticalLayout;
 } // namespace Ui
 
@@ -43,7 +43,7 @@ private:
 
 	not_null<PanelController*> _controller;
 
-	object_ptr<Ui::UserpicButton> _userpic;
+	object_ptr<Ui::Userpic> _userpic;
 	object_ptr<Ui::FlatLabel> _about1;
 	object_ptr<Ui::FlatLabel> _about2;
 	object_ptr<Ui::PasswordInput> _password;

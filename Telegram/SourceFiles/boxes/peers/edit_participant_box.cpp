@@ -30,7 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_common.h"
 #include "ui/boxes/choose_date_time.h"
 #include "ui/boxes/confirm_box.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_options.h"
 #include "ui/widgets/fields/input_field.h"
@@ -159,7 +159,7 @@ private:
 
 	const style::InfoProfileCover &_st;
 	const not_null<UserData*> _user;
-	object_ptr<Ui::UserpicButton> _userpic;
+	object_ptr<Ui::Userpic> _userpic;
 	object_ptr<Ui::FlatLabel> _name = { nullptr };
 	object_ptr<Ui::FlatLabel> _status = { nullptr };
 
@@ -173,7 +173,6 @@ Cover::Cover(
 , _st(st::infoEditContactCover)
 , _user(user)
 , _userpic(this, _user, _st.photo) {
-	_userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
 
 	_name = object_ptr<Ui::FlatLabel>(this, _st.name);
 	_name->setText(_user->name());

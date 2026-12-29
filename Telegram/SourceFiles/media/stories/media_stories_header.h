@@ -19,7 +19,7 @@ class RpWidget;
 class FlatLabel;
 class IconButton;
 class AbstractButton;
-class UserpicButton;
+class Userpic;
 class ImportantTooltip;
 template <typename Widget>
 class FadeWrap;
@@ -87,7 +87,7 @@ private:
 
 	std::unique_ptr<Ui::RpWidget> _widget;
 	std::unique_ptr<Ui::AbstractButton> _info;
-	std::unique_ptr<Ui::UserpicButton> _userpic;
+	std::unique_ptr<Ui::Userpic> _userpic;
 	std::unique_ptr<Ui::FlatLabel> _name;
 	std::unique_ptr<Ui::FlatLabel> _counter;
 	std::unique_ptr<Ui::FlatLabel> _repost;

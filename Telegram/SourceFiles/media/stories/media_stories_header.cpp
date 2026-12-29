@@ -15,7 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "lang/lang_keys.h"
 #include "media/stories/media_stories_controller.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/layers/box_content.h"
 #include "ui/text/custom_emoji_helper.h"
 #include "ui/text/custom_emoji_text_badge.h"
@@ -348,11 +348,10 @@ void Header::show(HeaderData data, rpl::producer<int> videoStreamViewers) {
 			_controller->uiShow()->show(PrepareShortInfoBox(_data->peer));
 		});
 
-		_userpic = std::make_unique<Ui::UserpicButton>(
+		_userpic = std::make_unique<Ui::Userpic>(
 			raw,
 			data.peer,
 			st::storiesHeaderPhoto);
-		_userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
 		_userpic->show();
 		_userpic->move(
 			st::storiesHeaderMargin.left(),

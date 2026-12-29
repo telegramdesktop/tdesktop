@@ -12,9 +12,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/weak_ptr.h"
 #include "base/weak_qptr.h"
 #include "boxes/filters/edit_filter_links.h"
+#include "boxes/peers/edit_peer_usernames_list.h"
 #include "boxes/gift_onchain_offer_box.h"
 #include "boxes/peer_list_box.h"
-#include "boxes/peers/edit_peer_usernames_list.h"
 #include "boxes/star_gift_onchain_signing.h"
 #include "boxes/transfer_gift_box.h"
 #include "data/data_channel.h"
@@ -31,7 +31,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "mtproto/mtproto_response.h"
 #include "ui/boxes/confirm_box.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
@@ -437,11 +437,7 @@ void ShowAssignError(
 		return (raw->width() - 2 * size - skip) / 2;
 	};
 	if (to) {
-		const auto userpic = Ui::CreateChild<Ui::UserpicButton>(
-			raw,
-			to,
-			button);
-		userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
+		const auto userpic = Ui::CreateChild<Ui::Userpic>(raw, to, button);
 		raw->widthValue() | rpl::on_next([=] {
 			userpic->moveToLeft(left() + size + skip, 0);
 		}, userpic->lifetime());

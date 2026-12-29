@@ -12,7 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/boxes/confirm_box.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/layers/generic_box.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/vertical_layout.h"
@@ -36,10 +36,9 @@ void ConfirmLinkViewBox(
 
 	const auto content = box->verticalLayout();
 	Ui::AddSkip(content, st::confirmInvitePhotoTop);
-	const auto userpic = box->addRow(
-		object_ptr<Ui::UserpicButton>(box, viewer, st::storiesLinkUserpic),
+	box->addRow(
+		object_ptr<Ui::Userpic>(box, viewer, st::storiesLinkUserpic),
 		style::al_top);
-	userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
 
 	Ui::AddSkip(content);
 	box->addRow(

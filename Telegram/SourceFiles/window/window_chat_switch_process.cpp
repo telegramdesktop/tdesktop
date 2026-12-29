@@ -17,7 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_cover.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/shadow.h"
 #include "ui/painter.h"
@@ -112,33 +112,33 @@ void Button::setup(
 		userpicSt = &st::chatSwitchUserpicSmall;
 	} else if (const auto sublist = thread->asSublist()) {
 		const auto sublistPeer = sublist->sublistPeer();
-		const auto userpic = Ui::CreateChild<Ui::UserpicButton>(
+		const auto userpic = Ui::CreateChild<Ui::Userpic>(
 			this,
 			sublistPeer,
-			st::chatSwitchUserpicSublist);
-		userpic->showMyNotesOnSelf(true);
+			st::chatSwitchUserpicSublist,
+			Ui::PeerUserpicShape::Auto,
+			Ui::Userpic::Mode::MyNotes);
 		userpic->show();
 		userpic->move(
 			((width() - userpicSize.width()) / 2),
 			st::chatSwitchUserpicTop);
-		userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
 		userpics.emplace(sublistPeer, sublistPeer->createUserpicView());
 
 		userpicSt = &st::chatSwitchUserpicSmall;
 	}
 	const auto peer = thread->peer();
-	const auto userpic = Ui::CreateChild<Ui::UserpicButton>(
+	const auto userpic = Ui::CreateChild<Ui::Userpic>(
 		this,
 		peer,
-		*userpicSt);
-	userpic->showSavedMessagesOnSelf(true);
+		*userpicSt,
+		Ui::PeerUserpicShape::Auto,
+		Ui::Userpic::Mode::SavedMessages);
 	userpic->show();
 	userpic->move(
 		(((width() - userpicSize.width()) / 2)
 			+ (userpicSize.width() - userpicSt->size.width())),
 		(st::chatSwitchUserpicTop
 			+ (userpicSize.height() - userpicSt->size.height())));
-	userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
 	userpics.emplace(peer, peer->createUserpicView());
 
 	const auto label = Ui::CreateChild<Ui::FlatLabel>(

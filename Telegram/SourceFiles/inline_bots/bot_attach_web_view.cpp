@@ -74,7 +74,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/attach/attach_bot_webview.h"
 #include "ui/controls/location_picker.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/image/svg_safety.h"
 #include "ui/text/text_custom_emoji.h"
@@ -485,7 +485,7 @@ void FillBotUsepic(
 			return tr::link(std::move(text), u"internal:"_q);
 		}),
 		st::defaultFlatLabel);
-	const auto userpic = Ui::CreateChild<Ui::UserpicButton>(
+	const auto userpic = Ui::CreateChild<Ui::Userpic>(
 		box->verticalLayout(),
 		bot,
 		st::infoPersonalChannelUserpic);

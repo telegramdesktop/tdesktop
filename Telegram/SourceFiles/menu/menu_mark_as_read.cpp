@@ -22,7 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/boxes/confirm_box.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
 
@@ -163,7 +163,7 @@ void AddAllChatsAction(
 			Box([=](not_null<Ui::GenericBox*> box) {
 				Ui::AddSkip(box->verticalLayout());
 				Ui::AddSkip(box->verticalLayout());
-				const auto userpic = Ui::CreateChild<Ui::UserpicButton>(
+				const auto userpic = Ui::CreateChild<Ui::Userpic>(
 					box->verticalLayout(),
 					session->user(),
 					st::mainMenuUserpic);

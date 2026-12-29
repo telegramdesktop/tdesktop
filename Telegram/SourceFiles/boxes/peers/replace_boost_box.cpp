@@ -23,8 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/boost_box.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_style.h"
-#include "ui/controls/userpic_button.h"
-#include "ui/controls/userpic_painter.h"
+#include "ui/controls/userpic.h"
 #include "ui/effects/premium_graphics.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
@@ -636,7 +635,7 @@ object_ptr<Ui::RpWidget> CreateUserpicsTransfer(
 		+ st::lineWidth;
 	auto result = object_ptr<Ui::FixedHeightWidget>(parent, full);
 	const auto raw = result.data();
-	const auto right = CreateChild<Ui::UserpicButton>(raw, to, st->button);
+	const auto right = CreateChild<Ui::Userpic>(raw, to, st->button);
 	const auto overlay = CreateChild<Ui::RpWidget>(raw);
 	const auto drawCornerPeer = (type == Type::ChannelFutureOwner)
 		? [&]() -> PaintRoundImageCallback {
@@ -1039,7 +1038,7 @@ object_ptr<Ui::RpWidget> CreateGiftTransfer(
 		+ st::lineWidth;
 	auto result = object_ptr<Ui::FixedHeightWidget>(parent, full);
 	const auto raw = result.data();
-	const auto right = CreateChild<Ui::UserpicButton>(raw, to, st->button);
+	const auto right = CreateChild<Ui::Userpic>(raw, to, st->button);
 	const auto overlay = CreateChild<Ui::RpWidget>(raw);
 
 	const auto state = raw->lifetime().make_state<State>();

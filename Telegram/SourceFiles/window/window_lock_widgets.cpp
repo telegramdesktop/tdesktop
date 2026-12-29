@@ -23,7 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwindow.h"
 #include "settings/settings_common.h"
 #include "storage/storage_domain.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/widgets/fields/password_input.h"
 #include "ui/widgets/menu/menu_action.h"
 #include "ui/widgets/buttons.h"
@@ -130,12 +130,11 @@ base::unique_qptr<Ui::PopupMenu> CreateAccountsMenu(
 		owned->setActionTriggered(crl::guard(session, [=] {
 			Core::App().domain().maybeActivate(account);
 		}));
-		const auto userpic = Ui::CreateChild<Ui::UserpicButton>(
+		const auto userpic = Ui::CreateChild<Ui::Userpic>(
 			owned.get(),
 			user,
 			st::lockSetupEmailUserpicSmall);
 		userpic->move(st.menu.itemIconPosition);
-		userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
 		raw->addAction(std::move(owned));
 
 		account->sessionChanges(

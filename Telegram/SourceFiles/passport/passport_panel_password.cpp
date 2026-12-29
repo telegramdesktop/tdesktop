@@ -12,7 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_icon.h"
 #include "lang/lang_keys.h"
 #include "passport/passport_panel_controller.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/widgets/fields/password_input.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
@@ -73,7 +73,6 @@ PanelAskPassword::PanelAskPassword(
 	});
 
 	_password->setFocusFast();
-	_userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
 
 	_submit->addClickHandler([=] {
 		submit();

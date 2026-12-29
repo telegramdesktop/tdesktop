@@ -25,7 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/controls/undo_button.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/effects/animations.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/layers/generic_box.h"
@@ -118,13 +118,8 @@ void MessageGroupOwnerBox(
 
 	const auto content = box->verticalLayout();
 
-	auto userpic = object_ptr<Ui::UserpicButton>(
-		box,
-		chat,
-		st::defaultUserpicButton);
-	userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
 	box->addRow(
-		std::move(userpic),
+		object_ptr<Ui::Userpic>(box, chat, st::defaultUserpicButton),
 		st::boxRowPadding + st::createBotUserpicPadding,
 		style::al_top);
 

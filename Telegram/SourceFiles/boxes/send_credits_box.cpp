@@ -25,7 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "payments/payments_form.h"
 #include "settings/settings_credits_graphics.h"
 #include "ui/boxes/confirm_box.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/effects/credits_graphics.h"
 #include "ui/effects/premium_graphics.h"
 #include "ui/effects/premium_top_bar.h" // Ui::Premium::ColorizedSvg.
@@ -238,10 +238,7 @@ void AddTerms(
 		return Settings::HistoryEntryPhoto(parent, form->photo, photoSize);
 	}
 	const auto bot = session->data().user(form->botId);
-	return object_ptr<Ui::UserpicButton>(
-		parent,
-		bot,
-		st::defaultUserpicButton);
+	return object_ptr<Ui::Userpic>(parent, bot, st::defaultUserpicButton);
 }
 
 [[nodiscard]] not_null<Ui::RpWidget*> SendCreditsBadge(

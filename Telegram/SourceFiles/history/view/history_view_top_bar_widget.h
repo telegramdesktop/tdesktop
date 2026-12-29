@@ -253,7 +253,7 @@ private:
 	object_ptr<Ui::IconButton> _back;
 	object_ptr<Ui::IconButton> _cancelChoose;
 	object_ptr<Ui::UnreadBadge> _unreadBadge = { nullptr };
-	object_ptr<Ui::AbstractButton> _info = { nullptr };
+	object_ptr<Ui::RpWidget> _info = { nullptr };
 
 	object_ptr<Ui::IconButton> _call;
 	object_ptr<Ui::IconButton> _groupCall;

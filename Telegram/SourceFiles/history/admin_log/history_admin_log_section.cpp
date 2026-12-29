@@ -21,7 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/chat_style.h"
 #include "ui/controls/jump_down_button.h"
 #include "ui/controls/swipe_handler.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/effects/animations.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/buttons.h"
@@ -135,10 +135,11 @@ FixedBar::FixedBar(
 	Info::Profile::NameValue(channel) | rpl::on_next([=](QString name) {
 		_backButton->setText(name);
 	}, _backButton->lifetime());
-	_backButton->setWidget(Ui::CreateChild<Ui::UserpicButton>(
+	const auto photo = Ui::CreateChild<Ui::Userpic>(
 		_backButton.get(),
 		channel,
-		st::topBarInfoButton));
+		st::topBarInfoButton);
+	_backButton->setWidget(photo);
 }
 
 void FixedBar::applyFilter(const FilterValue &value) {

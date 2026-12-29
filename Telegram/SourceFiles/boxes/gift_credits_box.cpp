@@ -19,7 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/session/session_show.h"
 #include "settings/settings_credits_graphics.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/effects/premium_graphics.h"
 #include "ui/effects/premium_stars_colored.h"
 #include "ui/layers/generic_box.h"
@@ -123,10 +123,9 @@ void GiftCreditsBox(
 	Ui::AddSkip(content);
 	Ui::AddSkip(content);
 	const auto &stUser = st::premiumGiftsUserpicButton;
-	const auto userpicWrap = content->add(
-		object_ptr<Ui::UserpicButton>(content, peer, stUser),
+	content->add(
+		object_ptr<Ui::Userpic>(content, peer, stUser),
 		style::al_top);
-	userpicWrap->setAttribute(Qt::WA_TransparentForMouseEvents);
 	Ui::AddSkip(content);
 	Ui::AddSkip(content);
 

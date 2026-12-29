@@ -49,7 +49,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "support/support_helper.h"
 #include "ui/boxes/report_box_graphics.h" // Ui::ReportReason
 #include "ui/controls/button_context_menu.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/effects/radial_animation.h"
 #include "ui/text/text.h"
 #include "ui/text/text_options.h"
@@ -1122,21 +1122,19 @@ void TopBarWidget::refreshInfoButton() {
 	} else if (const auto peer = _activeChat.key.peer()) {
 		const auto sublist = _activeChat.key.sublist();
 		const auto infoPeer = sublist ? sublist->sublistPeer().get() : peer;
-		auto info = object_ptr<Ui::UserpicButton>(
+		const auto painting = infoPeer->userpicPaintingPeer();
+		auto info = object_ptr<Ui::Userpic>(
 			this,
-			_controller,
-			infoPeer->userpicPaintingPeer(),
-			Ui::UserpicButton::Role::Custom,
-			Ui::UserpicButton::Source::PeerPhoto,
+			painting,
 			infoButtonStyle(),
-			infoPeer->userpicShape());
-		info->showSavedMessagesOnSelf(true);
-		info->showMyNotesOnSelf(true);
+			infoPeer->userpicShape(),
+			(painting->isSavedHiddenAuthor()
+				? Ui::Userpic::Mode::MyNotes
+				: Ui::Userpic::Mode::SavedMessages));
 		_info.destroy();
 		_info = std::move(info);
 	}
 	if (_info) {
-		_info->setAttribute(Qt::WA_TransparentForMouseEvents);
 		_info->setAccessibleName(tr::lng_settings_section_info(tr::now));
 		if (_back && _info) {
 			QWidget::setTabOrder(_back.data(), _info.data());

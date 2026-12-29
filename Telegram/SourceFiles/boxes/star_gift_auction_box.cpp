@@ -44,7 +44,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/button_labels.h"
 #include "ui/controls/feature_list.h"
 #include "ui/controls/table_rows.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic_painter.h"
 #include "ui/effects/premium_bubble.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/custom_emoji_helper.h"
@@ -71,8 +71,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_premium.h"
 #include "styles/style_widgets.h"
 
-#include <QtWidgets/QApplication>
 #include <QtGui/QClipboard>
+#include <QtWidgets/QApplication>
 
 namespace Ui {
 namespace {
@@ -212,7 +212,7 @@ struct BidSliderValues {
 
 	struct State {
 		std::unique_ptr<FlatLabel> place;
-		std::unique_ptr<UserpicButton> userpic;
+		std::optional<UserpicPainter> userpic;
 		std::unique_ptr<FlatLabel> name;
 		std::unique_ptr<FlatLabel> stars;
 		UserData *user = nullptr;
@@ -255,22 +255,28 @@ struct BidSliderValues {
 		if (state->user != bid.user) {
 			state->user = bid.user;
 			if (state->user) {
-				if (auto was = state->userpic.release()) {
-					was->hide();
-					crl::on_main(was, [=] { delete was; });
-				}
-				state->userpic = std::make_unique<UserpicButton>(
+				state->userpic.emplace(
 					raw,
 					state->user,
 					st::auctionBidUserpic);
-				state->userpic->show();
-				state->userpic->moveToLeft(userpicLeft, 0);
-				raw->resize(raw->width(), state->userpic->height());
 			} else {
-				raw->resize(raw->width(), 0);
+				state->userpic.reset();
 			}
+			raw->resize(
+				raw->width(),
+				state->user ? st::auctionBidUserpic.size.height() : 0);
+			raw->update();
 		}
 	}, raw->lifetime());
+
+	raw->paintOn([=](QPainter &p) {
+		if (state->userpic) {
+			const auto rect = QRect(
+				QPoint(userpicLeft, 0),
+				st::auctionBidUserpic.size);
+			state->userpic->paint(p, style::rtlrect(rect, raw->width()));
+		}
+	});
 
 	rpl::combine(
 		raw->widthValue(),
@@ -279,9 +285,6 @@ struct BidSliderValues {
 		const auto userpicSize = st::auctionBidUserpic.size;
 		const auto top = (userpicSize.height() - st::normalFont->height) / 2;
 		state->place->moveToLeft(0, top, outer);
-		if (state->userpic) {
-			state->userpic->moveToLeft(userpicLeft, 0, outer);
-		}
 		state->stars->moveToRight(0, top, outer);
 
 		const auto userpicRight = userpicLeft + userpicSize.width();

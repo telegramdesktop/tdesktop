@@ -23,7 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_top_bar_suggestion.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/elastic_scroll.h"
 #include "ui/wrap/slide_wrap.h"
@@ -97,10 +97,11 @@ void Widget::setupTopBarSuggestionTestHotkeys() {
 			tr::lng_dialogs_suggestions_birthday_contact_about(
 				tr::now,
 				TextWithEntities::Simple));
-		content->setLeadingWidget(Ui::CreateChild<Ui::UserpicButton>(
+		const auto photo = Ui::CreateChild<Ui::Userpic>(
 			content,
 			user,
-			st::uploadUserpicButton));
+			st::uploadUserpicButton);
+		content->setLeadingWidget(photo);
 		content->setHideCallback(hideAndCleanup);
 		content->setNarrowExpandCallback(ExpandChatsListCallback(this));
 		content->setCollapseProgress(_childListShown.value());

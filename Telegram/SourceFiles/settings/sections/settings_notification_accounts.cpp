@@ -16,7 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_notifications_common.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/layers/generic_box.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
@@ -88,11 +88,10 @@ void NotificationAccountsBox(not_null<Ui::GenericBox*> box) {
 				Core::App().notifications().accountSelected(session),
 				st::notificationAccountCheckbox),
 			padding);
-		const auto photo = Ui::CreateChild<Ui::UserpicButton>(
+		const auto photo = Ui::CreateChild<Ui::Userpic>(
 			check,
 			session->user(),
 			st::chatSwitchUserpicSmall);
-		photo->setAttribute(Qt::WA_TransparentForMouseEvents);
 		check->sizeValue() | rpl::on_next([=](QSize size) {
 			const auto left = check->checkRect().x()
 				+ check->checkRect().width()

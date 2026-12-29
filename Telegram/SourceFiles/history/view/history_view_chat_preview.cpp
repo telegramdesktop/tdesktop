@@ -42,7 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/chat/chat_theme_readability.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/widgets/menu/menu_item_base.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/elastic_scroll.h"
@@ -432,15 +432,12 @@ void Item::setupTop() {
 	}
 	const auto userpic = topic
 		? nullptr
-		: Ui::CreateChild<Ui::UserpicButton>(
+		: Ui::CreateChild<Ui::Userpic>(
 			_top.get(),
 			_thread->peer()->userpicPaintingPeer(),
 			st::previewUserpic,
-			_thread->peer()->userpicShape());
-	if (userpic) {
-		userpic->showSavedMessagesOnSelf(true);
-		userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
-	}
+			_thread->peer()->userpicShape(),
+			Ui::Userpic::Mode::SavedMessages);
 	const auto icon = topic
 		? Ui::CreateChild<Info::Profile::TopicIconButton>(
 			this,

@@ -82,7 +82,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "support/support_helper.h"
 #include "ui/boxes/peer_qr_box.h"
 #include "ui/boxes/report_box_graphics.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/effects/credits_graphics.h"
 #include "ui/effects/toggle_arrow.h"
 #include "ui/text/format_values.h"
@@ -119,8 +119,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_settings.h" // settingsButtonRightSkip.
 #include "styles/style_window.h" // mainMenuToggleFourStrokes.
 
-#include <QtGui/QGuiApplication>
 #include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
 
 namespace Info {
 namespace Profile {
@@ -2058,7 +2058,7 @@ BlockPart DetailsFiller::makePersonalChannel(not_null<UserData*> user) {
 				object_ptr<Ui::FixedHeightWidget>(
 					inner,
 					stUserpic.photoSize + rect::m::sum::v(stLabeled)));
-			const auto userpic = Ui::CreateChild<Ui::UserpicButton>(
+			const auto userpic = Ui::CreateChild<Ui::Userpic>(
 				line,
 				item->history()->peer,
 				st::infoPersonalChannelUserpic);
@@ -2067,7 +2067,6 @@ BlockPart DetailsFiller::makePersonalChannel(not_null<UserData*> user) {
 				-st::infoPersonalChannelUserpicSkip
 					+ (stLabeled.left() - stUserpic.photoSize) / 2,
 				stLabeled.top());
-			userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
 
 			const auto date = Ui::CreateChild<Ui::FlatLabel>(
 				line,

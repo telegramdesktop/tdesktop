@@ -13,7 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "passport/ui/passport_form_row.h"
 #include "passport/passport_panel_controller.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/effects/scroll_content_shadow.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/box_content_divider.h"
@@ -61,11 +61,8 @@ not_null<Ui::RpWidget*> PanelForm::setupContent() {
 		inner->resizeToWidth(width);
 	}, inner->lifetime());
 
-	_userpic = inner->add(
-		object_ptr<Ui::UserpicButton>(
-			inner,
-			bot,
-			st::passportFormUserpic),
+	inner->add(
+		object_ptr<Ui::Userpic>(inner, bot, st::passportFormUserpic),
 		st::passportFormUserpicPadding,
 		style::al_top);
 

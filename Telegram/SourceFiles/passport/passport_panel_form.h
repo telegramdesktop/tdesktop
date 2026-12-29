@@ -15,7 +15,6 @@ class BoxContentDivider;
 class ScrollArea;
 class RoundButton;
 class FlatLabel;
-class UserpicButton;
 } // namespace Ui
 
 namespace Passport::Ui {
@@ -48,7 +47,6 @@ private:
 	object_ptr<Ui::ScrollArea> _scroll;
 	object_ptr<Ui::RoundButton> _submit;
 
-	QPointer<Ui::UserpicButton> _userpic;
 	QPointer<Ui::FlatLabel> _about1;
 	QPointer<Ui::FlatLabel> _about2;
 	std::vector<QPointer<Row>> _rows;

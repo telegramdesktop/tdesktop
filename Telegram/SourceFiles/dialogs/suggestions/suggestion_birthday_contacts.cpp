@@ -14,7 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_group_call_bar.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/ui_utility.h"
 #include "window/window_session_controller.h"
 
@@ -124,7 +124,7 @@ void Activate(ActivateArgs args) {
 			});
 			content->setLeadingWidget(widget);
 		} else {
-			const auto fake = Ui::CreateChild<Ui::UserpicButton>(
+			const auto fake = Ui::CreateChild<Ui::Userpic>(
 				content.get(),
 				first,
 				st::uploadUserpicButton);

@@ -19,6 +19,7 @@ class Story;
 
 namespace Ui {
 class SpoilerAnimation;
+class UserpicPainter;
 } // namespace Ui
 
 namespace Info::Statistics {
@@ -61,6 +62,7 @@ private:
 
 	QImage _cornerCache;
 	QImage _preview;
+	Ui::UserpicPainter *_userpic = nullptr;
 
 	std::shared_ptr<Data::PhotoMedia> _photoMedia;
 	std::shared_ptr<Data::DocumentMedia> _documentMedia;

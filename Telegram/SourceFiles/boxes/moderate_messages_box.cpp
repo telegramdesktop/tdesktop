@@ -41,7 +41,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
 #include "ui/boxes/confirm_box.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/effects/round_checkbox.h"
 #include "ui/effects/toggle_arrow.h"
 #include "ui/layers/generic_box.h"
@@ -1616,12 +1616,12 @@ void DeleteChatBox(
 
 	SafeSubmitOnEnter(box);
 
-	const auto userpic = Ui::CreateChild<Ui::UserpicButton>(
+	const auto userpic = Ui::CreateChild<Ui::Userpic>(
 		container,
 		userpicPeer,
 		st::mainMenuUserpic,
-		peer->userpicShape());
-	userpic->showSavedMessagesOnSelf(true);
+		peer->userpicShape(),
+		Ui::Userpic::Mode::SavedMessages);
 	Ui::IconWithTitle(
 		container,
 		userpic,
@@ -1771,7 +1771,7 @@ void DeleteSublistBox(
 
 	SafeSubmitOnEnter(box);
 
-	const auto userpic = Ui::CreateChild<Ui::UserpicButton>(
+	const auto userpic = Ui::CreateChild<Ui::Userpic>(
 		container,
 		peer,
 		st::mainMenuUserpic);

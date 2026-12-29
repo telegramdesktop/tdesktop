@@ -34,7 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "settings/sections/settings_premium.h"
 #include "ui/boxes/confirm_box.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/layers/generic_box.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/format_values.h" // Ui::FormatPhone
@@ -1276,7 +1276,7 @@ private:
 	void showMenu();
 
 	UserData *_bot = nullptr;
-	object_ptr<Ui::UserpicButton> _userpic = { nullptr };
+	object_ptr<Ui::Userpic> _userpic = { nullptr };
 	object_ptr<Ui::FlatLabel> _name;
 	object_ptr<Ui::FlatLabel> _status;
 	object_ptr<Ui::RoundButton> _togglePaused;
@@ -1310,11 +1310,10 @@ void BusinessBotStatus::Bar::showState(State state) {
 
 	if (_bot != state.bot) {
 		_bot = state.bot;
-		_userpic = object_ptr<Ui::UserpicButton>(
+		_userpic = object_ptr<Ui::Userpic>(
 			this,
 			state.bot,
 			st::historyBusinessBotPhoto);
-		_userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
 		_userpic->show();
 	}
 	_name->setText(state.bot->name());

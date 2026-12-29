@@ -68,7 +68,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_common_session.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/controls/button_labels.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/effects/credits_graphics.h"
 #include "ui/effects/premium_graphics.h"
 #include "ui/effects/premium_stars_colored.h"
@@ -1615,7 +1615,7 @@ void GenericCreditsEntryCover(
 		&& !e.postsSearch) {
 		if (e.subscriptionUntil.isNull() && s.until.isNull()) {
 			content->add(
-				object_ptr<Ui::UserpicButton>(content, peer, stUser),
+				object_ptr<Ui::Userpic>(content, peer, stUser),
 				style::al_top);
 		} else {
 			content->add(

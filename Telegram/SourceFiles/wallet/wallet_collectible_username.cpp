@@ -22,10 +22,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_credits_graphics.h"
 #include "ui/boxes/collectible_info_box.h"
 #include "ui/controls/table_rows.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/effects/animations.h"
 #include "ui/layers/generic_box.h"
-#include "ui/painter.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
@@ -34,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/vertical_layout.h"
 #include "ui/abstract_button.h"
 #include "ui/basic_click_handlers.h"
+#include "ui/painter.h"
 #include "ui/top_background_gradient.h"
 #include "ui/vertical_list.h"
 #include "wallet/wallet_address.h"
@@ -236,12 +236,11 @@ void PaintSparkles(
 		tr::now,
 		lt_name,
 		peer->name()));
-	const auto userpic = Ui::CreateChild<Ui::UserpicButton>(
+	const auto userpic = Ui::CreateChild<Ui::Userpic>(
 		raw,
 		peer,
 		st::walletUsernamePillUserpic,
 		Ui::PeerUserpicShape::Circle);
-	userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
 	const auto label = Ui::CreateChild<Ui::FlatLabel>(
 		raw,
 		tr::lng_wallet_collectible_linked_to(

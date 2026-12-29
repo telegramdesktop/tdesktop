@@ -19,7 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "mtproto/sender.h"
 #include "settings/sections/settings_premium.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/layers/generic_box.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/fields/input_field.h"
@@ -119,13 +119,8 @@ void CreateManagedBotBox(
 		box->closeBox();
 	});
 
-	auto userpic = object_ptr<Ui::UserpicButton>(
-		box,
-		manager,
-		st::defaultUserpicButton);
-	userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
 	box->addRow(
-		std::move(userpic),
+		object_ptr<Ui::Userpic>(box, manager, st::defaultUserpicButton),
 		st::boxRowPadding + st::createBotUserpicPadding,
 		style::al_top);
 

@@ -17,7 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_values.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic_painter.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/tooltip.h"
@@ -260,7 +260,16 @@ object_ptr<RpWidget> MakePeerTableValue(
 	raw->resize(raw->width(), st.photoSize);
 
 	const auto peer = show->session().data().peer(id);
-	const auto userpic = CreateChild<UserpicButton>(raw, peer, st);
+	const auto photo = raw->lifetime().make_state<UserpicPainter>(
+		raw,
+		peer,
+		st);
+	raw->paintOn([=](QPainter &p) {
+		const auto size = st::giveawayGiftCodeUserpic.size;
+		const auto top = (raw->height() - size.height()) / 2;
+		const auto area = QRect(QPoint(0, top), size);
+		photo->paint(p, style::rtlrect(area, raw->width()));
+	});
 	const auto label = CreateChild<FlatLabel>(
 		raw,
 		(button && handler) ? peer->shortName() : peer->name(),
@@ -270,14 +279,11 @@ object_ptr<RpWidget> MakePeerTableValue(
 		const auto position = st::giveawayGiftCodeNamePosition;
 		label->resizeToNaturalWidth(width - position.x());
 		label->moveToLeft(position.x(), position.y(), width);
-		const auto top = (raw->height() - userpic->height()) / 2;
-		userpic->moveToLeft(0, top, width);
 	}, label->lifetime());
 
 	label->naturalWidthValue() | rpl::on_next([=](int width) {
 		raw->setNaturalWidth(st::giveawayGiftCodeNamePosition.x() + width);
 	}, label->lifetime());
-	userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
 	label->setAttribute(Qt::WA_TransparentForMouseEvents);
 	rpl::single(
 		rpl::empty_value()
@@ -393,8 +399,6 @@ object_ptr<RpWidget> MakeHiddenPeerTableValue(
 		const auto position = st::giveawayGiftCodeNamePosition;
 		label->resizeToNaturalWidth(width - position.x());
 		label->moveToLeft(position.x(), position.y(), width);
-		const auto top = (raw->height() - userpic->height()) / 2;
-		userpic->moveToLeft(0, top, width);
 	}, label->lifetime());
 
 	userpic->setAttribute(Qt::WA_TransparentForMouseEvents);

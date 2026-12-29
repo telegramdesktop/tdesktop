@@ -27,7 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "ui/boxes/confirm_box.h"
-#include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic.h"
 #include "ui/layers/generic_box.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/menu/menu_action.h"
@@ -160,10 +160,11 @@ struct SwitchAccountResult {
 	watch(&session->account(), widget->lifetime());
 	const auto setCurrentUser = [=](not_null<UserData*> user) {
 		state->currentUser = user;
-		widget->setUserpic(Ui::CreateChild<Ui::UserpicButton>(
+		const auto photo = Ui::CreateChild<Ui::Userpic>(
 			parent,
 			user,
-			st::restoreUserpicIcon));
+			st::restoreUserpicIcon);
+		widget->setUserpic(photo);
 		state->currentLifetime.destroy();
 		if (&user->session() != session) {
 			watch(&user->session().account(), state->currentLifetime);
@@ -202,11 +203,10 @@ struct SwitchAccountResult {
 					state->onUserChanged(anotherSession);
 				}
 			});
-			const auto menuUserpic = Ui::CreateChild<Ui::UserpicButton>(
+			const auto menuUserpic = Ui::CreateChild<Ui::Userpic>(
 				owned.get(),
 				user,
 				st::lockSetupEmailUserpicSmall);
-			menuUserpic->setAttribute(Qt::WA_TransparentForMouseEvents);
 			menuUserpic->move(st.menu.itemIconPosition);
 			state->menu->addAction(std::move(owned));
 		}
@@ -769,7 +769,7 @@ void RequestUrl(
 				},
 				callback,
 				(bot
-					? object_ptr<Ui::UserpicButton>(
+					? object_ptr<Ui::Userpic>(
 						box->verticalLayout(),
 						bot,
 						st::defaultUserpicButton,
