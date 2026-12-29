@@ -116,13 +116,13 @@ bool RoundPainter::fillFrame(const QSize &size) {
 			return true;
 		}
 	} else if (streamed) {
-		auto request = Streaming::FrameRequest::NonStrict();
-		request.outer = request.resize = _frame.size();
-		if (_roundingMask.size() != request.outer) {
+		if (_roundingMask.size() != _frame.size()) {
 			_roundingMask = Images::EllipseMask(frameInner().size());
 		}
-		request.mask = _roundingMask;
-		auto frame = streamed->frame(request);
+		auto frame = streamed->frame(HistoryView::VideoMessageCircleRequest(
+			HistoryView::VideoMessageFrameSize(*streamed),
+			_frame.size(),
+			_roundingMask));
 		if (!frame.isNull()) {
 			_frame.fill(Qt::transparent);
 

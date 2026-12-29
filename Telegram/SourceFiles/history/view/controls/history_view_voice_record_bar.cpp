@@ -31,6 +31,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/controls/history_view_voice_transcription.h"
 #include "history/history_item_components.h"
 #include "lang/lang_keys.h"
+#include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "mainwidget.h" // MainWidget::stopAndClosePlayer
 #include "media/audio/media_audio.h"
@@ -165,7 +166,9 @@ QImage SoundedPreview::image(int size) {
 		return result;
 	}
 	const auto frame = streamed->frameWithInfo({
-		.resize = full,
+		.resize = streamed->info().video.size.scaled(
+			full,
+			Qt::KeepAspectRatioByExpanding),
 		.outer = full,
 		.mask = (_trimPreview->shaper ? QImage() : _roundingMask),
 	});
@@ -4133,6 +4136,10 @@ bool VoiceRecordBar::createVideoRecorder() {
 	if (_videoRecorder) {
 		return true;
 	}
+	const auto rectangular = _show->session().appConfig().get<bool>(
+		u"round_video_rectangle_allowed"_q,
+		false);
+	const auto locked = rectangular && !_show->session().premium();
 	const auto hiding = [=](not_null<Ui::RoundVideoRecorder*> which) {
 		if (_videoRecorder.get() == which) {
 			_videoHiding.push_back(base::take(_videoRecorder));
@@ -4167,10 +4174,10 @@ bool VoiceRecordBar::createVideoRecorder() {
 			.capturer = std::move(capturer),
 			.track = std::move(track),
 			.placeholder = _show->session().local().readRoundPlaceholder(),
-			.shapesLocked = !_show->session().premium(),
-			.lockedShapeChosen = [show = _show] {
-				ShowRoundShapesPremiumToast(show);
-			},
+			.rectangular = rectangular,
+			.lockedShapeChosen = (locked
+				? [show = _show] { ShowRoundShapesPremiumToast(show); }
+				: Fn<void()>()),
 		});
 	if (_ttlButton) {
 		static_cast<TTLButton*>(_ttlButton.get())->setTooltipCovered(

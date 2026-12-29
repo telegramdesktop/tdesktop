@@ -25,7 +25,7 @@ public:
 
 private:
 	void clipCallback(Clip::Notification notification);
-	[[nodiscard]] ImageRoundRadius radius() const;
+	[[nodiscard]] Clip::FrameRequest request() const;
 
 	const QByteArray _bytes;
 	const RoundFrameShaper _shaper;

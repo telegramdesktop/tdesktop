@@ -31,16 +31,22 @@ QImage RoundPreview::image(int size) {
 		return QImage();
 	}
 	const auto position = _reader->getPositionMs();
-	auto result = _reader->current({
-		.frame = QSize(_size, _size),
-		.factor = style::DevicePixelRatio(),
-		.radius = radius(),
-	}, crl::now());
+	auto result = _reader->current(request(), crl::now());
 	return _shaper ? _shaper(result, position) : result;
 }
 
-ImageRoundRadius RoundPreview::radius() const {
-	return _shaper ? ImageRoundRadius::None : ImageRoundRadius::Ellipse;
+Clip::FrameRequest RoundPreview::request() const {
+	const auto outer = QSize(_size, _size);
+	return {
+		.frame = QSize(_reader->width(), _reader->height()).scaled(
+			outer,
+			Qt::KeepAspectRatioByExpanding),
+		.outer = outer,
+		.factor = style::DevicePixelRatio(),
+		.radius = (_shaper
+			? ImageRoundRadius::None
+			: ImageRoundRadius::Ellipse),
+	};
 }
 
 void RoundPreview::subscribeToUpdates(Fn<void()> callback) {
@@ -53,11 +59,7 @@ void RoundPreview::clipCallback(Clip::Notification notification) {
 		if (_reader->state() == ::Media::Clip::State::Error) {
 			_reader.setBad();
 		} else if (_reader->ready() && !_reader->started()) {
-			_reader->start({
-				.frame = QSize(_size, _size),
-				.factor = style::DevicePixelRatio(),
-				.radius = radius(),
-			});
+			_reader->start(request());
 		}
 	} break;
 

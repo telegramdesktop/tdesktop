@@ -375,9 +375,13 @@ QSize Gif::countThumbSize(int &inOutWidthMax) const {
 		}
 		return st::maxGifSize;
 	}();
+	const auto video = style::ConvertScale(videoSize());
+	const auto side = std::min(video.width(), video.height());
 	const auto size = (_roundLayout || videoMessageShapes())
 		? QSize(maxSize, maxSize)
-		: style::ConvertScale(videoSize());
+		: _data->isVideoMessage()
+		? QSize(side, side)
+		: video;
 	if (hostedInstantView) {
 		inOutWidthMax = std::max(inOutWidthMax, 1);
 	} else {
@@ -794,7 +798,7 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 					VideoMessageFrameSize(*streamed),
 					std::min(request.outer.width(), request.outer.height()));
 			} else {
-				request.outer = VideoMessageFrameOuter(
+				request = VideoMessageCircleRequest(
 					VideoMessageFrameSize(*streamed),
 					request.outer);
 			}
@@ -1475,11 +1479,15 @@ QImage Gif::prepareThumbCache(QSize outer) const {
 				blurred->original())
 			: Image::BlankMedia()->original();
 	}
-	const auto resize = large
-		? ::Media::Streaming::DecideVideoFrameResize(
-			outer,
-			good ? large->size() : _data->dimensions)
-		: ::Media::Streaming::ExpandDecision();
+	const auto original = good ? large->size() : _data->dimensions;
+	const auto resize = !large
+		? ::Media::Streaming::ExpandDecision()
+		: _data->isVideoMessage()
+		? ::Media::Streaming::ExpandDecision{
+			.result = original.scaled(outer, Qt::KeepAspectRatioByExpanding),
+			.expanding = true,
+		}
+		: ::Media::Streaming::DecideVideoFrameResize(outer, original);
 	return PrepareWithBlurredBackground(
 		outer,
 		resize,
@@ -1884,25 +1892,20 @@ void Gif::captureRoundSeekFrame() const {
 	const auto size = _roundLayout
 		? _roundLayout->frameSize()
 		: roundThumbRect().size();
-	auto request = ::Media::Streaming::FrameRequest{
-		.outer = (ScaledInstantViewMediaSize(
-			size,
-			HostedInstantViewMediaPixelScale(_parent))
-			* style::DevicePixelRatio()),
-		.blurredBackground = true,
-	};
-	if (shapes) {
-		request = VideoMessageFrameRequest(
-			*shapes,
-			VideoMessageFrameSize(*streamed),
-			std::min(request.outer.width(), request.outer.height()));
-		_seekLastFrame = TakeShapedFrame(*streamed, request, _shaped->seek);
-		return;
-	}
-	request.outer = VideoMessageFrameOuter(
-		VideoMessageFrameSize(*streamed),
-		request.outer);
-	_seekLastFrame = streamed->frame(request);
+	const auto outer = ScaledInstantViewMediaSize(
+		size,
+		HostedInstantViewMediaPixelScale(_parent))
+		* style::DevicePixelRatio();
+	const auto frame = VideoMessageFrameSize(*streamed);
+	_seekLastFrame = shapes
+		? TakeShapedFrame(
+			*streamed,
+			VideoMessageFrameRequest(
+				*shapes,
+				frame,
+				std::min(outer.width(), outer.height())),
+			_shaped->seek)
+		: streamed->frame(VideoMessageCircleRequest(frame, outer));
 }
 
 void Gif::startRoundSeeking() {

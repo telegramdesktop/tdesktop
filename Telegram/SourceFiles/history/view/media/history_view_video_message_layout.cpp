@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "media/player/media_player_instance.h"
+#include "media/streaming/media_streaming_common.h"
 
 #include "styles/style_chat.h"
 
@@ -183,12 +184,21 @@ int VideoMessageLayout::resize(
 	return previous;
 }
 
-QSize VideoMessageFrameOuter(QSize frame, QSize outer) {
-	return (frame.width() == frame.height()
+::Media::Streaming::FrameRequest VideoMessageCircleRequest(
+		QSize frame,
+		QSize outer,
+		QImage mask) {
+	if (mask.isNull()
+		&& frame.width() == frame.height()
 		&& !frame.isEmpty()
-		&& frame.width() < outer.width())
-		? frame
-		: outer;
+		&& frame.width() < outer.width()) {
+		outer = frame;
+	}
+	return {
+		.resize = frame.scaled(outer, Qt::KeepAspectRatioByExpanding),
+		.outer = outer,
+		.mask = std::move(mask),
+	};
 }
 
 void PaintVideoMessageCircle(QPainter &p, QRect rect, const QImage &image) {

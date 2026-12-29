@@ -9,6 +9,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ui/effects/animations.h"
 
+namespace Media::Streaming {
+struct FrameRequest;
+} // namespace Media::Streaming
+
 namespace HistoryView {
 
 class Element;
@@ -45,7 +49,10 @@ private:
 	QRect rect,
 	float64 from,
 	float64 to);
-[[nodiscard]] QSize VideoMessageFrameOuter(QSize frame, QSize outer);
+[[nodiscard]] ::Media::Streaming::FrameRequest VideoMessageCircleRequest(
+	QSize frame,
+	QSize outer,
+	QImage mask = QImage());
 void PaintVideoMessageCircle(QPainter &p, QRect rect, const QImage &image);
 
 } // namespace HistoryView
