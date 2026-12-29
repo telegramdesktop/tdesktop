@@ -308,7 +308,9 @@ bool HasEditMessageAction(
 	}
 	const auto peer = item->history()->peer;
 	if (const auto channel = peer->asChannel()) {
-		if (!channel->isMegagroup() && !channel->canEditMessages()) {
+		if (!channel->isMegagroup()
+			&& !channel->canEditMessages()
+			&& !item->out()) {
 			return false;
 		}
 	}
