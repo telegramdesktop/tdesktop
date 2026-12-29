@@ -24,7 +24,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_cursor_state.h"
 #include "inline_bots/inline_bot_result.h"
 #include "lang/lang_keys.h"
-#include "layout/layout_position.h"
 #include "main/main_session.h"
 #include "menu/menu_send.h" // SendMenu::FillSendMenu
 #include "mtproto/mtproto_config.h"
@@ -834,19 +833,14 @@ void GifsListWidget::inlineItemRepaint(
 
 bool GifsListWidget::inlineItemVisible(
 		const InlineBots::Layout::ItemBase *layout) {
-	auto position = layout->position();
+	const auto position = layout->position();
 	if (position < 0 || !isVisible()) {
 		return false;
 	}
 
-	const auto &[row, column] = Layout::IndexToPosition(position);
-	auto top = 0;
-	for (auto i = 0; i != row; ++i) {
-		top += _mosaic.rowHeightAt(i);
-	}
-
-	return (top < getVisibleBottom())
-		&& (top + _mosaic.itemAt(row, column)->height() > getVisibleTop());
+	const auto rect = _mosaic.findRect(position);
+	return (rect.top() < getVisibleBottom())
+		&& (rect.top() + rect.height() > getVisibleTop());
 }
 
 Data::FileOrigin GifsListWidget::inlineItemFileOrigin() {
