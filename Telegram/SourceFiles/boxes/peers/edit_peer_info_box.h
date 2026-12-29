@@ -67,3 +67,7 @@ private:
 void ShowEditChatPermissions(
 	not_null<Window::SessionNavigation*> navigation,
 	not_null<PeerData*> peer);
+
+void ShowEditDirectMessages(
+	not_null<Window::SessionNavigation*> navigation,
+	not_null<ChannelData*> channel);

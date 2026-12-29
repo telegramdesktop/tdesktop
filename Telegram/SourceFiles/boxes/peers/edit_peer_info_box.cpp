@@ -63,6 +63,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/channel_statistics/boosts/info_boosts_widget.h"
 #include "info/channel_statistics/earn/earn_icons.h"
 #include "info/channel_statistics/earn/info_channel_earn_widget.h"
+#include "info/profile/info_profile_direct_messages.h"
 #include "info/profile/info_profile_values.h"
 #include "info/info_memento.h"
 #include "lang/lang_hardcoded.h"
@@ -1782,6 +1783,14 @@ void Controller::fillManageSection() {
 			{ &st::menuIconLinks });
 		wrap->toggle(true, anim::type::instant);
 	}
+	if (canEditDirectMessages) {
+		Info::Profile::AddDirectMessages(
+			*_blocks,
+			_navigation,
+			channel,
+			[=] { showEditDirectMessagesBox(); });
+		startButtonsBlock();
+	}
 	if (canViewAdmins) {
 		AddButtonWithCount(
 			_controls.buttonsLayout,
@@ -3302,4 +3311,23 @@ void ShowEditChatPermissions(
 		not_null<Window::SessionNavigation*> navigation,
 		not_null<PeerData*> peer) {
 	ShowEditPermissions(navigation, peer);
+}
+
+void ShowEditDirectMessages(
+		not_null<Window::SessionNavigation*> navigation,
+		not_null<ChannelData*> channel) {
+	const auto current = CurrentPricePerDirectMessage(channel);
+	const auto show = navigation->uiShow();
+	const auto save = [=](std::optional<int> value) {
+		const auto desired = value.value_or(-1);
+		if (desired != CurrentPricePerDirectMessage(channel)) {
+			SaveStarsPerMessage(show, channel, desired, [](bool) {});
+		}
+	};
+	show->showBox(
+		Box(
+			EditDirectMessagesPriceBox,
+			channel,
+			(current >= 0) ? current : std::optional<int>(),
+			save));
 }

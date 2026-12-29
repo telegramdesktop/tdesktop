@@ -1668,6 +1668,8 @@ PRIVATE
     info/polls/info_polls_results_widget.h
     info/profile/info_profile_actions.cpp
     info/profile/info_profile_actions.h
+    info/profile/info_profile_direct_messages.cpp
+    info/profile/info_profile_direct_messages.h
     info/profile/info_profile_agent_connect_box.cpp
     info/profile/info_profile_agent_connect_box.h
     info/profile/info_profile_agent_section.cpp

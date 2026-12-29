@@ -66,6 +66,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/channel_statistics/earn/earn_icons.h"
 #include "info/channel_statistics/earn/info_channel_earn_list.h"
 #include "info/profile/info_profile_agent_section.h"
+#include "info/profile/info_profile_direct_messages.h"
 #include "info/profile/info_profile_icon.h"
 #include "info/profile/info_profile_phone_menu.h"
 #include "info/profile/info_profile_text.h"
@@ -2814,6 +2815,8 @@ void DetailsFiller::buildBlocks() {
 	if (const auto user = _sublist ? nullptr : _peer->asUser()) {
 		_blocks.add(makePersonalChannel(user));
 		_blocks.addSeparator();
+	} else if (const auto channel = _peer->asBroadcast()) {
+		AddDirectMessages(_blocks, _controller, channel);
 	}
 	if (Data::PeerLinkedCommunityId(_peer)) {
 		_blocks.add(makeCommunityLink(_peer));
