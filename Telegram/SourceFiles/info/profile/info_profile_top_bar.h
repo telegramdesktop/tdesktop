@@ -40,6 +40,7 @@ class MultiPlayer;
 
 namespace Ui {
 class UploadProgressOverlay;
+class UserpicTransition;
 class VideoUserpicPlayer;
 struct OutlineSegment;
 namespace Text {
@@ -362,15 +363,17 @@ private:
 	Ui::PeerUserpicView _userpicView;
 	InMemoryKey _userpicUniqueKey;
 	QImage _cachedUserpic;
+	std::unique_ptr<Ui::UserpicTransition> _userpicTransition;
+	Ui::Animations::Simple _userpicAnimation;
 	Ui::CommunityUserpicEffect _communityUserpicEffect;
 	bool _communityEffect = false;
-	QImage _monoforumMask;
 	std::unique_ptr<Ui::VideoUserpicPlayer> _videoUserpicPlayer;
 	std::unique_ptr<TopicIconView> _topicIconView;
 	std::unique_ptr<Ui::UploadProgressOverlay> _uploadOverlay;
 	rpl::lifetime _uploadLifetime;
 	uint64 _photoGeneration = 0;
-	bool _waitingUserpicCloudLoad = false;
+	bool _hasUserpicFrame = false;
+	std::unique_ptr<base::Timer> _userpicRemoval;
 	rpl::lifetime _userpicLoadingLifetime;
 
 	base::unique_qptr<Ui::IconButton> _close;

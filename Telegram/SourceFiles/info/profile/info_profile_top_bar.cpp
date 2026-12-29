@@ -80,6 +80,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/stars_rating.h"
 #include "ui/controls/swipe_handler.h"
 #include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic_transition.h"
 #include "ui/effects/animated_string.h"
 #include "ui/effects/animations.h"
 #include "ui/effects/numbers_animation.h"
@@ -162,6 +163,7 @@ private:
 
 };
 
+constexpr auto kUserpicRemovalDelay = crl::time(300);
 constexpr auto kWaitBeforeGiftBadge = crl::time(1000);
 constexpr auto kGiftBadgeGlares = 3;
 constexpr auto kMinPatternRadius = 8;
@@ -1614,13 +1616,7 @@ Fn<void()> TopBar::setupUserpicButton(
 		_userpicUniqueKey = InMemoryKey();
 		_refreshUserpicInteraction();
 		updateVideoUserpic();
-		_peer->session().downloaderTaskFinished(
-		) | rpl::filter([=] {
-			return !Ui::PeerUserpicLoading(_userpicView);
-		}) | rpl::on_next([=] {
-			update();
-			_userpicLoadingLifetime.destroy();
-		}, _userpicLoadingLifetime);
+		_userpicLoadingLifetime.destroy();
 		Ui::PostponeCall(this, [=] {
 			update();
 		});
@@ -1894,7 +1890,6 @@ void TopBar::startUploadOverlay() {
 	if (_uploadOverlay && _uploadOverlay->uploading()) {
 		return;
 	}
-	_waitingUserpicCloudLoad = true;
 	_uploadOverlay = std::make_unique<Ui::UploadProgressOverlay>(
 		[=] { update(); });
 	_uploadOverlay->start();
@@ -3030,46 +3025,68 @@ void TopBar::paintUserpic(QPainter &p, const QRect &geometry) {
 	}
 	const auto key = _peer->userpicUniqueKey(_userpicView);
 	const auto overlayActive = _uploadOverlay && _uploadOverlay->shown();
-	const auto awaitingCloud = _waitingUserpicCloudLoad
-		&& !_peer->userpicCloudImage(_userpicView);
-	if (!overlayActive && !awaitingCloud && _userpicUniqueKey != key) {
-		_waitingUserpicCloudLoad = false;
+	if (_userpicRemoval && _userpicView.cloud) {
+		_userpicRemoval = nullptr;
+	} else if (!_userpicView.cloud
+		&& _hasUserpicFrame
+		&& !overlayActive
+		&& !_userpicRemoval) {
+		_userpicRemoval = std::make_unique<base::Timer>([=] {
+			update(userpicGeometry());
+		});
+		_userpicRemoval->callOnce(kUserpicRemovalDelay);
+	}
+	const auto loading = Ui::PeerUserpicLoading(_userpicView);
+	if (loading && !_userpicLoadingLifetime) {
+		_peer->session().downloaderTaskFinished(
+		) | rpl::filter([=] {
+			return !Ui::PeerUserpicLoading(_userpicView);
+		}) | rpl::on_next([=] {
+			_userpicLoadingLifetime.destroy();
+			update(userpicGeometry());
+		}, _userpicLoadingLifetime);
+	}
+	if (!overlayActive
+		&& (!_userpicRemoval || !_userpicRemoval->isActive())
+		&& (!loading || _cachedUserpic.isNull())
+		&& _userpicUniqueKey != key) {
+		_userpicRemoval = nullptr;
+		_hasUserpicFrame = !loading && _userpicView.cloud;
 		_userpicUniqueKey = key;
-		const auto fullSize = st::infoProfileTopBarPhotoSize;
-		const auto scaled = fullSize * style::DevicePixelRatio();
-		auto image = QImage();
-		if (const auto broadcast = _peer->monoforumBroadcast()) {
-			image = PeerData::GenerateUserpicImage(
-				broadcast,
-				_userpicView,
-				scaled,
-				0);
-			if (_monoforumMask.isNull()) {
-				_monoforumMask = Ui::MonoforumShapeMask(Size(scaled));
-			}
-			constexpr auto kFormat = QImage::Format_ARGB32_Premultiplied;
-			if (image.format() != kFormat) {
-				image = std::move(image).convertToFormat(kFormat);
-			}
-			auto q = QPainter(&image);
-			q.setCompositionMode(QPainter::CompositionMode_DestinationIn);
-			q.drawImage(
-				Rect(image.size() / image.devicePixelRatio()),
-				_monoforumMask);
-			q.end();
-		} else {
-			const auto radius = (_source == Source::Community)
-				? std::optional<int>(
-					int(scaled * Ui::ForumUserpicRadiusMultiplier()))
-				: std::nullopt;
-			image = PeerData::GenerateUserpicImage(
-				_peer,
-				_userpicView,
-				scaled,
-				radius);
+		const auto shape = _peer->monoforumBroadcast()
+			? Ui::PeerUserpicShape::Monoforum
+			: (_source == Source::Community || _peer->isForum())
+			? Ui::PeerUserpicShape::Forum
+			: Ui::PeerUserpicShape::Circle;
+		_peer->prepareUserpic(
+			_userpicView,
+			st::infoProfileTopBarPhotoSize,
+			shape);
+		auto image = std::move(_userpicView.cached);
+		image.setDevicePixelRatio(style::DevicePixelRatio());
+		if (_cachedUserpic.isNull() || _videoUserpicPlayer) {
+			_userpicAnimation.stop();
+			_userpicTransition = nullptr;
+			_cachedUserpic = std::move(image);
+		} else if (_cachedUserpic != image) {
+			auto previous = Ui::UserpicTransition::Capture(
+				_userpicTransition.get(),
+				_cachedUserpic,
+				_userpicAnimation.value(1.));
+			_userpicAnimation.stop();
+			_userpicTransition = std::make_unique<Ui::UserpicTransition>(
+				std::move(previous));
+			_cachedUserpic = std::move(image);
+			_userpicTransition->start(_cachedUserpic);
+			_userpicAnimation.start(
+				[=] { update(userpicGeometry()); },
+				0.,
+				1.,
+				st::defaultUserpicButton.duration);
+			_userpicAnimation.setFinishedCallback([=] {
+				_userpicTransition = nullptr;
+			});
 		}
-		_cachedUserpic = std::move(image);
-		_cachedUserpic.setDevicePixelRatio(style::DevicePixelRatio());
 	}
 	if (_communityEffect) {
 		Ui::PaintCommunityUserpicEffect(
@@ -3082,7 +3099,19 @@ void TopBar::paintUserpic(QPainter &p, const QRect &geometry) {
 	}
 	{
 		auto hq = PainterHighQualityEnabler(p);
-		p.drawImage(geometry, _cachedUserpic);
+		if (_userpicTransition && _userpicAnimation.animating()) {
+			const auto progress = _userpicAnimation.value(1.);
+			p.drawImage(geometry, _userpicTransition->frame(progress));
+			if (_userpicTransition->watercolor()) {
+				return;
+			}
+			const auto opacity = p.opacity();
+			p.setOpacity(opacity * progress);
+			p.drawImage(geometry, _cachedUserpic);
+			p.setOpacity(opacity);
+		} else {
+			p.drawImage(geometry, _cachedUserpic);
+		}
 	}
 }
 
@@ -3387,12 +3416,20 @@ void TopBar::fillTopBarMenu(
 
 void TopBar::updateVideoUserpic() {
 	const auto id = _peer->userpicPhotoId();
-	if (!id) {
-		_videoUserpicPlayer = nullptr;
-		return;
-	}
-	const auto photo = _peer->owner().photo(id);
-	if (!photo->date() || !photo->videoCanBePlayed()) {
+	const auto photo = id ? _peer->owner().photo(id).get() : nullptr;
+	if (!photo || !photo->date() || !photo->videoCanBePlayed()) {
+		if (_videoUserpicPlayer && _videoUserpicPlayer->ready()) {
+			auto frame = _videoUserpicPlayer->frame(
+				Size(st::infoProfileTopBarPhotoSize),
+				_peer,
+				true);
+			if (!frame.isNull()) {
+				_userpicAnimation.stop();
+				_userpicTransition = nullptr;
+				_cachedUserpic = std::move(frame);
+				_hasUserpicFrame = true;
+			}
+		}
 		_videoUserpicPlayer = nullptr;
 		return;
 	}
