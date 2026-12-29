@@ -46,7 +46,7 @@ struct RoundVideoRecorderDescriptor {
 	std::shared_ptr<tgcalls::VideoCaptureInterface> capturer;
 	std::shared_ptr<Webrtc::VideoTrack> track;
 	QImage placeholder;
-	bool rectangular = false;
+	bool shapesAllowed = false;
 	Fn<void()> lockedShapeChosen;
 };
 

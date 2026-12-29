@@ -4136,10 +4136,10 @@ bool VoiceRecordBar::createVideoRecorder() {
 	if (_videoRecorder) {
 		return true;
 	}
-	const auto rectangular = _show->session().appConfig().get<bool>(
+	const auto shapesAllowed = _show->session().appConfig().get<bool>(
 		u"round_video_rectangle_allowed"_q,
 		false);
-	const auto locked = rectangular && !_show->session().premium();
+	const auto locked = shapesAllowed && !_show->session().premium();
 	const auto hiding = [=](not_null<Ui::RoundVideoRecorder*> which) {
 		if (_videoRecorder.get() == which) {
 			_videoHiding.push_back(base::take(_videoRecorder));
@@ -4174,7 +4174,7 @@ bool VoiceRecordBar::createVideoRecorder() {
 			.capturer = std::move(capturer),
 			.track = std::move(track),
 			.placeholder = _show->session().local().readRoundPlaceholder(),
-			.rectangular = rectangular,
+			.shapesAllowed = shapesAllowed,
 			.lockedShapeChosen = (locked
 				? [show = _show] { ShowRoundShapesPremiumToast(show); }
 				: Fn<void()>()),

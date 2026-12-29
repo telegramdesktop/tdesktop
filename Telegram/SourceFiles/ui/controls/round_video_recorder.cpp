@@ -38,7 +38,6 @@ namespace Ui {
 namespace {
 
 constexpr auto kSide = 400;
-constexpr auto kRectanglePadding = 16;
 constexpr auto kUpdateEach = crl::time(100);
 constexpr auto kAudioFrequency = 48'000;
 constexpr auto kAudioBitRate = 64 * 1024;
@@ -319,10 +318,7 @@ QRect RoundVideoMinithumbRect(int index, int size) {
 
 class RoundVideoRecorder::Private final {
 public:
-	Private(
-		crl::weak_on_queue<Private> weak,
-		int minithumbSize,
-		bool rectangular);
+	Private(crl::weak_on_queue<Private> weak, int minithumbSize);
 	~Private();
 
 	void push(
@@ -380,12 +376,8 @@ private:
 	void updateMaxLevel(const Media::Capture::Chunk &chunk);
 	void updateResultDuration(int64 pts, AVRational timeBase);
 
-	[[nodiscard]] uint8_t *picturePlane(
-		not_null<AVFrame*> frame,
-		int plane) const;
 	void mirrorYUV420P(not_null<AVFrame*> frame);
 	void drawLogoOnYUV420P(not_null<AVFrame*> frame);
-	void fillSidesYUV420P(not_null<AVFrame*> frame);
 
 	[[nodiscard]] RoundVideoResult appendToPrevious(RoundVideoResult video);
 	[[nodiscard]] static FormatPointer OpenInputContext(
@@ -434,7 +426,6 @@ private:
 
 	crl::time _minithumbNextTimestamp = 0;
 	const int _minithumbSize = 0;
-	const int _sidePadding = 0;
 	std::vector<crl::time> _minithumbTimes;
 	QImage _minithumbs;
 	std::vector<Data::VideoMessageShapeChange> _shapes;
@@ -460,11 +451,9 @@ RoundVideoRecorder::Private::CopyContext::CopyContext() {
 
 RoundVideoRecorder::Private::Private(
 	crl::weak_on_queue<Private> weak,
-	int minithumbSize,
-	bool rectangular)
+	int minithumbSize)
 : _weak(std::move(weak))
 , _minithumbSize(minithumbSize)
-, _sidePadding(rectangular ? kRectanglePadding : 0)
 , _maxDuration(kMaxDuration)
 , _timeoutTimer(_weak, [=] { timeout(); }) {
 	initEncoding();
@@ -532,7 +521,7 @@ bool RoundVideoRecorder::Private::initVideo() {
 
 	_videoCodec->codec_id = videoCodec->id;
 	_videoCodec->codec_type = AVMEDIA_TYPE_VIDEO;
-	_videoCodec->width = kSide + 2 * _sidePadding;
+	_videoCodec->width = kSide;
 	_videoCodec->height = kSide;
 	Media::Encode::SetupRoundVideoEncoder(_videoCodec.get());
 
@@ -959,12 +948,6 @@ void RoundVideoRecorder::Private::encodeVideoFrame(
 
 	const uint8_t *srcSlice[AV_NUM_DATA_POINTERS] = { cdata, nullptr };
 	int srcStride[AV_NUM_DATA_POINTERS] = { int(frame.bytesPerLine()), 0 };
-	uint8_t *dstSlice[AV_NUM_DATA_POINTERS] = {
-		picturePlane(_videoFrame.get(), 0),
-		picturePlane(_videoFrame.get(), 1),
-		picturePlane(_videoFrame.get(), 2),
-		nullptr,
-	};
 
 	sws_scale(
 		_swsContext.get(),
@@ -972,14 +955,11 @@ void RoundVideoRecorder::Private::encodeVideoFrame(
 		srcStride,
 		0,
 		fmin,
-		dstSlice,
+		_videoFrame->data,
 		_videoFrame->linesize);
 
 	mirrorYUV420P(_videoFrame.get());
 	drawLogoOnYUV420P(_videoFrame.get());
-	if (_sidePadding) {
-		fillSidesYUV420P(_videoFrame.get());
-	}
 
 	_videoFrame->pts = mcstimestamp - _videoFirstTimestamp;
 	if (_videoFrame->pts >= _maxDuration * int64(1000)) {
@@ -1124,17 +1104,11 @@ void RoundVideoRecorder::Private::initMinithumbsCanvas() {
 	_minithumbs = QImage(width, height, QImage::Format_ARGB32_Premultiplied);
 }
 
-uint8_t *RoundVideoRecorder::Private::picturePlane(
-		not_null<AVFrame*> frame,
-		int plane) const {
-	return frame->data[plane] + (plane ? (_sidePadding / 2) : _sidePadding);
-}
-
 void RoundVideoRecorder::Private::mirrorYUV420P(not_null<AVFrame*> frame) {
 	for (auto p = 0; p < 3; ++p) {
 		const auto size = p ? (kSide / 2) : kSide;
-		const auto linesize = frame->linesize[p];
-		const auto data = picturePlane(frame, p);
+		const auto linesize = _videoFrame->linesize[p];
+		auto data = _videoFrame->data[p];
 		for (auto y = 0; y != size; ++y) {
 			auto left = data + y * linesize;
 			auto right = left + size - 1;
@@ -1147,7 +1121,7 @@ void RoundVideoRecorder::Private::mirrorYUV420P(not_null<AVFrame*> frame) {
 
 void RoundVideoRecorder::Private::drawLogoOnYUV420P(
 		not_null<AVFrame*> frame) {
-	const auto width = kSide;
+	const auto width = frame->width;
 	const auto height = frame->height;
 
 	const auto logoBottom = height - kLogoSize + kLogoYShift;
@@ -1159,11 +1133,13 @@ void RoundVideoRecorder::Private::drawLogoOnYUV420P(
 	const auto &currentLogo = PrecomputedLogos()[_logoFrameCounter];
 	_logoFrameCounter = (_logoFrameCounter + 1) % kPlainLogoFrames.size();
 
-	auto yData = picturePlane(frame, 0);
+	auto yData = frame->data[0];
+	const auto ySkip = frame->linesize[0] - width;
 
 	const auto uvWidth = width / 2;
-	auto uData = picturePlane(frame, 1);
-	auto vData = picturePlane(frame, 2);
+	auto uData = frame->data[1];
+	auto vData = frame->data[2];
+	const auto uvSkip = frame->linesize[1] - uvWidth;
 
 	for (auto y = 0; y < height; ++y) {
 		const auto maskRow = y * width;
@@ -1188,7 +1164,7 @@ void RoundVideoRecorder::Private::drawLogoOnYUV420P(
 		for (auto x = 0; x < width; ++x) {
 			yData[x] = std::min(yData[x] + int(textRow[x]), 255);
 		}
-		yData += frame->linesize[0];
+		yData += width + ySkip;
 
 		if (y % 2 == 0) {
 			for (auto x = 0; x < uvWidth; ++x) {
@@ -1199,23 +1175,8 @@ void RoundVideoRecorder::Private::drawLogoOnYUV420P(
 						+ kOverlayUVOpaque);
 				}
 			}
-			uData += frame->linesize[1];
-			vData += frame->linesize[2];
-		}
-	}
-}
-
-void RoundVideoRecorder::Private::fillSidesYUV420P(
-		not_null<AVFrame*> frame) {
-	for (auto p = 0; p < 3; ++p) {
-		const auto size = p ? (kSide / 2) : kSide;
-		const auto linesize = frame->linesize[p];
-		auto row = picturePlane(frame, p);
-		const auto padding = row - frame->data[p];
-		for (auto y = 0; y != size; ++y) {
-			memset(row - padding, row[0], padding);
-			memset(row + size, row[size - 1], padding);
-			row += linesize;
+			uData += uvWidth + uvSkip;
+			vData += uvWidth + uvSkip;
 		}
 	}
 }
@@ -1386,7 +1347,7 @@ RoundVideoRecorder::RoundVideoRecorder(
 	_gradientFg.color(),
 	[=] { _preview->update(); })
 , _preview(std::make_unique<RpWidget>(_descriptor.container))
-, _private(MinithumbSize(), _descriptor.rectangular)
+, _private(MinithumbSize())
 , _progressAnimation([=](crl::time now) {
 	return progressAnimationCallback(now);
 }) {
@@ -1484,7 +1445,7 @@ void RoundVideoRecorder::preparePlaceholder(const QImage &placeholder) {
 			full,
 			Qt::KeepAspectRatio,
 			Qt::SmoothTransformation);
-	_framePlaceholder = _descriptor.rectangular
+	_framePlaceholder = _descriptor.shapesAllowed
 		? std::move(scaled)
 		: Images::Circle(std::move(scaled));
 	_framePlaceholder.setDevicePixelRatio(ratio);
@@ -1571,7 +1532,7 @@ void RoundVideoRecorder::setup() {
 	_progressStroke = st::radialLine;
 	_extent = _progressStroke * 8;
 	createImages();
-	if (_descriptor.rectangular) {
+	if (_descriptor.shapesAllowed) {
 		setupShapes();
 	}
 
@@ -1605,7 +1566,7 @@ void RoundVideoRecorder::setup() {
 			QPainter &p,
 			QRect inner,
 			const HistoryView::VideoMessageWeights *outline) {
-		if (outline || _descriptor.rectangular) {
+		if (outline || _descriptor.shapesAllowed) {
 			auto path = QPainterPath();
 			if (outline) {
 				path = HistoryView::VideoMessageOutline(*outline, inner);
