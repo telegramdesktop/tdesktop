@@ -186,7 +186,6 @@ private:
 	std::shared_ptr<Data::PhotoMedia> _nonPersonalView;
 	Role _role = Role::ChangePhoto;
 	bool _notShownYet = true;
-	bool _waiting = false;
 	QPixmap _userpic, _oldUserpic;
 	bool _userpicHasImage = false;
 	bool _showPeerUserpic = false;
@@ -214,6 +213,7 @@ private:
 
 	Source _source = Source::Custom;
 	rpl::lifetime _sourceLifetime;
+	rpl::lifetime _waiting;
 
 	std::unique_ptr<UploadProgressOverlay> _uploadOverlay;
 	rpl::lifetime _uploadLifetime;

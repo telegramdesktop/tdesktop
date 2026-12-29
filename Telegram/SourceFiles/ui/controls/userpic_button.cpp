@@ -184,7 +184,6 @@ UserpicButton::UserpicButton(
 	Expects(_role == Role::ChangePhoto || _role == Role::ChoosePhoto);
 
 	showCustom({});
-	_waiting = false;
 	prepare();
 }
 
@@ -236,7 +235,7 @@ UserpicButton::~UserpicButton() = default;
 void UserpicButton::prepare() {
 	resize(_st.size);
 	setNaturalWidth(_st.size.width());
-	_notShownYet = _waiting;
+	_notShownYet = bool(_waiting);
 	if (!_waiting) {
 		prepareUserpicPixmap();
 	}
@@ -602,18 +601,6 @@ void UserpicButton::setupPeerViewers() {
 			update();
 		}, _sourceLifetime);
 	}
-	_peer->session().downloaderTaskFinished(
-	) | rpl::filter([=] {
-		return _waiting;
-	}) | rpl::on_next([=] {
-		const auto loading = _showPeerUserpic
-			? Ui::PeerUserpicLoading(_userpicView)
-			: (_nonPersonalView && !_nonPersonalView->loaded());
-		if (!loading) {
-			_waiting = false;
-			startNewPhotoShowing();
-		}
-	}, _sourceLifetime);
 }
 
 void UserpicButton::paintEvent(QPaintEvent *e) {
@@ -839,10 +826,20 @@ void UserpicButton::processPeerPhoto() {
 	_nonPersonalView = showNonPersonal
 		? showNonPersonal->createMediaView()
 		: nullptr;
-	_waiting = _showPeerUserpic
-		? Ui::PeerUserpicLoading(_userpicView)
-		: (_nonPersonalView && !_nonPersonalView->loaded());
-	if (_waiting) {
+	_waiting.destroy();
+	const auto loading = [=] {
+		return _showPeerUserpic
+			? Ui::PeerUserpicLoading(_userpicView)
+			: (_nonPersonalView && !_nonPersonalView->loaded());
+	};
+	if (loading()) {
+		_peer->session().downloaderTaskFinished(
+		) | rpl::on_next([=] {
+			if (!loading()) {
+				_waiting.destroy();
+				startNewPhotoShowing();
+			}
+		}, _waiting);
 		if (_showPeerUserpic) {
 			_peer->loadUserpic();
 		} else if (_nonPersonalView) {
@@ -1042,12 +1039,15 @@ void UserpicButton::startNewPhotoShowing() {
 	} else if (oldUniqueKey != _userpicUniqueKey
 		|| _a_appearance.animating()) {
 		startAnimation();
+	} else {
+		_oldUserpic = QPixmap();
 	}
 }
 
 void UserpicButton::startAnimation() {
 	_a_appearance.stop();
 	_a_appearance.start([this] { update(); }, 0, 1, _st.duration);
+	_a_appearance.setFinishedCallback([=] { _oldUserpic = QPixmap(); });
 }
 
 void UserpicButton::switchChangePhotoOverlay(
@@ -1142,6 +1142,7 @@ void UserpicButton::showCustom(QImage &&image) {
 
 	clearStreaming();
 	_sourceLifetime.destroy();
+	_waiting.destroy();
 	_source = Source::Custom;
 
 	_userpicHasImage = !image.isNull();
