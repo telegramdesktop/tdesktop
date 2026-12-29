@@ -4199,6 +4199,22 @@ void ChatWidget::showAtPosition(
 		_inner->overrideInitialScroll(nullptr);
 	}
 	_lastShownAt = position.fullId;
+	if (position.fullId) {
+		_highlightId = 0;
+		_highlight = {};
+		if (!params.highlight.empty()) {
+			if (position.fullId.peer == _history->peer->id) {
+				_highlightId = position.fullId.msg;
+			} else if (const auto migrated = _history->migrateFrom()) {
+				if (position.fullId.peer == migrated->peer->id) {
+					_highlightId = -position.fullId.msg;
+				}
+			}
+			if (_highlightId) {
+				_highlight = params.highlight;
+			}
+		}
+	}
 	controller()->setActiveChatEntry(activeChat());
 	const auto ignore = params.silentMissingMessage
 		|| (_repliesRootId
@@ -4582,6 +4598,7 @@ void ChatWidget::saveHistoryScrollState(const ListMemento &state) {
 void ChatWidget::saveState(not_null<ChatMemento*> memento) {
 	memento->setReplies(_replies);
 	memento->setReplyReturns(_cornerButtons.replyReturns());
+	memento->setHighlight(_highlightId, _highlight);
 	_inner->saveState(memento->list());
 	saveHistoryScrollState(*memento->list());
 }

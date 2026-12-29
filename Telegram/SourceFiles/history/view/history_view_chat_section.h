@@ -629,6 +629,8 @@ private:
 	InfoTooltip _topToast;
 
 	FullMsgId _lastShownAt;
+	MsgId _highlightId = 0;
+	MessageHighlightId _highlight;
 	std::shared_ptr<Data::HistoryHeldMessages> _newsHeld;
 	HistoryView::CornerButtons _cornerButtons;
 	std::unique_ptr<Controls::StashManager> _stash;
@@ -740,6 +742,10 @@ public:
 	[[nodiscard]] const MessageHighlightId &highlight() const {
 		return _highlight;
 	}
+	void setHighlight(MsgId highlightId, MessageHighlightId highlight) {
+		_highlightId = highlightId;
+		_highlight = std::move(highlight);
+	}
 	[[nodiscard]] bool activateChooseForReport() const {
 		return _activateChooseForReport;
 	}
@@ -754,8 +760,8 @@ private:
 	void setupTopicViewer();
 
 	ChatViewId _id;
-	const MsgId _highlightId = 0;
-	const MessageHighlightId _highlight;
+	MsgId _highlightId = 0;
+	MessageHighlightId _highlight;
 	ListMemento _list;
 	std::shared_ptr<Data::RepliesList> _replies;
 	QVector<FullMsgId> _replyReturns;
