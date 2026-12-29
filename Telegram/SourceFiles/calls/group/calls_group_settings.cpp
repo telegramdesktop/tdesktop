@@ -219,6 +219,8 @@ object_ptr<ShareBox> ShareInviteLinkBox(
 	auto result = Box<ShareBox>(ShareBox::Descriptor{
 		.session = &peer->session(),
 		.copyCallback = std::move(copyCallback),
+		.qrLink = currentLink,
+		.qrPeer = peer,
 		.countMessagesCallback = std::move(countMessagesCallback),
 		.submitCallback = std::move(submitCallback),
 		.filterCallback = std::move(filterCallback),

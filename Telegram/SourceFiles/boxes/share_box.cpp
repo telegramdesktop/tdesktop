@@ -54,6 +54,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_account.h"
 #include "storage/storage_media_prepare.h"
 #include "ui/boxes/confirm_box.h"
+#include "ui/boxes/peer_qr_box.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/text/text_options.h"
 #include "ui/text/text_utilities.h"
@@ -74,6 +75,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_calls.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_share_box.h"
 
 #include <QtGui/QClipboard>
@@ -775,6 +777,24 @@ void ShareBox::createButtons() {
 			tr::lng_share_confirm()));
 	} else if (_descriptor.copyCallback) {
 		addButton(_copyLinkText.value(), [=] { copyLink(); });
+
+		const auto &style = _descriptor.st.scheduleBox;
+		const auto top = addTopButton(style
+			? *style->topButtonStyle
+			: st::boxTitleMenu);
+		top->setClickedCallback([=] {
+			const auto &menuStyle = style
+				? *style->popupMenuStyle
+				: st::popupMenuWithIcons;
+			_menu.emplace(top, menuStyle);
+			_menu->addAction(
+				tr::lng_group_invite_context_qr(tr::now),
+				[=] { showLinkQr(); },
+				&st::menuIconQrCode);
+			_menu->setForcedOrigin(Ui::PanelAnimation::Origin::TopRight);
+			const auto point = QPoint(top->width(), top->height());
+			_menu->popup(top->mapToGlobal(point));
+		});
 	}
 	if (_topics) {
 		addButton(tr::lng_create_group_back(), [=] { _topics->dismiss(); });
@@ -908,6 +928,31 @@ void ShareBox::submit(Api::SendOptions options) {
 			options,
 			forwardOptions);
 	}
+}
+
+void ShareBox::showLinkQr() {
+	const auto link = _descriptor.qrLink();
+	if (link.isEmpty()) {
+		return;
+	}
+	const auto peer = _descriptor.qrPeer;
+	const auto title = st::peerQrTitle.style.font->elided(
+		peer ? peer->name() : tr::lng_group_invite_share(tr::now),
+		st::peerQrCardWidth);
+	const auto address = st::peerQrAbout.style.font->elided(
+		link.startsWith(u"https://t.me/"_q)
+			? link.mid(u"https://"_q.size())
+			: link,
+		st::peerQrCardWidth,
+		Qt::ElideMiddle);
+	uiShow()->showBox(Box([=](not_null<Ui::GenericBox*> box) {
+		Ui::FillPeerQrBox(
+			box,
+			nullptr,
+			link,
+			rpl::single(address),
+			rpl::single(title));
+	}));
 }
 
 void ShareBox::copyLink() const {
@@ -2412,31 +2457,34 @@ void FastShareMessage(
 		= !HistoryView::Controls::HasRichPage(items)
 		|| HistoryView::Controls::CanHideForwardAuthor(session, items);
 
+	const auto qrLink = [=]() -> QString {
+		const auto item = owner->message(msgIds[0]);
+		if (!item) {
+			return {};
+		} else if (item->hasDirectLink()) {
+			return session->api().exportDirectMessageLink(item, false);
+		}
+		const auto bot = item->getMessageBot();
+		const auto game = item->media() ? item->media()->game() : nullptr;
+		return (bot && game)
+			? session->createInternalLinkFull(
+				bot->username() + u"?game="_q + game->shortName)
+			: QString();
+	};
 	auto copyCallback = [=] {
 		const auto item = owner->message(msgIds[0]);
 		if (!item) {
 			return;
-		}
-		if (item->hasDirectLink()) {
+		} else if (item->hasDirectLink()) {
 			using namespace HistoryView;
 			CopyPostLink(show, item->fullId(), Context::History);
-		} else if (const auto bot = item->getMessageBot()) {
-			if (const auto media = item->media()) {
-				if (const auto game = media->game()) {
-					const auto link = session->createInternalLinkFull(
-						bot->username() + u"?game="_q + game->shortName);
-
-					QGuiApplication::clipboard()->setText(link);
-
-					show->showToast({
-						.text = {
-							tr::lng_share_game_link_copied(tr::now),
-						},
-						.iconLottie = u"toast/voip_invite"_q,
-						.iconLottieSize = st::toastLottieIconSize,
-					});
-				}
-			}
+		} else if (const auto link = qrLink(); !link.isEmpty()) {
+			QGuiApplication::clipboard()->setText(link);
+			show->showToast({
+				.text = { tr::lng_share_game_link_copied(tr::now) },
+				.iconLottie = u"toast/voip_invite"_q,
+				.iconLottieSize = st::toastLottieIconSize,
+			});
 		}
 	};
 
@@ -2459,6 +2507,8 @@ void FastShareMessage(
 	auto descriptor = ShareBox::Descriptor{
 		.session = session,
 		.copyCallback = std::move(copyLinkCallback),
+		.qrLink = qrLink,
+		.qrPeer = isGame ? item->getMessageBot() : history->peer.get(),
 		.countMessagesCallback = ShareBox::DefaultForwardCountMessages(
 			history,
 			msgIds),
@@ -2605,6 +2655,7 @@ void FastShareLink(
 		Box<ShareBox>(ShareBox::Descriptor{
 			.session = &show->session(),
 			.copyCallback = std::move(copyCallback),
+			.qrLink = [=] { return url; },
 			.countMessagesCallback = std::move(countMessagesCallback),
 			.submitCallback = std::move(submitCallback),
 			.filterCallback = std::move(filterCallback),

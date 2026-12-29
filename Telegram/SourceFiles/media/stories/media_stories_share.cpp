@@ -226,6 +226,13 @@ namespace Media::Stories {
 	return Box<ShareBox>(ShareBox::Descriptor{
 		.session = session,
 		.copyCallback = std::move(copyLinkCallback),
+		.qrLink = [=] {
+			const auto story = resolve();
+			return (story && story->hasDirectLink())
+				? session->api().exportDirectStoryLink(story)
+				: QString();
+		},
+		.qrPeer = story->peer(),
 		.countMessagesCallback = std::move(countMessagesCallback),
 		.submitCallback = std::move(submitCallback),
 		.filterCallback = std::move(filterCallback),
@@ -294,6 +301,17 @@ object_ptr<Ui::BoxContent> PrepareShareAtTimeBox(
 	return Box<ShareBox>(ShareBox::Descriptor{
 		.session = session,
 		.copyCallback = std::move(copyLinkCallback),
+		.qrLink = [=] {
+			const auto item = owner->message(id);
+			return (item && item->hasDirectLink())
+				? session->api().exportDirectMessageLink(
+					item,
+					false,
+					false,
+					videoTimestamp)
+				: QString();
+		},
+		.qrPeer = history->peer,
 		.countMessagesCallback = ShareBox::DefaultForwardCountMessages(
 			history,
 			{ id }),
