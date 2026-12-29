@@ -52,8 +52,19 @@ not_null<PeerData*> UserpicPainter::peer() const {
 void UserpicPainter::refresh() {
 	const auto pending = bool(_waiting);
 	_waiting.destroy();
-	_appearance.stop();
-	if (!_view.cached.isNull()) {
+	if (_appearance.animating()) {
+		if (_previous.isNull()) {
+			_previous = QImage(
+				_view.cached.size(),
+				QImage::Format_ARGB32_Premultiplied);
+			_previous.setDevicePixelRatio(style::DevicePixelRatio());
+			_previous.fill(Qt::transparent);
+		}
+		auto p = QPainter(&_previous);
+		p.setOpacity(_appearance.value(1.));
+		p.drawImage(QPoint(), _view.cached);
+		_appearance.stop();
+	} else if (!_view.cached.isNull()) {
 		_previous = std::move(_view.cached);
 	}
 	_view = _peer->createUserpicView();

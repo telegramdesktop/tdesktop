@@ -609,8 +609,11 @@ void UserpicButton::paintEvent(QPaintEvent *e) {
 	if (_a_appearance.animating()) {
 		Ui::DrawPixmapLeft(p, photoPosition, width(), _oldUserpic);
 		p.setOpacity(_a_appearance.value(1.));
+		paintUserpicFrame(p, photoPosition);
+		p.setOpacity(1.);
+	} else {
+		paintUserpicFrame(p, photoPosition);
 	}
-	paintUserpicFrame(p, photoPosition);
 
 	const auto fillTranslatedShape = [&](QBrush brush) {
 		p.translate(photoLeft, photoTop);
@@ -957,7 +960,6 @@ void UserpicButton::processNewPeerPhoto() {
 	}
 	processPeerPhoto();
 	if (!_waiting) {
-		grabOldUserpic();
 		startNewPhotoShowing();
 	}
 }
@@ -970,14 +972,24 @@ bool UserpicButton::useForumShape() const {
 }
 
 void UserpicButton::grabOldUserpic() {
-	auto photoRect = QRect(
-		countPhotoPosition(),
-		QSize(_st.photoSize, _st.photoSize)
-	);
-	_oldUserpic = GrabWidget(this, photoRect);
+	if (_streamed) {
+		const auto rect = QRect(countPhotoPosition(), Size(_st.photoSize));
+		_oldUserpic = GrabWidget(this, style::rtlrect(rect, width()));
+	} else if (_a_appearance.animating()) {
+		_oldUserpic = CreateSquarePixmap(_st.photoSize, [&](QPainter &p) {
+			p.drawPixmap(0, 0, _oldUserpic);
+			p.setOpacity(_a_appearance.value(1.));
+			p.drawPixmap(0, 0, _userpic);
+		});
+	} else {
+		_oldUserpic = _userpic;
+	}
 }
 
 void UserpicButton::startNewPhotoShowing() {
+	if (!_notShownYet) {
+		grabOldUserpic();
+	}
 	const auto oldUniqueKey = _userpicUniqueKey;
 	prepareUserpicPixmap();
 	update();
@@ -1087,7 +1099,10 @@ void UserpicButton::showCustom(QImage &&image) {
 	// A plain still replaces whatever clip was picked before it.
 	_resultVideo = nullptr;
 
-	startNewPhotoShowing();
+	if (!_notShownYet) {
+		startAnimation();
+	}
+	update();
 }
 
 void UserpicButton::showSource(Source source) {
@@ -1105,11 +1120,8 @@ void UserpicButton::showSource(Source source) {
 	_result = QImage();
 	_resultVideo = nullptr;
 
-	processPeerPhoto();
+	processNewPeerPhoto();
 	setupPeerViewers();
-
-	prepareUserpicPixmap();
-	update();
 }
 
 void UserpicButton::showUploadProgress() {
