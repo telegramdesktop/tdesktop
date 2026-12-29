@@ -631,6 +631,7 @@ private:
 	FullMsgId _lastShownAt;
 	MsgId _highlightId = 0;
 	MessageHighlightId _highlight;
+	FullMsgId _pendingHighlight;
 	std::shared_ptr<Data::HistoryHeldMessages> _newsHeld;
 	HistoryView::CornerButtons _cornerButtons;
 	std::unique_ptr<Controls::StashManager> _stash;
