@@ -1770,6 +1770,12 @@ void HistoryWidget::initTabbedSelector() {
 
 	const auto selector = controller()->tabbedSelector();
 
+	selector->bindKeyboardShortcut(_field.data(), [=] {
+		if (_tabbedPanel && _tabbedSelectorToggle->isVisible()) {
+			_tabbedPanel->showAnimated();
+		}
+	});
+
 	base::install_event_filter(this, selector, [=](not_null<QEvent*> e) {
 		if (_tabbedPanel && e->type() == QEvent::ParentChange) {
 			setTabbedPanel(nullptr);

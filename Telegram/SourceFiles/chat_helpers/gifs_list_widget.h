@@ -87,6 +87,11 @@ public:
 	void refreshRecent() override;
 	void preloadImages() override;
 	void clearSelection() override;
+	Ui::TabbedSearch *searchField() override {
+		return _search.get();
+	}
+	QRect moveKeyboardSelection(int key) override;
+	void activateKeyboardSelection() override;
 	object_ptr<TabbedSelector::InnerFooter> createFooter() override;
 
 	void inlineItemLayoutChanged(const InlineBots::Layout::ItemBase *layout) override;

@@ -13,6 +13,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_custom_emoji.h"
 #include "ui/rp_widget.h"
 
+class QTextEdit;
+
 namespace style {
 struct EmojiPan;
 struct TabbedSearch;
@@ -64,6 +66,7 @@ public:
 	[[nodiscard]] auto debouncedQueryValue() const
 		-> rpl::producer<std::vector<QString>>;
 
+	[[nodiscard]] not_null<QTextEdit*> rawTextEdit() const;
 	void cancel();
 	void setLoading(bool loading);
 	void stealFocus();
@@ -141,6 +144,7 @@ public:
 	[[nodiscard]] auto debouncedQueryValue() const
 		->rpl::producer<std::vector<QString>>;
 
+	[[nodiscard]] not_null<QTextEdit*> rawTextEdit() const;
 	void cancel();
 	void setLoading(bool loading);
 	void stealFocus();

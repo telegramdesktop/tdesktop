@@ -8402,6 +8402,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_keys_legend_edit_last" = "Edit the last message";
 "lng_keys_legend_reply_prev" = "Reply to previous message";
 "lng_keys_legend_reply_next" = "Reply to next message";
+"lng_keys_legend_emoji_panel" = "Open emoji, stickers and GIFs";
+"lng_keys_legend_emoji_tabs" = "Switch tabs in the emoji panel";
 "lng_keys_legend_attach" = "Attach a file";
 "lng_keys_legend_paste_plain" = "Paste as plain text";
 

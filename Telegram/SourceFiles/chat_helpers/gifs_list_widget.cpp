@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/qt/qt_key_modifiers.h"
 #include "boxes/stickers_box.h"
 #include "chat_helpers/stickers_list_footer.h"
+#include "chat_helpers/tabbed_grid_navigation.h"
 #include "core/click_handler_types.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/stickers/data_stickers.h"
@@ -364,6 +365,23 @@ void GifsListWidget::paintEvent(QPaintEvent *e) {
 	p.fillRect(clip, st().bg);
 
 	paintInlineItems(p, clip);
+	if (_keyboardSelection) {
+		const auto inset = st::lineWidth;
+		auto frame = keyboardRect();
+		frame.setHeight(st::inlineMediaHeight);
+		frame.adjust(inset, inset, -inset, -inset);
+		auto pen = QPen(st::windowActiveTextFg->c, 2 * inset);
+		pen.setJoinStyle(Qt::MiterJoin);
+		p.setPen(pen);
+		p.setBrush(Qt::NoBrush);
+		if (_onlyRemoteGifs) {
+			const auto radius = st::roundRadiusLarge - inset;
+			p.setRenderHint(QPainter::Antialiasing);
+			p.drawRoundedRect(frame, radius, radius);
+		} else {
+			p.drawRect(frame);
+		}
+	}
 }
 
 void GifsListWidget::paintInlineItems(QPainter &p, QRect clip) {
@@ -399,7 +417,32 @@ void GifsListWidget::paintInlineItems(QPainter &p, QRect clip) {
 	_mosaic.paint(std::move(paintItem), clip);
 }
 
+QRect GifsListWidget::moveKeyboardSelection(int key) {
+	if (!_keyboardSelection && _selected >= 0) {
+		clearSelection();
+	}
+	const auto next = MoveMosaicSelection(
+		_mosaic,
+		key,
+		_selected,
+		getVisibleTop(),
+		getVisibleBottom() - getVisibleTop(),
+		rtl());
+	if (next < 0) {
+		return {};
+	}
+	const auto rect = _mosaic.findRect(next);
+	_selected = next;
+	moveHighlight(rect);
+	return rect;
+}
+
+void GifsListWidget::activateKeyboardSelection() {
+	selectInlineResult(_selected, {});
+}
+
 void GifsListWidget::mousePressEvent(QMouseEvent *e) {
+	checkPointer(e);
 	if (e->button() != Qt::LeftButton) {
 		return;
 	}
@@ -584,16 +627,21 @@ void GifsListWidget::selectInlineResult(
 }
 
 void GifsListWidget::mouseMoveEvent(QMouseEvent *e) {
+	checkPointer(e);
 	_lastMousePos = e->globalPos();
 	updateSelected();
 }
 
 void GifsListWidget::leaveEventHook(QEvent *e) {
-	clearSelection();
+	if (!_keyboardSelection) {
+		clearSelection();
+	}
 }
 
 void GifsListWidget::leaveToChildEvent(QEvent *e, QWidget *child) {
-	clearSelection();
+	if (!_keyboardSelection) {
+		clearSelection();
+	}
 }
 
 void GifsListWidget::enterFromChildEvent(QEvent *e, QWidget *child) {
@@ -602,6 +650,7 @@ void GifsListWidget::enterFromChildEvent(QEvent *e, QWidget *child) {
 }
 
 void GifsListWidget::clearSelection() {
+	clearHighlight();
 	if (_selected >= 0) {
 		ClickHandler::clearActive(_mosaic.itemAt(_selected));
 		setCursor(style::cur_default);
@@ -670,6 +719,7 @@ void GifsListWidget::refreshSavedGifs() {
 }
 
 void GifsListWidget::clearInlineRows(bool resultsDeleted) {
+	clearHighlight();
 	if (resultsDeleted) {
 		_selected = _pressed = -1;
 	} else {
@@ -765,6 +815,8 @@ int GifsListWidget::refreshInlineRows(const InlineCacheEntry *entry, bool result
 		return 0;
 	}
 
+	const auto selected = _keyboardSelection ? _selected : -1;
+	const auto keep = _mosaic.maybeItemAt(selected);
 	clearSelection();
 
 	_section = Section::Inlines;
@@ -790,6 +842,10 @@ int GifsListWidget::refreshInlineRows(const InlineCacheEntry *entry, bool result
 	resizeToWidth(width());
 	repaintItems();
 
+	if (keep && _mosaic.maybeItemAt(selected) == keep) {
+		_selected = selected;
+		moveHighlight(_mosaic.findRect(selected));
+	}
 	_lastMousePos = QCursor::pos();
 	updateSelected();
 
@@ -1004,6 +1060,9 @@ void GifsListWidget::refreshRecent() {
 }
 
 void GifsListWidget::updateSelected() {
+	if (_keyboardSelection) {
+		return;
+	}
 	if (_pressed >= 0 && !_previewShown) {
 		return;
 	}

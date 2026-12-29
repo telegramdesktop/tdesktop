@@ -4421,6 +4421,12 @@ void ComposeControls::initTabbedSelector() {
 
 	const auto wrap = _wrap.get();
 
+	_selector->bindKeyboardShortcut(_field, [=] {
+		if (_tabbedPanel && _tabbedSelectorToggle->isVisible()) {
+			_tabbedPanel->showAnimated();
+		}
+	});
+
 	base::install_event_filter(wrap, _selector, [=](not_null<QEvent*> e) {
 		if (_tabbedPanel && e->type() == QEvent::ParentChange) {
 			setTabbedPanel(nullptr);

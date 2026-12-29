@@ -675,8 +675,6 @@ PRIVATE
     chat_helpers/emoji_keywords.h
     chat_helpers/emoji_list_widget.cpp
     chat_helpers/emoji_list_widget.h
-    chat_helpers/emoji_list_widget_keyboard.cpp
-    chat_helpers/emoji_list_widget_keyboard.h
     chat_helpers/emoji_pack_source.cpp
     chat_helpers/emoji_pack_source.h
     chat_helpers/emoji_picker_overlay.cpp
@@ -715,12 +713,17 @@ PRIVATE
     chat_helpers/stickers_list_widget.h
     chat_helpers/stickers_lottie.cpp
     chat_helpers/stickers_lottie.h
+    chat_helpers/tabbed_grid_navigation.cpp
+    chat_helpers/tabbed_grid_navigation.h
     chat_helpers/tabbed_panel.cpp
     chat_helpers/tabbed_panel.h
     chat_helpers/tabbed_section.cpp
     chat_helpers/tabbed_section.h
     chat_helpers/tabbed_selector.cpp
     chat_helpers/tabbed_selector.h
+    chat_helpers/tabbed_selector_keyboard.cpp
+    chat_helpers/tabbed_selector_keyboard.h
+    chat_helpers/tabbed_selector_shortcuts.h
     chat_helpers/ttl_media_layer_widget.cpp
     chat_helpers/ttl_media_layer_widget.h
     core/application.cpp

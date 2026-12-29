@@ -119,6 +119,7 @@ struct Labeled {
 		{ C::ComposeAiApplyInPlace, tr::lng_shortcuts_ai_compose_apply() },
 		{ C::ShowRichEditor, tr::lng_shortcuts_rich_editor() },
 		{ C::ToggleWebPagePreview, tr::lng_shortcuts_toggle_link_preview() },
+		{ C::ShowEmojiPanel, tr::lng_keys_legend_emoji_panel() },
 		{ C::StashMessage, tr::lng_shortcuts_stash_message() },
 		separator,
 		{ C::RecordVoice, tr::lng_shortcuts_record_voice_message() },

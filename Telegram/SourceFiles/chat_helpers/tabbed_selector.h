@@ -9,7 +9,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_common.h"
 #include "base/object_ptr.h"
+#include "base/timer.h"
 #include "chat_helpers/compose/compose_features.h"
+#include "chat_helpers/tabbed_selector_keyboard.h"
 #include "data/data_message_reaction_id.h"
 #include "emoji.h"
 #include "mtproto/sender.h"
@@ -37,6 +39,7 @@ class ScrollArea;
 class SettingsSlider;
 class FlatLabel;
 class BoxContent;
+class InputField;
 class TabbedSearch;
 } // namespace Ui
 
@@ -51,6 +54,7 @@ struct EmojiPan;
 namespace ChatHelpers {
 
 class Show;
+struct PanelKeyTargets;
 class EmojiListWidget;
 class StickersListWidget;
 class GifsListWidget;
@@ -148,6 +152,10 @@ public:
 		TabbedSelectorDescriptor &&descriptor);
 	~TabbedSelector();
 
+	void bindKeyboardShortcut(
+		not_null<Ui::InputField*> field,
+		Fn<void()> showPanel);
+
 	[[nodiscard]] const style::EmojiPan &st() const;
 	[[nodiscard]] Main::Session &session() const;
 	[[nodiscard]] PauseReason level() const;
@@ -228,6 +236,15 @@ protected:
 	void contextMenuEvent(QContextMenuEvent *e) override;
 
 private:
+	bool eventFilter(QObject *object, QEvent *event) override;
+	[[nodiscard]] PanelKeyTargets keyTargets();
+	bool handleKey(QKeyEvent *event, bool searchFocused);
+	void setupKeyboard();
+	void showTabHints();
+	void hideTabHints();
+	void finishKeyboardSlide();
+	void focusKeyboard();
+
 	class Tab {
 	public:
 		Tab(SelectorTab type, int index, object_ptr<Inner> widget);
@@ -305,6 +322,7 @@ private:
 	void updateTabsSliderGeometry();
 	[[nodiscard]] int tabsSliderHeight() const;
 	void switchTab();
+	void prepareForHiding(bool keepFocus);
 
 	not_null<Tab*> getTab(int index);
 	not_null<const Tab*> getTab(int index) const;
@@ -354,12 +372,17 @@ private:
 	const bool _hasMasksTab;
 	const bool _tabbed;
 	bool _dropDown = false;
+	bool _focusAfterShown = false;
+	base::Timer _tabHintsTimer;
+	Ui::Animations::Simple _tabHintsOpacity;
+	object_ptr<Ui::RpWidget> _tabHints = { nullptr };
 
 	base::unique_qptr<Ui::PopupMenu> _menu;
 
 	Fn<void(SelectorTab)> _afterShownCallback;
 	Fn<void(SelectorTab)> _beforeHidingCallback;
 
+	rpl::event_stream<> _keyboardCancelled;
 	rpl::event_stream<> _showRequests;
 	rpl::event_stream<> _slideFinished;
 
@@ -413,6 +436,12 @@ public:
 	void hideFinished();
 	void panelHideFinished();
 	virtual void clearSelection() = 0;
+	virtual Ui::TabbedSearch *searchField() = 0;
+	virtual QRect moveKeyboardSelection(int key) = 0;
+	virtual void activateKeyboardSelection() = 0;
+	[[nodiscard]] QRect keyboardTarget() const {
+		return _highlight.target;
+	}
 
 	virtual void afterShown() {
 	}
@@ -434,6 +463,15 @@ public:
 	virtual object_ptr<InnerFooter> createFooter() = 0;
 
 protected:
+	[[nodiscard]] QRect keyboardRect() const {
+		return _highlight.current();
+	}
+	void moveHighlight(QRect rect);
+	void clearHighlight();
+	void checkPointer(QMouseEvent *event);
+
+	bool _keyboardSelection = false;
+
 	void visibleTopBottomUpdated(
 		int visibleTop,
 		int visibleBottom) override;
@@ -461,6 +499,8 @@ protected:
 		bool skipIcon = false) const;
 
 private:
+	KeyboardHighlight _highlight;
+
 	const style::EmojiPan &_st;
 	const std::shared_ptr<Show> _show;
 	const not_null<Main::Session*> _session;

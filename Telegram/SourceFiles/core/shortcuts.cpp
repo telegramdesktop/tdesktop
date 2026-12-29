@@ -129,6 +129,7 @@ const auto CommandByName = base::flat_map<QString, Command>{
 	{ u"show_chat_preview"_q             , Command::ShowChatPreview },
 
 	{ u"record_voice"_q                  , Command::RecordVoice },
+	{ u"show_emoji_panel"_q              , Command::ShowEmojiPanel },
 	{ u"stash_message"_q                 , Command::StashMessage },
 
 	{ u"start_call"_q                    , Command::StartCall },
@@ -629,6 +630,7 @@ void Manager::fillDefaults() {
 
 	set(u"ctrl+r"_q                  , Command::RecordVoice);
 
+	set(u"ctrl+shift+e"_q            , Command::ShowEmojiPanel);
 	set(u"ctrl+s"_q                  , Command::StashMessage);
 
 	set(u"ctrl+shift+k"_q            , Command::StartCall);

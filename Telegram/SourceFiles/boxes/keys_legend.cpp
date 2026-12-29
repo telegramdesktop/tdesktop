@@ -399,6 +399,14 @@ using KeysMap = base::flat_map<QKeySequence, base::flat_set<Command>>;
 				tr::lng_keys_legend_reply_next(tr::now),
 			},
 			{
+				caps(Command::ShowEmojiPanel),
+				tr::lng_keys_legend_emoji_panel(tr::now),
+			},
+			{
+				{ ControlKey(), u"1\u20133"_q },
+				tr::lng_keys_legend_emoji_tabs(tr::now),
+			},
+			{
 				{ CtrlKey(), u"O"_q },
 				tr::lng_keys_legend_attach(tr::now),
 			},
