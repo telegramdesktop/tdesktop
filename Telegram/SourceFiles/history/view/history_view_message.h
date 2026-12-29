@@ -45,16 +45,6 @@ namespace ReplyButton {
 struct ButtonParameters;
 } // namespace ReplyButton
 
-// Special type of Component for the channel actions log.
-struct LogEntryOriginal : RuntimeComponent<LogEntryOriginal, Element> {
-	LogEntryOriginal();
-	LogEntryOriginal(LogEntryOriginal &&other);
-	LogEntryOriginal &operator=(LogEntryOriginal &&other);
-	~LogEntryOriginal();
-
-	std::unique_ptr<WebPage> page;
-};
-
 struct Factcheck : RuntimeComponent<Factcheck, Element> {
 	std::unique_ptr<WebPage> page;
 	bool expanded = false;

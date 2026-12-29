@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/reactions/history_view_reactions_button.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_group_call_bar.h" // UserpicInRow.
+#include "history/view/history_view_log_entry_original.h"
 #include "history/view/history_view_name_line.h"
 #include "history/view/history_view_plain_lines.h"
 #include "history/view/history_view_reply.h"
@@ -535,19 +536,6 @@ struct Message::LinkRipple {
 	QPoint maskOffset;
 	int cachedWidth = 0;
 };
-
-LogEntryOriginal::LogEntryOriginal() = default;
-
-LogEntryOriginal::LogEntryOriginal(LogEntryOriginal &&other)
-: page(std::move(other.page)) {
-}
-
-LogEntryOriginal &LogEntryOriginal::operator=(LogEntryOriginal &&other) {
-	page = std::move(other.page);
-	return *this;
-}
-
-LogEntryOriginal::~LogEntryOriginal() = default;
 
 Message::Message(
 	not_null<ElementDelegate*> delegate,

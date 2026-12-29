@@ -1463,6 +1463,8 @@ PRIVATE
     history/view/history_view_list_widget.h
     history/view/history_view_list_widget_kept.cpp
     history/view/history_view_list_widget_plain.cpp
+    history/view/history_view_log_entry_original.cpp
+    history/view/history_view_log_entry_original.h
     history/view/history_view_message.cpp
     history/view/history_view_message.h
     history/view/history_view_name_line.cpp
