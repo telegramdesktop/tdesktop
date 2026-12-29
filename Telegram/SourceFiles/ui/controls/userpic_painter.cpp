@@ -87,11 +87,17 @@ void UserpicPainter::ready(bool animate) {
 }
 
 void UserpicPainter::paint(QPainter &p, QRect rect) {
-	auto position = UserpicPosition(_st, rect.size());
-	if (style::RightToLeft()) {
-		position.setX(rect.width() - position.x() - _st.photoSize);
+	auto position = rect.topLeft();
+	if (rect.width() != _st.photoSize
+		|| rect.height() != _st.photoSize
+		|| _st.photoPosition.x() > 0
+		|| _st.photoPosition.y() > 0) {
+		auto offset = UserpicPosition(_st, rect.size());
+		if (style::RightToLeft()) {
+			offset.setX(rect.width() - offset.x() - _st.photoSize);
+		}
+		position += offset;
 	}
-	position += rect.topLeft();
 	if (!_appearance.animating() && !_waiting) {
 		p.drawImage(position, _view.cached);
 		return;
