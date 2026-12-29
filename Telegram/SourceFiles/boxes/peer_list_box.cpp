@@ -2655,7 +2655,7 @@ bool PeerListContent::submitted() {
 		_controller->rowClicked(row);
 		return true;
 	} else if (showingSearch()) {
-		for (const auto row : _filterResults) {
+		for (const auto &row : _filterResults) {
 			if (!row->disabled()) {
 				_lastMousePosition = std::nullopt;
 				_controller->rowClicked(row);

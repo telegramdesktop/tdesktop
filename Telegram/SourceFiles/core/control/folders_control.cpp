@@ -67,7 +67,7 @@ constexpr auto kColorCount = 7;
 
 [[nodiscard]] QJsonArray ChatIds(const auto &list) {
 	auto result = QJsonArray();
-	for (const auto history : list) {
+	for (const auto &history : list) {
 		const auto id = history->peer->id;
 		result.append(peerIsUser(id)
 			? QString::number(peerToUser(id).bare)
