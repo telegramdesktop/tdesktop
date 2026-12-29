@@ -1526,7 +1526,10 @@ BlockPart DetailsFiller::makeInfo() {
 					}
 				}
 			}
-			if (Ui::SkipTranslate(selected ? full : about)) {
+			const auto translate = selected
+				? label->toTextWithEntities(request.selection)
+				: about;
+			if (Ui::SkipTranslate(translate)) {
 				return;
 			}
 			auto item = (selected
@@ -1537,12 +1540,7 @@ BlockPart DetailsFiller::makeInfo() {
 					Ui::TranslateBox,
 					peer,
 					MsgId(),
-					(selected
-						? Ui::Text::Mid(
-							full,
-							request.selection.from,
-							request.selection.to - request.selection.from)
-						: about),
+					translate,
 					false));
 			});
 		});
