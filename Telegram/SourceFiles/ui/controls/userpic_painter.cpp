@@ -18,6 +18,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Ui {
 
+QPoint UserpicPosition(const style::UserpicButton &st, QSize size) {
+	const auto position = st.photoPosition;
+	const auto x = (position.x() < 0)
+		? (size.width() - st.photoSize) / 2
+		: position.x();
+	const auto y = (position.y() < 0)
+		? (size.height() - st.photoSize) / 2
+		: position.y();
+	return { x, y };
+}
+
 UserpicPainter::UserpicPainter(
 	not_null<QWidget*> owner,
 	not_null<PeerData*> peer,
@@ -39,6 +50,7 @@ not_null<PeerData*> UserpicPainter::peer() const {
 }
 
 void UserpicPainter::refresh() {
+	const auto pending = bool(_waiting);
 	_waiting.destroy();
 	_appearance.stop();
 	if (!_view.cached.isNull()) {
@@ -50,52 +62,45 @@ void UserpicPainter::refresh() {
 		) | rpl::on_next([=] {
 			if (!PeerUserpicLoading(_view)) {
 				_waiting.destroy();
-				ready();
+				ready(true);
 			}
 		}, _waiting);
-	} else if (!_previous.isNull()) {
-		ready();
+	} else {
+		ready(pending || !_previous.isNull());
 	}
 }
 
-void UserpicPainter::ready() {
+void UserpicPainter::ready(bool animate) {
+	_peer->prepareUserpic(_view, _st.photoSize, _shape);
+	_view.cached.setDevicePixelRatio(style::DevicePixelRatio());
+	if (!animate) {
+		return;
+	}
+	if (_previous == _view.cached) {
+		_previous = QImage();
+		_owner->update();
+		return;
+	}
 	_appearance.start([=] { _owner->update(); }, 0., 1., _st.duration);
 	_appearance.setFinishedCallback([=] { _previous = QImage(); });
 	_owner->update();
 }
 
 void UserpicPainter::paint(QPainter &p, QRect rect) {
-	const auto size = _st.photoSize;
-	const auto position = _st.photoPosition;
-	const auto x = (position.x() < 0)
-		? (rect.width() - size) / 2
-		: position.x();
-	const auto y = (position.y() < 0)
-		? (rect.height() - size) / 2
-		: position.y();
-	const auto target = QRect(
-		rect.topLeft() + QPoint(x, y),
-		QSize(size, size));
-	if (!_previous.isNull()) {
-		p.drawImage(target, _previous);
+	auto position = UserpicPosition(_st, rect.size());
+	if (style::RightToLeft()) {
+		position.setX(rect.width() - position.x() - _st.photoSize);
 	}
-	if (_waiting) {
+	position += rect.topLeft();
+	if (!_appearance.animating() && !_waiting) {
+		p.drawImage(position, _view.cached);
 		return;
 	}
-	const auto opacity = p.opacity();
-	const auto animating = _appearance.animating();
-	if (animating) {
+	p.drawImage(position, _previous);
+	if (!_waiting) {
+		const auto opacity = p.opacity();
 		p.setOpacity(opacity * _appearance.value(1.));
-	}
-	if (_view.cached.isNull()) {
-		_peer->paintUserpic(
-			p,
-			_view,
-			{ .position = target.topLeft(), .size = size, .shape = _shape });
-	} else {
-		p.drawImage(target, _view.cached);
-	}
-	if (animating) {
+		p.drawImage(position, _view.cached);
 		p.setOpacity(opacity);
 	}
 }

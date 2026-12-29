@@ -2783,6 +2783,8 @@ PRIVATE
     ui/controls/undo_button.h
     ui/controls/undo_shortcut.cpp
     ui/controls/undo_shortcut.h
+    ui/controls/userpic.cpp
+    ui/controls/userpic.h
     ui/controls/userpic_button.cpp
     ui/controls/userpic_button.h
     ui/controls/userpic_painter.cpp

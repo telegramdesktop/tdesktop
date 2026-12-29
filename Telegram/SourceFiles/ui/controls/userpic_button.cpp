@@ -39,6 +39,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_calls.h" // AddCameraSubsection.
 #include "settings/settings_privacy_controllers.h"
 #include "ui/boxes/confirm_box.h"
+#include "ui/controls/userpic_painter.h"
 #include "ui/effects/premium_graphics.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/effects/upload_progress_overlay.h"
@@ -781,13 +782,7 @@ void UserpicButton::paintUserpicFrame(QPainter &p, QPoint photoPosition) {
 }
 
 QPoint UserpicButton::countPhotoPosition() const {
-	auto photoLeft = (_st.photoPosition.x() < 0)
-		? (width() - _st.photoSize) / 2
-		: _st.photoPosition.x();
-	auto photoTop = (_st.photoPosition.y() < 0)
-		? (height() - _st.photoSize) / 2
-		: _st.photoPosition.y();
-	return { photoLeft, photoTop };
+	return UserpicPosition(_st, size());
 }
 
 QImage UserpicButton::prepareRippleMask() const {

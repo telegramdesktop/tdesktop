@@ -18,6 +18,10 @@ struct UserpicButton;
 
 namespace Ui {
 
+[[nodiscard]] QPoint UserpicPosition(
+	const style::UserpicButton &st,
+	QSize size);
+
 class UserpicPainter final {
 public:
 	UserpicPainter(
@@ -31,7 +35,7 @@ public:
 
 private:
 	void refresh();
-	void ready();
+	void ready(bool animate);
 
 	const not_null<QWidget*> _owner;
 	const not_null<PeerData*> _peer;

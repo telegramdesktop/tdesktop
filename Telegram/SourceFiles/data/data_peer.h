@@ -404,6 +404,10 @@ public:
 		bool hasVideo);
 	void setUserpicPhoto(const MTPPhoto &data);
 
+	void prepareUserpic(
+		Ui::PeerUserpicView &view,
+		int size,
+		Ui::PeerUserpicShape shape) const;
 	void paintUserpic(
 		QPainter &p,
 		Ui::PeerUserpicView &view,

@@ -454,29 +454,34 @@ QImage *PeerData::userpicCloudImage(Ui::PeerUserpicView &view) const {
 	return nullptr;
 }
 
-void PeerData::paintUserpic(
-		QPainter &p,
+void PeerData::prepareUserpic(
 		Ui::PeerUserpicView &view,
-		PaintUserpicContext context) const {
+		int size,
+		Ui::PeerUserpicShape shape) const {
 	if (const auto broadcast = monoforumBroadcast()) {
-		if (context.shape == Ui::PeerUserpicShape::Auto) {
-			context.shape = Ui::PeerUserpicShape::Monoforum;
-		}
-		broadcast->paintUserpic(p, view, context);
+		broadcast->prepareUserpic(
+			view,
+			size,
+			(shape == Ui::PeerUserpicShape::Auto)
+				? Ui::PeerUserpicShape::Monoforum
+				: shape);
 		return;
 	}
-	const auto size = context.size;
 	const auto cloud = userpicCloudImage(view);
-	const auto ratio = style::DevicePixelRatio();
-	if (context.shape == Ui::PeerUserpicShape::Auto) {
-		context.shape = userpicShape();
-	}
 	Ui::ValidateUserpicCache(
 		view,
 		cloud,
 		cloud ? nullptr : ensureEmptyUserpic().get(),
-		size * ratio,
-		context.shape);
+		size * style::DevicePixelRatio(),
+		(shape == Ui::PeerUserpicShape::Auto) ? userpicShape() : shape);
+}
+
+void PeerData::paintUserpic(
+		QPainter &p,
+		Ui::PeerUserpicView &view,
+		PaintUserpicContext context) const {
+	const auto size = context.size;
+	prepareUserpic(view, size, context.shape);
 	p.drawImage(QRect(context.position, QSize(size, size)), view.cached);
 }
 
