@@ -250,7 +250,7 @@ auto GenerateChatIntro(
 	Element *replacing,
 	const Data::ChatIntro &data,
 	Fn<void(not_null<DocumentData*>)> helloChosen,
-	Fn<void(not_null<DocumentData*>)> sendIntroSticker)
+	ClickHandlerPtr stickerLink)
 -> Fn<void(
 		not_null<MediaGeneric*>,
 		Fn<void(std::unique_ptr<MediaGenericPart>)>)> {
@@ -293,14 +293,11 @@ auto GenerateChatIntro(
 					}
 				}
 			}
-			const auto send = [=] {
-				sendIntroSticker(sticker);
-			};
 			return StickerInBubblePart::Data{
 				.sticker = sticker,
 				.size = st::chatIntroStickerSize,
 				.cacheTag = Tag::ChatIntroHelloSticker,
-				.link = std::make_shared<LambdaClickHandler>(send),
+				.link = stickerLink,
 			};
 		};
 		push(std::make_unique<StickerInBubblePart>(
@@ -754,7 +751,7 @@ bool AboutView::refresh() {
 			setItem(makeNewPeerInfo(user), nullptr);
 			return true;
 		} else if (user && !user->isSelf() && displayedEmpty()) {
-			if (_item) {
+			if (_item && (!_helloChosen || _helloChosen == _sticker)) {
 				return false;
 			} else if (user->requiresPremiumToWrite()
 				&& !user->session().premium()) {
@@ -828,6 +825,19 @@ bool AboutView::refresh() {
 	return true;
 }
 
+bool AboutView::changeHelloSticker(const ClickHandlerPtr &link) {
+	if (!link || link != _introStickerLink || !_helloChosen) {
+		return false;
+	}
+	auto list = _history->session().api().premium().helloStickers();
+	std::erase(list, _helloChosen);
+	if (!list.empty()) {
+		_helloChosen = list[base::RandomIndex(list.size())];
+		_refreshRequests.fire({});
+	}
+	return true;
+}
+
 void AboutView::makeIntro(not_null<UserData*> user) {
 	make(user->businessDetails().intro);
 }
@@ -869,9 +879,11 @@ void AboutView::make(Data::ChatIntro data, bool preview) {
 			}
 		}
 	};
-	const auto sendIntroSticker = [=](not_null<DocumentData*> sticker) {
-		_sendIntroSticker.fire_copy(sticker);
-	};
+	_introStickerLink = std::make_shared<LambdaClickHandler>([=] {
+		if (_sticker) {
+			_sendIntroSticker.fire_copy(_sticker);
+		}
+	});
 	owned->data()->setCustomServiceLink(
 		std::make_shared<LambdaClickHandler>(handler));
 	owned->overrideMedia(std::make_unique<HistoryView::MediaGeneric>(
@@ -881,7 +893,7 @@ void AboutView::make(Data::ChatIntro data, bool preview) {
 			_item.get(),
 			data,
 			helloChosen,
-			sendIntroSticker),
+			_introStickerLink),
 		HistoryView::MediaGenericDescriptor{
 			.maxWidth = st::chatIntroWidth,
 			.service = true,

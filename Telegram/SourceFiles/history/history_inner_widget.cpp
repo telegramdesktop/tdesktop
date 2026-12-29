@@ -2871,6 +2871,14 @@ void HistoryInner::contextMenuEvent(QContextMenuEvent *e) {
 		e->accept();
 		return;
 	}
+	if (e->reason() == QContextMenuEvent::Mouse
+		&& _aboutView
+		&& _aboutView->changeHelloSticker(ClickHandler::getActive())) {
+		mouseActionUpdate(e->globalPos());
+		update();
+		e->accept();
+		return;
+	}
 	showContextMenu(e);
 	_widgetSelection->watch(_menu.get());
 }

@@ -28,6 +28,7 @@ public:
 	[[nodiscard]] bool aboveHistory() const;
 
 	bool refresh();
+	[[nodiscard]] bool changeHelloSticker(const ClickHandlerPtr &link);
 
 	void setDisplayedEmptyOverride(Fn<bool()> value);
 
@@ -75,6 +76,7 @@ private:
 	Fn<bool()> _displayedEmptyOverride;
 	AdminLog::OwnedItem _item;
 
+	ClickHandlerPtr _introStickerLink;
 	DocumentData *_helloChosen = nullptr;
 	DocumentData *_sticker = nullptr;
 	int _version = 0;
