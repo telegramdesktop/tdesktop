@@ -5835,9 +5835,7 @@ void Message::updateViewButtonExistence() {
 void Message::initLogEntryOriginal() {
 	if (const auto log = data()->Get<HistoryMessageLogEntryOriginal>()) {
 		AddComponents(LogEntryOriginal::Bit());
-		const auto entry = Get<LogEntryOriginal>();
-		using Flags = MediaWebPageFlags;
-		entry->page = std::make_unique<WebPage>(this, log->page, Flags());
+		Get<LogEntryOriginal>()->init(this, *log);
 	}
 }
 
@@ -7463,6 +7461,9 @@ bool Message::hasVisibleText() const {
 	if (hasRichPage()) {
 		return !media || !media->hideMessageText();
 	} else if (textItem->emptyText() && !unavailableReasonShown()) {
+		if (const auto log = Get<LogEntryOriginal>(); log && log->combined) {
+			return !media || !media->hideMessageText();
+		}
 		if (const auto media = textItem->media()) {
 			return media->storyExpired() || media->storyUnsupported();
 		}
@@ -7491,14 +7492,16 @@ QSize Message::performCountCurrentSize(int newWidth) {
 void Message::refreshInfoSkipBlock(HistoryItem *textItem) {
 	const auto media = this->media();
 	const auto hasTextSkipBlock = [&] {
+		const auto log = Get<LogEntryOriginal>();
 		if (!textItem
-			|| (textItem->_text.empty() && !unavailableReasonShown())) {
+			|| (textItem->_text.empty()
+				&& !unavailableReasonShown()
+				&& !(log && log->combined))) {
 			if (const auto media = data()->media()) {
 				return media->storyExpired() || media->storyUnsupported();
 			}
 			return false;
-		} else if (factcheckBlock()
-			|| data()->Has<HistoryMessageLogEntryOriginal>()) {
+		} else if (factcheckBlock() || (log && log->page)) {
 			return false;
 		} else if (media && media->isDisplayed() && !_invertMedia) {
 			return false;

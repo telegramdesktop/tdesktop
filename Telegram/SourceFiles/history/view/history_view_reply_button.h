@@ -38,6 +38,7 @@ struct ButtonParameters {
 	QPoint pointer;
 	QPoint globalPointer;
 	ClickHandlerPtr link;
+	const style::icon *icon = nullptr;
 	int visibleTop = 0;
 	int visibleBottom = 0;
 	bool outside = false;
@@ -66,6 +67,9 @@ public:
 
 	[[nodiscard]] bool isHidden() const;
 	[[nodiscard]] QRect geometry() const;
+	[[nodiscard]] const style::icon *icon() const {
+		return _icon;
+	}
 	[[nodiscard]] float64 currentScale() const;
 	[[nodiscard]] float64 currentOpacity() const;
 
@@ -87,6 +91,7 @@ private:
 	Ui::Animations::Simple _scaleAnimation;
 	Ui::Animations::Simple _opacityAnimation;
 
+	const style::icon *_icon = nullptr;
 	QRect _collapsed;
 	QRect _geometry;
 
@@ -98,7 +103,9 @@ class Manager final
 	: public base::has_weak_ptr
 	, public ClickHandlerHost {
 public:
-	Manager(Fn<void(QRect)> buttonUpdate);
+	Manager(
+		Fn<void(QRect)> buttonUpdate,
+		int iconButtonSize = 0);
 	~Manager();
 
 	void updateButton(ButtonParameters parameters);

@@ -38,6 +38,10 @@ enum class CursorState : char;
 enum class PointState : char;
 } // namespace HistoryView
 
+namespace HistoryView::ReplyButton {
+class Manager;
+} // namespace HistoryView::ReplyButton
+
 namespace Ui {
 class PopupMenu;
 class ChatStyle;
@@ -490,6 +494,7 @@ private:
 	base::Timer _touchScrollTimer;
 	std::unique_ptr<Tgw::WidgetTouch> _widgetTouch;
 	std::unique_ptr<Tgw::WidgetSelection> _widgetSelection;
+	std::unique_ptr<HistoryView::ReplyButton::Manager> _comparisonButton;
 
 	// Touch scroll support.
 	bool _touchScroll = false;

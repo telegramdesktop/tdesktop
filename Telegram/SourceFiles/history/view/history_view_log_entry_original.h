@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "history/view/history_view_element.h"
 
+struct HistoryMessageLogEntryOriginal;
+
 namespace HistoryView {
 
 class WebPage;
@@ -20,7 +22,17 @@ struct LogEntryOriginal : RuntimeComponent<LogEntryOriginal, Element> {
 	LogEntryOriginal &operator=(LogEntryOriginal &&other);
 	~LogEntryOriginal();
 
+	void init(
+		not_null<Element*> view,
+		const HistoryMessageLogEntryOriginal &entry);
+
 	std::unique_ptr<WebPage> page;
+	ClickHandlerPtr toggle;
+	bool combined = false;
+
+private:
+	void refresh(not_null<Element*> view);
+
 };
 
 } // namespace HistoryView

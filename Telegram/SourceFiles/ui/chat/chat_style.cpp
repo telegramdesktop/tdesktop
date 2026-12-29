@@ -677,6 +677,13 @@ void ChatStyle::applyAdjustedServiceBg(QColor serviceBg) {
 std::span<Text::SpecialColor> ChatStyle::highlightColors() const {
 	if (_highlightColors.empty()) {
 		_highlightColors = SyntaxHighlightColors(this);
+		const auto &fg = lightButtonFg();
+		const auto &bg = lightButtonBgOver();
+		_highlightColors.push_back({ &fg->p, &fg->p, &bg->b, &bg->b });
+		const auto &added = boxTextFgGood();
+		const auto &removed = attentionButtonFg();
+		_highlightColors.push_back({ &added->p, &added->p });
+		_highlightColors.push_back({ &removed->p, &removed->p });
 	}
 	return _highlightColors;
 }

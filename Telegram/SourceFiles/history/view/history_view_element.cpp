@@ -28,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_todo_list.h"
 #include "data/data_user.h"
+#include "history/admin_log/history_admin_log_diff.h"
 #include "history/view/media/history_view_community_added.h"
 #include "history/view/media/history_view_custom_emoji.h"
 #include "history/view/media/history_view_gram_transfer.h"
@@ -44,6 +45,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/reactions/history_view_reactions_button.h"
 #include "history/view/history_view_button_glare.h"
 #include "history/view/history_view_cursor_state.h"
+#include "history/view/history_view_log_entry_original.h"
 #include "history/view/history_view_message.h"
 #include "history/view/history_view_plain_lines.h"
 #include "history/view/history_view_read_metrics_tracker.h"
@@ -2339,6 +2341,15 @@ void Element::validateText() {
 	if (!_textItem) {
 		if (!_text.isEmpty()) {
 			setTextWithLinks({});
+		}
+		clearRichPage();
+		return;
+	}
+	if (const auto log = Get<LogEntryOriginal>(); log && log->combined) {
+		if (_text.isEmpty()
+			|| unavailableReasonShown()
+			|| summaryShownChanged) {
+			setTextWithLinks(AdminLog::ComparisonText(item));
 		}
 		clearRichPage();
 		return;

@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_media_generic.h"
 #include "history/view/media/history_view_unique_gift.h"
 #include "history/view/history_view_cursor_state.h"
+#include "history/view/history_view_log_entry_original.h"
 #include "history/view/history_view_message.h"
 #include "history/view/history_view_reply.h"
 #include "history/view/history_view_sponsored_click_handler.h"
@@ -629,8 +630,13 @@ QSize WebPage::countOptimalSize() {
 	}
 
 	// init strings
+	const auto log = isLogEntryOriginal()
+		? _parent->Get<LogEntryOriginal>()
+		: nullptr;
+	const auto original = log && (log->page.get() == this);
 	if (_description.isEmpty()
-		&& !_data->description.text.isEmpty()
+		&& !(original && log->combined)
+		&& (original || !_data->description.text.isEmpty())
 		&& !_data->uniqueGift
 		&& !_data->auction) {
 		const auto &text = _data->description;
@@ -648,7 +654,9 @@ QSize WebPage::countOptimalSize() {
 		});
 		_description.setMarkedText(
 			st::webPageDescriptionStyle,
-			text,
+			text.empty()
+				? tr::italic(tr::lng_admin_log_empty_text(tr::now))
+				: text,
 			Ui::WebpageTextDescriptionOptions(),
 			context);
 	}

@@ -722,18 +722,21 @@ void Service::draw(QPainter &p, PaintContext context) const {
 			: snapSelection(
 				std::min(int(context.selection.from), text().length()),
 				std::min(int(context.selection.to), text().length()));
-		text().draw(p, {
-			.position = trect.topLeft(),
-			.availableWidth = trect.width(),
-			.align = style::al_top,
-			.palette = &st->serviceTextPalette(),
-			.spoiler = Ui::Text::DefaultSpoilerCache(),
-			.now = context.now,
-			.pausedEmoji = context.paused || On(PowerSaving::kEmojiChat),
-			.pausedSpoiler = context.paused || On(PowerSaving::kChatSpoiler),
-			.fullWidthSelection = false,
-			.selection = selection,
-		});
+		text().draw(
+			p,
+			{
+				.position = trect.topLeft(),
+				.availableWidth = trect.width(),
+				.align = style::al_top,
+				.palette = &st->serviceTextPalette(),
+				.spoiler = Ui::Text::DefaultSpoilerCache(),
+				.now = context.now,
+				.pausedEmoji = context.paused || On(PowerSaving::kEmojiChat),
+				.pausedSpoiler = context.paused
+					|| On(PowerSaving::kChatSpoiler),
+				.fullWidthSelection = false,
+				.selection = selection,
+			});
 	}
 	if (mediaDisplayed) {
 		const auto left = g.left() + (g.width() - media->width()) / 2;

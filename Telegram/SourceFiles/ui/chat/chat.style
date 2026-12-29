@@ -527,6 +527,10 @@ historyVideoMessageSeekDotSizeGrabbed: 22px;
 historyVideoMessageSeekGrabBand: 40px;
 historyVideoMessageSeekShadowOpacity: 0.16;
 
+adminLogDiffButtonSize: 24px;
+adminLogExpand: icon {{ "chat/diff_expand-14x14", historyLinkInFg }};
+adminLogCollapse: icon {{ "chat/diff_collapse-14x14", historyLinkInFg }};
+
 historyAdminLogEmptyWidth: 260px;
 historyAdminLogEmptyPadding: margins(10px, 12px, 10px, 12px);
 historyAdminLogCancelSearch: CrossButton {

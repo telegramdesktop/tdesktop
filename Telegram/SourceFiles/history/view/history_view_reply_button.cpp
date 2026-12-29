@@ -38,14 +38,16 @@ constexpr auto kButtonHideDelay = crl::time(300);
 	return scale;
 }
 
-[[nodiscard]] QSize ComputeInnerSize() {
-	return QSize(ComputeInnerWidth(), st::replyCornerHeight);
+[[nodiscard]] QSize ComputeInnerSize(int iconButtonSize) {
+	return iconButtonSize
+		? QSize(iconButtonSize, iconButtonSize)
+		: QSize(ComputeInnerWidth(), st::replyCornerHeight);
 }
 
-[[nodiscard]] QSize ComputeOuterSize() {
+[[nodiscard]] QSize ComputeOuterSize(int iconButtonSize) {
 	return QRect(
 		QPoint(),
-		ComputeInnerSize()
+		ComputeInnerSize(iconButtonSize)
 	).marginsAdded(st::replyCornerShadow).size();
 }
 
@@ -107,6 +109,12 @@ void Button::applyParameters(ButtonParameters parameters) {
 void Button::applyParameters(
 		ButtonParameters parameters,
 		Fn<void(QRect)> update) {
+	if (_icon != parameters.icon) {
+		_icon = parameters.icon;
+		if (update) {
+			update(_geometry);
+		}
+	}
 	const auto shift = parameters.center - _collapsed.center();
 	_collapsed = _collapsed.translated(shift);
 	updateGeometry(update);
@@ -161,13 +169,13 @@ void Button::applyState(ButtonState state, Fn<void(QRect)> update) {
 	_state = state;
 }
 
-Manager::Manager(Fn<void(QRect)> buttonUpdate)
-: _outer(ComputeOuterSize())
-, _inner(QRect(QPoint(), ComputeInnerSize()))
+Manager::Manager(Fn<void(QRect)> buttonUpdate, int iconButtonSize)
+: _outer(ComputeOuterSize(iconButtonSize))
+, _inner(QRect(QPoint(), ComputeInnerSize(iconButtonSize)))
 , _cachedRound(
-	ComputeInnerSize(),
+	ComputeInnerSize(iconButtonSize),
 	st::replyCornerShadow,
-	ComputeInnerSize().height())
+	ComputeInnerSize(iconButtonSize).height())
 , _buttonShowTimer([=] { showButtonDelayed(); })
 , _buttonUpdate(std::move(buttonUpdate))
 , _text(st::msgDateTextStyle.font->width(tr::lng_fast_reply(tr::now))) {
@@ -210,7 +218,9 @@ void Manager::updateButton(ButtonParameters parameters) {
 	const auto positionChanged = _scheduledParameters
 		&& (_scheduledParameters->pointer != parameters.pointer);
 	_scheduledParameters = parameters;
-	if ((_buttonShowTimer.isActive() && positionChanged)
+	if (parameters.icon) {
+		showButtonDelayed();
+	} else if ((_buttonShowTimer.isActive() && positionChanged)
 		|| globalPositionChanged) {
 		_buttonShowTimer.callOnce(kButtonShowDelay);
 	}
@@ -299,19 +309,28 @@ void Manager::paintButton(
 		}
 	}
 
-	const auto textLeft = position.x()
-		+ _inner.x()
-		+ st::replyCornerTextPadding.left();
-	const auto textTop = position.y()
-		+ _inner.y()
-		+ (_inner.height() - st::msgDateTextStyle.font->height) / 2;
 	const auto &incomingStyle = context.st->messageStyle(false, false);
-	p.setPen(incomingStyle.msgDateFg);
-	p.setFont(st::msgDateTextStyle.font);
-	_text.draw(p, {
-		.position = QPoint(textLeft, textTop),
-		.availableWidth = _text.maxWidth(),
-	});
+	if (const auto icon = button->icon()) {
+		icon->paintInCenter(
+			p,
+			buttonInner(button),
+			incomingStyle.msgDateFg->c);
+	} else {
+		const auto textLeft = position.x()
+			+ _inner.x()
+			+ st::replyCornerTextPadding.left();
+		const auto textTop = position.y()
+			+ _inner.y()
+			+ (_inner.height() - st::msgDateTextStyle.font->height) / 2;
+		p.setPen(incomingStyle.msgDateFg);
+		p.setFont(st::msgDateTextStyle.font);
+		_text.draw(
+			p,
+			{
+				.position = QPoint(textLeft, textTop),
+				.availableWidth = _text.maxWidth(),
+			});
+	}
 	if (opacity != 1.) {
 		p.setOpacity(1.);
 	}
