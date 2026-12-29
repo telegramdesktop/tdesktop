@@ -161,11 +161,9 @@ Cover::Cover(
 		this,
 		controller,
 		_user,
-		Ui::UserpicButton::Role::OpenPhoto,
+		Ui::UserpicButton::Role::PreviewPhoto,
 		Ui::UserpicButton::Source::PeerPhoto,
 		_st.photo) {
-	_userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
-
 	_name = object_ptr<Ui::FlatLabel>(this, _st.name);
 	_name->setSelectable(true);
 	_name->setContextCopyText(tr::lng_profile_copy_fullname(tr::now));

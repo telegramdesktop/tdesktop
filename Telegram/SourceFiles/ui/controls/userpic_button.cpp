@@ -8,9 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/userpic_button.h"
 
 #include "api/api_peer_photo.h"
-#include "api/api_peer_photo.h"
 #include "api/api_user_privacy.h"
-#include "apiwrap.h"
 #include "apiwrap.h"
 #include "base/call_delayed.h"
 #include "boxes/peers/edit_peer_info_box.h" // EditPeerInfoBox::Available.
@@ -224,8 +222,6 @@ UserpicButton::UserpicButton(
 , _shape(shape)
 , _role(Role::Custom)
 , _source(Source::PeerPhoto) {
-	Expects(_role != Role::OpenPhoto);
-
 	processPeerPhoto();
 	setupPeerViewers();
 	prepare();
@@ -242,7 +238,7 @@ void UserpicButton::prepare() {
 	}
 	setClickHandlerByRole();
 
-	if (_role == Role::OpenPhoto) {
+	if (_role == Role::OpenPhoto || _role == Role::PreviewPhoto) {
 		setAccessibleName(tr::lng_mediaview_profile_photo(tr::now));
 	} else if (_role == Role::ChangePhoto || _role == Role::ChoosePhoto) {
 		setAccessibleName(tr::lng_profile_set_photo_for(tr::now));
@@ -264,7 +260,7 @@ void UserpicButton::showCustomOnChosen() {
 
 void UserpicButton::requestSuggestAvailability() {
 	if (const auto user = _peer ? _peer->asUser() : nullptr) {
-		if (!user->isSelf()) {
+		if (!user->isSelf() && !user->isBot()) {
 			const auto history = user->owner().history(user);
 			if (!history->lastServerMessageKnown()) {
 				// Server allows suggesting photos only in non-empty chats.
@@ -282,13 +278,6 @@ bool UserpicButton::canSuggestPhoto(not_null<UserData*> user) const {
 		&& (user->owner().history(user)->lastServerMessage() != nullptr);
 }
 
-bool UserpicButton::hasPersonalPhotoLocally() const {
-	if (const auto user = _peer->asUser()) {
-		return user->hasPersonalPhoto();
-	}
-	return false;
-}
-
 void UserpicButton::setClickHandlerByRole() {
 	switch (_role) {
 	case Role::ChoosePhoto:
@@ -299,6 +288,13 @@ void UserpicButton::setClickHandlerByRole() {
 
 	case Role::OpenPhoto:
 		addClickHandler([=] { openPeerPhoto(); });
+		break;
+
+	case Role::PreviewPhoto:
+		setAttribute(Qt::WA_TransparentForMouseEvents);
+		break;
+
+	case Role::Custom:
 		break;
 	}
 }
@@ -446,7 +442,7 @@ void UserpicButton::choosePhotoLocally() {
 				tr::lng_profile_suggest_photo_from_clipboard);
 		}
 		addUserpicBuilder(ChosenType::Set);
-		if (hasPersonalPhotoLocally()) {
+		if (user->hasPersonalPhoto()) {
 			_menu->addSeparator(&st::expandedMenuSeparator);
 			_menu->addAction(makeResetToOriginalAction(user));
 		}
@@ -574,9 +570,7 @@ void UserpicButton::openPeerPhoto() {
 
 void UserpicButton::setupPeerViewers() {
 	const auto user = _peer->asUser();
-	if (user
-		&& (_source == Source::NonPersonalPhoto
-			|| _source == Source::NonPersonalIfHasPersonal)) {
+	if (user && _source == Source::NonPersonalIfHasPersonal) {
 		user->session().changes().peerFlagsValue(
 			user,
 			Data::PeerUpdate::Flag::FullInfo
@@ -591,17 +585,13 @@ void UserpicButton::setupPeerViewers() {
 			update();
 		}, _sourceLifetime);
 	}
-	if (!user
-		|| _source == Source::PeerPhoto
-		|| _source == Source::NonPersonalIfHasPersonal) {
-		_peer->session().changes().peerUpdates(
-			_peer,
-			Data::PeerUpdate::Flag::Photo
-		) | rpl::on_next([=] {
-			processNewPeerPhoto();
-			update();
-		}, _sourceLifetime);
-	}
+	_peer->session().changes().peerUpdates(
+		_peer,
+		Data::PeerUpdate::Flag::Photo
+	) | rpl::on_next([=] {
+		processNewPeerPhoto();
+		update();
+	}, _sourceLifetime);
 }
 
 void UserpicButton::paintEvent(QPaintEvent *e) {
@@ -616,41 +606,11 @@ void UserpicButton::paintEvent(QPaintEvent *e) {
 	auto photoLeft = photoPosition.x();
 	auto photoTop = photoPosition.y();
 
-	if (showSavedMessages()) {
-		Ui::EmptyUserpic::PaintSavedMessages(
-			p,
-			photoPosition.x(),
-			photoPosition.y(),
-			width(),
-			_st.photoSize);
-	} else if (showRepliesMessages()) {
-		Ui::EmptyUserpic::PaintRepliesMessages(
-			p,
-			photoPosition.x(),
-			photoPosition.y(),
-			width(),
-			_st.photoSize);
-	} else if (showMyNotes()) {
-		Ui::EmptyUserpic::PaintMyNotes(
-			p,
-			photoPosition.x(),
-			photoPosition.y(),
-			width(),
-			_st.photoSize);
-	} else if (showAuthorHidden()) {
-		Ui::EmptyUserpic::PaintHiddenAuthor(
-			p,
-			photoPosition.x(),
-			photoPosition.y(),
-			width(),
-			_st.photoSize);
-	} else {
-		if (_a_appearance.animating()) {
-			Ui::DrawPixmapLeft(p, photoPosition, width(), _oldUserpic);
-			p.setOpacity(_a_appearance.value(1.));
-		}
-		paintUserpicFrame(p, photoPosition);
+	if (_a_appearance.animating()) {
+		Ui::DrawPixmapLeft(p, photoPosition, width(), _oldUserpic);
+		p.setOpacity(_a_appearance.value(1.));
 	}
+	paintUserpicFrame(p, photoPosition);
 
 	const auto fillTranslatedShape = [&](QBrush brush) {
 		p.translate(photoLeft, photoTop);
@@ -807,23 +767,15 @@ void UserpicButton::processPeerPhoto() {
 	const auto nonPersonal = (user && _source != Source::PeerPhoto)
 		? _peer->session().api().peerPhoto().nonPersonalPhoto(user)
 		: nullptr;
-	_showPeerUserpic = (_source == Source::PeerPhoto)
-		|| (user
-			&& !user->hasPersonalPhoto()
-			&& (_source == Source::NonPersonalPhoto
-				|| (_source == Source::NonPersonalIfHasPersonal
-					&& hasPersonalPhotoLocally())));
-	const auto showNonPersonal = _showPeerUserpic ? nullptr : nonPersonal;
-
-	_userpicView = _showPeerUserpic
+	_userpicView = (_source == Source::PeerPhoto)
 		? _peer->createUserpicView()
 		: PeerUserpicView();
-	_nonPersonalView = showNonPersonal
-		? showNonPersonal->createMediaView()
+	_nonPersonalView = nonPersonal
+		? nonPersonal->createMediaView()
 		: nullptr;
 	_waiting.destroy();
 	const auto loading = [=] {
-		return _showPeerUserpic
+		return (_source == Source::PeerPhoto)
 			? Ui::PeerUserpicLoading(_userpicView)
 			: (_nonPersonalView && !_nonPersonalView->loaded());
 	};
@@ -835,20 +787,21 @@ void UserpicButton::processPeerPhoto() {
 				startNewPhotoShowing();
 			}
 		}, _waiting);
-		if (_showPeerUserpic) {
+		if (_source == Source::PeerPhoto) {
 			_peer->loadUserpic();
 		} else if (_nonPersonalView) {
-			showNonPersonal->load(Data::FileOriginFullUser{
-				peerToUser(user->id),
-			});
+			nonPersonal->load(
+				Data::FileOriginFullUser{ peerToUser(user->id) });
 		}
 	}
-	if (_role == Role::OpenPhoto) {
+	if (_role == Role::OpenPhoto || _role == Role::PreviewPhoto) {
 		if (_peer->userpicPhotoUnknown()) {
 			_peer->updateFullForced();
 		}
-		_canOpenPhoto = (_peer->userpicPhotoId() != 0);
-		updateCursor();
+		if (_role == Role::OpenPhoto) {
+			_canOpenPhoto = (_peer->userpicPhotoId() != 0);
+			updateCursor();
+		}
 		updateVideo();
 	}
 }
@@ -924,7 +877,7 @@ void UserpicButton::streamingReady(Media::Streaming::Information &&info) {
 }
 
 void UserpicButton::updateVideo() {
-	Expects(_role == Role::OpenPhoto);
+	Expects(_role == Role::OpenPhoto || _role == Role::PreviewPhoto);
 
 	const auto id = _peer->userpicPhotoId();
 	if (!id) {
@@ -1066,36 +1019,6 @@ void UserpicButton::switchChangePhotoOverlay(
 			update();
 		}
 	}
-}
-
-void UserpicButton::showSavedMessagesOnSelf(bool enabled) {
-	if (_showSavedMessagesOnSelf != enabled) {
-		_showSavedMessagesOnSelf = enabled;
-		update();
-	}
-}
-
-void UserpicButton::showMyNotesOnSelf(bool enabled) {
-	if (_showMyNotesOnSelf != enabled) {
-		_showMyNotesOnSelf = enabled;
-		update();
-	}
-}
-
-bool UserpicButton::showSavedMessages() const {
-	return _showSavedMessagesOnSelf && _peer && _peer->isSelf();
-}
-
-bool UserpicButton::showRepliesMessages() const {
-	return _showSavedMessagesOnSelf && _peer && _peer->isRepliesChat();
-}
-
-bool UserpicButton::showMyNotes() const {
-	return _showMyNotesOnSelf && _peer && _peer->isSelf();
-}
-
-bool UserpicButton::showAuthorHidden() const {
-	return _showMyNotesOnSelf && _peer && _peer->isSavedHiddenAuthor();
 }
 
 void UserpicButton::startChangeOverlayAnimation() {
@@ -1244,16 +1167,13 @@ void UserpicButton::prepareUserpicPixmap() {
 		return;
 	}
 	const auto size = _st.photoSize;
-	_userpicHasImage = _showPeerUserpic
-		? (_peer
-			&& (_peer->userpicCloudImage(_userpicView)
-				|| _role != Role::ChangePhoto))
-		: (_source == Source::NonPersonalPhoto
-			|| (_source == Source::NonPersonalIfHasPersonal
-				&& hasPersonalPhotoLocally()));
+	_userpicHasImage = (_source == Source::PeerPhoto)
+		? (_role != Role::ChangePhoto
+			|| _peer->userpicCloudImage(_userpicView))
+		: (_peer->isUser() && _peer->asUser()->hasPersonalPhoto());
 	_userpic = CreateSquarePixmap(size, [&](QPainter &p) {
 		if (_userpicHasImage) {
-			if (_showPeerUserpic) {
+			if (_source == Source::PeerPhoto) {
 				_peer->paintUserpic(p, _userpicView, {
 					.position = QPoint(),
 					.size = size,
@@ -1300,7 +1220,7 @@ void UserpicButton::prepareUserpicPixmap() {
 		}
 	});
 	_userpicUniqueKey = _userpicHasImage
-		? (_showPeerUserpic
+		? ((_source == Source::PeerPhoto)
 			? _peer->userpicUniqueKey(_userpicView)
 			: _nonPersonalView
 			? InMemoryKey{ _nonPersonalView->owner()->id, 0 }
@@ -1316,22 +1236,6 @@ not_null<Ui::UserpicButton*> CreateUploadSubButton(
 		parent.get(),
 		&controller->window(),
 		Ui::UserpicButton::Role::ChoosePhoto,
-		st::uploadUserpicButton);
-	SetupSubButtonBackground(upload, background);
-	return upload;
-}
-
-not_null<Ui::UserpicButton*> CreateUploadSubButton(
-		not_null<Ui::RpWidget*> parent,
-		not_null<UserData*> contact,
-		not_null<Window::SessionController*> controller) {
-	const auto background = Ui::CreateChild<Ui::RpWidget>(parent.get());
-	const auto upload = Ui::CreateChild<Ui::UserpicButton>(
-		parent.get(),
-		controller,
-		contact,
-		Ui::UserpicButton::Role::ChoosePhoto,
-		Ui::UserpicButton::Source::NonPersonalIfHasPersonal,
 		st::uploadUserpicButton);
 	SetupSubButtonBackground(upload, background);
 	return upload;

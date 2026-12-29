@@ -54,11 +54,11 @@ public:
 		ChoosePhoto,
 		ChangePhoto,
 		OpenPhoto,
+		PreviewPhoto,
 		Custom,
 	};
 	enum class Source {
 		PeerPhoto,
-		NonPersonalPhoto,
 		NonPersonalIfHasPersonal,
 		Custom,
 	};
@@ -105,8 +105,6 @@ public:
 	void switchChangePhotoOverlay(
 		bool enabled,
 		Fn<void(ChosenImage)> chosen);
-	void showSavedMessagesOnSelf(bool enabled);
-	void showMyNotesOnSelf(bool enabled);
 
 	// Role::ChoosePhoto or Role::ChangePhoto
 	[[nodiscard]] rpl::producer<ChosenImage> chosenImages() const {
@@ -153,10 +151,6 @@ private:
 	void setCursorInChangeOverlay(bool inOverlay);
 	void updateCursor();
 	void updateVideo();
-	[[nodiscard]] bool showSavedMessages() const;
-	[[nodiscard]] bool showRepliesMessages() const;
-	[[nodiscard]] bool showMyNotes() const;
-	[[nodiscard]] bool showAuthorHidden() const;
 	void checkStreamedIsStarted();
 	bool createStreamingObjects(not_null<PhotoData*> photo);
 	void clearStreaming();
@@ -172,7 +166,6 @@ private:
 	void openPeerPhoto();
 	void choosePhotoLocally();
 	[[nodiscard]] bool canSuggestPhoto(not_null<UserData*> user) const;
-	[[nodiscard]] bool hasPersonalPhotoLocally() const;
 	[[nodiscard]] auto makeResetToOriginalAction(not_null<UserData*> user)
 		-> base::unique_qptr<Menu::ItemBase>;
 
@@ -188,7 +181,6 @@ private:
 	bool _notShownYet = true;
 	QPixmap _userpic, _oldUserpic;
 	bool _userpicHasImage = false;
-	bool _showPeerUserpic = false;
 	InMemoryKey _userpicUniqueKey;
 	Animations::Simple _a_appearance;
 	QImage _result;
@@ -200,8 +192,6 @@ private:
 
 	base::unique_qptr<PopupMenu> _menu;
 
-	bool _showSavedMessagesOnSelf = false;
-	bool _showMyNotesOnSelf = false;
 	bool _canOpenPhoto = false;
 	bool _videoAllowed = false;
 	bool _cursorInChangeOverlay = false;
@@ -222,11 +212,6 @@ private:
 
 [[nodiscard]] not_null<Ui::UserpicButton*> CreateUploadSubButton(
 	not_null<Ui::RpWidget*> parent,
-	not_null<Window::SessionController*> controller);
-
-[[nodiscard]] not_null<Ui::UserpicButton*> CreateUploadSubButton(
-	not_null<Ui::RpWidget*> parent,
-	not_null<UserData*> contact,
 	not_null<Window::SessionController*> controller);
 
 } // namespace Ui
