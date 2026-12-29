@@ -285,8 +285,11 @@ void NotifySettings::resetToDefault(not_null<PeerData*> peer) {
 }
 
 void NotifySettings::forumParentMuteUpdated(not_null<Forum*> forum) {
+	const auto muted = forum->history()->muted();
 	forum->enumerateTopics([&](not_null<ForumTopic*> topic) {
-		updateLocal(topic);
+		if (topic->muted() != muted && !topic->notify().muteUntil()) {
+			updateLocal(topic);
+		}
 	});
 }
 
@@ -375,6 +378,9 @@ void NotifySettings::updateLocal(not_null<PeerData*> peer) {
 		history->setMuted(muted);
 		// Notification already sent.
 	} else {
+		if (const auto forum = peer->forum()) {
+			forumParentMuteUpdated(forum);
+		}
 		peer->session().changes().peerUpdated(
 			peer,
 			PeerUpdate::Flag::Notifications);
