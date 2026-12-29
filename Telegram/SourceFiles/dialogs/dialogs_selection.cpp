@@ -50,6 +50,26 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QMimeData>
 
 namespace Dialogs {
+namespace {
+
+[[nodiscard]] bool CanBlock(not_null<History*> history) {
+	const auto user = history->peer->asUser();
+	return user
+		&& !user->isSelf()
+		&& !user->isInaccessible()
+		&& !user->isSupport()
+		&& !user->isNotificationsUser()
+		&& !user->isRepliesChat()
+		&& !user->isVerifyCodes()
+		&& !user->isBlocked();
+}
+
+[[nodiscard]] bool CanRevokePrivateHistory(not_null<History*> history) {
+	const auto peer = history->peer;
+	return peer->isUser() && peer->canRevokeFullHistory();
+}
+
+} // namespace
 
 void InnerWidget::forEachVisibleChat(Fn<void(History*)> callback) const {
 	const auto skip = dialogsOffset();
@@ -517,9 +537,11 @@ void Selection::showMenu(std::optional<QPoint> mousePosition) {
 	}
 	if (allowed(Operation::Block)) {
 		add({
-			.text = (_selected.size() == 1)
-				? tr::lng_profile_block_user(tr::now)
-				: tr::lng_dialogs_block(tr::now),
+			.text = (_selected.size() > 1)
+				? tr::lng_dialogs_block(tr::now)
+				: (*_selected.begin())->peer->isBot()
+				? tr::lng_profile_block_bot(tr::now)
+				: tr::lng_profile_block_user(tr::now),
 			.handler = [=] { confirm(Operation::Block); },
 			.icon = &st::menuIconBlockAttention,
 			.isAttention = true,
@@ -702,20 +724,13 @@ void Selection::pin(bool pinned) {
 }
 
 bool Selection::allowed(Operation operation) const {
+	if (operation == Operation::Block) {
+		return ranges::any_of(_selected, CanBlock);
+	}
 	return ranges::all_of(_selected, [=](History *history) {
 		const auto peer = history->peer;
 		const auto single = (_selected.size() == 1);
-		if (operation == Operation::Block) {
-			const auto user = peer->asUser();
-			return user
-				&& !user->isSelf()
-				&& !user->isInaccessible()
-				&& !user->isSupport()
-				&& !user->isNotificationsUser()
-				&& !user->isRepliesChat()
-				&& !user->isVerifyCodes()
-				&& !user->isBlocked();
-		} else if (operation == Operation::Clear) {
+		if (operation == Operation::Clear) {
 			if (const auto channel = peer->asChannel()) {
 				return channel->amIn()
 					&& channel->isMegagroup()
@@ -758,6 +773,18 @@ void Selection::confirm(Operation operation) {
 		}
 		return;
 	}
+	const auto selected = _selected;
+	auto block = std::vector<History*>();
+	if (operation == Operation::Block) {
+		std::copy_if(
+			begin(selected),
+			end(selected),
+			std::back_inserter(block),
+			CanBlock);
+	}
+	const auto count = (operation == Operation::Block)
+		? block.size()
+		: selected.size();
 	const auto leave = ranges::any_of(_selected, [](History *history) {
 		return !history->peer->isUser();
 	});
@@ -767,9 +794,8 @@ void Selection::confirm(Operation operation) {
 		? tr::lng_dialogs_block_sure
 		: leave
 		? tr::lng_dialogs_delete_leave_sure
-		: tr::lng_dialogs_delete_sure)(tr::now, lt_count, _selected.size());
-	const auto selected = _selected;
-	const auto confirmed = crl::guard(_bar.get(), [=](bool revoke) {
+		: tr::lng_dialogs_delete_sure)(tr::now, lt_count, count);
+	const auto done = crl::guard(_bar.get(), [=](bool revoke, bool stop) {
 		if (_selected != selected || !allowed(operation)) {
 			return;
 		}
@@ -781,33 +807,44 @@ void Selection::confirm(Operation operation) {
 				const auto peer = history->peer;
 				chats.push_back({
 					peer,
-					revoke && peer->canRevokeFullHistory(),
+					revoke && CanRevokePrivateHistory(history),
+					stop && peer->isBot() && CanBlock(history),
 				});
 			}
 			DeleteChatsWithUndo(std::move(chats));
 		} else if (operation == Operation::Clear) {
 			HistoryView::ClearWithUndo(
 				{ begin(selected), end(selected) },
-				false);
+				revoke);
 		} else {
-			for (const auto history : selected) {
-				history->session().api().blockedPeers().block(history->peer);
+			for (const auto history : block) {
+				if (CanBlock(history)) {
+					auto &api = history->session().api();
+					api.blockedPeers().block(history->peer);
+				}
 			}
 		}
 	});
-	const auto offerRevoke = (operation == Operation::Delete)
+	const auto offerRevoke = (operation != Operation::Block)
+		&& ranges::any_of(selected, CanRevokePrivateHistory);
+	const auto offerStop = (operation == Operation::Delete)
 		&& ranges::any_of(selected, [](History *history) {
-			return history->peer->canRevokeFullHistory();
+			return history->peer->isBot() && CanBlock(history);
 		});
 	_controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		const auto revoke = box->lifetime().make_state<Ui::Checkbox*>(
-			nullptr);
+		struct Options {
+			Ui::Checkbox *revoke = nullptr;
+			Ui::Checkbox *stop = nullptr;
+		};
+		const auto options = box->lifetime().make_state<Options>();
 		auto args = Ui::ConfirmBoxArgs{
 			.text = text,
 			.confirmed = [=](Fn<void()> close) {
-				const auto checked = *revoke && (*revoke)->checked();
+				const auto revoke = options->revoke
+					&& options->revoke->checked();
+				const auto stop = options->stop && options->stop->checked();
 				close();
-				confirmed(checked);
+				done(revoke, stop);
 			},
 			.confirmText = (operation == Operation::Block)
 				? tr::lng_blocked_list_confirm_ok()
@@ -817,13 +854,19 @@ void Selection::confirm(Operation operation) {
 			.confirmStyle = &st::attentionBoxButton,
 		};
 		Ui::ConfirmBox(box, std::move(args));
-		if (offerRevoke) {
-			*revoke = box->addRow(
+		const auto add = [=](const QString &label) {
+			return box->addRow(
 				object_ptr<Ui::Checkbox>(
 					box,
-					tr::lng_dialogs_delete_for_all(tr::now),
+					label,
 					false,
 					st::defaultBoxCheckbox));
+		};
+		if (offerRevoke) {
+			options->revoke = add(tr::lng_dialogs_delete_for_all(tr::now));
+		}
+		if (offerStop) {
+			options->stop = add(tr::lng_dialogs_stop_bots(tr::now));
 		}
 	}));
 }

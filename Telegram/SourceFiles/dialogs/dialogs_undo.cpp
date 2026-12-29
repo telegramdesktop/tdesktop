@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_undo.h"
 
+#include "api/api_blocked_peers.h"
 #include "api/api_delete_thread.h"
 #include "apiwrap.h"
 #include "chat_helpers/compose/compose_show.h"
@@ -29,7 +30,7 @@ namespace {
 	if (chats.size() > 1) {
 		return tr::lng_undo_chats_deleted(tr::now, lt_count, chats.size());
 	}
-	const auto &[peer, revoke] = chats.front();
+	const auto &[peer, revoke, stopBot] = chats.front();
 	const auto channel = peer->asChannel();
 	if (peer->isUser()) {
 		return tr::lng_undo_chat_deleted(tr::now);
@@ -61,14 +62,14 @@ void DeleteChatsWithUndo(
 		return;
 	}
 	const auto session = &chats.front().peer->session();
-	for (const auto &[peer, revoke] : chats) {
+	for (const auto &[peer, revoke, stopBot] : chats) {
 		Core::App().closeChatFromWindows(peer);
 		session->data().history(peer)->setPendingRemoval(true);
 	}
 	auto action = Window::UndoAction{
 		.text = tr::marked(DeleteText(chats)),
 		.commit = [=] {
-			for (const auto &[peer, revoke] : chats) {
+			for (const auto &[peer, revoke, stopBot] : chats) {
 				const auto channel = peer->asChannel();
 				const auto chat = peer->asChat();
 				const auto allowed = channel
@@ -79,12 +80,15 @@ void DeleteChatsWithUndo(
 				} else if (confirmed) {
 					confirmed();
 				} else {
+					if (stopBot) {
+						session->api().blockedPeers().block(peer);
+					}
 					session->api().deleteConversation(peer, revoke);
 				}
 			}
 		},
 		.undo = [=] {
-			for (const auto &[peer, revoke] : chats) {
+			for (const auto &[peer, revoke, stopBot] : chats) {
 				session->data().history(peer)->setPendingRemoval(false);
 			}
 		},

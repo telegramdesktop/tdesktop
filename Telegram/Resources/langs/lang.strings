@@ -5698,11 +5698,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_dialogs_select" = "Select chats";
 "lng_dialogs_selected#one" = "{count} chat selected";
 "lng_dialogs_selected#other" = "{count} chats selected";
+"lng_dialogs_stop_bots" = "Stop and block selected bots";
 "lng_dialogs_block" = "Block selected users";
 "lng_dialogs_block_sure#one" = "Block {count} selected user? They will no longer be able to send you messages or add you to groups.";
 "lng_dialogs_block_sure#other" = "Block {count} selected users? They will no longer be able to send you messages or add you to groups.";
-"lng_dialogs_clear_sure#one" = "Clear the history of {count} selected chat for yourself? This cannot be undone.";
-"lng_dialogs_clear_sure#other" = "Clear the history of {count} selected chats for yourself? This cannot be undone.";
+"lng_dialogs_clear_sure#one" = "Clear the history of {count} selected chat? This cannot be undone.";
+"lng_dialogs_clear_sure#other" = "Clear the history of {count} selected chats? This cannot be undone.";
 "lng_dialogs_delete_for_all" = "Delete for everyone where possible";
 "lng_undo_action" = "Undo";
 "lng_undo_archived" = "Chat archived";

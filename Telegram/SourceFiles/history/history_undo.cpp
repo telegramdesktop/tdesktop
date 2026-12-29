@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "base/unixtime.h"
 #include "data/data_histories.h"
+#include "data/data_peer.h"
 #include "data/data_session.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -67,7 +68,11 @@ void ClearWithUndo(
 		: tr::lng_undo_histories_cleared(tr::now, lt_count, histories.size());
 	const auto clear = [=] {
 		for (const auto &history : histories) {
-			history->session().api().clearHistory(history->peer, revoke);
+			const auto peer = history->peer;
+			const auto both = revoke
+				&& (histories.size() == 1
+					|| (peer->isUser() && peer->canRevokeFullHistory()));
+			history->session().api().clearHistory(peer, both);
 		}
 	};
 	Schedule(std::move(removals), text, clear);

@@ -22,6 +22,7 @@ namespace Dialogs {
 struct ChatToDelete {
 	not_null<PeerData*> peer;
 	bool revoke = false;
+	bool stopBot = false;
 };
 
 void DeleteChatsWithUndo(
