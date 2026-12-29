@@ -38,6 +38,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_privacy_controllers.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/controls/userpic_painter.h"
+#include "ui/controls/userpic_transition.h"
 #include "ui/effects/premium_graphics.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/effects/upload_progress_overlay.h"
@@ -607,10 +608,18 @@ void UserpicButton::paintEvent(QPaintEvent *e) {
 	auto photoTop = photoPosition.y();
 
 	if (_a_appearance.animating()) {
-		Ui::DrawPixmapLeft(p, photoPosition, width(), _oldUserpic);
-		p.setOpacity(_a_appearance.value(1.));
-		paintUserpicFrame(p, photoPosition);
-		p.setOpacity(1.);
+		const auto progress = _a_appearance.value(1.);
+		if (_transition) {
+			const auto rect = QRect(photoPosition, Size(_st.photoSize));
+			p.drawImage(
+				style::rtlrect(rect, width()),
+				_transition->frame(progress));
+		}
+		if (!_transition || !_transition->watercolor()) {
+			p.setOpacity(progress);
+			paintUserpicFrame(p, photoPosition);
+			p.setOpacity(1.);
+		}
 	} else {
 		paintUserpicFrame(p, photoPosition);
 	}
@@ -972,18 +981,17 @@ bool UserpicButton::useForumShape() const {
 }
 
 void UserpicButton::grabOldUserpic() {
+	auto previous = QImage();
 	if (_streamed) {
 		const auto rect = QRect(countPhotoPosition(), Size(_st.photoSize));
-		_oldUserpic = GrabWidget(this, style::rtlrect(rect, width()));
-	} else if (_a_appearance.animating()) {
-		_oldUserpic = CreateSquarePixmap(_st.photoSize, [&](QPainter &p) {
-			p.drawPixmap(0, 0, _oldUserpic);
-			p.setOpacity(_a_appearance.value(1.));
-			p.drawPixmap(0, 0, _userpic);
-		});
+		previous = GrabWidgetToImage(this, style::rtlrect(rect, width()));
 	} else {
-		_oldUserpic = _userpic;
+		previous = UserpicTransition::Capture(
+			_transition.get(),
+			_userpic.toImage(),
+			_a_appearance.value(1.));
 	}
+	_transition = std::make_unique<UserpicTransition>(std::move(previous));
 }
 
 void UserpicButton::startNewPhotoShowing() {
@@ -1000,14 +1008,17 @@ void UserpicButton::startNewPhotoShowing() {
 		|| _a_appearance.animating()) {
 		startAnimation();
 	} else {
-		_oldUserpic = QPixmap();
+		_transition = nullptr;
 	}
 }
 
 void UserpicButton::startAnimation() {
 	_a_appearance.stop();
+	if (_transition && !_streamed) {
+		_transition->start(_userpic.toImage());
+	}
 	_a_appearance.start([this] { update(); }, 0, 1, _st.duration);
-	_a_appearance.setFinishedCallback([=] { _oldUserpic = QPixmap(); });
+	_a_appearance.setFinishedCallback([=] { _transition = nullptr; });
 }
 
 void UserpicButton::switchChangePhotoOverlay(

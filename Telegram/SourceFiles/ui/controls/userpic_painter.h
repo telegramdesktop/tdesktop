@@ -18,6 +18,8 @@ struct UserpicButton;
 
 namespace Ui {
 
+class UserpicTransition;
+
 [[nodiscard]] QPoint UserpicPosition(
 	const style::UserpicButton &st,
 	QSize size);
@@ -29,6 +31,7 @@ public:
 		not_null<PeerData*> peer,
 		const style::UserpicButton &st,
 		PeerUserpicShape shape = PeerUserpicShape::Auto);
+	~UserpicPainter();
 
 	[[nodiscard]] not_null<PeerData*> peer() const;
 	void paint(QPainter &p, QRect rect);
@@ -42,7 +45,7 @@ private:
 	const style::UserpicButton &_st;
 	const PeerUserpicShape _shape;
 	PeerUserpicView _view;
-	QImage _previous;
+	std::unique_ptr<UserpicTransition> _transition;
 	Animations::Simple _appearance;
 	rpl::lifetime _waiting;
 	rpl::lifetime _lifetime;

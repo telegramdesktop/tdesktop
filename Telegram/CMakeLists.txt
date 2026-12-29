@@ -2789,6 +2789,8 @@ PRIVATE
     ui/controls/userpic_button.h
     ui/controls/userpic_painter.cpp
     ui/controls/userpic_painter.h
+    ui/controls/userpic_transition.cpp
+    ui/controls/userpic_transition.h
     ui/effects/animated_string.cpp
     ui/effects/animated_string.h
     ui/effects/credits_graphics.cpp

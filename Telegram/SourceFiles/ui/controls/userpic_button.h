@@ -44,6 +44,8 @@ class ItemBase;
 
 namespace Ui {
 
+class UserpicTransition;
+
 class UploadProgressOverlay;
 
 class PopupMenu;
@@ -179,7 +181,8 @@ private:
 	std::shared_ptr<Data::PhotoMedia> _nonPersonalView;
 	Role _role = Role::ChangePhoto;
 	bool _notShownYet = true;
-	QPixmap _userpic, _oldUserpic;
+	QPixmap _userpic;
+	std::unique_ptr<UserpicTransition> _transition;
 	bool _userpicHasImage = false;
 	InMemoryKey _userpicUniqueKey;
 	Animations::Simple _a_appearance;

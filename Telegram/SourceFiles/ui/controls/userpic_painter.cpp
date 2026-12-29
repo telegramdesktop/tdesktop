@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_changes.h"
 #include "data/data_peer.h"
 #include "main/main_session.h"
+#include "ui/controls/userpic_transition.h"
 
 #include "styles/style_userpic_button.h"
 
@@ -45,6 +46,8 @@ UserpicPainter::UserpicPainter(
 	) | rpl::on_next([=] { refresh(); }, _lifetime);
 }
 
+UserpicPainter::~UserpicPainter() = default;
+
 not_null<PeerData*> UserpicPainter::peer() const {
 	return _peer;
 }
@@ -52,20 +55,14 @@ not_null<PeerData*> UserpicPainter::peer() const {
 void UserpicPainter::refresh() {
 	const auto pending = bool(_waiting);
 	_waiting.destroy();
-	if (_appearance.animating()) {
-		if (_previous.isNull()) {
-			_previous = QImage(
-				_view.cached.size(),
-				QImage::Format_ARGB32_Premultiplied);
-			_previous.setDevicePixelRatio(style::DevicePixelRatio());
-			_previous.fill(Qt::transparent);
-		}
-		auto p = QPainter(&_previous);
-		p.setOpacity(_appearance.value(1.));
-		p.drawImage(QPoint(), _view.cached);
+	if (!_view.cached.isNull()) {
+		auto previous = UserpicTransition::Capture(
+			_transition.get(),
+			_view.cached,
+			_appearance.value(1.));
 		_appearance.stop();
-	} else if (!_view.cached.isNull()) {
-		_previous = std::move(_view.cached);
+		_transition = std::make_unique<UserpicTransition>(
+			std::move(previous));
 	}
 	_view = _peer->createUserpicView();
 	if (PeerUserpicLoading(_view)) {
@@ -77,7 +74,7 @@ void UserpicPainter::refresh() {
 			}
 		}, _waiting);
 	} else {
-		ready(pending || !_previous.isNull());
+		ready(pending || _transition != nullptr);
 	}
 }
 
@@ -87,13 +84,16 @@ void UserpicPainter::ready(bool animate) {
 	if (!animate) {
 		return;
 	}
-	if (_previous == _view.cached) {
-		_previous = QImage();
+	if (_transition && _transition->frame(0.) == _view.cached) {
+		_transition = nullptr;
 		_owner->update();
 		return;
 	}
+	if (_transition) {
+		_transition->start(_view.cached);
+	}
 	_appearance.start([=] { _owner->update(); }, 0., 1., _st.duration);
-	_appearance.setFinishedCallback([=] { _previous = QImage(); });
+	_appearance.setFinishedCallback([=] { _transition = nullptr; });
 	_owner->update();
 }
 
@@ -113,7 +113,12 @@ void UserpicPainter::paint(QPainter &p, QRect rect) {
 		p.drawImage(position, _view.cached);
 		return;
 	}
-	p.drawImage(position, _previous);
+	if (_transition) {
+		p.drawImage(position, _transition->frame(_appearance.value(1.)));
+		if (_transition->watercolor()) {
+			return;
+		}
+	}
 	if (!_waiting) {
 		const auto opacity = p.opacity();
 		p.setOpacity(opacity * _appearance.value(1.));
