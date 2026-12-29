@@ -40,16 +40,6 @@ rightsButtonNameLabel: FlatLabel(defaultFlatLabel) {
 rightsDividerMargin: margins(0px, 0px, 0px, 20px);
 rightsHeaderMargin: margins(22px, 13px, 22px, 7px);
 rightsToggleMargin: margins(22px, 8px, 22px, 8px);
-rightsPhotoButton: UserpicButton(defaultUserpicButton) {
-	size: size(60px, 60px);
-	photoSize: 60px;
-}
-rightsPhotoMargin: margins(20px, 0px, 15px, 18px);
-rightsNameStyle: TextStyle(semiboldTextStyle) {
-	font: font(15px semibold);
-}
-rightsNameTop: 8px;
-rightsStatusTop: 32px;
 rightsHeaderLabel: FlatLabel(boxLabel) {
 	style: TextStyle(semiboldTextStyle) {
 		font: font(boxFontSize semibold);

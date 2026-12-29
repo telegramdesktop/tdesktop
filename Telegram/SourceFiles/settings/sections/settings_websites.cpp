@@ -122,10 +122,10 @@ void InfoBox(
 		object_ptr<Ui::UserpicButton>(
 			box,
 			data.bot,
-			st::websiteBigUserpic),
+			st::websiteBigUserpic,
+			Ui::PeerUserpicShape::Forum),
 		st::sessionBigCoverPadding,
 		style::al_top);
-	userpic->overrideShape(Ui::PeerUserpicShape::Forum);
 	userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
 
 	box->addRow(

@@ -210,133 +210,6 @@ void Cover::setupChildGeometry() {
 
 } // namespace
 
-class EditParticipantBox::Inner : public Ui::RpWidget {
-public:
-	Inner(
-		QWidget *parent,
-		not_null<PeerData*> peer,
-		not_null<UserData*> user,
-		bool hasAdminRights);
-
-	template <typename Widget>
-	Widget *addControl(object_ptr<Widget> widget, QMargins margin);
-
-	[[nodiscard]] not_null<Ui::VerticalLayout*> verticalLayout() const {
-		return _rows;
-	}
-
-	void setCoverMode(bool enabled);
-
-protected:
-	int resizeGetHeight(int newWidth) override;
-	void paintEvent(QPaintEvent *e) override;
-
-private:
-	not_null<PeerData*> _peer;
-	not_null<UserData*> _user;
-	object_ptr<Ui::UserpicButton> _userPhoto;
-	Ui::Text::String _userName;
-	bool _hasAdminRights = false;
-	bool _coverMode = false;
-	object_ptr<Ui::VerticalLayout> _rows;
-
-};
-
-EditParticipantBox::Inner::Inner(
-	QWidget *parent,
-	not_null<PeerData*> peer,
-	not_null<UserData*> user,
-	bool hasAdminRights)
-: RpWidget(parent)
-, _peer(peer)
-, _user(user)
-, _userPhoto(this, _user, st::rightsPhotoButton)
-, _hasAdminRights(hasAdminRights)
-, _rows(this) {
-	_rows->heightValue(
-	) | rpl::on_next([=] {
-		resizeToWidth(width());
-	}, lifetime());
-
-	_userPhoto->setAttribute(Qt::WA_TransparentForMouseEvents);
-	_userName.setText(
-		st::rightsNameStyle,
-		_user->name(),
-		Ui::NameTextOptions());
-}
-
-template <typename Widget>
-Widget *EditParticipantBox::Inner::addControl(
-		object_ptr<Widget> widget,
-		QMargins margin) {
-	return _rows->add(std::move(widget), margin);
-}
-
-void EditParticipantBox::Inner::setCoverMode(bool enabled) {
-	_coverMode = enabled;
-	if (enabled) {
-		_userPhoto->hide();
-	}
-	resizeToWidth(width());
-}
-
-int EditParticipantBox::Inner::resizeGetHeight(int newWidth) {
-	if (_coverMode) {
-		_rows->resizeToWidth(newWidth);
-		_rows->moveToLeft(0, 0, newWidth);
-		return _rows->heightNoMargins();
-	}
-	_userPhoto->moveToLeft(
-		st::rightsPhotoMargin.left(),
-		st::rightsPhotoMargin.top());
-	const auto rowsTop = st::rightsPhotoMargin.top()
-		+ st::rightsPhotoButton.size.height()
-		+ st::rightsPhotoMargin.bottom();
-	_rows->resizeToWidth(newWidth);
-	_rows->moveToLeft(0, rowsTop, newWidth);
-	return rowsTop + _rows->heightNoMargins();
-}
-
-void EditParticipantBox::Inner::paintEvent(QPaintEvent *e) {
-	auto p = QPainter(this);
-
-	p.fillRect(e->rect(), st::boxBg);
-
-	if (_coverMode) {
-		return;
-	}
-
-	p.setPen(st::contactsNameFg);
-	auto namex = st::rightsPhotoMargin.left()
-		+ st::rightsPhotoButton.size .width()
-		+ st::rightsPhotoMargin.right();
-	auto namew = width() - namex - st::rightsPhotoMargin.right();
-	_userName.drawLeftElided(
-		p,
-		namex,
-		st::rightsPhotoMargin.top() + st::rightsNameTop,
-		namew,
-		width());
-	const auto statusText = [&] {
-		if (_user->isBot()) {
-			const auto seesAllMessages = _user->botInfo->readsAllHistory
-				|| _hasAdminRights;
-			return (seesAllMessages
-				? tr::lng_status_bot_reads_all
-				: tr::lng_status_bot_not_reads_all)(tr::now);
-		}
-		return Data::OnlineText(_user->lastseen(), base::unixtime::now());
-	}();
-	p.setFont(st::contactsStatusFont);
-	p.setPen(st::contactsStatusFg);
-	Ui::DrawTextLeft(
-		p,
-		namex,
-		st::rightsPhotoMargin.top() + st::rightsStatusTop,
-		width(),
-		statusText);
-}
-
 EditParticipantBox::EditParticipantBox(
 	QWidget*,
 	not_null<PeerData*> peer,
@@ -348,15 +221,11 @@ EditParticipantBox::EditParticipantBox(
 }
 
 not_null<Ui::VerticalLayout*> EditParticipantBox::verticalLayout() const {
-	return _inner->verticalLayout();
+	return _inner.data();
 }
 
 void EditParticipantBox::prepare() {
-	_inner = setInnerWidget(object_ptr<Inner>(
-		this,
-		_peer,
-		_user,
-		hasAdminRights()));
+	_inner = setInnerWidget(object_ptr<Ui::VerticalLayout>(this));
 	setDimensionsToContent(st::boxWideWidth, _inner);
 }
 
@@ -366,7 +235,7 @@ Widget *EditParticipantBox::addControl(
 		QMargins margin) {
 	Expects(_inner != nullptr);
 
-	return _inner->addControl(std::move(widget), margin);
+	return _inner->add(std::move(widget), margin);
 }
 
 bool EditParticipantBox::amCreator() const {
@@ -375,13 +244,7 @@ bool EditParticipantBox::amCreator() const {
 	} else if (const auto channel = _peer->asChannel()) {
 		return channel->amCreator();
 	}
-	Unexpected("Peer type in EditParticipantBox::Inner::amCreator.");
-}
-
-void EditParticipantBox::setCoverMode(bool enabled) {
-	Expects(_inner != nullptr);
-
-	_inner->setCoverMode(enabled);
+	Unexpected("Peer type in EditParticipantBox::amCreator.");
 }
 
 EditAdminBox::EditAdminBox(
@@ -450,7 +313,6 @@ void EditAdminBox::prepare() {
 
 	EditParticipantBox::prepare();
 
-	setCoverMode(true);
 	addControl(
 		object_ptr<Cover>(this, user(), hasAdminRights()),
 		style::margins());
@@ -899,7 +761,6 @@ void EditRestrictedBox::prepare() {
 
 	EditParticipantBox::prepare();
 
-	setCoverMode(true);
 	addControl(
 		object_ptr<Cover>(this, user(), hasAdminRights()),
 		style::margins());

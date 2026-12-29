@@ -49,8 +49,6 @@ protected:
 	template <typename Widget>
 	Widget *addControl(object_ptr<Widget> widget, QMargins margin = {});
 
-	void setCoverMode(bool enabled);
-
 	bool hasAdminRights() const {
 		return _hasAdminRights;
 	}
@@ -60,8 +58,7 @@ private:
 	not_null<UserData*> _user;
 	bool _hasAdminRights = false;
 
-	class Inner;
-	QPointer<Inner> _inner;
+	QPointer<Ui::VerticalLayout> _inner;
 
 };
 

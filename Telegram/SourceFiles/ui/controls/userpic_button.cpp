@@ -298,7 +298,6 @@ void UserpicButton::setClickHandlerByRole() {
 		break;
 
 	case Role::OpenPhoto:
-		requestSuggestAvailability();
 		addClickHandler([=] { openPeerPhoto(); });
 		break;
 	}
@@ -1072,11 +1071,6 @@ void UserpicButton::switchChangePhotoOverlay(
 			update();
 		}
 	}
-}
-
-void UserpicButton::overrideShape(PeerUserpicShape shape) {
-	_shape = shape;
-	prepare();
 }
 
 void UserpicButton::showSavedMessagesOnSelf(bool enabled) {

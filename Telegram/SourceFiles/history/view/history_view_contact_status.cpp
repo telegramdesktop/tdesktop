@@ -1275,6 +1275,7 @@ private:
 
 	void showMenu();
 
+	UserData *_bot = nullptr;
 	object_ptr<Ui::UserpicButton> _userpic = { nullptr };
 	object_ptr<Ui::FlatLabel> _name;
 	object_ptr<Ui::FlatLabel> _status;
@@ -1307,12 +1308,15 @@ BusinessBotStatus::Bar::Bar(QWidget *parent)
 void BusinessBotStatus::Bar::showState(State state) {
 	Expects(state.bot != nullptr);
 
-	_userpic = object_ptr<Ui::UserpicButton>(
-		this,
-		state.bot,
-		st::historyBusinessBotPhoto);
-	_userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
-	_userpic->show();
+	if (_bot != state.bot) {
+		_bot = state.bot;
+		_userpic = object_ptr<Ui::UserpicButton>(
+			this,
+			state.bot,
+			st::historyBusinessBotPhoto);
+		_userpic->setAttribute(Qt::WA_TransparentForMouseEvents);
+		_userpic->show();
+	}
 	_name->setText(state.bot->name());
 	_status->setText(state.paused
 		? tr::lng_chatbot_status_paused(tr::now)
