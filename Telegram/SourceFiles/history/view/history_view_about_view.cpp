@@ -901,6 +901,12 @@ void AboutView::make(Data::ChatIntro data, bool preview) {
 		}));
 	if (!data.sticker && _helloChosen) {
 		data.sticker = _helloChosen;
+	} else if (!data.sticker) {
+		const auto element = owned.get();
+		_history->session().api().premium().helloStickersUpdated(
+		) | rpl::take(1) | rpl::on_next(
+			crl::guard(element, [=] { element->repaint(); }),
+			_lifetime);
 	}
 	setItem(std::move(owned), data.sticker);
 }
