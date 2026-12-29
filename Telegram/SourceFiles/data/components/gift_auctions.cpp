@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "data/data_session.h"
 #include "main/main_session.h"
+#include "storage/storage_account.h"
 
 namespace Data {
 
@@ -250,7 +251,11 @@ void GiftAuctions::requestAttributes(uint64 giftId, Fn<void()> ready) {
 Data::ResaleGiftsAttributes &GiftAuctions::resaleAttributes(
 		std::vector<uint64> giftIds) {
 	ranges::sort(giftIds);
-	return _resaleAttributes[std::move(giftIds)];
+	const auto [i, inserted] = _resaleAttributes.try_emplace(giftIds);
+	if (inserted && giftIds.empty()) {
+		i->second = _session->local().readGiftMarketAttributes();
+	}
+	return i->second;
 }
 
 rpl::producer<ActiveAuctions> GiftAuctions::active() const {

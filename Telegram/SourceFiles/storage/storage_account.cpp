@@ -274,6 +274,7 @@ base::flat_set<QString> Account::collectGoodNames() const {
 		_roundPlaceholderKey,
 		_inlineBotsDownloadsKey,
 		_mediaLastPlaybackPositionsKey,
+		_giftMarketAttributesKey,
 	};
 	auto result = base::flat_set<QString>{
 		"map0",
@@ -594,6 +595,8 @@ Account::ReadMapResult Account::readMapWith(
 
 	if (_prefsKey) {
 		readPrefs();
+		_giftMarketAttributesKey = readPref<QByteArray>(
+			kGiftMarketAttributesKeyPref).toULongLong();
 	}
 	if (_locationsKey) {
 		readLocations();
@@ -851,6 +854,7 @@ void Account::reset() {
 	_roundPlaceholder = QImage();
 	_inlineBotsDownloadsKey = 0;
 	_mediaLastPlaybackPositionsKey = 0;
+	_giftMarketAttributesKey = 0;
 	_walletEngineStoragesMap.clear();
 	_oldMapVersion = 0;
 	_fileLocations.clear();

@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "payments/payments_form.h"
+#include "storage/storage_account.h"
 #include "ui/chat/chat_style.h" // ColorCollectible
 #include "ui/text/format_values.h"
 
@@ -1283,6 +1284,9 @@ Data::ResaleGiftsDescriptor ParseResaleGifts(
 			});
 		}
 		known = std::move(now);
+		if (giftIds.empty()) {
+			session->local().writeGiftMarketAttributes(known);
+		}
 	}
 	if (const auto counters = data.vcounters()) {
 		auto counts = base::flat_map<Data::GiftAttributeId, int>();

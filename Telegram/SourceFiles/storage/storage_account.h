@@ -31,6 +31,7 @@ class SessionSettings;
 
 namespace Data {
 class WallPaper;
+struct ResaleGiftsAttributes;
 } // namespace Data
 
 namespace MTP {
@@ -172,6 +173,9 @@ public:
 	void writeFeaturedCustomEmoji();
 	void readInstalledCustomEmoji();
 
+	void writeGiftMarketAttributes(const Data::ResaleGiftsAttributes &list);
+	[[nodiscard]] Data::ResaleGiftsAttributes readGiftMarketAttributes();
+
 	void writeRecentHashtagsAndBots();
 	void readRecentHashtagsAndBots();
 	void saveRecentSentHashtags(const QString &text);
@@ -269,6 +273,8 @@ public:
 private:
 	static constexpr auto kStickersVersionTag = quint32(-1);
 	static constexpr auto kDefaultStickerInstallDate = TimeId(1);
+	static constexpr auto kGiftMarketAttributesKeyPref
+		= "gift_market_attributes_key"_cs;
 
 	enum class ReadMapResult {
 		Success,
@@ -413,6 +419,7 @@ private:
 	FileKey _roundPlaceholderKey = 0;
 	FileKey _inlineBotsDownloadsKey = 0;
 	FileKey _mediaLastPlaybackPositionsKey = 0;
+	FileKey _giftMarketAttributesKey = 0;
 	base::flat_map<QString, FileKey> _walletEngineStoragesMap;
 
 	qint64 _cacheTotalSizeLimit = 0;
