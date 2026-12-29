@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "chat_helpers/tabbed_selector_keyboard.h"
 #include "ui/effects/animations.h"
 #include "ui/widgets/shadow.h"
 #include "ui/emoji_config.h"
@@ -20,6 +21,8 @@ class SearchWithGroups;
 } // namespace Ui
 
 namespace ChatHelpers {
+
+struct PanelKeyTargets;
 
 struct EmojiPickerOverlayDescriptor {
 	QString aboutText;
@@ -49,6 +52,9 @@ public:
 	[[nodiscard]] const std::vector<EmojiPtr> &selected() const;
 	[[nodiscard]] rpl::producer<std::vector<EmojiPtr>> selectedValue() const;
 
+	void focusStrip();
+	[[nodiscard]] rpl::producer<> submitRequests() const;
+
 	void setExpanded(bool expanded);
 	[[nodiscard]] bool expanded() const;
 	[[nodiscard]] rpl::producer<bool> expandedValue() const;
@@ -63,12 +69,20 @@ protected:
 	void paintEvent(QPaintEvent *e) override;
 	void resizeEvent(QResizeEvent *e) override;
 	void mousePressEvent(QMouseEvent *e) override;
-	void keyPressEvent(QKeyEvent *e) override;
+	bool eventFilter(QObject *object, QEvent *event) override;
 
 private:
 	class Strip;
 	class Grid;
 
+	[[nodiscard]] PanelKeyTargets keyTargets();
+	bool handleKey(QKeyEvent *event, bool search);
+	void moveStrip(int key);
+	void moveGrid(int key);
+	[[nodiscard]] bool inFirstRow() const;
+	void clearCursor();
+	void toggleCursor();
+	void drawCursor(QPainter &p, QWidget *widget) const;
 	void relayout();
 	void toggleEmoji(EmojiPtr emoji, bool fromGrid);
 	void notifySelectionChanged();
@@ -106,6 +120,11 @@ private:
 	Ui::FlatLabel *_notFound = nullptr;
 	Ui::Animations::Simple _expandAnim;
 	Ui::BoxShadow _shadow;
+
+	int _stripIndex = -1;
+	int _gridIndex = -1;
+	KeyboardHighlight _cursor;
+	rpl::event_stream<> _submitRequests;
 
 };
 

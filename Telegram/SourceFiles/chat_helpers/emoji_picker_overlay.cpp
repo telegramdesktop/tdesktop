@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "chat_helpers/emoji_keywords.h"
 #include "chat_helpers/stickers_list_footer.h"
+#include "chat_helpers/tabbed_grid_navigation.h"
 #include "core/application.h"
 #include "lang/lang_keys.h"
 #include "ui/controls/tabbed_search.h"
@@ -24,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QEvent>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
+#include <QtWidgets/QApplication>
 
 namespace ChatHelpers {
 namespace {
@@ -62,6 +64,8 @@ protected:
 	void leaveEventHook(QEvent *e) override;
 
 private:
+	friend class EmojiPickerOverlay;
+
 	struct Cell {
 		EmojiPtr emoji = nullptr;
 		QRect rect;
@@ -93,6 +97,8 @@ protected:
 	void leaveEventHook(QEvent *e) override;
 
 private:
+	friend class EmojiPickerOverlay;
+
 	struct Cell {
 		EmojiPtr emoji = nullptr;
 		QRect rect;
@@ -105,6 +111,7 @@ private:
 	const not_null<EmojiPickerOverlay*> _owner;
 	std::vector<EmojiPtr> _emojis;
 	std::vector<Cell> _cells;
+	std::vector<GridRow> _rows;
 	int _columns = 0;
 	int _hover = -1;
 	int _pressed = -1;
@@ -237,6 +244,7 @@ void EmojiPickerOverlay::Strip::paintEvent(QPaintEvent *e) {
 				cell.emoji);
 		DrawEmojiCell(p, cell.rect, cell.emoji, selected, i == _hover);
 	}
+	_owner->drawCursor(p, this);
 }
 
 void EmojiPickerOverlay::Strip::mouseMoveEvent(QMouseEvent *e) {
@@ -274,6 +282,9 @@ void EmojiPickerOverlay::Grid::setEmojis(std::vector<EmojiPtr> emojis) {
 }
 
 int EmojiPickerOverlay::Grid::resizeGetHeight(int newWidth) {
+	if (newWidth == width()) {
+		return height();
+	}
 	resize(newWidth, 0);
 	relayoutCells();
 	return height();
@@ -290,9 +301,18 @@ void EmojiPickerOverlay::Grid::relayoutCells() {
 	_columns = std::max(1, (w + skip) / (item + skip));
 	_cells.clear();
 	_cells.reserve(_emojis.size());
+	_rows.clear();
 	auto col = 0;
 	auto row = 0;
 	for (const auto emoji : _emojis) {
+		if (!col) {
+			const auto start = int(_cells.size());
+			_rows.push_back({
+				.start = start,
+				.count = std::min(_columns, int(_emojis.size()) - start),
+				.y = row * (item + skip),
+			});
+		}
 		const auto x = col * (item + skip);
 		const auto y = row * (item + skip);
 		_cells.push_back({ emoji, QRect(x, y, item, item) });
@@ -344,6 +364,7 @@ void EmojiPickerOverlay::Grid::paintEvent(QPaintEvent *e) {
 				cell.emoji);
 		DrawEmojiCell(p, cell.rect, cell.emoji, selected, i == _hover);
 	}
+	_owner->drawCursor(p, this);
 }
 
 void EmojiPickerOverlay::Grid::mouseMoveEvent(QMouseEvent *e) {
@@ -438,6 +459,7 @@ EmojiPickerOverlay::EmojiPickerOverlay(
 			const auto x = (_expandButton->width() - icon.width()) / 2;
 			const auto y = (_expandButton->height() - icon.height()) / 2;
 			icon.paint(p, x, y, _expandButton->width());
+			drawCursor(p, _expandButton);
 		}, _expandButton->lifetime());
 
 		_scroll = std::make_unique<Ui::ScrollArea>(
@@ -453,6 +475,13 @@ EmojiPickerOverlay::EmojiPickerOverlay(
 		setupSearch();
 	}
 
+	shownValue() | rpl::on_next([=](bool shown) {
+		if (shown) {
+			qApp->installEventFilter(this);
+		} else {
+			qApp->removeEventFilter(this);
+		}
+	}, lifetime());
 	_selectedVar = _selectedList;
 	resize(width(), totalExpandedHeight());
 }
@@ -541,6 +570,10 @@ void EmojiPickerOverlay::refreshGridEmojis() {
 		? _allForGrid
 		: SearchEmoji(_query, found);
 	_nothingFound = list.empty() && !_query.empty();
+	if (_gridIndex >= 0) {
+		clearCursor();
+		_search->stealFocus();
+	}
 	_grid->setEmojis(std::move(list));
 	if (_scroll) {
 		_scroll->scrollToY(0);
@@ -552,14 +585,15 @@ void EmojiPickerOverlay::setExpanded(bool expanded) {
 	if (!_allowExpand || _expanded.current() == expanded) {
 		return;
 	}
-	startExpandAnimation(expanded);
 	_expanded = expanded;
+	startExpandAnimation(expanded);
 	if (_expandButton) {
 		_expandButton->update();
 	}
 	if (_search && !expanded) {
 		_search->cancel();
 		_search->returnFocus();
+		focusStrip();
 	}
 }
 
@@ -662,17 +696,114 @@ void EmojiPickerOverlay::mousePressEvent(QMouseEvent *e) {
 	}
 }
 
-void EmojiPickerOverlay::keyPressEvent(QKeyEvent *e) {
-	if (e->key() == Qt::Key_Escape && _expanded.current()) {
-		if (!_query.empty()) {
-			_search->cancel();
-		} else {
-			setExpanded(false);
-		}
-		e->accept();
+rpl::producer<> EmojiPickerOverlay::submitRequests() const {
+	return _submitRequests.events();
+}
+
+void EmojiPickerOverlay::focusStrip() {
+	moveStrip(0);
+}
+
+void EmojiPickerOverlay::clearCursor() {
+	_cursor.animation.stop();
+	_cursor.target = {};
+	_stripIndex = _gridIndex = -1;
+	_strip->update();
+	if (_grid) {
+		_grid->update();
+		_expandButton->update();
+	}
+}
+
+void EmojiPickerOverlay::drawCursor(QPainter &p, QWidget *widget) const {
+	if (!hasFocus()) {
 		return;
 	}
-	RpWidget::keyPressEvent(e);
+	const auto button = _stripIndex >= int(_strip->_cells.size());
+	const auto owner = (_gridIndex >= 0)
+		? static_cast<QWidget*>(_grid)
+		: button ? static_cast<QWidget*>(_expandButton) : _strip;
+	if (owner != widget || _cursor.target.isEmpty()) {
+		return;
+	}
+	const auto line = st::lineWidth;
+	p.setBrush(Qt::NoBrush);
+	p.setPen(QPen(st::windowActiveTextFg->c, 2 * line));
+	p.drawEllipse(_cursor.current().adjusted(line, line, -line, -line));
+}
+
+void EmojiPickerOverlay::moveStrip(int key) {
+	const auto count = int(_strip->_cells.size());
+	const auto last = count - (_expandButton ? 0 : 1);
+	if (last < 0) {
+		return;
+	}
+	const auto step = (key == Qt::Key_Right) - (key == Qt::Key_Left);
+	const auto next = (key == Qt::Key_Home) ? 0
+		: (key == Qt::Key_End) ? last
+		: std::clamp(_stripIndex + step, 0, last);
+	if (_gridIndex >= 0 || (_stripIndex == count) != (next == count)) {
+		clearCursor();
+	}
+	setFocus();
+	_stripIndex = next;
+	_strip->_hover = -1;
+	const auto button = next == count;
+	const auto widget = button
+		? static_cast<QWidget*>(_expandButton)
+		: _strip;
+	const auto rect = button ? widget->rect() : _strip->_cells[next].rect;
+	_cursor.moveTo(rect, [=](QRect area) { widget->update(area); });
+}
+
+void EmojiPickerOverlay::moveGrid(int key) {
+	const auto current = (_gridIndex < 0)
+		? std::nullopt
+		: std::make_optional(GridCell{ .index = _gridIndex });
+	const auto next = MoveGridSelection(
+		key,
+		_grid->_rows,
+		current,
+		_scroll->scrollTop(),
+		_scroll->height(),
+		false);
+	if (!next) {
+		return;
+	}
+	if (!current) {
+		clearCursor();
+	}
+	setFocus();
+	_gridIndex = next->index;
+	_grid->_hover = -1;
+	const auto rect = _grid->_cells[_gridIndex].rect;
+	_cursor.moveTo(rect, [grid = _grid](QRect area) { grid->update(area); });
+	_scroll->scrollToY(rect.top(), rect.bottom() + 1);
+}
+
+bool EmojiPickerOverlay::inFirstRow() const {
+	return _grid && _gridIndex < _grid->_columns;
+}
+
+void EmojiPickerOverlay::toggleCursor() {
+	if (_gridIndex >= 0) {
+		toggleEmoji(_grid->_cells[_gridIndex].emoji, false);
+	} else if (_stripIndex < 0) {
+		focusStrip();
+	} else if (_stripIndex >= int(_strip->_cells.size())) {
+		clearCursor();
+		setExpanded(!expanded());
+	} else {
+		const auto emoji = _strip->_cells[_stripIndex].emoji;
+		toggleEmoji(emoji, false);
+		for (auto i = 0; i != int(_strip->_cells.size()); ++i) {
+			if (_strip->_cells[i].emoji == emoji) {
+				_stripIndex = i;
+				break;
+			}
+		}
+		focusStrip();
+	}
 }
 
 int EmojiPickerOverlay::tailHeight() const {

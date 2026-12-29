@@ -464,6 +464,7 @@ void CreateMediaBox(
 	const auto picker = Ui::CreateChild<ChatHelpers::EmojiPickerOverlay>(
 		previewHolder,
 		std::move(pickerDescriptor));
+	box->setFocusCallback([=] { picker->focusStrip(); });
 
 	auto layoutOverlay = [=] {
 		const auto bubbleW = std::min(
@@ -616,6 +617,7 @@ void CreateMediaBox(
 			tr::lng_box_done()),
 		startUpload);
 	state->addButton = addButton;
+	picker->submitRequests() | rpl::on_next(startUpload, box->lifetime());
 	box->addButton(tr::lng_cancel(), [=] {
 		if (back) {
 			back(picker->selected());

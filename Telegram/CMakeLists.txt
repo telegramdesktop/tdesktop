@@ -677,6 +677,8 @@ PRIVATE
     chat_helpers/emoji_list_widget.h
     chat_helpers/emoji_pack_source.cpp
     chat_helpers/emoji_pack_source.h
+    chat_helpers/emoji_picker_navigation.cpp
+    chat_helpers/emoji_picker_navigation.h
     chat_helpers/emoji_picker_overlay.cpp
     chat_helpers/emoji_picker_overlay.h
     chat_helpers/emoji_sets_manager.cpp
