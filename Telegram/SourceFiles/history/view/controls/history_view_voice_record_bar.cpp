@@ -131,7 +131,7 @@ std::shared_ptr<Ui::DynamicImage> SoundedPreview::clone() {
 QImage SoundedPreview::image(int size) {
 	const auto full = QSize(size, size) * style::DevicePixelRatio();
 	if (_roundingMask.size() != full) {
-		_roundingMask = Images::EllipseMask(full);
+		_roundingMask = Images::EllipseMask(QSize(size, size));
 	}
 	const auto player = ::Media::Player::instance();
 	const auto streamed = _trimPreview->frozen
