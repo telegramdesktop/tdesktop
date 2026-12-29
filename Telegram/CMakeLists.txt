@@ -2785,6 +2785,8 @@ PRIVATE
     ui/controls/undo_shortcut.h
     ui/controls/userpic_button.cpp
     ui/controls/userpic_button.h
+    ui/controls/userpic_painter.cpp
+    ui/controls/userpic_painter.h
     ui/effects/animated_string.cpp
     ui/effects/animated_string.h
     ui/effects/credits_graphics.cpp

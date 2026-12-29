@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_peer_colors.h"
 #include "apiwrap.h"
-#include "base/event_filter.h"
 #include "base/unixtime.h"
 #include "boxes/peer_list_box.h"
 #include "data/stickers/data_custom_emoji.h"
@@ -25,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_style.h"
 #include "ui/controls/userpic_button.h"
+#include "ui/controls/userpic_painter.h"
 #include "ui/effects/premium_graphics.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
@@ -388,6 +388,50 @@ object_ptr<Ui::BoxContent> ReassignBoostSingleBox(
 	return result;
 }
 
+using Userpics = std::vector<std::unique_ptr<Ui::UserpicPainter>>;
+
+void UpdateUserpics(
+		Userpics &pics,
+		not_null<Ui::RpWidget*> owner,
+		const style::UserpicButton &st,
+		gsl::span<const not_null<PeerData*>> peers) {
+	auto old = base::take(pics);
+	pics.reserve(peers.size());
+	for (const auto peer : peers) {
+		const auto i = ranges::find_if(old, [&](const auto &pic) {
+			return pic && pic->peer() == peer;
+		});
+		pics.push_back((i != end(old))
+			? std::move(*i)
+			: std::make_unique<Ui::UserpicPainter>(owner, peer, st));
+	}
+}
+
+QRect PaintUserpics(
+		QPainter &p,
+		const Userpics &pics,
+		const style::UserpicsRow &st,
+		int left,
+		int shift,
+		int width,
+		const QPen &pen) {
+	p.setPen(pen);
+	p.setBrush(Qt::NoBrush);
+	const auto rect = [&](int i) {
+		return style::rtlrect(
+			QRect(QPoint(left + i * shift, 0), st.button.size),
+			width);
+	};
+	const auto count = int(pics.size());
+	for (auto i = 0; i != count; ++i) {
+		const auto index = st.invert ? (count - i - 1) : i;
+		const auto area = rect(index);
+		p.drawEllipse(area);
+		pics[index]->paint(p, area);
+	}
+	return rect(count - 1);
+}
+
 } // namespace
 
 ForChannelBoostSlots ParseForChannelBoostSlots(
@@ -580,11 +624,11 @@ object_ptr<Ui::RpWidget> CreateUserpicsTransfer(
 		UserpicsTransferType type) {
 	using Type = UserpicsTransferType;
 	struct State {
-		std::vector<not_null<PeerData*>> from;
-		std::vector<std::unique_ptr<Ui::UserpicButton>> buttons;
+		Userpics pics;
+		int left = 0;
+		int shift = 0;
 		QImage layer;
 		rpl::variable<int> count = 0;
-		bool painting = false;
 	};
 	const auto st = &st::boostReplaceUserpicsRow;
 	const auto full = st->button.size.height()
@@ -615,28 +659,7 @@ object_ptr<Ui::RpWidget> CreateUserpicsTransfer(
 		: std::move(from)
 	) | rpl::on_next([=](
 			const std::vector<not_null<PeerData*>> &list) {
-		auto was = base::take(state->from);
-		auto buttons = base::take(state->buttons);
-		state->from.reserve(list.size());
-		state->buttons.reserve(list.size());
-		for (const auto &peer : list) {
-			state->from.push_back(peer);
-			const auto i = ranges::find(was, peer);
-			if (i != end(was)) {
-				const auto index = int(i - begin(was));
-				Assert(buttons[index] != nullptr);
-				state->buttons.push_back(std::move(buttons[index]));
-			} else {
-				state->buttons.push_back(
-					std::make_unique<Ui::UserpicButton>(raw, peer, st->button));
-				const auto raw = state->buttons.back().get();
-				base::install_event_filter(raw, [=](not_null<QEvent*> e) {
-					return (e->type() == QEvent::Paint && !state->painting)
-						? base::EventFilterResult::Cancel
-						: base::EventFilterResult::Continue;
-				});
-			}
-		}
+		UpdateUserpics(state->pics, overlay, st->button, list);
 		state->count.force_assign(int(list.size()));
 		overlay->update();
 	}, raw->lifetime());
@@ -652,22 +675,14 @@ object_ptr<Ui::RpWidget> CreateUserpicsTransfer(
 			(count > 1 ? (left / (count - 1)) : width));
 		const auto total = right->width()
 			+ (count ? (skip + right->width() + (count - 1) * shift) : 0);
-		auto x = (width - total) / 2;
-		for (const auto &single : state->buttons) {
-			single->moveToLeft(x, 0);
-			x += shift;
-		}
-		if (count) {
-			x += right->width() - shift + skip;
-		}
-		right->moveToLeft(x, 0);
+		state->left = (width - total) / 2;
+		state->shift = shift;
+		right->moveToLeft(state->left + total - right->width(), 0);
 		overlay->setGeometry(QRect(0, 0, width, raw->height()));
 	}, raw->lifetime());
 
 	overlay->paintRequest(
-	) | rpl::filter([=] {
-		return !state->buttons.empty();
-	}) | rpl::on_next([=] {
+	) | rpl::filter([=] { return !state->pics.empty(); }) | rpl::on_next([=] {
 		const auto outerw = overlay->width();
 		const auto ratio = style::DevicePixelRatio();
 		if (state->layer.size() != QSize(outerw, full) * ratio) {
@@ -684,21 +699,19 @@ object_ptr<Ui::RpWidget> CreateUserpicsTransfer(
 		const auto half = stroke / 2.;
 		auto pen = st::windowBg->p;
 		pen.setWidthF(stroke * 2.);
-		state->painting = true;
-		for (const auto &button : state->buttons) {
-			q.setPen(pen);
-			q.setBrush(Qt::NoBrush);
-			q.drawEllipse(button->geometry());
-			const auto position = button->pos();
-			button->render(&q, position, QRegion(), QWidget::DrawChildren);
-		}
-		state->painting = false;
-		const auto last = state->buttons.back().get();
+		const auto last = PaintUserpics(
+			q,
+			state->pics,
+			*st,
+			state->left,
+			state->shift,
+			outerw,
+			pen);
 		if (type != Type::AuctionRecipient) {
 			const auto boosting = (type == Type::BoostReplace);
 			const auto guard = (type == Type::GuardBotReplace);
 			const auto gradient = boosting || guard;
-			const auto back = gradient ? last : right;
+			const auto back = gradient ? last : right->geometry();
 			const auto add = st::boostReplaceIconAdd;
 			const auto &icon = guard
 				? st::guardBotReplaceIcon
@@ -708,8 +721,8 @@ object_ptr<Ui::RpWidget> CreateUserpicsTransfer(
 			const auto skip = gradient ? st::boostReplaceIconSkip : 0;
 			const auto w = icon.width() + 2 * skip;
 			const auto h = icon.height() + 2 * skip;
-			const auto x = back->x() + back->width() - w + add.x();
-			const auto y = back->y() + back->height() - h + add.y();
+			const auto x = back.x() + back.width() - w + add.x();
+			const auto y = back.y() + back.height() - h + add.y();
 
 			pen.setWidthF(drawCornerPeer ? stroke * 2 : stroke);
 			q.setPen(pen);
@@ -735,10 +748,10 @@ object_ptr<Ui::RpWidget> CreateUserpicsTransfer(
 		const auto size = st::boostReplaceArrow.size();
 		st::boostReplaceArrow.paint(
 			q,
-			(last->x()
-				+ last->width()
+			(last.x()
+				+ last.width()
 				+ (st::boostReplaceUserpicsSkip - size.width()) / 2),
-			(last->height() - size.height()) / 2,
+			(last.height() - size.height()) / 2,
 			outerw);
 		q.end();
 
@@ -754,12 +767,12 @@ object_ptr<Ui::RpWidget> CreateUserpicsWithMoreBadge(
 		const style::UserpicsRow &st,
 		int limit) {
 	struct State {
-		std::vector<not_null<PeerData*>> from;
-		std::vector<std::unique_ptr<Ui::UserpicButton>> buttons;
+		Userpics pics;
+		int left = 0;
+		int shift = 0;
 		QImage layer;
 		QImage badge;
 		rpl::variable<int> count = 0;
-		bool painting = false;
 	};
 	const auto full = st.button.size.height()
 		+ (st.complex ? (st::boostReplaceIconAdd.y() + st::lineWidth) : 0);
@@ -772,35 +785,18 @@ object_ptr<Ui::RpWidget> CreateUserpicsWithMoreBadge(
 		peers
 	) | rpl::on_next([=, &st](
 			const std::vector<not_null<PeerData*>> &list) {
-		auto was = base::take(state->from);
-		auto buttons = base::take(state->buttons);
-		state->from.reserve(list.size());
-		state->buttons.reserve(list.size());
-		for (const auto &peer : list | ranges::views::take(limit)) {
-			state->from.push_back(peer);
-			const auto i = ranges::find(was, peer);
-			if (i != end(was)) {
-				const auto index = int(i - begin(was));
-				Assert(buttons[index] != nullptr);
-				state->buttons.push_back(std::move(buttons[index]));
-			} else {
-				state->buttons.push_back(
-					std::make_unique<Ui::UserpicButton>(raw, peer, st.button));
-				const auto raw = state->buttons.back().get();
-				base::install_event_filter(raw, [=](not_null<QEvent*> e) {
-					return (e->type() == QEvent::Paint && !state->painting)
-						? base::EventFilterResult::Cancel
-						: base::EventFilterResult::Continue;
-				});
-			}
-		}
+		UpdateUserpics(
+			state->pics,
+			overlay,
+			st.button,
+			gsl::make_span(list).first(std::min(limit, int(list.size()))));
 		state->count.force_assign(int(list.size()));
 		overlay->update();
 	}, raw->lifetime());
 
 	if (const auto count = state->count.current()) {
 		const auto single = st.button.size.width();
-		const auto used = std::min(count, int(state->buttons.size()));
+		const auto used = std::min(count, int(state->pics.size()));
 		const auto shift = st.shift;
 		raw->resize(used ? (single + (used - 1) * shift) : 0, raw->height());
 	}
@@ -810,22 +806,19 @@ object_ptr<Ui::RpWidget> CreateUserpicsWithMoreBadge(
 	) | rpl::on_next([=, &st](int width, int count) {
 		const auto single = st.button.size.width();
 		const auto left = width - single;
-		const auto used = std::min(count, int(state->buttons.size()));
+		const auto used = std::min(count, int(state->pics.size()));
 		const auto shift = std::min(
 			st.shift,
 			(used > 1 ? (left / (used - 1)) : width));
 		const auto total = used ? (single + (used - 1) * shift) : 0;
-		auto x = (width - total) / 2;
-		for (const auto &single : state->buttons) {
-			single->moveToLeft(x, 0);
-			x += shift;
-		}
+		state->left = (width - total) / 2;
+		state->shift = shift;
 		overlay->setGeometry(QRect(0, 0, width, raw->height()));
 	}, raw->lifetime());
 
 	overlay->paintRequest(
 	) | rpl::filter([=] {
-		return !state->buttons.empty();
+		return !state->pics.empty();
 	}) | rpl::on_next([=, &st] {
 		const auto outerw = overlay->width();
 		const auto ratio = style::DevicePixelRatio();
@@ -843,36 +836,24 @@ object_ptr<Ui::RpWidget> CreateUserpicsWithMoreBadge(
 		const auto half = stroke / 2.;
 		auto pen = st.bg->p;
 		pen.setWidthF(stroke * 2.);
-		state->painting = true;
-		const auto paintOne = [&](not_null<Ui::UserpicButton*> button) {
-			q.setPen(pen);
-			q.setBrush(Qt::NoBrush);
-			q.drawEllipse(button->geometry());
-			const auto position = button->pos();
-			button->render(&q, position, QRegion(), QWidget::DrawChildren);
-		};
-		if (st.invert) {
-			for (const auto &button : ranges::views::reverse(state->buttons)) {
-				paintOne(button.get());
-			}
-		} else {
-			for (const auto &button : state->buttons) {
-				paintOne(button.get());
-			}
-		}
-		state->painting = false;
-
+		const auto last = PaintUserpics(
+			q,
+			state->pics,
+			st,
+			state->left,
+			state->shift,
+			outerw,
+			pen);
 		const auto text = (state->count.current() > limit)
 			? ('+' + QString::number(state->count.current() - limit))
 			: QString();
 		if (st.complex && !text.isEmpty()) {
-			const auto last = state->buttons.back().get();
 			const auto add = st::boostReplaceIconAdd;
 			const auto skip = st::boostReplaceIconSkip;
 			const auto w = st::boostReplaceIcon.width() + 2 * skip;
 			const auto h = st::boostReplaceIcon.height() + 2 * skip;
-			const auto x = last->x() + last->width() - w + add.x();
-			const auto y = last->y() + last->height() - h + add.y();
+			const auto x = last.x() + last.width() - w + add.x();
+			const auto y = last.y() + last.height() - h + add.y();
 			const auto &font = st::semiboldFont;
 			const auto width = font->width(text);
 			const auto padded = std::max(w, width + 2 * font->spacew);
