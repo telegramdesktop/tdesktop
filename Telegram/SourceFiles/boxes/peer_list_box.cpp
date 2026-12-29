@@ -81,6 +81,7 @@ PaintRoundImageCallback ForceRoundUserpicCallback(not_null<PeerData*> peer) {
 			cache->setDevicePixelRatio(ratio);
 		}
 		auto q = QPainter(cache.get());
+		q.setCompositionMode(QPainter::CompositionMode_Source);
 		peer->paintUserpicLeft(q, userpic, 0, 0, outerWidth, size);
 		q.end();
 
