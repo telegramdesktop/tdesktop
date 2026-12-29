@@ -242,7 +242,7 @@ def check_edit(payload, path):
     return 2
 
 
-def staged_changes():
+def staged_changes(source=product_source):
     # No cwd: the hook answers for the repository it was invoked in.
     diff = subprocess.check_output([
         "git", "-c", "core.quotePath=true", "diff", "--cached", "-U0", "-M",
@@ -263,7 +263,7 @@ def staged_changes():
             in_hunk = True
             start, count = re.search(r"\+(\d+)(?:,(\d+))?", line).groups()
             number = int(start) - 1
-            if product_source(path) and count == "0":
+            if source(path) and count == "0":
                 deletion_lines.setdefault(path, set()).update(
                     (max(1, int(start)), int(start) + 1))
         elif in_hunk and line.startswith("-"):
@@ -272,7 +272,7 @@ def staged_changes():
             number += 1
         elif in_hunk and line.startswith("+"):
             number += 1
-            if product_source(path) or path.endswith(".style") or path == LANG_STRINGS:
+            if source(path) or path.endswith(".style") or path == LANG_STRINGS:
                 added.setdefault(path, []).append((number, line[1:]))
     return added, dropped, deletion_lines
 

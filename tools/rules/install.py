@@ -101,6 +101,9 @@ def install():
         f'{python} "$here/tdesktop-commit-msg.py" "$1" || exit $?')
     legacy = f"#!/bin/sh\nexec python3 {root}/tools/rules/hook.py --staged\n"
     install_hook(hooks, "pre-commit", f"""root=$(git rev-parse --show-toplevel) || exit $?
+if [ -f "$root/tools/rules/qobject_cast.py" ]; then
+    {python} "$root/tools/rules/qobject_cast.py" || exit $?
+fi
 if [ -f "$root/tools/rules/hook.py" ]; then
     {python} "$root/tools/rules/hook.py" --staged || exit $?
 fi""", legacy.encode())
