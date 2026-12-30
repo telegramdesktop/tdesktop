@@ -711,7 +711,7 @@ void ApiWrap::sendMessageFail(
 			Ui::LayerOption::CloseOther);
 	} else if (error.startsWith(u"SLOWMODE_WAIT_"_q)) {
 		const auto chop = u"SLOWMODE_WAIT_"_q.size();
-		const auto left = base::StringViewMid(error, chop).toInt();
+		const auto left = QStringView(error).mid(chop).toInt();
 		if (const auto channel = peer->asChannel()) {
 			const auto seconds = channel->slowmodeSeconds();
 			if (seconds >= left) {

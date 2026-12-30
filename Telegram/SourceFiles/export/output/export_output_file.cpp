@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "export/output/export_output_result.h"
 #include "export/output/export_output_stats.h"
-#include "base/qt/qt_string_view.h"
 
 #include <QtCore/QFileInfo>
 #include <QtCore/QDir>
@@ -105,7 +104,7 @@ QString File::PrepareRelativePath(
 	const auto position = suggested.indexOf('.');
 	const auto base = suggested.mid(0, position);
 	const auto extension = (position >= 0)
-		? base::StringViewMid(suggested, position)
+		? QStringView(suggested).mid(position)
 		: QStringView();
 	const auto relativePart = [&](int attempt) {
 		auto result = base + QString(" (%1)").arg(attempt);

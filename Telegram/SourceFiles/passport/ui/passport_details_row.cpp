@@ -8,7 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "passport/ui/passport_details_row.h"
 
 #include "base/platform/base_platform_info.h"
-#include "base/qt/qt_string_view.h"
 #include "base/invoke_queued.h"
 #include "countries/countries_instance.h"
 #include "lang/lang_keys.h"
@@ -433,7 +432,7 @@ QDate ValidateDate(const QString &value) {
 	const auto readInt = [](const QString &value) {
 		auto view = QStringView(value);
 		while (!view.isEmpty() && view.at(0) == '0') {
-			view = base::StringViewMid(view, 1);
+			view = view.mid(1);
 		}
 		return view.toInt();
 	};
@@ -681,7 +680,7 @@ int DateRow::number(const object_ptr<DateInput> &field) const {
 	const auto text = field->getLastText();
 	auto view = QStringView(text);
 	while (!view.isEmpty() && view.at(0) == '0') {
-		view = base::StringViewMid(view, 1);
+		view = view.mid(1);
 	}
 	return view.toInt();
 }

@@ -408,15 +408,15 @@ void FieldAutocomplete::showFiltered(
 	switch (query.at(0).unicode()) {
 	case '@':
 		type = Type::Mentions;
-		plainQuery = base::StringViewMid(query, 1);
+		plainQuery = plainQuery.mid(1);
 		break;
 	case '#':
 		type = Type::Hashtags;
-		plainQuery = base::StringViewMid(query, 1);
+		plainQuery = plainQuery.mid(1);
 		break;
 	case '/':
 		type = Type::BotCommands;
-		plainQuery = base::StringViewMid(query, 1);
+		plainQuery = plainQuery.mid(1);
 		break;
 	}
 	const auto resetScroll = (_type != type || _filter != plainQuery);

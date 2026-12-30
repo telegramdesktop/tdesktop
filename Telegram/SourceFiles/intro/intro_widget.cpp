@@ -570,8 +570,7 @@ void Widget::resetAccount() {
 
 			const auto &type = error.type();
 			if (type.startsWith(u"2FA_CONFIRM_WAIT_"_q)) {
-				const auto seconds = base::StringViewMid(
-					type,
+				const auto seconds = QStringView(type).mid(
 					u"2FA_CONFIRM_WAIT_"_q.size()).toInt();
 				const auto days = (seconds + 59) / 86400;
 				const auto hours = ((seconds + 59) % 86400) / 3600;

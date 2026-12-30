@@ -269,7 +269,7 @@ void ParseKeyValue(
 		if ((mark || prefixedTag) && !changed) {
 			changed = true;
 			result.reserve(size + 4);
-			result.append(base::StringViewMid(value, 0, paragraph));
+			result.append(QStringView(value).mid(0, paragraph));
 		}
 		if (mark) {
 			result.append(QChar(0x200F));
@@ -278,14 +278,13 @@ void ParseKeyValue(
 			for (auto j = paragraph; j < i; ++j) {
 				if (IsTagReplacementAt(value, j, i)) {
 					result.append(
-						base::StringViewMid(value, j, kTagReplacementSize));
+						QStringView(value).mid(j, kTagReplacementSize));
 					j += kTagReplacementSize - 1;
 				} else if (value[j] == QChar('@')
 					&& IsTagReplacementAt(value, j + 1, i)
 					&& (j == paragraph || value[j - 1] != QChar(0x2066))) {
 					result.append(QChar(0x2066));
-					result.append(base::StringViewMid(
-						value,
+					result.append(QStringView(value).mid(
 						j,
 						kTagReplacementSize + 1));
 					result.append(QChar(0x2069));
@@ -295,8 +294,7 @@ void ParseKeyValue(
 				}
 			}
 		} else if (changed) {
-			result.append(
-				base::StringViewMid(value, paragraph, i - paragraph));
+			result.append(QStringView(value).mid(paragraph, i - paragraph));
 		}
 		if (changed && i < size) {
 			result.append(value[i]);

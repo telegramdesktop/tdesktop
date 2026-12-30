@@ -4621,7 +4621,7 @@ void Widget::searchCursorMoved() {
 		}
 		const auto ch = text[start];
 		if (ch == '#') {
-			hashtag = base::StringViewMid(text, start, to - start);
+			hashtag = QStringView(text).mid(start, to - start);
 			break;
 		} else if (!ch.isLetterOrNumber() && ch != '_') {
 			break;
@@ -4640,7 +4640,7 @@ void Widget::completeHashtag(QString tag) {
 			break;
 		} else if (t.at(start) == '#') {
 			if (tag.startsWith(
-					base::StringViewMid(t, start + 1, cur - start - 1),
+					QStringView(t).mid(start + 1, cur - start - 1),
 					Qt::CaseInsensitive)) {
 				while (cur < t.size() && cur - start - 1 < tag.size()) {
 					if (t.at(cur).toCaseFolded()

@@ -7,8 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "countries/countries_instance.h"
 
-#include "base/qt/qt_string_view.h"
-
 namespace Countries {
 namespace {
 
@@ -353,11 +351,13 @@ FormatResult CountriesInstance::format(FormatArgs args) const {
 			if (phoneNumber.startsWith(callingCode.callingCode)) {
 				const auto codeSize = callingCode.callingCode.size();
 				for (const auto &prefix : callingCode.prefixes) {
-					if (prefix.startsWith(base::StringViewMid(phoneNumber, codeSize))) {
+					if (prefix.startsWith(
+							QStringView(phoneNumber).mid(codeSize))) {
 						isPrefix = true;
 					}
-					if ((codeSize + prefix.size()) > bestLength &&
-							base::StringViewMid(phoneNumber, codeSize).startsWith(prefix)) {
+					if ((codeSize + prefix.size()) > bestLength
+						&& QStringView(phoneNumber).mid(codeSize).startsWith(
+							prefix)) {
 						bestCountryPtr = &country;
 						bestCallingCodePtr = &callingCode;
 						bestLength = codeSize + prefix.size();
