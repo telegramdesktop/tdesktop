@@ -2871,6 +2871,8 @@ PRIVATE
     webauthn/webauthn_common.h
     window/main_window.cpp
     window/main_window.h
+    window/notifications_emoji.cpp
+    window/notifications_emoji.h
     window/notifications_manager.cpp
     window/notifications_manager.h
     window/notifications_manager_default.cpp
