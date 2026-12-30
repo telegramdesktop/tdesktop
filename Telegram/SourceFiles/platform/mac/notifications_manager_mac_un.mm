@@ -230,7 +230,8 @@ UNManager::Private::Private(UNManager *manager)
 			= [UNUserNotificationCenter currentNotificationCenter];
 		[center setDelegate:(id<UNUserNotificationCenterDelegate>)_delegate];
 		[center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert
-			| UNAuthorizationOptionSound)
+			| UNAuthorizationOptionSound
+			| UNAuthorizationOptionBadge)
 			completionHandler:^(BOOL granted, NSError *error) {
 				@autoreleasepool {
 
