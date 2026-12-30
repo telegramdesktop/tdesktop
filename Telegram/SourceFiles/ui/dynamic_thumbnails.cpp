@@ -1181,6 +1181,16 @@ std::shared_ptr<DynamicImage> MakeDocumentThumbnailCenterCrop(
 		MediaThumbnailMode::CenterCrop);
 }
 
+std::shared_ptr<DynamicImage> MakeDocumentThumbnailCenterCrop(
+		not_null<DocumentData*> document,
+		Data::FileOrigin origin) {
+	return std::make_shared<VideoThumbnail>(
+		document,
+		origin,
+		false,
+		MediaThumbnailMode::CenterCrop);
+}
+
 std::shared_ptr<DynamicImage> MakeDocumentFilePreviewThumbnail(
 		not_null<DocumentData*> document,
 		FullMsgId fullId) {
