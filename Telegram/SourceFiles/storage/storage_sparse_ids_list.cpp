@@ -29,7 +29,7 @@ void SparseIdsList::Slice::merge(
 		if (std::next(begin) == end) {
 			messages.insert(*begin);
 		} else {
-			messages.merge(begin, end);
+			messages.merge_batch(begin, end);
 		}
 	}
 	range = {
@@ -297,8 +297,9 @@ SparseIdsListResult SparseIdsList::queryFromSlice(
 	auto haveEqualOrAfter = int(slice.messages.end() - position);
 	auto before = std::min(haveBefore, query.limitBefore);
 	auto equalOrAfter = std::min(haveEqualOrAfter, query.limitAfter + 1);
-	auto ids = std::vector<MsgId>(position - before, position + equalOrAfter);
-	result.messageIds.merge(ids.begin(), ids.end());
+	result.messageIds = slice.messages.slice(
+		haveBefore - before,
+		before + equalOrAfter);
 	if (slice.range.from == 0) {
 		result.skippedBefore = haveBefore - before;
 	}
