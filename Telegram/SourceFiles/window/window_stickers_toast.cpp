@@ -41,6 +41,10 @@ namespace {
 
 constexpr auto kToastDuration = 5 * crl::time(1000);
 
+using LastToasts = base::flat_map<
+	not_null<QWidget*>,
+	base::weak_ptr<Ui::Toast::Instance>>;
+
 struct ToastPlacement {
 	not_null<QWidget*> parent;
 	AbstractSectionWidget *chat = nullptr;
@@ -194,7 +198,7 @@ struct ToastPlacement {
 
 void ShowInChatToast(
 		not_null<SessionController*> controller,
-		not_null<base::weak_ptr<Ui::Toast::Instance>*> lastToast,
+		const std::shared_ptr<LastToasts> &lastToasts,
 		const std::shared_ptr<ChatHelpers::Show> &show,
 		Ui::Toast::Config &&config,
 		rpl::producer<QString> action = nullptr,
@@ -227,8 +231,13 @@ void ShowInChatToast(
 		};
 	}
 
-	if (const auto previous = base::take(*lastToast).get()) {
-		previous->hideAnimated();
+	const auto hostWindow = not_null(placement.parent->window());
+	const auto existing = lastToasts->find(hostWindow);
+	if (existing != lastToasts->end()) {
+		if (const auto previous = base::take(existing->second).get()) {
+			previous->hideAnimated();
+		}
+		lastToasts->erase(existing);
 	}
 	config.similarLines = true;
 	config.iconLottieSize = st::toastLottieIconSize;
@@ -249,8 +258,21 @@ void ShowInChatToast(
 		return;
 	}
 	(*toast) = weak;
-	(*lastToast) = weak;
+	(*lastToasts)[hostWindow] = weak;
 	const auto widget = strong->widget();
+	widget->lifetime().add([
+		weakToasts = std::weak_ptr<LastToasts>(lastToasts),
+		hostWindow,
+		raw = strong
+	] {
+		if (const auto map = weakToasts.lock()) {
+			const auto i = map->find(hostWindow);
+			if (i != map->end()
+				&& (!i->second.get() || i->second.get() == raw)) {
+				map->erase(i);
+			}
+		}
+	});
 	if (placement.parent == controller->widget()->bodyWidget()) {
 		rpl::merge(
 			controller->widget()->ui_layerShownValue(),
@@ -288,7 +310,7 @@ void ShowInChatToast(
 
 void ShowLimitToast(
 		not_null<SessionController*> controller,
-		not_null<base::weak_ptr<Ui::Toast::Instance>*> lastToast,
+		const std::shared_ptr<LastToasts> &lastToasts,
 		const Data::SavedMediaLimitEvent &event) {
 	const auto session = &controller->session();
 	const auto limits = Data::PremiumLimits(session);
@@ -327,7 +349,7 @@ void ShowLimitToast(
 	const auto hasIconContent = bool(iconContent);
 	ShowInChatToast(
 		controller,
-		lastToast,
+		lastToasts,
 		event.show,
 		{
 			.text = std::move(text),
@@ -344,7 +366,7 @@ void ShowLimitToast(
 
 void ShowArchivedToast(
 		not_null<SessionController*> controller,
-		not_null<base::weak_ptr<Ui::Toast::Instance>*> lastToast,
+		const std::shared_ptr<LastToasts> &lastToasts,
 		const Data::StickersArchivedEvent &event) {
 	const auto session = &controller->session();
 	auto text = ((event.count == 1) && !event.firstTitle.isEmpty())
@@ -364,7 +386,7 @@ void ShowArchivedToast(
 		: tr::lng_stickers_packs_archived(tr::now));
 	ShowInChatToast(
 		controller,
-		lastToast,
+		lastToasts,
 		nullptr,
 		{
 			.text = std::move(text),
@@ -393,14 +415,13 @@ void ShowArchivedToast(
 } // namespace
 
 void SetupStickersToasts(not_null<Main::Session*> session) {
-	const auto lastToast = session->lifetime().make_state<
-		base::weak_ptr<Ui::Toast::Instance>>();
+	const auto lastToasts = std::make_shared<LastToasts>();
 	const auto &stickers = session->data().stickers();
 	stickers.setsArchived(
 	) | rpl::on_next([=](const Data::StickersArchivedEvent &event) {
 		crl::on_main(session.get(), [=] {
 			if (const auto controller = ResolveTargetWindow(session)) {
-				ShowArchivedToast(controller, lastToast, event);
+				ShowArchivedToast(controller, lastToasts, event);
 			}
 		});
 	}, session->lifetime());
@@ -409,7 +430,7 @@ void SetupStickersToasts(not_null<Main::Session*> session) {
 		if (const auto controller = ResolveWindowForShow(
 				session,
 				event.show)) {
-			ShowLimitToast(controller, lastToast, event);
+			ShowLimitToast(controller, lastToasts, event);
 		}
 	}, session->lifetime());
 }
