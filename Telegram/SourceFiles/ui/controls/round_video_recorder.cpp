@@ -58,12 +58,68 @@ constexpr auto kLogoXShift = -10;
 constexpr auto kLogoYShift = 10;
 constexpr auto kOverlayOpacity = 0.1;
 constexpr auto kOverlayOpaque = 1. - kOverlayOpacity;
-constexpr auto kOverlayUVOpaque = 128 * kOverlayOpaque;
 constexpr auto kTextOpaque = 100;
 constexpr auto kPreviewProgressSpan = arc::kFullLength / 10;
 constexpr auto kPreviewProgressTrackOpacity = 0.2;
 
 using namespace FFmpeg;
+
+template <int Side>
+[[nodiscard]] consteval auto CircleStarts() {
+	static_assert(Side > 0 && Side % 2 == 0 && Side <= 32768);
+	constexpr auto kCenter = Side / 2;
+	constexpr auto kRadius = kCenter + 3;
+	auto result = std::array<uint16_t, Side>();
+	for (auto y = 0; y != Side; ++y) {
+		const auto dy = y - kCenter;
+		auto left = 0, right = kCenter;
+		while (left != right) {
+			const auto mid = (left + right) / 2;
+			const auto dx = mid - kCenter;
+			if (dx * dx + dy * dy > kRadius * kRadius) {
+				left = mid + 1;
+			} else {
+				right = mid;
+			}
+		}
+		result[y] = uint16_t(left);
+	}
+	return result;
+}
+
+constexpr auto kCircleStarts = CircleStarts<kSide>();
+
+template <int Step, typename Callback>
+void ForOutsideCircle(int y, Callback apply) {
+	static_assert(Step == 1 || Step == 2);
+	const auto left = int(kCircleStarts[y]);
+	if (!left) {
+		return;
+	}
+	// The horizontal segment [left, kSide - left] includes both endpoints.
+	// Chroma at x takes its mask from luma at 2 * x.
+	const auto end = (left + Step - 1) / Step;
+	const auto start = (kSide - left) / Step + 1;
+	for (auto x = 0; x < end; ++x) {
+		apply(x);
+	}
+	for (auto x = start; x < kSide / Step; ++x) {
+		apply(x);
+	}
+}
+
+template <int Bias>
+[[nodiscard]] consteval auto OverlayValues() {
+	auto result = std::array<uint8_t, 256>();
+	for (auto i = 0; i != 256; ++i) {
+		result[i] = static_cast<uint8_t>(
+			i * kOverlayOpacity + Bias * kOverlayOpaque);
+	}
+	return result;
+}
+
+constexpr auto kOverlayY = OverlayValues<16>();
+constexpr auto kOverlayUV = OverlayValues<128>();
 
 [[nodiscard]] int MinithumbSize() {
 	const auto full = st::historySendSize.height();
@@ -344,7 +400,6 @@ private:
 	};
 
 	void initEncoding();
-	void initCircleMask();
 	void initCircularTextAdd();
 	void initMinithumbsCanvas();
 	void maybeSaveMinithumb(
@@ -436,9 +491,8 @@ private:
 	ReadBytesWrap _forConcat1, _forConcat2;
 
 	uint8_t _logoFrameCounter = 0;
+	QRect _circularTextRect;
 	std::vector<uint8_t> _circularTextAdd;
-
-	std::vector<bool> _circleMask; // Always nice to use vector<bool>! :D
 
 	base::ConcurrentTimer _timeoutTimer;
 
@@ -457,7 +511,6 @@ RoundVideoRecorder::Private::Private(
 , _maxDuration(kMaxDuration)
 , _timeoutTimer(_weak, [=] { timeout(); }) {
 	initEncoding();
-	initCircleMask();
 	initCircularTextAdd();
 	initMinithumbsCanvas();
 
@@ -1046,25 +1099,6 @@ void RoundVideoRecorder::Private::maybeSaveShape(
 	}
 }
 
-void RoundVideoRecorder::Private::initCircleMask() {
-	const auto width = kSide;
-	const auto height = kSide;
-	const auto centerX = width / 2;
-	const auto centerY = height / 2;
-	const auto radius = std::min(centerX, centerY) + 3; // Add some padding.
-	const auto radiusSquared = radius * radius;
-
-	_circleMask.resize(width * height);
-	auto index = 0;
-	for (auto y = 0; y != height; ++y) {
-		for (auto x = 0; x != width; ++x) {
-			const auto dx = x - centerX;
-			const auto dy = y - centerY;
-			_circleMask[index++] = (dx * dx + dy * dy > radiusSquared);
-		}
-	}
-}
-
 void RoundVideoRecorder::Private::initCircularTextAdd() {
 	constexpr auto kCircularTextRadius = kSide / 2 + 17;
 	constexpr auto kCircularTextStartAngle = 125;
@@ -1083,12 +1117,29 @@ void RoundVideoRecorder::Private::initCircularTextAdd() {
 		Qt::transparent,
 		font,
 		true);
-	_circularTextAdd.resize(kSide * kSide);
-	auto to = _circularTextAdd.data();
+	auto left = kSide, top = kSide, right = 0, bottom = 0;
 	for (auto y = 0; y != kSide; ++y) {
-		const auto from = reinterpret_cast<const QRgb*>(
+		const auto row = reinterpret_cast<const QRgb*>(
 			image.constScanLine(y));
 		for (auto x = 0; x != kSide; ++x) {
+			if (qAlpha(row[x])) {
+				left = std::min(left, x);
+				right = std::max(right, x + 1);
+				top = std::min(top, y);
+				bottom = std::max(bottom, y + 1);
+			}
+		}
+	}
+	_circularTextRect = (left < right)
+		? QRect(left, top, right - left, bottom - top)
+		: QRect();
+	_circularTextAdd.resize(
+		_circularTextRect.width() * _circularTextRect.height());
+	auto to = _circularTextAdd.data();
+	for (auto y = top; y < bottom; ++y) {
+		const auto from = reinterpret_cast<const QRgb*>(
+			image.constScanLine(y));
+		for (auto x = left; x < right; ++x) {
 			*to++ = uint8_t(qAlpha(from[x]) * kTextOpaque / 255);
 		}
 	}
@@ -1121,6 +1172,7 @@ void RoundVideoRecorder::Private::mirrorYUV420P(not_null<AVFrame*> frame) {
 
 void RoundVideoRecorder::Private::drawLogoOnYUV420P(
 		not_null<AVFrame*> frame) {
+	Expects(frame->width == kSide && frame->height == kSide);
 	const auto width = frame->width;
 	const auto height = frame->height;
 
@@ -1142,13 +1194,9 @@ void RoundVideoRecorder::Private::drawLogoOnYUV420P(
 	const auto uvSkip = frame->linesize[1] - uvWidth;
 
 	for (auto y = 0; y < height; ++y) {
-		const auto maskRow = y * width;
-		for (auto x = 0; x < width; ++x) {
-			if (_circleMask[maskRow + x]) {
-				yData[x] = static_cast<uint8_t>(yData[x] * kOverlayOpacity
-					+ 16 * kOverlayOpaque);
-			}
-		}
+		ForOutsideCircle<1>(y, [&](int x) {
+			yData[x] = kOverlayY[yData[x]];
+		});
 		if (y >= logoStartY && y < logoEndY) {
 			const auto logoY = y - logoBottom;
 			for (auto x = logoStartX; x < logoEndX; ++x) {
@@ -1160,21 +1208,21 @@ void RoundVideoRecorder::Private::drawLogoOnYUV420P(
 				}
 			}
 		}
-		const auto textRow = _circularTextAdd.data() + maskRow;
-		for (auto x = 0; x < width; ++x) {
-			yData[x] = std::min(yData[x] + int(textRow[x]), 255);
+		const auto &rect = _circularTextRect;
+		if (y >= rect.top() && y <= rect.bottom()) {
+			const auto text = _circularTextAdd.data()
+				+ (y - rect.top()) * rect.width();
+			for (auto x = rect.left(); x <= rect.right(); ++x) {
+				yData[x] = std::min(yData[x] + int(text[x - rect.left()]), 255);
+			}
 		}
 		yData += width + ySkip;
 
 		if (y % 2 == 0) {
-			for (auto x = 0; x < uvWidth; ++x) {
-				if (_circleMask[maskRow + (x * 2)]) {
-					uData[x] = static_cast<uint8_t>(uData[x] * kOverlayOpacity
-						+ kOverlayUVOpaque);
-					vData[x] = static_cast<uint8_t>(vData[x] * kOverlayOpacity
-						+ kOverlayUVOpaque);
-				}
-			}
+			ForOutsideCircle<2>(y, [&](int x) {
+				uData[x] = kOverlayUV[uData[x]];
+				vData[x] = kOverlayUV[vData[x]];
+			});
 			uData += uvWidth + uvSkip;
 			vData += uvWidth + uvSkip;
 		}
