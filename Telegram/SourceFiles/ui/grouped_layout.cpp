@@ -7,8 +7,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/grouped_layout.h"
 
+#include <array>
+
+#include <QtCore/QVarLengthArray>
+
 namespace Ui {
 namespace {
+
+using Ratios = QVarLengthArray<float64, 12>;
 
 int Round(float64 value) {
 	return int(base::SafeRound(value));
@@ -25,8 +31,8 @@ public:
 	std::vector<GroupMediaLayout> layout() const;
 
 private:
-	static std::vector<float64> CountRatios(const std::vector<QSize> &sizes);
-	static std::string CountProportions(const std::vector<float64> &ratios);
+	static Ratios CountRatios(const std::vector<QSize> &sizes);
+	static std::string CountProportions(const Ratios &ratios);
 
 	std::vector<GroupMediaLayout> layoutTwo() const;
 	std::vector<GroupMediaLayout> layoutThree() const;
@@ -42,7 +48,7 @@ private:
 	std::vector<GroupMediaLayout> layoutFourTopAndOther() const;
 
 	const std::vector<QSize> &_sizes;
-	const std::vector<float64> _ratios;
+	const Ratios _ratios;
 	const std::string _proportions;
 	const int _count = 0;
 	const int _maxWidth = 0;
@@ -57,7 +63,7 @@ private:
 class ComplexLayouter {
 public:
 	ComplexLayouter(
-		const std::vector<float64> &ratios,
+		const Ratios &ratios,
 		float64 averageRatio,
 		int maxWidth,
 		int minWidth,
@@ -66,16 +72,11 @@ public:
 	std::vector<GroupMediaLayout> layout() const;
 
 private:
-	struct Attempt {
-		std::vector<int> lineCounts;
-		std::vector<float64> heights;
-	};
-
-	static std::vector<float64> CropRatios(
-		const std::vector<float64> &ratios,
+	static Ratios CropRatios(
+		const Ratios &ratios,
 		float64 averageRatio);
 
-	const std::vector<float64> _ratios;
+	const Ratios _ratios;
 	const int _count = 0;
 	const int _maxWidth = 0;
 	const int _maxHeight = 0;
@@ -104,15 +105,15 @@ Layouter::Layouter(
 , _maxSizeRatio(_maxWidth / float64(_maxHeight)) {
 }
 
-std::vector<float64> Layouter::CountRatios(const std::vector<QSize> &sizes) {
+Ratios Layouter::CountRatios(const std::vector<QSize> &sizes) {
 	return ranges::views::all(
 		sizes
 	) | ranges::views::transform([](const QSize &size) {
 		return size.width() / float64(size.height());
-	}) | ranges::to_vector;
+	}) | ranges::to<Ratios>();
 }
 
-std::string Layouter::CountProportions(const std::vector<float64> &ratios) {
+std::string Layouter::CountProportions(const Ratios &ratios) {
 	return ranges::views::all(
 		ratios
 	) | ranges::views::transform([](float64 ratio) {
@@ -428,7 +429,7 @@ std::vector<GroupMediaLayout> Layouter::layoutFourLeftAndOther() const {
 }
 
 ComplexLayouter::ComplexLayouter(
-	const std::vector<float64> &ratios,
+	const Ratios &ratios,
 	float64 averageRatio,
 	int maxWidth,
 	int minWidth,
@@ -444,8 +445,8 @@ ComplexLayouter::ComplexLayouter(
 , _averageRatio(averageRatio) {
 }
 
-std::vector<float64> ComplexLayouter::CropRatios(
-		const std::vector<float64> &ratios,
+Ratios ComplexLayouter::CropRatios(
+		const Ratios &ratios,
 		float64 averageRatio) {
 	return ranges::views::all(
 		ratios
@@ -455,7 +456,7 @@ std::vector<float64> ComplexLayouter::CropRatios(
 		return (averageRatio > 1.1)
 			? std::clamp(ratio, 1., kMaxRatio)
 			: std::clamp(ratio, kMinRatio, 1.);
-	}) | ranges::to_vector;
+	}) | ranges::to<Ratios>();
 }
 
 std::vector<GroupMediaLayout> ComplexLayouter::layout() const {
@@ -463,59 +464,24 @@ std::vector<GroupMediaLayout> ComplexLayouter::layout() const {
 
 	auto result = std::vector<GroupMediaLayout>(_count);
 
-	auto attempts = std::vector<Attempt>();
+	auto optimalCounts = std::array<int, 4>();
+	auto optimalHeights = std::array<float64, 4>();
+	auto rowCount = 0;
+	auto optimalDiff = 0.;
 	const auto multiHeight = [&](int offset, int count) {
 		const auto ratios = gsl::make_span(_ratios).subspan(offset, count);
 		const auto sum = ranges::accumulate(ratios, 0.);
 		return (_maxWidth - (count - 1) * _spacing) / sum;
 	};
-	const auto pushAttempt = [&](std::vector<int> lineCounts) {
-		auto heights = std::vector<float64>();
-		heights.reserve(lineCounts.size());
+	const auto pushAttempt = [&]<size_t Lines>(std::array<int, Lines> counts) {
+		static_assert(Lines > 0 && Lines <= 4);
+		constexpr auto lineCount = int(Lines);
+		auto heights = std::array<float64, Lines>();
 		auto offset = 0;
-		for (auto count : lineCounts) {
-			heights.push_back(multiHeight(offset, count));
-			offset += count;
+		for (auto i = 0; i != lineCount; ++i) {
+			heights[i] = multiHeight(offset, counts[i]);
+			offset += counts[i];
 		}
-		attempts.push_back({ std::move(lineCounts), std::move(heights) });
-	};
-
-	for (auto first = 1; first != _count; ++first) {
-		const auto second = _count - first;
-		if (first > 3 || second > 3) {
-			continue;
-		}
-		pushAttempt({ first, second });
-	}
-	for (auto first = 1; first != _count - 1; ++first) {
-		for (auto second = 1; second != _count - first; ++second) {
-			const auto third = _count - first - second;
-			if ((first > 3)
-				|| (second > ((_averageRatio < 0.85) ? 4 : 3))
-				|| (third > 3)) {
-				continue;
-			}
-			pushAttempt({ first, second, third });
-		}
-	}
-	for (auto first = 1; first != _count - 1; ++first) {
-		for (auto second = 1; second != _count - first; ++second) {
-			for (auto third = 1; third != _count - first - second; ++third) {
-				const auto fourth = _count - first - second - third;
-				if (first > 3 || second > 3 || third > 3 || fourth > 3) {
-					continue;
-				}
-				pushAttempt({ first, second, third, fourth });
-			}
-		}
-	}
-
-	auto optimalAttempt = (const Attempt*)nullptr;
-	auto optimalDiff = 0.;
-	for (const auto &attempt : attempts) {
-		const auto &heights = attempt.heights;
-		const auto &counts = attempt.lineCounts;
-		const auto lineCount = int(counts.size());
 		const auto totalHeight = ranges::accumulate(heights, 0.)
 			+ _spacing * (lineCount - 1);
 		const auto minLineHeight = ranges::min(heights);
@@ -529,16 +495,47 @@ std::vector<GroupMediaLayout> ComplexLayouter::layout() const {
 			return 1.;
 		}();
 		const auto diff = std::abs(totalHeight - _maxHeight) * bad1 * bad2;
-		if (!optimalAttempt || diff < optimalDiff) {
-			optimalAttempt = &attempt;
+		if (!rowCount || diff < optimalDiff) {
+			rowCount = lineCount;
 			optimalDiff = diff;
+			for (auto i = 0; i != lineCount; ++i) {
+				optimalCounts[i] = counts[i];
+				optimalHeights[i] = heights[i];
+			}
+		}
+	};
+
+	for (auto first = 1; first != _count; ++first) {
+		const auto second = _count - first;
+		if (first > 3 || second > 3) {
+			continue;
+		}
+		pushAttempt(std::array{ first, second });
+	}
+	for (auto first = 1; first != _count - 1; ++first) {
+		for (auto second = 1; second != _count - first; ++second) {
+			const auto third = _count - first - second;
+			if ((first > 3)
+				|| (second > ((_averageRatio < 0.85) ? 4 : 3))
+				|| (third > 3)) {
+				continue;
+			}
+			pushAttempt(std::array{ first, second, third });
 		}
 	}
-	Assert(optimalAttempt != nullptr);
+	for (auto first = 1; first != _count - 1; ++first) {
+		for (auto second = 1; second != _count - first; ++second) {
+			for (auto third = 1; third != _count - first - second; ++third) {
+				const auto fourth = _count - first - second - third;
+				if (first > 3 || second > 3 || third > 3 || fourth > 3) {
+					continue;
+				}
+				pushAttempt(std::array{ first, second, third, fourth });
+			}
+		}
+	}
 
-	const auto &optimalCounts = optimalAttempt->lineCounts;
-	const auto &optimalHeights = optimalAttempt->heights;
-	const auto rowCount = int(optimalCounts.size());
+	Assert(rowCount > 0);
 
 	auto index = 0;
 	auto y = 0.;
