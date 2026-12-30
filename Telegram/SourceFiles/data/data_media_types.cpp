@@ -133,27 +133,30 @@ struct AlbumCounts {
 		hasMiniImages);
 }
 
-[[nodiscard]] QImage PreparePreviewImage(
-		not_null<const Image*> image,
-		ImageRoundRadius radius,
-		bool spoiler) {
-	const auto original = image->original();
-	if (original.width() * 20 < original.height()
-		|| original.height() * 20 < original.width()) {
-		return QImage();
-	}
-	const auto factor = style::DevicePixelRatio();
-	const auto size = st::dialogsMiniPreview * factor;
+[[nodiscard]] bool CanPreview(const QImage &original) {
+	return !original.isNull()
+		&& original.width() * 20 >= original.height()
+		&& original.height() * 20 >= original.width();
+}
+
+[[nodiscard]] QImage ScalePreview(const QImage &original, int size) {
 	const auto scaled = original.scaled(
 		QSize(size, size),
 		Qt::KeepAspectRatioByExpanding,
 		Qt::SmoothTransformation);
-	auto square = scaled.copy(
+	return scaled.copy(
 		(scaled.width() - size) / 2,
 		(scaled.height() - size) / 2,
 		size,
 		size
 	).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+}
+
+[[nodiscard]] QImage FinishPreview(
+		QImage square,
+		ImageRoundRadius radius,
+		bool spoiler) {
+	const auto factor = style::DevicePixelRatio();
 	if (spoiler) {
 		square = Images::BlurLargeImage(
 			std::move(square),
@@ -186,6 +189,18 @@ struct AlbumCounts {
 	return square;
 }
 
+[[nodiscard]] QImage PreparePreviewImage(
+		not_null<const Image*> image,
+		ImageRoundRadius radius,
+		bool spoiler) {
+	const auto original = image->original();
+	if (!CanPreview(original)) {
+		return QImage();
+	}
+	const auto size = st::dialogsMiniPreview * style::DevicePixelRatio();
+	return FinishPreview(ScalePreview(original, size), radius, spoiler);
+}
+
 template <typename MediaType>
 [[nodiscard]] uint64 CountCacheKey(
 		not_null<MediaType*> data,
@@ -202,6 +217,15 @@ template <typename MediaType>
 		| (spoiler ? 1 : 0);
 }
 
+[[nodiscard]] Image *PhotoPreviewSource(not_null<PhotoMedia*> media) {
+	if (const auto small = media->image(PhotoSize::Small)) {
+		return small;
+	} else if (const auto thumbnail = media->image(PhotoSize::Thumbnail)) {
+		return thumbnail;
+	}
+	return media->image(PhotoSize::Large);
+}
+
 [[nodiscard]] ItemPreviewImage PreparePhotoPreviewImage(
 		not_null<const HistoryItem*> item,
 		const std::shared_ptr<PhotoMedia> &media,
@@ -209,12 +233,8 @@ template <typename MediaType>
 		bool spoiler) {
 	const auto photo = media->owner();
 	const auto counted = CountCacheKey(photo, radius, spoiler);
-	if (const auto small = media->image(PhotoSize::Small)) {
-		return { PreparePreviewImage(small, radius, spoiler), counted };
-	} else if (const auto thumbnail = media->image(PhotoSize::Thumbnail)) {
-		return { PreparePreviewImage(thumbnail, radius, spoiler), counted };
-	} else if (const auto large = media->image(PhotoSize::Large)) {
-		return { PreparePreviewImage(large, radius, spoiler), counted };
+	if (const auto source = PhotoPreviewSource(media.get())) {
+		return { PreparePreviewImage(source, radius, spoiler), counted };
 	}
 	const auto allowedToDownload = media->autoLoadThumbnailAllowed(
 		item->history()->peer);
@@ -464,6 +484,61 @@ TextForMimeData WithCaptionClipboardText(
 }
 
 } // namespace
+
+bool UpdatePhotoPreviews(
+		std::vector<ItemPreviewImage> &images,
+		const Fn<void()> &repaint) {
+	auto waiting = false;
+	for (auto &entry : images) {
+		const auto &loading = entry.loading;
+		if (!loading || !loading->media) {
+			continue;
+		}
+		const auto photo = loading->media->owner();
+		const auto source = PhotoPreviewSource(loading->media.get());
+		if (!source) {
+			if (photo->failed(PhotoSize::Small)) {
+				entry.loading = nullptr;
+			} else {
+				waiting = true;
+			}
+			continue;
+		}
+
+		const auto original = source->original();
+		const auto size = st::dialogsMiniPreview * style::DevicePixelRatio();
+		entry.cacheKey = CountCacheKey(photo, ImageRoundRadius::Small, false);
+		if (!CanPreview(original)) {
+			// A resolved empty preview must not start another download.
+			entry.data = QImage();
+			entry.loading = nullptr;
+			continue;
+		}
+		loading->media = nullptr;
+		loading->repaint = repaint;
+
+		static const auto queue = new crl::queue();
+		queue->async([weak = std::weak_ptr(loading), original, size] {
+			if (weak.expired()) {
+				return;
+			}
+			auto square = ScalePreview(original, size);
+			crl::on_main([weak, square = std::move(square)]() mutable {
+				if (const auto strong = weak.lock()) {
+					strong->ready = FinishPreview(
+						std::move(square),
+						ImageRoundRadius::Small,
+						false);
+					const auto repaint = std::move(strong->repaint);
+					if (repaint) {
+						repaint();
+					}
+				}
+			});
+		});
+	}
+	return waiting;
+}
 
 Invoice ComputeInvoiceData(
 		not_null<HistoryItem*> item,
@@ -982,8 +1057,11 @@ ItemPreview MediaPhoto::toPreview(ToPreviewOptions options) const {
 			options.existing,
 			_photo,
 			radius,
-			spoilered)) {
-		images.push_back(std::move(found));
+			spoilered)
+		; found.cacheKey) {
+		if (found || found.loading) {
+			images.push_back(std::move(found));
+		}
 	} else {
 		const auto media = _photo->createMediaView();
 		if (auto prepared = PreparePhotoPreview(
@@ -992,10 +1070,19 @@ ItemPreview MediaPhoto::toPreview(ToPreviewOptions options) const {
 				radius,
 				spoilered)
 			; prepared || !prepared.cacheKey) {
-			images.push_back(std::move(prepared));
-			if (!prepared.cacheKey) {
+			if (!prepared.cacheKey
+				&& options.existing
+				&& !ttlSeconds()
+				&& !_photo->extendedMediaVideoDuration().has_value()
+				&& !(item->media() && item->media()->videoCover())) {
+				// A zero key excludes spoilers and circular previews.
+				using Loading = ItemPreviewImage::LoadingPhoto;
+				prepared.loading = std::make_shared<Loading>();
+				prepared.loading->media = media;
+			} else if (!prepared.cacheKey) {
 				context = media;
 			}
+			images.push_back(std::move(prepared));
 		}
 	}
 	const auto type = ttlSeconds()
