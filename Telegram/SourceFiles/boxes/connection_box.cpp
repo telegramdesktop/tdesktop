@@ -380,11 +380,11 @@ void ShareProxy(
 		&& !local.startsWith(protocol + webproxyString, Qt::CaseInsensitive)) {
 		return ProxyData();
 	}
-	const auto command = base::StringViewMid(local, protocol.size(), 8192);
+	const auto command = QStringView(local).mid(protocol.size(), 8192);
 	using namespace qthelp;
 	const auto options = RegExOption::CaseInsensitive;
 	for (const auto &[expression, _] : Core::LocalUrlHandlers()) {
-		const auto midExpression = base::StringViewMid(expression, 1);
+		const auto midExpression = QStringView(expression).mid(1);
 		const auto isSocks = midExpression.startsWith(socksString);
 		const auto isWeb = midExpression.startsWith(webproxyString);
 		if (!midExpression.startsWith(proxyString) && !isSocks && !isWeb) {

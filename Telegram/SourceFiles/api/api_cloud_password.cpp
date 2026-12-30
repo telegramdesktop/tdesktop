@@ -244,8 +244,7 @@ rpl::producer<CloudPassword::SetOk, QString> CloudPassword::set(
 			const auto &type = error.type();
 			const auto prefix = u"EMAIL_UNCONFIRMED_"_q;
 			if (type.startsWith(prefix)) {
-				const auto codeLength = base::StringViewMid(
-					type,
+				const auto codeLength = QStringView(type).mid(
 					prefix.size()).toInt();
 
 				finishSet(consumer, codeLength);
@@ -413,8 +412,7 @@ rpl::producer<CloudPassword::SetOk, QString> CloudPassword::setEmail(
 			const auto &type = error.type();
 			const auto prefix = u"EMAIL_UNCONFIRMED_"_q;
 			if (type.startsWith(prefix)) {
-				const auto codeLength = base::StringViewMid(
-					type,
+				const auto codeLength = QStringView(type).mid(
 					prefix.size()).toInt();
 
 				finishSet(consumer, codeLength);

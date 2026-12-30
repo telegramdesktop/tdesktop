@@ -7,8 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "stripe/stripe_card_validator.h"
 
-#include "base/qt/qt_string_view.h"
-
 #include <QtCore/QDate>
 #include <QtCore/QRegularExpression>
 
@@ -77,13 +75,13 @@ struct BinRange {
 		const BinRange &range,
 		const QString &sanitized) {
 	const auto minWithLow = std::min(sanitized.size(), range.low.size());
-	if (base::StringViewMid(sanitized, 0, minWithLow).toInt()
-		< base::StringViewMid(range.low, 0, minWithLow).toInt()) {
+	if (QStringView(sanitized).mid(0, minWithLow).toInt()
+		< QStringView(range.low).mid(0, minWithLow).toInt()) {
 		return false;
 	}
 	const auto minWithHigh = std::min(sanitized.size(), range.high.size());
-	if (base::StringViewMid(sanitized, 0, minWithHigh).toInt()
-		> base::StringViewMid(range.high, 0, minWithHigh).toInt()) {
+	if (QStringView(sanitized).mid(0, minWithHigh).toInt()
+		> QStringView(range.high).mid(0, minWithHigh).toInt()) {
 		return false;
 	}
 	return true;
@@ -235,7 +233,7 @@ ExpireDateValidationResult ValidateExpireDate(
 		return { ValidationState::Incomplete };
 	}
 	const auto normalized = (sanitized[0] > '1' ? "0" : "") + sanitized;
-	const auto month = base::StringViewMid(normalized, 0, 2).toInt();
+	const auto month = QStringView(normalized).mid(0, 2).toInt();
 	if (month < 1 || month > 12) {
 		return { ValidationState::Invalid };
 	} else if (normalized.size() < 4) {
@@ -243,7 +241,7 @@ ExpireDateValidationResult ValidateExpireDate(
 	} else if (normalized.size() > 4) {
 		return { ValidationState::Invalid };
 	}
-	const auto year = 2000 + base::StringViewMid(normalized, 2).toInt();
+	const auto year = 2000 + QStringView(normalized).mid(2).toInt();
 
 	const auto thresholdDate = overrideExpireDateThreshold.value_or(
 		QDate::currentDate());

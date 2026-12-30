@@ -4992,7 +4992,9 @@ void InnerWidget::onHashtagFilterUpdate(QStringView newFilter) {
 		_hashtagResults.reserve(
 			std::min(int(recent.size()), kHashtagResultsLimit));
 		for (const auto &tag : recent) {
-			if (tag.first.startsWith(base::StringViewMid(_hashtagFilter, 1), Qt::CaseInsensitive)
+			if (tag.first.startsWith(
+					QStringView(_hashtagFilter).mid(1),
+					Qt::CaseInsensitive)
 				&& tag.first.size() + 1 != newFilter.size()) {
 				_hashtagResults.push_back(std::make_unique<HashtagResult>(tag.first));
 				if (_hashtagResults.size() == kHashtagResultsLimit) break;

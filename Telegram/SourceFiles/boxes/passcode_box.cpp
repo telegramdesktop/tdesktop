@@ -643,7 +643,8 @@ void PasscodeBox::setPasswordFail(
 	}
 	const auto prefix = u"EMAIL_UNCONFIRMED_"_q;
 	if (error.type().startsWith(prefix)) {
-		const auto codeLength = base::StringViewMid(error.type(), prefix.size()).toInt();
+		const auto codeLength = QStringView(error.type()).mid(
+			prefix.size()).toInt();
 
 		closeReplacedBy();
 		_setRequest = 0;

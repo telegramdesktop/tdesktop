@@ -691,7 +691,7 @@ bool ParseCommonMap(
 			if ((*version).isString()) {
 				const auto string = (*version).toString();
 				if (const auto index = string.indexOf(':'); index > 0) {
-					return base::StringViewMid(string, 0, index).toULongLong();
+					return QStringView(string).mid(0, index).toULongLong();
 				}
 				return string.toULongLong();
 			} else if ((*version).isDouble()) {
@@ -1154,7 +1154,7 @@ auto MtpChecker::parseText(const QByteArray &text) const
 			return false;
 		}
 		bestLocation.username = full.mid(start + 1, post - start - 1);
-		bestLocation.postId = base::StringViewMid(full, post + 1).toInt();
+		bestLocation.postId = QStringView(full).mid(post + 1).toInt();
 		if (bestLocation.username.isEmpty() || !bestLocation.postId) {
 			LOG(("Update Error: MTP entry '%1' is bad for version %2."
 				).arg(full

@@ -1447,13 +1447,12 @@ bool Application::openCustomUrl(
 	if (protocol == u"internal:"_q) {
 		static const auto kTagExp = QRegularExpression(
 			u"^\\~[a-zA-Z0-9_\\-]+\\~:"_q);
-		const auto match = kTagExp.match(
-			base::StringViewMid(urlTrimmed, skip));
+		const auto match = kTagExp.match(QStringView(urlTrimmed).mid(skip));
 		if (match.hasMatch()) {
 			skip += match.capturedLength();
 		}
 	}
-	const auto command = base::StringViewMid(urlTrimmed, skip, 8192);
+	const auto command = QStringView(urlTrimmed).mid(skip, 8192);
 	const auto my = context.value<ClickHandlerContext>();
 	const auto controller = my.sessionWindow.get()
 		? my.sessionWindow.get()

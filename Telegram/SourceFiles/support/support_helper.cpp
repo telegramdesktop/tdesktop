@@ -193,13 +193,13 @@ uint32 ParseOccupationTag(History *history) {
 	auto result = uint32();
 	for (const auto &part : parts) {
 		if (part.startsWith(u"t:"_q)) {
-			if (base::StringViewMid(part, 2).toInt() >= base::unixtime::now()) {
+			if (part.mid(2).toInt() >= base::unixtime::now()) {
 				valid = true;
 			} else {
 				return 0;
 			}
 		} else if (part.startsWith(u"u:"_q)) {
-			result = base::StringViewMid(part, 2).toUInt();
+			result = part.mid(2).toUInt();
 		}
 	}
 	return valid ? result : 0;
@@ -219,13 +219,13 @@ QString ParseOccupationName(History *history) {
 	auto result = QString();
 	for (const auto &part : parts) {
 		if (part.startsWith(u"t:"_q)) {
-			if (base::StringViewMid(part, 2).toInt() >= base::unixtime::now()) {
+			if (part.mid(2).toInt() >= base::unixtime::now()) {
 				valid = true;
 			} else {
 				return 0;
 			}
 		} else if (part.startsWith(u"n:"_q)) {
-			result = base::StringViewMid(part, 2).toString();
+			result = part.mid(2).toString();
 		}
 	}
 	return valid ? result : QString();
@@ -245,13 +245,13 @@ TimeId OccupiedBySomeoneTill(History *history) {
 	auto result = TimeId();
 	for (const auto &part : parts) {
 		if (part.startsWith(u"t:"_q)) {
-			if (base::StringViewMid(part, 2).toInt() >= base::unixtime::now()) {
-				result = base::StringViewMid(part, 2).toInt();
+			if (part.mid(2).toInt() >= base::unixtime::now()) {
+				result = part.mid(2).toInt();
 			} else {
 				return 0;
 			}
 		} else if (part.startsWith(u"u:"_q)) {
-			if (base::StringViewMid(part, 2).toUInt() != OccupationTag()) {
+			if (part.mid(2).toUInt() != OccupationTag()) {
 				valid = true;
 			} else {
 				return 0;

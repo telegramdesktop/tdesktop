@@ -925,7 +925,9 @@ InlineBotQuery ParseInlineBotQuery(
 					< inlineUsernameStart + inlineUsernameLength)) {
 				return InlineBotQuery();
 			}
-			auto username = base::StringViewMid(text, inlineUsernameStart, inlineUsernameLength);
+			auto username = QStringView(text).mid(
+				inlineUsernameStart,
+				inlineUsernameLength);
 			if (username != result.username) {
 				result.username = username.toString();
 				if (const auto peer = session->data().peerByUsername(result.username)) {
@@ -1311,7 +1313,7 @@ void MessageLinksParser::applyRanges(const QString &text) {
 	const auto current = _list.current();
 	const auto computeLink = [&](const MessageLinkRange &range) {
 		return range.custom.isEmpty()
-			? base::StringViewMid(text, range.start, range.length)
+			? QStringView(text).mid(range.start, range.length)
 			: QStringView(range.custom);
 	};
 	const auto changed = [&] {

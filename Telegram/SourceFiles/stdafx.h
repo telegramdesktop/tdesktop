@@ -117,7 +117,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/flat_set.h"
 #include "base/invoke_queued.h"
 #include "base/optional.h"
-#include "base/qt/qt_string_view.h"
 #include "base/variant.h"
 #include "base/weak_ptr.h"
 #include "base/weak_qptr.h"

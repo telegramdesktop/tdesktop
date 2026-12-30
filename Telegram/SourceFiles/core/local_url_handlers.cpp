@@ -2313,10 +2313,7 @@ struct InternalLinkCheckResult {
 	if (!urlTrimmed.startsWith(u"tg://"_q, Qt::CaseInsensitive)) {
 		return {};
 	}
-	const auto command = base::StringViewMid(
-		urlTrimmed,
-		u"tg://"_q.size(),
-		8192);
+	const auto command = QStringView(urlTrimmed).mid(u"tg://"_q.size(), 8192);
 
 	using namespace qthelp;
 	const auto matchOptions = RegExOption::CaseInsensitive;

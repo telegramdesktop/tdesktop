@@ -8,7 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_proxy_data.h"
 
 #include "base/qthelp_url.h"
-#include "base/qt/qt_string_view.h"
 
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QMessageAuthenticationCode>
@@ -82,7 +81,7 @@ namespace {
 	Expects(password.size() > 2);
 
 	// Skip one or two '=' at the end of the string.
-	return base::StringViewMid(password, 0, [&] {
+	return QStringView(password).mid(0, [&] {
 		auto result = password.size();
 		for (auto i = 0; i != 2; ++i) {
 			const auto prev = result - 1;

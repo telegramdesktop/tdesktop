@@ -225,9 +225,10 @@ void PanelController::showError(const ApiErrorState &error) {
 	if (error.data.type() == u"TAKEOUT_INVALID"_q) {
 		showError(tr::lng_export_invalid(tr::now));
 	} else if (error.data.type().startsWith(u"TAKEOUT_INIT_DELAY_"_q)) {
-		const auto seconds = std::max(base::StringViewMid(
-			error.data.type(),
-			u"TAKEOUT_INIT_DELAY_"_q.size()).toInt(), 1);
+		const auto seconds = std::max(
+			QStringView(error.data.type()).mid(
+				u"TAKEOUT_INIT_DELAY_"_q.size()).toInt(),
+			1);
 		const auto now = QDateTime::currentDateTime();
 		const auto when = now.addSecs(seconds);
 		const auto hours = seconds / 3600;
