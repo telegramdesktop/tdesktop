@@ -151,9 +151,6 @@ void Gif::initDimensions() {
 
 void Gif::setPosition(int32 position) {
 	AbstractLayoutItem::setPosition(position);
-	if (_position < 0) {
-		_gif.reset();
-	}
 }
 
 void DeleteSavedGifClickHandler::onClickImpl() const {
@@ -195,6 +192,7 @@ void Gif::paint(
 		&& !_gif
 		&& !_gif.isBad()
 		&& !_inlineOverCap
+		&& !context->paused
 		&& CanPlayInline(document)) {
 		auto that = const_cast<Gif*>(this);
 		that->_gif = preview.makeAnimation([=](
@@ -214,17 +212,20 @@ void Gif::paint(
 
 	const auto frame = countFrameSize();
 	const auto r = QRect(0, 0, _width, st::inlineMediaHeight);
+	auto drawn = false;
 	if (animating) {
 		const auto pixmap = _gif->current({
 			.frame = frame,
 			.outer = r.size(),
 		}, context->paused ? 0 : context->ms);
-		if (_thumb.isNull()) {
+		if (!pixmap.isNull()) {
 			_thumb = pixmap;
 			_thumbGood = true;
+			p.drawImage(r.topLeft(), pixmap);
+			drawn = true;
 		}
-		p.drawImage(r.topLeft(), pixmap);
-	} else {
+	}
+	if (!drawn) {
 		prepareThumbnail(r.size(), frame);
 		if (_thumb.isNull()) {
 			p.fillRect(r, st::overviewPhotoBg);
