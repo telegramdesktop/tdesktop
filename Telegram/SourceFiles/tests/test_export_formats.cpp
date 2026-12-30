@@ -135,9 +135,10 @@ struct Check {
 		const char *title,
 		QVector<MTPUsername> usernames = {}) {
 	using Flag = MTPDchannel::Flag;
+	const auto flags = Flag::f_broadcast
+		| (usernames.empty() ? Flag() : Flag::f_usernames);
 	return MTP_channel(
-		MTP_flags(Flag::f_broadcast
-			| (usernames.empty() ? Flag() : Flag::f_usernames)),
+		MTP_flags(flags),
 		MTP_long(id),
 		MTPlong(),
 		MTP_string(title),
