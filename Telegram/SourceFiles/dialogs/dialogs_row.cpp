@@ -701,6 +701,16 @@ void Row::paintUserpic(
 		Ui::VideoUserpic *videoUserpic,
 		const Ui::PaintContext &context,
 		bool hasUnreadBadgesAbove) const {
+	const auto previous = userpicView().cached.cacheKey();
+	const auto share = gsl::finally([&] {
+		if (peer
+			&& !videoUserpic
+			&& previous != userpicView().cached.cacheKey()
+			&& !peer->userpicHasVideo()
+			&& entry->asHistory()) {
+			entry->shareUserpicCache(this);
+		}
+	});
 	const auto communityChannel = peer ? peer->asChannel() : nullptr;
 	if (communityChannel && communityChannel->isCommunity()) {
 		if (!_communityUserpicEffect) {

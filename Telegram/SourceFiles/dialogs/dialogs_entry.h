@@ -106,6 +106,7 @@ public:
 	[[nodiscard]] bool inChatList(FilterId filterId = 0) const {
 		return _chatListLinks.contains(filterId);
 	}
+	void shareUserpicCache(not_null<const Row*> row);
 	RowsByLetter *chatListLinks(FilterId filterId);
 	const RowsByLetter *chatListLinks(FilterId filterId) const;
 	not_null<Row*> addToChatList(
@@ -226,6 +227,7 @@ private:
 	mutable DateTextCache _chatListDateCache;
 	TimeId _timeId = 0;
 	Flags _flags;
+	base::weak_ptr<const Row> _lastUserpicRow;
 
 };
 
