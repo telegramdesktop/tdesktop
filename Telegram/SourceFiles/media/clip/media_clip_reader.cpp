@@ -144,7 +144,10 @@ public:
 	int loadLevel() const {
 		return _loadLevel;
 	}
-	void append(Reader *reader, const Core::FileLocation &location, const QByteArray &data);
+	void append(
+		Reader *reader,
+		const Core::FileLocation &location,
+		const QByteArray &data);
 	void start(Reader *reader);
 	void update(Reader *reader);
 	void stop(Reader *reader);
@@ -207,20 +210,6 @@ Reader::Reader(
 	const QByteArray &data,
 	Callback &&callback)
 : _callback(std::move(callback)) {
-	init(location, data);
-}
-
-Reader::Reader(const QString &filepath, Callback &&callback)
-: _callback(std::move(callback)) {
-	init(Core::FileLocation(filepath), QByteArray());
-}
-
-Reader::Reader(const QByteArray &data, Callback &&callback)
-: _callback(std::move(callback)) {
-	init(Core::FileLocation(QString()), data);
-}
-
-void Reader::init(const Core::FileLocation &location, const QByteArray &data) {
 	if (Workers.size() < kClipThreadsCount) {
 		_threadIndex = Workers.size();
 		Workers.push_back(std::make_unique<Worker>());
@@ -236,6 +225,14 @@ void Reader::init(const Core::FileLocation &location, const QByteArray &data) {
 		}
 	}
 	Workers[_threadIndex]->manager.append(this, location, data);
+}
+
+Reader::Reader(const QString &filepath, Callback &&callback)
+: Reader(Core::FileLocation(filepath), QByteArray(), std::move(callback)) {
+}
+
+Reader::Reader(const QByteArray &data, Callback &&callback)
+: Reader(Core::FileLocation(QString()), data, std::move(callback)) {
 }
 
 Reader::Frame *Reader::frameToShow(int32 *index) const { // 0 means not ready
@@ -283,14 +280,14 @@ Reader::Frame *Reader::frameToWriteNext(bool checkNotWriting, int32 *index) cons
 	return _frames + i;
 }
 
-bool Reader::moveToNextShow() const {
+bool Reader::moveToNextShow(const Frame *shown) const {
 	const auto step = _step.loadAcquire();
 	if (step == kWaitingForDimensionsStep) {
 	} else if (step == kWaitingForRequestStep) {
 		_step.storeRelease(kWaitingForFirstFrameStep);
 		return true;
 	} else if (step == kWaitingForFirstFrameStep) {
-	} else if (!(step % 2)) {
+	} else if (!(step % 2) && (!shown || shown == &_frames[step / 2])) {
 		_step.storeRelease(step + 1);
 		return true;
 	}
@@ -343,14 +340,30 @@ void Reader::start(FrameRequest request) {
 	Workers[_threadIndex]->manager.start(this);
 }
 
-Reader::FrameInfo Reader::frameInfo(FrameRequest request, crl::time now) {
-	Expects(!(request.outer.isValid()
-		? request.outer
-		: request.frame).isEmpty());
-
+std::shared_ptr<const AVFrame> Reader::videoFrame() const {
 	const auto frame = frameToShow();
-	Assert(frame != nullptr);
+	return frame ? frame->video : nullptr;
+}
 
+void Reader::videoFrameDisplayed(
+		not_null<const AVFrame*> video,
+		QSize size,
+		crl::time now) {
+	const auto frame = frameToShow();
+	if (!frame || frame->video.get() != video) {
+		return;
+	}
+	markDisplayed(frame, now);
+	size *= style::DevicePixelRatio();
+	if (frame->request.frame != size) {
+		frame->prepared = QImage();
+		frame->request.frame = size;
+		updateRequest(frame);
+	}
+	moveToNextShow(frame);
+}
+
+void Reader::markDisplayed(not_null<Frame*> frame, crl::time now) {
 	const auto shouldBePaused = !now;
 	if (!shouldBePaused) {
 		frame->displayed.storeRelease(1);
@@ -365,6 +378,15 @@ Reader::FrameInfo Reader::frameInfo(FrameRequest request, crl::time now) {
 	} else {
 		frame->displayed.storeRelease(-1);
 	}
+}
+
+Reader::FrameInfo Reader::frameInfo(FrameRequest request, crl::time now) {
+	Expects(!(request.outer.isValid()
+		? request.outer
+		: request.frame).isEmpty());
+
+	const auto frame = frameToShow();
+	markDisplayed(frame, now);
 
 	const auto factor = style::DevicePixelRatio();
 	request.factor = factor;
@@ -379,31 +401,59 @@ Reader::FrameInfo Reader::frameInfo(FrameRequest request, crl::time now) {
 		&& frame->request.corners == request.corners
 		&& frame->request.keepAlpha == request.keepAlpha);
 	if (frame->prepared.size() != size
+		|| frame->request.frame != request.frame
 		|| frame->preparedColored != request.colored) {
 		frame->request.frame = request.frame;
 		frame->request.outer = request.outer;
 		frame->request.colored = request.colored;
 
+		if (frame->video) {
+			frame->original = internal::RasterFrame(
+				frame->video.get(),
+				request.frame);
+			if (frame->original.isNull()) {
+				return {};
+			}
+		}
 		QImage cacheForResize;
 		frame->original.setDevicePixelRatio(factor);
 		frame->prepared = QImage();
 		frame->prepared = PrepareFrame(
 			frame->request,
 			frame->original,
-			true,
+			!frame->video || frame->video->format == AV_PIX_FMT_BGRA,
 			cacheForResize);
+		if (frame->video) {
+			frame->original = QImage();
+		}
 		frame->preparedColored = request.colored;
 
-		auto other = frameToWriteNext(true);
-		if (other) other->request = frame->request;
-
-		if (Workers.size() <= _threadIndex) {
-			error();
-		} else if (_state != State::Error) {
-			Workers[_threadIndex]->manager.update(this);
-		}
+		updateRequest(frame);
 	}
 	return { frame->prepared, frame->index };
+}
+
+void Reader::updateRequest(not_null<Frame*> frame) {
+	if (const auto other = frameToWriteNext(true)) {
+		other->request = frame->request;
+	}
+	if (Workers.size() <= _threadIndex) {
+		error();
+	} else if (_state != State::Error) {
+		Workers[_threadIndex]->manager.update(this);
+	}
+}
+
+QImage Reader::frameOriginal() const {
+	const auto frame = frameToShow();
+	if (!frame) {
+		return {};
+	} else if (const auto &video = frame->video) {
+		return internal::RasterFrame(video.get());
+	}
+	auto result = frame->original;
+	result.detach();
+	return result;
 }
 
 bool Reader::ready() const {
@@ -489,7 +539,7 @@ public:
 		if (!_implementation && !init()) {
 			return error();
 		}
-		if (frame()->original.isNull()) {
+		if (!_width) {
 			auto readResult = _implementation->readFramesTill(-1, ms);
 			if (readResult == internal::ReaderImplementation::ReadResult::EndOfFile && _seekPositionMs > 0) {
 				// If seek was done to the end: try to read the first frame,
@@ -517,7 +567,11 @@ public:
 			} else if (readResult != internal::ReaderImplementation::ReadResult::Success) { // Read the first frame.
 				return error();
 			}
-			if (!_implementation->renderFrame(frame()->original, frame()->alpha, frame()->index, QSize())) {
+			if (!_implementation->renderFrame(
+					frame()->original,
+					frame()->alpha,
+					frame()->index,
+					QSize())) {
 				return error();
 			}
 			frame()->positionMs = _implementation->frameRealTime();
@@ -578,19 +632,34 @@ public:
 	bool renderFrame() {
 		Expects(_request.valid());
 
-		if (!_implementation->renderFrame(frame()->original, frame()->alpha, frame()->index, _request.frame)) {
-			return false;
+		const auto f = frame();
+		if (_request.preferVideoFrame) {
+			_video = _implementation->takeVideoFrame(
+				f->index,
+				_request.frame);
 		}
-		frame()->original.setDevicePixelRatio(_request.factor);
-		frame()->prepared = QImage();
-		frame()->prepared = PrepareFrame(
-			_request,
-			frame()->original,
-			frame()->alpha,
-			frame()->cache);
-		frame()->preparedColored = _request.colored;
-		frame()->when = _nextFrameWhen;
-		frame()->positionMs = _nextFramePositionMs;
+		if (_video) {
+			f->original = QImage();
+			f->prepared = QImage();
+		} else {
+			if (!_implementation->renderFrame(
+					f->original,
+					f->alpha,
+					f->index,
+					_request.frame)) {
+				return false;
+			}
+			f->original.setDevicePixelRatio(_request.factor);
+			f->prepared = QImage();
+			f->prepared = PrepareFrame(
+				_request,
+				f->original,
+				f->alpha,
+				f->cache);
+			f->preparedColored = _request.colored;
+		}
+		f->when = _nextFrameWhen;
+		f->positionMs = _nextFramePositionMs;
 		return true;
 	}
 
@@ -607,7 +676,9 @@ public:
 
 		_implementation = std::make_unique<internal::FFMpegReaderImplementation>(_location.get(), &_data);
 
-		return _implementation->start(internal::ReaderImplementation::Mode::Silent, _seekPositionMs);
+		return _implementation->start(
+			internal::ReaderImplementation::Mode::Silent,
+			_seekPositionMs);
 	}
 
 	void startedAt(crl::time ms) {
@@ -662,7 +733,8 @@ private:
 	bool _accessed = false;
 
 	QBuffer _buffer;
-	std::unique_ptr<internal::ReaderImplementation> _implementation;
+	std::unique_ptr<internal::FFMpegReaderImplementation> _implementation;
+	std::shared_ptr<AVFrame> _video;
 
 	FrameRequest _request;
 	struct Frame {
@@ -710,7 +782,10 @@ Manager::Manager(not_null<QThread*> thread) {
 	connect(&_timer, &QTimer::timeout, this, [=] { process(); });
 }
 
-void Manager::append(Reader *reader, const Core::FileLocation &location, const QByteArray &data) {
+void Manager::append(
+		Reader *reader,
+		const Core::FileLocation &location,
+		const QByteArray &data) {
 	reader->_private = new ReaderPrivate(reader, location, data);
 	_loadLevel.fetchAndAddRelaxed(kAverageGifSize);
 	update(reader);
@@ -832,7 +907,12 @@ bool Manager::handleProcessResult(ReaderPrivate *reader, ProcessResult result, c
 		frame->clear();
 		frame->prepared = reader->frame()->prepared;
 		frame->preparedColored = reader->frame()->preparedColored;
-		frame->original = reader->frame()->original;
+		if (result == ProcessResult::Started) {
+			frame->original = std::move(reader->frame()->original);
+		} else {
+			frame->original = reader->frame()->original;
+		}
+		frame->video = std::move(reader->_video);
 		frame->index = reader->frame()->index;
 		frame->displayed.storeRelease(0);
 		frame->positionMs = reader->frame()->positionMs;
@@ -949,6 +1029,7 @@ void Manager::process() {
 			QMutexLocker lock(&_readerPointersMutex);
 			auto it = constUnsafeFindReaderPointer(reader);
 			if (it == _readerPointers.cend()) {
+				lock.unlock();
 				deletePrivate(reader);
 				i = _readers.erase(i);
 				continue;

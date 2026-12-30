@@ -24,6 +24,10 @@ namespace internal {
 
 constexpr auto kMaxInMemory = 10 * 1024 * 1024;
 
+[[nodiscard]] QImage RasterFrame(
+	not_null<AVFrame*> frame,
+	QSize size = {});
+
 class FFMpegReaderImplementation : public ReaderImplementation {
 public:
 	FFMpegReaderImplementation(Core::FileLocation *location, QByteArray *data);
@@ -42,6 +46,9 @@ public:
 	crl::time durationMs() const override;
 
 	bool start(Mode mode, crl::time &positionMs) override;
+	[[nodiscard]] std::shared_ptr<AVFrame> takeVideoFrame(
+		int &index,
+		QSize size);
 	bool inspectAt(crl::time &positionMs);
 
 	QString logData() const;

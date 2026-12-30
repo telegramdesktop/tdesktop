@@ -18,6 +18,7 @@ namespace {
 
 constexpr auto kSkipInvalidDataPackets = 10;
 constexpr auto kMaxInlineArea = 1280 * 720;
+constexpr auto kMaxBgraAreaRatio = 0.75;
 constexpr auto kMaxSendingArea = 3840 * 2160; // usual 4K
 
 [[nodiscard]] auto MaxAreaForMode(ReaderImplementation::Mode mode) {
@@ -180,6 +181,94 @@ crl::time FFMpegReaderImplementation::durationMs() const {
 		return rebase(_fmtContext->duration, AVRational{ 1, AV_TIME_BASE });
 	}
 	return 0;
+}
+
+QImage RasterFrame(not_null<AVFrame*> source, QSize size) {
+	if (size.isEmpty()) {
+		size = QSize(source->width, source->height);
+	}
+	const auto scale = FFmpeg::MakeSwscalePointer(source, size);
+	auto result = FFmpeg::CreateFrameStorage(size);
+	if (!scale || result.isNull()) {
+		return {};
+	}
+	uint8_t *data[AV_NUM_DATA_POINTERS] = { result.bits() };
+	int stride[AV_NUM_DATA_POINTERS] = { int(result.bytesPerLine()) };
+	if (sws_scale(
+			scale.get(),
+			source->data,
+			source->linesize,
+			0,
+			source->height,
+			data,
+			stride) != size.height()) {
+		return {};
+	}
+	if (source->format == AV_PIX_FMT_BGRA) {
+		FFmpeg::PremultiplyInplace(result);
+	}
+	return result;
+}
+
+std::shared_ptr<AVFrame> FFMpegReaderImplementation::takeVideoFrame(
+		int &index,
+		QSize size) {
+	Expects(_frameRead);
+	const auto bgra = (_frame->format == AV_PIX_FMT_BGRA);
+	const auto nv12 = (_frame->format == AV_PIX_FMT_NV12);
+	const auto chroma = (_frame->width + 1) / 2;
+	const auto supported = bgra
+		? (_frame->linesize[0] >= 4 * _frame->width)
+			&& _frame->width <= size.width()
+			&& _frame->height <= size.height()
+			&& (_frame->width * _frame->height
+				<= kMaxBgraAreaRatio * size.width() * size.height())
+		: (nv12 || _frame->format == AV_PIX_FMT_YUV420P)
+			&& _frame->linesize[0] >= _frame->width
+			&& _frame->linesize[1] >= (nv12 ? 2 : 1) * chroma
+			&& (nv12 || _frame->linesize[2] >= chroma);
+	if (_rotation != Rotation::None || !supported) {
+		return {};
+	}
+	auto result = FFmpeg::MakeFramePointer();
+	if (!result) {
+		return {};
+	}
+	if (!size.isEmpty()
+		&& _frame->width > size.width()
+		&& _frame->height > size.height()) {
+		result->width = size.width();
+		result->height = size.height();
+		result->format = AV_PIX_FMT_YUV422P;
+		result->color_range = _frame->color_range;
+		result->colorspace = _frame->colorspace;
+		result->pts = _frame->pts;
+		_swsContext = FFmpeg::MakeSwscalePointer(
+			QSize(_frame->width, _frame->height),
+			_frame->format,
+			size,
+			result->format,
+			&_swsContext);
+		if (!_swsContext
+			|| av_frame_get_buffer(result.get(), 0) < 0
+			|| sws_scale(
+				_swsContext.get(),
+				_frame->data,
+				_frame->linesize,
+				0,
+				_frame->height,
+				result->data,
+				result->linesize) != size.height()) {
+			return {};
+		}
+		FFmpeg::ClearFrameMemory(_frame.get());
+	} else {
+		_swsContext.reset();
+		av_frame_move_ref(result.get(), _frame.get());
+	}
+	_frameRead = false;
+	index = _frameIndex;
+	return result;
 }
 
 bool FFMpegReaderImplementation::renderFrame(
