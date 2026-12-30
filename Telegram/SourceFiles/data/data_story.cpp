@@ -837,7 +837,7 @@ void Story::applyFields(
 		counts = parseViewsCounts(info->data(), reaction);
 		viewsKnown = true;
 	} else {
-		counts.views = _views.total;
+		counts.views = _views.views;
 		counts.forwards = _views.forwards;
 		counts.reactions = _views.reactions;
 		counts.viewers = _recentViewers;
@@ -952,6 +952,7 @@ void Story::updateViewsCounts(ViewsCounts &&counts, bool known, bool initial) {
 		? _views.total
 		: (counts.views + counts.forwards);
 	const auto viewsChanged = (_views.total != total)
+		|| (_views.views != counts.views)
 		|| (_views.forwards != counts.forwards)
 		|| (_views.reactions != counts.reactions)
 		|| (_recentViewers != counts.viewers);
@@ -971,6 +972,7 @@ void Story::updateViewsCounts(ViewsCounts &&counts, bool known, bool initial) {
 		}
 	}
 	if (viewsChanged) {
+		_views.views = counts.views;
 		_recentViewers = std::move(counts.viewers);
 		_peer->session().changes().storyUpdated(
 			this,
