@@ -193,8 +193,7 @@ struct IvHistoryViewHit {
 		const base::flat_map<uint64, int> &indices) {
 	auto result = IvHistoryViewHit();
 	const auto activatesPhoto
-		= std::dynamic_pointer_cast<PhotoOpenClickHandler>(handler)
-		|| std::dynamic_pointer_cast<PhotoSaveClickHandler>(handler);
+		= std::dynamic_pointer_cast<PhotoOpenClickHandler>(handler);
 	const auto activatesDocument = !activatesPhoto
 		&& !std::dynamic_pointer_cast<VoiceSeekClickHandler>(handler)
 		&& (std::dynamic_pointer_cast<DocumentOpenClickHandler>(handler)
@@ -609,12 +608,12 @@ IvHistoryViewHit IvHistoryViewBlock::classifyHandler(
 			result.link = handler;
 			return result;
 		}
-		if (std::dynamic_pointer_cast<PhotoCancelClickHandler>(handler)) {
+		if (std::dynamic_pointer_cast<PhotoCancelClickHandler>(handler)
+			|| std::dynamic_pointer_cast<PhotoSaveClickHandler>(handler)) {
 			result.link = handler;
 			return result;
 		}
-		if ((std::dynamic_pointer_cast<PhotoOpenClickHandler>(handler)
-			|| std::dynamic_pointer_cast<PhotoSaveClickHandler>(handler))
+		if (std::dynamic_pointer_cast<PhotoOpenClickHandler>(handler)
 			&& _photoRuntime) {
 			result.activation.kind = MediaActivationKind::Photo;
 			result.activation.photo = _photoRuntime;
