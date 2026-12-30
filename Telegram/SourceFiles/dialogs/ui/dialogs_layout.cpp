@@ -432,6 +432,7 @@ enum class Flag {
 	TopicJumpRipple  = 0x080,
 	HiddenAuthor     = 0x100,
 	MyNotes          = 0x200,
+	VoiceDraft       = 0x400,
 };
 inline constexpr bool is_flag_type(Flag) { return true; }
 
@@ -472,6 +473,8 @@ void PaintRow(
 	if (supportMode) {
 		draft = nullptr;
 	}
+	const auto voiceDraft = !supportMode && (flags & Flag::VoiceDraft);
+	const auto hasDraft = draft || voiceDraft;
 
 	const auto history = entry->asHistory();
 	const auto thread = entry->asThread();
@@ -556,7 +559,7 @@ void PaintRow(
 			context,
 			(context.narrow
 				&& !badgesState.empty()
-				&& !draft
+				&& !hasDraft
 				&& item
 				&& !item->isEmpty()));
 	}
@@ -566,7 +569,7 @@ void PaintRow(
 		PaintExpandedTopicsBar(p, context.topicsExpanded);
 	}
 	if (context.narrow) {
-		if (!draft && item && !item->isEmpty()) {
+		if (!hasDraft && item && !item->isEmpty()) {
 			PaintNarrowCounter(p, context, badgesState);
 		}
 		return;
@@ -678,7 +681,7 @@ void PaintRow(
 			.pausedSpoiler = context.paused || On(PowerSaving::kChatSpoiler),
 			.elisionLines = 1,
 		});
-	} else if (draft
+	} else if (hasDraft
 		|| (supportMode
 			&& entry->session().supportHelper().isOccupiedBySomeone(history))) {
 		if (!promoted) {
@@ -733,7 +736,10 @@ void PaintRow(
 						lt_from_part,
 						std::move(draftWrapped),
 						lt_message,
-						(draft->hasRichMessage()
+						(voiceDraft
+							? TextWithEntities::Simple(
+								tr::lng_in_dlg_audio(tr::now))
+							: draft->hasRichMessage()
 							? DialogsPreviewText(draft->richMessageSummary)
 							: DialogsPreviewText({
 								.text = draft->textWithTags.text,
@@ -857,8 +863,8 @@ void PaintRow(
 				st::dialogsLockIcon,
 				context.active,
 				context.selected);
-		} else if (draft) {
-			if (draft->saveRequestId) {
+		} else if (hasDraft) {
+			if (draft && draft->saveRequestId) {
 				return &ThreeStateIcon(
 					st::dialogsSendingIcon,
 					context.active,
@@ -1184,7 +1190,8 @@ void RowPainter::Paint(
 	const auto item = history
 		? history->chatListPreviewMessage()
 		: canonicalItem;
-	const auto cloudDraft = [&]() -> const Data::Draft*{
+	auto voiceDate = TimeId();
+	const auto cloudDraft = [&]() -> const Data::Draft* {
 		if (!thread) {
 			return nullptr;
 		}
@@ -1192,6 +1199,10 @@ void RowPainter::Paint(
 				|| (!peer->displayAsForum() && !peer->amMonoforumAdmin()))
 			&& (!item || !badgesState.unread)) {
 			// Draw item, if there are unread messages.
+			voiceDate = thread->voiceDraftDate();
+			if (voiceDate) {
+				return nullptr;
+			}
 			const auto draft = thread->owningHistory()->cloudDraft(
 				thread->topicRootId(),
 				thread->monoforumPeerId());
@@ -1203,7 +1214,7 @@ void RowPainter::Paint(
 	}();
 	const auto displayDate = [&]() -> TimeId {
 		const auto itemDate = item ? item->date() : TimeId(0);
-		const auto draftDate = cloudDraft ? cloudDraft->date : TimeId(0);
+		const auto draftDate = cloudDraft ? cloudDraft->date : voiceDate;
 		const auto hintDate = (history && !cleared)
 			? history->topMessageHintDate()
 			: TimeId(0);
@@ -1236,6 +1247,7 @@ void RowPainter::Paint(
 		| ((sublist && from->isSavedHiddenAuthor())
 			? Flag::HiddenAuthor
 			: Flag(0))
+		| (voiceDate ? Flag::VoiceDraft : Flag(0))
 		| (row->topicJumpRipple() ? Flag::TopicJumpRipple : Flag(0));
 	const auto paintItemCallback = [&](int nameleft, int namewidth) {
 		const auto texttop = context.st->textTop;

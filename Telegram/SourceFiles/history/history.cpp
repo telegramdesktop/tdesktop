@@ -2738,7 +2738,13 @@ void History::applyPinnedUpdate(const MTPDupdateDialogPinned &data) {
 
 TimeId History::adjustedChatListTimeId() const {
 	const auto hint = _topMessageHint ? _topMessageHint->date() : TimeId();
-	const auto result = std::max(chatListTimeId(), hint);
+	const auto result = std::max({
+		chatListTimeId(),
+		hint,
+		(peer->displayAsForum() || peer->amMonoforumAdmin())
+			? TimeId()
+			: voiceDraftDate(),
+	});
 	if (const auto channel = peer->asChannel()) {
 		if (channel->isCommunity()) {
 			if (const auto info = channel->communityInfo()) {
@@ -4056,7 +4062,7 @@ void History::forumChanged(Data::Forum *old) {
 	} else {
 		_flags &= ~Flag::IsForum;
 	}
-	if (cloudDraft(MsgId(), PeerId())) {
+	if (cloudDraft(MsgId(), PeerId()) || voiceDraftDate()) {
 		updateChatListSortPosition();
 	}
 	_flags |= Flag::PendingAllItemsResize;
@@ -4095,7 +4101,7 @@ void History::monoforumChanged(Data::SavedMessages *old) {
 	} else {
 		_flags &= ~Flag::IsMonoforumAdmin;
 	}
-	if (cloudDraft(MsgId(), PeerId())) {
+	if (cloudDraft(MsgId(), PeerId()) || voiceDraftDate()) {
 		updateChatListSortPosition();
 	}
 	_flags |= Flag::PendingAllItemsResize;

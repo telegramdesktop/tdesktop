@@ -58,6 +58,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/file_download.h"
 #include "storage/file_upload.h"
 #include "storage/storage_account.h"
+#include "storage/storage_account_voice_drafts.h"
 #include "storage/storage_facade.h"
 #include "support/support_helper.h"
 #include "tgw/tgw_storage.h"
@@ -231,6 +232,21 @@ Session::Session(
 				if (!phone.isEmpty()) {
 					_api->instance().requestConfig();
 				}
+			}
+		}, _lifetime);
+
+		local().voiceDrafts().changes(
+		) | rpl::on_next([=](Storage::VoiceDraftId id) {
+			const auto history = data().historyLoaded(id.peer);
+			const auto thread = history
+				? history->threadFor(
+					id.key.topicRootId(),
+					id.key.monoforumPeerId())
+				: nullptr;
+			if (thread) {
+				thread->cloudDraftTextCache().clear();
+				thread->updateChatListSortPosition();
+				thread->updateChatListEntry();
 			}
 		}, _lifetime);
 

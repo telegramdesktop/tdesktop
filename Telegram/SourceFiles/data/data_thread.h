@@ -70,6 +70,7 @@ public:
 	[[nodiscard]] MsgId topicRootId() const;
 	[[nodiscard]] PeerId monoforumPeerId() const;
 	[[nodiscard]] PeerData *maybeSublistPeer() const;
+	[[nodiscard]] TimeId voiceDraftDate() const;
 	[[nodiscard]] not_null<PeerData*> peer() const;
 	[[nodiscard]] PeerNotifySettings &notify();
 	[[nodiscard]] const PeerNotifySettings &notify() const;

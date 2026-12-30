@@ -32,6 +32,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Dialogs {
 namespace {
 
+[[nodiscard]] QString VoiceDraftLabel() {
+	return tr::lng_dialogs_text_with_from(
+		tr::now,
+		lt_from_part,
+		tr::lng_dialogs_text_from_wrapped(
+			tr::now,
+			lt_from,
+			tr::lng_from_draft(tr::now)),
+		lt_message,
+		tr::lng_in_dlg_audio(tr::now));
+}
+
 [[nodiscard]] QString ChatTypeString(not_null<PeerData*> peer) {
 	if (const auto user = peer->asUser()) {
 		if (user->isInaccessible()) {
@@ -179,7 +191,11 @@ QString RowAccessibilityName(
 		const auto title = topic->isGeneral()
 			? Data::ForumGeneralIconTitle()
 			: topic->title();
-		return tr::lng_sr_chat_topic(tr::now) + u" "_q + title;
+		auto result = tr::lng_sr_chat_topic(tr::now) + u" "_q + title;
+		if (topic->voiceDraftDate()) {
+			result += u", "_q + VoiceDraftLabel();
+		}
+		return result;
 	}
 
 	if (const auto folder = row->folder()) {
@@ -189,9 +205,13 @@ QString RowAccessibilityName(
 	}
 
 	if (const auto sublist = row->sublist()) {
-		return tr::lng_saved_messages(tr::now)
+		auto result = tr::lng_saved_messages(tr::now)
 			+ u" "_q
 			+ sublist->sublistPeer()->name();
+		if (sublist->voiceDraftDate()) {
+			result += u", "_q + VoiceDraftLabel();
+		}
+		return result;
 	}
 
 	const auto history = row->history();
@@ -242,7 +262,9 @@ QString RowAccessibilityName(
 		parts << tr::lng_sr_chat_pinned(tr::now);
 	}
 
-	if (const auto draft = history->cloudDraft(MsgId(0), PeerId(0))) {
+	if (history->voiceDraftDate()) {
+		parts << VoiceDraftLabel();
+	} else if (const auto draft = history->cloudDraft(MsgId(0), PeerId(0))) {
 		if (!draft->textWithTags.text.isEmpty()) {
 			parts << tr::lng_from_draft(tr::now);
 		}
@@ -337,6 +359,12 @@ QString SubItemValue(
 		not_null<const Row*> row,
 		FilterId filterId,
 		SubItem item) {
+	if (item == SubItem::Draft) {
+		if (const auto thread = row->thread()
+			; thread && thread->voiceDraftDate()) {
+			return VoiceDraftLabel();
+		}
+	}
 	if (const auto topic = row->topic()) {
 		switch (item) {
 		case SubItem::Type:

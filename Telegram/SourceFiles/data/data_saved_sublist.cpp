@@ -760,7 +760,7 @@ void SavedSublist::toggleFeeRemoved(bool feeRemoved) {
 }
 
 TimeId SavedSublist::adjustedChatListTimeId() const {
-	const auto result = chatListTimeId();
+	const auto result = std::max(chatListTimeId(), voiceDraftDate());
 	const auto monoforumPeerId = sublistPeer()->id;
 	const auto history = _parent->owningHistory();
 	if (const auto draft = history->cloudDraft(MsgId(), monoforumPeerId)) {

@@ -17,7 +17,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_unread_things.h"
+#include "main/main_account.h"
 #include "main/main_session.h"
+#include "storage/storage_account_voice_drafts.h"
 
 namespace Data {
 
@@ -40,6 +42,16 @@ PeerId Thread::monoforumPeerId() const {
 		return sublist->sublistPeer()->id;
 	}
 	return PeerId();
+}
+
+TimeId Thread::voiceDraftDate() const {
+	if (session().supportMode() || !session().account().sessionExists()) {
+		return 0;
+	}
+	return session().local().voiceDrafts().date({
+		peer()->id,
+		DraftKey::Local(topicRootId(), monoforumPeerId()),
+	});
 }
 
 PeerData *Thread::maybeSublistPeer() const {
