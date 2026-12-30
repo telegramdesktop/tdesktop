@@ -5483,7 +5483,6 @@ def failed_build_objects(build, logs):
 			if unit not in units:
 				units.append(unit)
 	items = {}
-	traced = set()
 	objects = []
 	sources = []
 	uncompiled = []
@@ -5496,7 +5495,6 @@ def failed_build_objects(build, logs):
 			items[project] = {}
 			pattern = f"{project.stem}.dir/Debug/*.tlog/Cl.items.tlog"
 			for tlog in sorted(project.parent.glob(pattern)):
-				traced.add(project)
 				text = tlog.read_text(encoding="utf-8-sig", errors="replace")
 				for line in text.splitlines():
 					item, separator, output = line.partition(";")
@@ -5513,21 +5511,22 @@ def failed_build_objects(build, logs):
 			}
 			debug = project.parent / f"{project.stem}.dir" / "Debug"
 			unreadable = []
+			mapped = [
+				Path(folder) / name
+				for folder, _, files in os.walk(debug, onerror=unreadable.append)
+				for name in files
+				if name.casefold() in names
+			]
 			if (
-				project not in traced
+				unreadable
 				or build_shortens_object_paths(build)
-				or any(
-					name.casefold() in names
-					for _, _, files in os.walk(debug, onerror=unreadable.append)
-					for name in files
-				)
-				or unreadable
+				or not all(path_inside(path.resolve(), debug) for path in mapped)
 			):
 				raise WorkspaceError(
 					f"No Debug compile item of {project} maps failed unit {source}"
 				)
-			uncompiled.append(str(source))
-			mapped = []
+			if not mapped:
+				uncompiled.append(str(source))
 		for output in mapped:
 			path = output.resolve()
 			if path not in objects:

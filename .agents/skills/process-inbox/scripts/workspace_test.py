@@ -3691,13 +3691,6 @@ class MechanicsTest(unittest.TestCase):
 			log = tree.build / "failed.log"
 			outside_project = tree.source / "Telegram" / "Outside.vcxproj"
 			debug = tree.watch_obj.parent
-			legend = tree.source / "Telegram" / "boxes" / "keys_legend.cpp"
-			legend_obj = debug / "Boxes" / "Keys_Legend.CPP.obj"
-			attributed = tree.watch.parents[1] / "boxes" / "keys_legend.cpp"
-			with (debug / "Telegram.tlog" / "Cl.items.tlog").open(
-				"a", encoding="utf-8",
-			) as tlog:
-				tlog.write(f"{attributed};{legend_obj}\n")
 			untraced = tree.build / "Telegram" / "lib_untraced.vcxproj"
 			uncompiled = tree.watch.parents[1] / "mtproto" / "session_engine.cpp"
 			cache = tree.build / "CMakeCache.txt"
@@ -3736,17 +3729,6 @@ class MechanicsTest(unittest.TestCase):
 					" memory for PCH\n",
 					"Unrecognized compile error",
 				),
-				"unmapped": (
-					f"{tree.source / 'Telegram' / 'unlisted.cpp'}(1,1): error"
-					f" C3859: Failed to create virtual memory for PCH"
-					f" [{tree.project}]\n",
-					"No Debug compile item",
-				),
-				"unmapped in a subfolder": (
-					f"{legend}(1,1): error C3859: Failed to create virtual"
-					f" memory for PCH [{tree.project}]\n",
-					"No Debug compile item",
-				),
 				"untraced project": (
 					f"{tree.source / 'Telegram' / 'untraced.cpp'}(1,1): error"
 					f" C3859: Failed to create virtual memory for PCH"
@@ -3782,11 +3764,24 @@ class MechanicsTest(unittest.TestCase):
 				),
 			}
 			objects = {
-				"unmapped": debug / "unlisted.obj",
-				"unmapped in a subfolder": legend_obj,
 				"unreadable subfolder": debug / "mtproto" / "session_engine.obj",
 				"short layout": tree.project.parent / ".o" / "5a6b7c8d.obj",
 			}
+			if sys.platform == "win32":
+				import _winapi
+
+				redirected = tree.build / "Telegram" / "lib_redirected.vcxproj"
+				link = redirected.with_name("lib_redirected.dir") / "Debug" / "link"
+				link.parent.mkdir(parents=True)
+				elsewhere = tree.build / "elsewhere"
+				elsewhere.mkdir()
+				_winapi.CreateJunction(str(elsewhere), str(link))
+				cases["redirected subfolder"] = (
+					f"{uncompiled}(1,1): error C3859: Failed to create virtual"
+					f" memory for PCH [{redirected}]\n",
+					"No Debug compile item",
+				)
+				objects["redirected subfolder"] = elsewhere / "session_engine.obj"
 			blocked = {"unreadable subfolder": debug / "mtproto"}
 			layouts = {"short layout": "CMAKE_INTERMEDIATE_DIR_STRATEGY:STRING=Short\n"}
 			listing = os.scandir
@@ -3859,6 +3854,8 @@ class MechanicsTest(unittest.TestCase):
 					if possible is not None:
 						self.assertTrue(possible.is_file())
 						possible.unlink()
+			if sys.platform == "win32":
+				link.rmdir()
 
 	def test_build_lock_recovery_deletes_nothing_for_a_unit_that_never_compiled(self):
 		with tempfile.TemporaryDirectory() as temporary:
@@ -3930,6 +3927,104 @@ class MechanicsTest(unittest.TestCase):
 				tree.outside,
 			):
 				self.assertTrue(path.is_file())
+
+	def test_build_lock_recovery_handles_failed_unit_without_debug_item(self):
+		for case, has_log, has_old in (
+			("no entry in the items log", True, True),
+			("no items log and no object", False, False),
+			("no items log and an old object", False, True),
+		):
+			with (
+				self.subTest(case=case),
+				tempfile.TemporaryDirectory() as temporary,
+			):
+				tree = self.failed_build_tree(Path(temporary).resolve())
+				unit = tree.watch.parents[1] / "mtproto" / "session_engine.cpp"
+				project = (
+					tree.project
+					if has_log
+					else tree.project.with_name("lib_new.vcxproj")
+				)
+				debug = project.parent / f"{project.stem}.dir" / "Debug"
+				old = [
+					debug / "session_engine.obj",
+					debug / "SourceFiles" / "mtproto" / "Session_Engine.CPP.obj",
+				] if has_old else []
+				kept = [
+					debug / "session_engine_other.obj",
+					debug.with_name("Release") / "session_engine.obj",
+					tree.host_obj.with_name("session_engine.obj"),
+					tree.exe.with_name("session_engine.obj"),
+				]
+				for path in (*old, *kept):
+					path.parent.mkdir(parents=True, exist_ok=True)
+					path.write_bytes(b"x")
+				self.assertEqual(
+					len(list(debug.glob("*.tlog/Cl.items.tlog"))),
+					1 if has_log else 0,
+				)
+				log = tree.build / "failed.log"
+				log.write_text(
+					f"{unit}(1,1): error C3859: Failed to create virtual"
+					f" memory for PCH [{project}]\n",
+					encoding="utf-8",
+				)
+				with (
+					mock.patch.object(
+						workspace,
+						"processes_with_executable",
+						return_value=[],
+					),
+					mock.patch.object(
+						workspace,
+						"locking_process_ids",
+						side_effect=[({}, None), ({}, None)],
+					),
+					mock.patch.object(
+						workspace,
+						"windows_process_records",
+						return_value=[],
+					),
+					mock.patch.object(
+						workspace,
+						"terminate_process_ids",
+						return_value=[],
+					),
+				):
+					result = run_command(
+						workspace.command_build_lock_recover,
+						source_root=str(tree.source),
+						build_root=str(tree.build),
+						exe=str(tree.exe),
+						artifact=None,
+						failed_log=[str(log)],
+						wait=0,
+					)
+				self.assertTrue(result["safe_to_retry"])
+				self.assertCountEqual(
+					[Path(path) for path in result["deleted"]],
+					old,
+				)
+				self.assertEqual(
+					[Path(path) for path in result["failed_sources"]],
+					[unit],
+				)
+				self.assertEqual(
+					[Path(path) for path in result["uncompiled_sources"]],
+					[] if has_old else [unit],
+				)
+				for path in old:
+					self.assertFalse(path.exists())
+				for path in (
+					*kept,
+					tree.exe,
+					tree.watch_obj,
+					tree.runtime_obj,
+					tree.unrelated_obj,
+					tree.release_obj,
+					tree.host_obj,
+				):
+					self.assertTrue(path.is_file())
 
 	def test_build_lock_recovery_stops_only_the_processes_it_identified(self):
 		with tempfile.TemporaryDirectory() as temporary:

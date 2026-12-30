@@ -14,9 +14,12 @@ before acting.
   process tied to `BUILD_ROOT` or directly holding one named artifact inside
   it.
 - File deletion may target only exact named artifacts inside `BUILD_ROOT`:
-  an output a lock error names, or the Debug object that the tree's own
-  `Cl.items.tlog` maps to a unit the failed build's log reports a compile
-  error for.
+  - an output a lock error names;
+  - a full compiler PDB, as `Recover a failed build`, step 3, names it;
+  - a Debug object of a unit the failed build's log reports a compile error
+    for: the one the tree's own `Cl.items.tlog` maps to the unit, or, for a
+    unit without an item there, a file the helper finds by the unit's two
+    object names in the project's `<project>.dir/Debug/`.
 - Never kill by image name, stop an installed Telegram client, touch another
   checkout, delete a directory, or terminate an IDE/debugger or an unknown
   process.
@@ -76,8 +79,9 @@ only the latest one, before the next build of that tree:
    `.cxx` path. Interleaved `/MP` output can put another unit's attribution
    there, so an attribution that names a unit other than the diagnostic's own
    source file is rejected. The helper maps each unit through its project's
-   Debug `Cl.items.tlog` and deletes exactly those objects under the same
-   holder checks. `failed_sources` lists the units. A log with only link or
+   Debug `Cl.items.tlog`, or finds its objects by name when it has no item
+   there (step 4), and deletes exactly those objects under the same holder
+   checks. `failed_sources` lists the units. A log with only link or
    MSBuild errors derives no object. When the log also reports a lock, run
    `Recover a lock` instead: its round passes the same
    `--failed-log BUILD_LOG` together with the exact `--artifact` paths.
@@ -88,21 +92,42 @@ only the latest one, before the next build of that tree:
    exhausting memory: never work around it in source. With the failed
    objects deleted, follow "Low memory is not a result" in `AGENTS.md`
    "### Build Commands"; it never counts toward `Exhaustion`.
-4. The helper treats a reported unit without a Debug item as never compiled
-   in this tree when `CMakeCache.txt` does not set
-   `CMAKE_INTERMEDIATE_DIR_STRATEGY` to `SHORT`, its project has a Debug
-   `Cl.items.tlog`, and every folder under the project's
-   `<project>.dir/Debug/` can be read and holds no file named `<stem>.obj`
-   or `<name>.obj` (`session_engine.obj`, `keys_legend.cpp.obj`) in any
-   letter case. It lists that unit in `uncompiled_sources` as well as
-   `failed_sources` and deletes nothing for it, so the round can still end
-   `safe_to_retry: true`; the check only reads the tree and never adds a
-   path to delete. A helper error (an unrecognized, unattributed or
-   contradictorily attributed compile error, a reported unit without a Debug
-   item that this check does not clear, a project or object outside
-   `BUILD_ROOT`, a missing log) leaves the recovery unresolved and the tree
-   not evidence-ready. Never guess objects to delete from source names,
-   `CL.read` tlogs or Release items; stop under `Exhaustion`.
+
+   A `C1090` line with error code `'12'` is not a memory failure. The
+   compiler PDB has reached a limit of the PDB API (seen at 2.69 GB), and
+   deleting the failed objects makes no room in it. Run the round with
+   `--failed-log BUILD_LOG`, `--wait 10` and an `--artifact` naming that
+   PDB: the `/Fd` path in `<project>.dir/Debug/*.tlog/CL.command.1.tlog`
+   (UTF-16) of the project in the line's brackets, relative to the folder of
+   its `.vcxproj`. A `C2471` line of the same project names the same file.
+   For Telegram it is `Telegram.dir/Debug/vc143.pdb`; a static library keeps
+   it elsewhere. Without an exact path inside `BUILD_ROOT` and outside
+   `BUILD_ROOT/Debug/`, name nothing and stop under `Exhaustion`. The next
+   build compiles the whole project. Do this once in a build phase: if the
+   new PDB fills up again, another round does not help.
+4. A reported unit has no Debug item when the last good build of the tree
+   was of a branch without it, or when its project has no Debug
+   `Cl.items.tlog` yet. The helper then looks in every folder under the
+   project's `<project>.dir/Debug/` for files named `<stem>.obj` or
+   `<name>.obj` (`session_engine.obj`, `keys_legend.cpp.obj`) in any letter
+   case.
+   - It deletes the files it finds, like mapped objects. One of them may
+     belong to another unit of the same name; the next build makes it again.
+   - When it finds none, it lists the unit in `uncompiled_sources` as well as
+     `failed_sources` and deletes nothing for it.
+
+   Either way the round can end `safe_to_retry: true`; then go on as in
+   step 3, with the next build of the same tree. The helper refuses such a
+   unit when `CMakeCache.txt` sets `CMAKE_INTERMEDIATE_DIR_STRATEGY` to
+   `SHORT`, when a folder there is missing or cannot be read, or when a found
+   file really lies outside `<project>.dir/Debug/`, behind a link.
+
+   A helper error (such a refusal, an unrecognized, unattributed or
+   contradictorily attributed compile error, a project or object outside
+   `BUILD_ROOT`, a missing log) stops and deletes nothing. It leaves the
+   recovery unresolved and the tree not evidence-ready. Never derive objects
+   to delete by hand from source names, `CL.read` tlogs or Release items;
+   stop under `Exhaustion`.
 
 A validation or evidence build may follow a failed build only after that
 build's failed objects have been recovered.
