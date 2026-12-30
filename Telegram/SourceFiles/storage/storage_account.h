@@ -47,6 +47,7 @@ struct FileReadDescriptor;
 } // namespace details
 
 class EncryptionKey;
+class VoiceDrafts;
 
 using FileKey = quint64;
 
@@ -125,6 +126,7 @@ public:
 	[[nodiscard]] const void *draftSourceOwner(
 		not_null<History*> history,
 		Data::DraftKey key) const;
+	[[nodiscard]] VoiceDrafts &voiceDrafts();
 	void writeDrafts(not_null<History*> history);
 	void readDraftsWithCursors(not_null<History*> history);
 	void writeDraftCursors(not_null<History*> history);
@@ -374,6 +376,7 @@ private:
 
 	MTP::AuthKeyPtr _localKey;
 
+	std::unique_ptr<VoiceDrafts> _voiceDrafts;
 	base::flat_map<PeerId, FileKey> _draftsMap;
 	base::flat_map<PeerId, FileKey> _draftCursorsMap;
 	base::flat_map<PeerId, bool> _draftsNotReadMap;

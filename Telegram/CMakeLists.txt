@@ -2459,6 +2459,8 @@ PRIVATE
     storage/serialize_peer.h
     storage/storage_account.cpp
     storage/storage_account.h
+    storage/storage_account_voice_drafts.cpp
+    storage/storage_account_voice_drafts.h
     storage/storage_account_gifts.cpp
     storage/storage_account_stickers.cpp
     storage/storage_account_stickers.h

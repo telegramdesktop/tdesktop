@@ -88,6 +88,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "passport/passport_form_controller.h"
 #include "spellcheck/spellcheck_highlight_syntax.h"
 #include "storage/storage_account.h"
+#include "storage/storage_account_voice_drafts.h"
 #include "storage/storage_encrypted_file.h"
 #include "tgw/tgw_storage.h"
 #include "ui/image/image_location_factory.h" // Images::FromPhotoSize
@@ -1819,6 +1820,7 @@ History *Session::historyLoaded(const PeerData *peer) {
 
 void Session::deleteConversationLocally(not_null<PeerData*> peer) {
 	Tgw::DeleteChatStorage(_session, peer->id);
+	_session->local().voiceDrafts().clearPeer(peer->id);
 	const auto markLeft = [&] {
 		if (const auto channel = peer->asMegagroup()) {
 			channel->addFlags(ChannelDataFlag::Left);

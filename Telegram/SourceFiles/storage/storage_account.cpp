@@ -37,6 +37,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/serialize_document.h"
 #include "storage/serialize_draft_replies.h"
 #include "storage/serialize_peer.h"
+#include "storage/storage_account_voice_drafts.h"
 #include "storage/storage_clear_legacy.h"
 #include "storage/storage_domain.h"
 #include "storage/storage_encryption.h"
@@ -821,6 +822,9 @@ void Account::reset() {
 	_readingFeatured = 0;
 	_preloadedStickerSets.clear();
 	_writeSearchSuggestionsTimer.cancel();
+
+	_voiceDrafts = nullptr;
+	ScheduleRemoveFolder(VoiceDrafts::Path(_basePath));
 
 	auto names = collectGoodNames();
 	_draftsMap.clear();
