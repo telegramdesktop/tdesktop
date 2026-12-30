@@ -181,7 +181,8 @@ private:
 	};
 	void requestMessages(RequestDirection direction);
 	void requestMessagesCount();
-	void fillSkippedAndSliceToLimits();
+	void fillSkippedAndSliceToLimits(
+		const base::flat_set<MsgId> *source = nullptr);
 	void sliceToLimits();
 
 	void mergeSliceData(

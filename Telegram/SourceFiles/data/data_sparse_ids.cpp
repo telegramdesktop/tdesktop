@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_sparse_ids.h"
 
+#include <algorithm>
 #include <rpl/combine.h>
 #include "storage/storage_sparse_ids_list.h"
 
@@ -187,11 +188,12 @@ bool SparseIdsSliceBuilder::applyUpdate(
 	auto skippedAfter = (update.range.till == ServerMaxMsgId)
 		? 0
 		: std::optional<int> {};
+	const auto empty = base::flat_set<MsgId>();
 	mergeSliceData(
 		update.count,
 		needMergeMessages
 			? *update.messages
-			: base::flat_set<MsgId> {},
+			: empty,
 		skippedBefore,
 		skippedAfter);
 	return true;
@@ -264,12 +266,25 @@ void SparseIdsSliceBuilder::mergeSliceData(
 	}
 	auto wasMinId = _ids.empty() ? -1 : _ids.front();
 	auto wasMaxId = _ids.empty() ? -1 : _ids.back();
-	_ids.merge(messageIds.begin(), messageIds.end());
+	// Matching endpoints alone do not guarantee full coverage.
+	const auto covers = _ids.empty()
+		|| (messageIds.size() >= _ids.size()
+			&& messageIds.front() <= wasMinId
+			&& messageIds.back() >= wasMaxId
+			&& std::includes(
+				messageIds.lower_bound(wasMinId),
+				messageIds.end(),
+				_ids.begin(),
+				_ids.end()));
+	if (!covers) {
+		_ids.merge(messageIds.begin(), messageIds.end());
+	}
 
+	const auto &merged = covers ? messageIds : _ids;
 	auto adjustSkippedBefore = [&](MsgId oldId, int oldSkippedBefore) {
-		auto it = _ids.find(oldId);
-		Assert(it != _ids.end());
-		_skippedBefore = oldSkippedBefore - (it - _ids.begin());
+		auto it = merged.find(oldId);
+		Assert(it != merged.end());
+		_skippedBefore = oldSkippedBefore - (it - merged.begin());
 		accumulate_max(*_skippedBefore, 0);
 	};
 	if (skippedBefore) {
@@ -281,9 +296,9 @@ void SparseIdsSliceBuilder::mergeSliceData(
 	}
 
 	auto adjustSkippedAfter = [&](MsgId oldId, int oldSkippedAfter) {
-		auto it = _ids.find(oldId);
-		Assert(it != _ids.end());
-		_skippedAfter = oldSkippedAfter - (_ids.end() - it - 1);
+		auto it = merged.find(oldId);
+		Assert(it != merged.end());
+		_skippedAfter = oldSkippedAfter - (merged.end() - it - 1);
 		accumulate_max(*_skippedAfter, 0);
 	};
 	if (skippedAfter) {
@@ -293,19 +308,38 @@ void SparseIdsSliceBuilder::mergeSliceData(
 	} else {
 		_skippedAfter = std::nullopt;
 	}
-	fillSkippedAndSliceToLimits();
+	fillSkippedAndSliceToLimits(covers ? &messageIds : nullptr);
 }
 
-void SparseIdsSliceBuilder::fillSkippedAndSliceToLimits() {
+void SparseIdsSliceBuilder::fillSkippedAndSliceToLimits(
+		const base::flat_set<MsgId> *source) {
+	const auto size = int(source ? source->size() : _ids.size());
 	if (_fullCount) {
 		if (_skippedBefore && !_skippedAfter) {
 			_skippedAfter = *_fullCount
 				- *_skippedBefore
-				- int(_ids.size());
+				- size;
 		} else if (_skippedAfter && !_skippedBefore) {
 			_skippedBefore = *_fullCount
 				- *_skippedAfter
-				- int(_ids.size());
+				- size;
+		}
+	}
+	if (source) {
+		// Preserve request order if either end needs more messages.
+		const auto pivot = int(source->lower_bound(_key) - source->begin());
+		const auto left = pivot - _limitBefore;
+		const auto right = size - pivot - _limitAfter - 1;
+		if (_key && left >= 0 && right >= 0) {
+			_ids = source->slice(left, size - left - right);
+			if (_skippedBefore) {
+				*_skippedBefore += left;
+			}
+			if (_skippedAfter) {
+				*_skippedAfter += right;
+			}
+		} else {
+			_ids = *source;
 		}
 	}
 	sliceToLimits();
