@@ -3610,6 +3610,12 @@ endif()
 set_target_properties(Telegram PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${output_folder})
 
 if (MSVC)
+    if (CMAKE_MSVC_DEBUG_INFORMATION_FORMAT)
+        # Types of all the sources do not fit in one compiler PDB, 2 GiB at most.
+        set_target_properties(Telegram PROPERTIES
+            MSVC_DEBUG_INFORMATION_FORMAT "$<IF:$<CONFIG:Debug>,Embedded,${CMAKE_MSVC_DEBUG_INFORMATION_FORMAT}>"
+        )
+    endif()
     target_link_libraries(Telegram
     PRIVATE
         delayimp
