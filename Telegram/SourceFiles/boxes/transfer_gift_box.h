@@ -8,9 +8,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/object_ptr.h"
+#include "base/weak_ptr.h"
 
 struct HistoryMessageSuggestion;
 class QPainter;
+class QWidget;
 
 namespace Window {
 class SessionController;
@@ -43,6 +45,7 @@ class Show;
 
 namespace Ui::Toast {
 struct Config;
+class Instance;
 } // namespace Ui::Toast
 
 void ShowTransferToBox(
@@ -135,8 +138,13 @@ void PaintGiftMoveUserpic(
 	const style::icon &icon,
 	const QColor &top,
 	const QColor &bottom);
-void ShowToastWithAction(
+base::weak_ptr<Ui::Toast::Instance> ShowToastWithAction(
 	std::shared_ptr<Ui::Show> show,
+	Ui::Toast::Config &&config,
+	rpl::producer<QString> action,
+	Fn<void()> callback);
+base::weak_ptr<Ui::Toast::Instance> ShowToastWithAction(
+	not_null<QWidget*> parent,
 	Ui::Toast::Config &&config,
 	rpl::producer<QString> action,
 	Fn<void()> callback);

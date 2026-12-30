@@ -5027,6 +5027,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_masks_edit_pack_button" = "Edit Masks";
 "lng_stickers_not_found" = "Sticker set not found.";
 "lng_stickers_packs_archived" = "Some of your unused stickers were archived to make room for the sets you activated.";
+"lng_masks_packs_archived" = "Some of your unused masks were archived to make room for the sets you activated.";
 "lng_emoji_packs_archived" = "Some of your unused emoji sets were archived to make room for the sets you activated.";
 "lng_stickers_copied" = "Link copied to clipboard.";
 "lng_stickers_copied_emoji" = "Emoji pack link copied to clipboard.";
