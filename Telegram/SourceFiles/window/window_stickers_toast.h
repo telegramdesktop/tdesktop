@@ -7,10 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+namespace Main {
+class Session;
+} // namespace Main
+
 namespace Window {
 
-class SessionController;
-
-void SetupStickersToasts(not_null<SessionController*> controller);
+void SetupStickersToasts(not_null<Main::Session*> session);
 
 } // namespace Window

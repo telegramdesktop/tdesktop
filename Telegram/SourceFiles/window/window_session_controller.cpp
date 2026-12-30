@@ -137,7 +137,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_no_paid_token.h"
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller_link_info.h"
-#include "window/window_stickers_toast.h"
 
 #include "styles/style_chat_helpers.h"
 #include "styles/style_dialogs.h"
@@ -2189,7 +2188,6 @@ void SessionController::init() {
 	) | rpl::on_next([=](Data::DrawToReplyRequest request) {
 		handleDrawToReplyRequest(std::move(request));
 	}, lifetime());
-	SetupStickersToasts(this);
 	setupShortcuts();
 	setupScreenshotProtection();
 }

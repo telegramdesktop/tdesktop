@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "boxes/premium_limits_box.h"
 #include "boxes/stickers_box.h"
+#include "boxes/transfer_gift_box.h"
 #include "chat_helpers/compose/compose_show.h"
 #include "data/data_document.h"
 #include "data/data_file_origin.h"
@@ -28,7 +29,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
-#include "ui/widgets/buttons.h"
 #include "window/section_widget.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
@@ -41,19 +41,10 @@ namespace {
 
 constexpr auto kToastDuration = 5 * crl::time(1000);
 
-struct ToastState {
-	base::weak_ptr<Ui::Toast::Instance> toast;
-	bool boxShown = false;
-};
-
-struct InChatToastArgs {
-	TextWithEntities text;
-	const style::icon *icon = nullptr;
-	QString iconLottie;
-	object_ptr<Ui::RpWidget> iconContent = { nullptr };
-	QString buttonText;
-	Fn<void()> buttonCallback;
-	Ui::Toast::ClickHandlerFilter filter;
+struct ToastPlacement {
+	not_null<QWidget*> parent;
+	AbstractSectionWidget *chat = nullptr;
+	bool external = false;
 };
 
 [[nodiscard]] object_ptr<Ui::RpWidget> MakeGifToastIcon(
@@ -130,81 +121,86 @@ struct InChatToastArgs {
 	return result;
 }
 
+[[nodiscard]] bool IsBoxShown(not_null<SessionController*> controller) {
+	auto shown = false;
+	auto lifetime = rpl::lifetime();
+	controller->boxShownValue(
+	) | rpl::take(1) | rpl::on_next([&](bool value) {
+		shown = value;
+	}, lifetime);
+	return shown;
+}
+
 [[nodiscard]] SessionController *ResolveTargetWindow(
-		not_null<Main::Session*> session,
-		const std::shared_ptr<ChatHelpers::Show> &show = nullptr) {
-	if (show && show->valid() && (&show->session() == session)) {
-		if (const auto window = show->resolveWindow()) {
-			return window;
-		}
-	}
-	auto fallback = (SessionController*)nullptr;
+		not_null<Main::Session*> session) {
 	for (const auto &controller : session->windows()) {
 		if (controller->widget()->isActiveWindow()) {
 			return controller;
-		} else if (!fallback || controller->isPrimary()) {
-			fallback = controller;
 		}
 	}
-	return fallback;
+	return session->windows().empty()
+		? nullptr
+		: session->tryResolveWindow();
 }
 
-[[nodiscard]] not_null<SessionController*> ResolvePrimaryWindow(
-		not_null<SessionController*> controller) {
-	if (controller->isPrimary()) {
-		return controller;
+[[nodiscard]] SessionController *ResolveWindowForShow(
+		not_null<Main::Session*> session,
+		const std::shared_ptr<ChatHelpers::Show> &show) {
+	if (!show || !show->valid() || (&show->session() != session)) {
+		return nullptr;
 	}
-	for (const auto &window : controller->session().windows()) {
-		if (window->isPrimary()) {
-			return window;
+	const auto parentWindow = show->toastParent()->window();
+	for (const auto &controller : session->windows()) {
+		if (controller->widget() == parentWindow) {
+			return controller;
 		}
 	}
-	return controller;
+	return show->resolveWindow();
+}
+
+[[nodiscard]] ToastPlacement ResolveToastPlacement(
+		not_null<SessionController*> controller,
+		const std::shared_ptr<ChatHelpers::Show> &show) {
+	const auto session = &controller->session();
+	const auto validShow = show
+		&& show->valid()
+		&& (&show->session() == session);
+	if (validShow && (show->toastParent()->window() != controller->widget())) {
+		return {
+			.parent = show->toastParent(),
+			.external = true,
+		};
+	}
+	const auto content = controller->widget()->sessionContent();
+	if (content
+		&& (content->controller() == controller)
+		&& !controller->activeLayerSection()
+		&& !IsBoxShown(controller)) {
+		if (const auto column = content->chatColumn()) {
+			if (!column->isHidden()) {
+				return {
+					.parent = column,
+					.chat = column,
+				};
+			}
+		}
+	}
+	return {
+		.parent = validShow
+			? show->toastParent()
+			: controller->widget()->bodyWidget(),
+	};
 }
 
 void ShowInChatToast(
 		not_null<SessionController*> controller,
-		not_null<ToastState*> state,
+		not_null<base::weak_ptr<Ui::Toast::Instance>*> lastToast,
 		const std::shared_ptr<ChatHelpers::Show> &show,
-		InChatToastArgs &&args) {
-	const auto session = &controller->session();
-	auto parent = (QWidget*)nullptr;
-	auto chat = (AbstractSectionWidget*)nullptr;
-	const auto externalParent = (show
-		&& show->valid()
-		&& (&show->session() == session)
-		&& (show->toastParent()->window() != controller->widget()))
-		? show->toastParent().get()
-		: nullptr;
-	const auto content = controller->widget()->sessionContent();
-	if (!externalParent
-		&& content
-		&& (content->controller() == controller)
-		&& !controller->activeLayerSection()
-		&& !state->boxShown) {
-		if (const auto column = content->chatColumn()) {
-			if (!column->isHidden()) {
-				chat = column;
-				parent = column;
-			}
-		}
-	}
-	if (!parent) {
-		parent = externalParent
-			? externalParent
-			: (show && show->valid() && (&show->session() == session))
-			? show->toastParent().get()
-			: controller->widget()->bodyWidget();
-	}
-
-	const auto &st = st::historyPremiumToast;
-	const auto &viewSt = st::historyPremiumViewSet;
-	const auto hasButton = !args.buttonText.isEmpty();
-	const auto rightSkip = hasButton
-		? (viewSt.style.font->width(args.buttonText)
-			- viewSt.width
-			- st.padding.right())
-		: 0;
+		Ui::Toast::Config &&config,
+		rpl::producer<QString> action = nullptr,
+		Fn<void()> actionCallback = nullptr) {
+	const auto placement = ResolveToastPlacement(controller, show);
+	const auto chat = placement.chat;
 	const auto computeOffset = [weak = QPointer<AbstractSectionWidget>(chat)] {
 		if (!weak) {
 			return 0;
@@ -215,10 +211,10 @@ void ShowInChatToast(
 	const auto offset = chat
 		? std::make_shared<rpl::variable<int>>(computeOffset())
 		: nullptr;
-	const auto hasFilter = bool(args.filter);
 	const auto toast = std::make_shared<base::weak_ptr<Ui::Toast::Instance>>();
-	auto filter = hasFilter
-		? Ui::Toast::ClickHandlerFilter([=, inner = std::move(args.filter)](
+	if (auto inner = base::take(config.filter)) {
+		config.acceptinput = true;
+		config.filter = [=, inner = std::move(inner)](
 				const ClickHandlerPtr &handler,
 				Qt::MouseButton button) {
 			if (button == Qt::LeftButton) {
@@ -228,40 +224,34 @@ void ShowInChatToast(
 				}
 			}
 			return inner(handler, button);
-		})
-		: Ui::Toast::ClickHandlerFilter();
+		};
+	}
 
-	if (const auto previous = state->toast.get()) {
+	if (const auto previous = base::take(*lastToast).get()) {
 		previous->hideAnimated();
 	}
-	const auto hasIconContent = bool(args.iconContent);
-	auto config = Ui::Toast::Config{
-		.text = std::move(args.text),
-		.filter = std::move(filter),
-		.similarLines = true,
-		.icon = hasIconContent ? nullptr : args.icon,
-		.iconLottie = hasIconContent ? QString() : std::move(args.iconLottie),
-		.iconLottieSize = st::toastLottieIconSize,
-		.iconContent = std::move(args.iconContent),
-		.st = &st,
-		.attach = externalParent ? RectPart::None : RectPart::Bottom,
-		.addToAttachSide = offset ? offset->value() : rpl::producer<int>(),
-		.acceptinput = hasButton || hasFilter,
-		.duration = kToastDuration,
-	};
-	if (rightSkip > 0) {
-		config.padding = rpl::single(QMargins(0, 0, rightSkip, 0));
-	}
-	const auto weak = Ui::Toast::Show(parent, std::move(config));
+	config.similarLines = true;
+	config.iconLottieSize = st::toastLottieIconSize;
+	config.st = &st::historyPremiumToast;
+	config.attach = placement.external ? RectPart::None : RectPart::Bottom;
+	config.addToAttachSide = offset ? offset->value() : rpl::producer<int>();
+	config.duration = kToastDuration;
+
+	const auto weak = actionCallback
+		? ::ShowToastWithAction(
+			placement.parent,
+			std::move(config),
+			std::move(action),
+			std::move(actionCallback))
+		: Ui::Toast::Show(placement.parent, std::move(config));
 	const auto strong = weak.get();
 	if (!strong) {
-		state->toast = nullptr;
 		return;
 	}
 	(*toast) = weak;
-	state->toast = weak;
+	(*lastToast) = weak;
 	const auto widget = strong->widget();
-	if (parent == controller->widget()->bodyWidget()) {
+	if (placement.parent == controller->widget()->bodyWidget()) {
 		rpl::merge(
 			controller->widget()->ui_layerShownValue(),
 			controller->boxShownValue()
@@ -274,6 +264,7 @@ void ShowInChatToast(
 		}, widget->lifetime());
 	}
 	if (chat && offset) {
+		const auto content = controller->widget()->sessionContent();
 		const auto update = [computeOffset, offset] {
 			*offset = computeOffset();
 		};
@@ -293,39 +284,11 @@ void ShowInChatToast(
 			}
 		}, widget->lifetime());
 	}
-	if (!hasButton) {
-		return;
-	}
-	const auto button = Ui::CreateChild<Ui::RoundButton>(
-		widget.get(),
-		rpl::single(args.buttonText),
-		viewSt);
-	button->show();
-	button->setClickedCallback([
-		=,
-		callback = std::move(args.buttonCallback)
-	] {
-		if (const auto strong = weak.get()) {
-			strong->hideAnimated();
-		}
-		if (callback) {
-			callback();
-		}
-	});
-	rpl::combine(
-		widget->sizeValue(),
-		button->sizeValue()
-	) | rpl::on_next([=](QSize outer, QSize inner) {
-		button->moveToRight(
-			0,
-			(outer.height() - inner.height()) / 2,
-			outer.width());
-	}, widget->lifetime());
 }
 
 void ShowLimitToast(
 		not_null<SessionController*> controller,
-		not_null<ToastState*> state,
+		not_null<base::weak_ptr<Ui::Toast::Instance>*> lastToast,
 		const Data::SavedMediaLimitEvent &event) {
 	const auto session = &controller->session();
 	const auto limits = Data::PremiumLimits(session);
@@ -361,19 +324,29 @@ void ShowLimitToast(
 			event.document->id,
 			QSize(side, side))
 		: object_ptr<Ui::RpWidget>{ nullptr };
-	ShowInChatToast(controller, state, event.show, {
-		.text = std::move(text),
-		.icon = canIncrease ? nullptr : &st::historyInfoToastIcon,
-		.iconLottie = canIncrease ? u"toast/star_premium_2"_q : QString(),
-		.iconContent = std::move(iconContent),
-		.filter = std::move(filter),
-	});
+	const auto hasIconContent = bool(iconContent);
+	ShowInChatToast(
+		controller,
+		lastToast,
+		event.show,
+		{
+			.text = std::move(text),
+			.filter = std::move(filter),
+			.icon = (hasIconContent || canIncrease)
+				? nullptr
+				: &st::historyInfoToastIcon,
+			.iconLottie = (!hasIconContent && canIncrease)
+				? u"toast/star_premium_2"_q
+				: QString(),
+			.iconContent = std::move(iconContent),
+		});
 }
 
 void ShowArchivedToast(
 		not_null<SessionController*> controller,
-		not_null<ToastState*> state,
+		not_null<base::weak_ptr<Ui::Toast::Instance>*> lastToast,
 		const Data::StickersArchivedEvent &event) {
+	const auto session = &controller->session();
 	auto text = ((event.count == 1) && !event.firstTitle.isEmpty())
 		? tr::bold(tr::lng_undo_pack_archived(
 			tr::now,
@@ -386,13 +359,23 @@ void ShowArchivedToast(
 			event.count));
 	text.append('\n').append((event.type == Data::StickersType::Emoji)
 		? tr::lng_emoji_packs_archived(tr::now)
+		: (event.type == Data::StickersType::Masks)
+		? tr::lng_masks_packs_archived(tr::now)
 		: tr::lng_stickers_packs_archived(tr::now));
-	ShowInChatToast(controller, state, nullptr, {
-		.text = std::move(text),
-		.iconLottie = u"toast/chats_archived"_q,
-		.buttonText = tr::lng_menu_settings(tr::now),
-		.buttonCallback = crl::guard(controller, [=, type = event.type] {
-			const auto target = ResolvePrimaryWindow(controller);
+	ShowInChatToast(
+		controller,
+		lastToast,
+		nullptr,
+		{
+			.text = std::move(text),
+			.iconLottie = u"toast/chats_archived"_q,
+		},
+		tr::lng_menu_settings(),
+		crl::guard(session, [=, type = event.type] {
+			const auto target = session->tryResolveWindow();
+			if (!target) {
+				return;
+			}
 			target->window().activate();
 			if (type == Data::StickersType::Masks) {
 				target->show(Box<StickersBox>(
@@ -404,34 +387,31 @@ void ShowArchivedToast(
 					? Settings::ArchivedEmojiPacksId()
 					: Settings::ArchivedStickersId());
 			}
-		}),
-	});
+		}));
 }
 
 } // namespace
 
-void SetupStickersToasts(not_null<SessionController*> controller) {
-	const auto state = controller->lifetime().make_state<ToastState>();
-	controller->boxShownValue(
-	) | rpl::on_next([=](bool shown) {
-		state->boxShown = shown;
-	}, controller->lifetime());
-	const auto &stickers = controller->session().data().stickers();
+void SetupStickersToasts(not_null<Main::Session*> session) {
+	const auto lastToast = session->lifetime().make_state<
+		base::weak_ptr<Ui::Toast::Instance>>();
+	const auto &stickers = session->data().stickers();
 	stickers.setsArchived(
 	) | rpl::on_next([=](const Data::StickersArchivedEvent &event) {
-		crl::on_main(controller.get(), [=] {
-			if (ResolveTargetWindow(&controller->session()) == controller) {
-				ShowArchivedToast(controller, state, event);
+		crl::on_main(session.get(), [=] {
+			if (const auto controller = ResolveTargetWindow(session)) {
+				ShowArchivedToast(controller, lastToast, event);
 			}
 		});
-	}, controller->lifetime());
+	}, session->lifetime());
 	stickers.savedMediaLimitReached(
 	) | rpl::on_next([=](const Data::SavedMediaLimitEvent &event) {
-		if (ResolveTargetWindow(&controller->session(), event.show)
-			== controller) {
-			ShowLimitToast(controller, state, event);
+		if (const auto controller = ResolveWindowForShow(
+				session,
+				event.show)) {
+			ShowLimitToast(controller, lastToast, event);
 		}
-	}, controller->lifetime());
+	}, session->lifetime());
 }
 
 } // namespace Window

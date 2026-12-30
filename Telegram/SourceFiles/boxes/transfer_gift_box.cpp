@@ -1416,6 +1416,54 @@ base::weak_qptr<Ui::GenericBox> ShowBuyResaleGiftConfirm(
 	}), Ui::LayerOption::KeepOther);
 }
 
+template <typename ShowFn>
+base::weak_ptr<Ui::Toast::Instance> ShowToastWithActionImpl(
+		ShowFn &&showToast,
+		Ui::Toast::Config &&config,
+		rpl::producer<QString> action,
+		Fn<void()> callback) {
+	const auto &st = st::historyPremiumToast;
+	const auto &viewSt = st::historyPremiumViewSet;
+	const auto font = viewSt.style.font;
+	const auto skip = viewSt.width + st.padding.right();
+	config.padding = rpl::duplicate(
+		action
+	) | rpl::map([=](const QString &label) {
+		return QMargins(0, 0, font->width(label) - skip, 0);
+	});
+	config.st = &st;
+	config.acceptinput = true;
+	const auto weak = showToast(std::move(config));
+	const auto strong = weak.get();
+	if (!strong) {
+		return weak;
+	}
+	const auto widget = strong->widget();
+	const auto button = Ui::CreateChild<Ui::RoundButton>(
+		widget.get(),
+		std::move(action),
+		viewSt);
+	button->show();
+	button->setClickedCallback([=] {
+		if (const auto strong = weak.get()) {
+			strong->hideAnimated();
+		}
+		if (callback) {
+			callback();
+		}
+	});
+	rpl::combine(
+		widget->sizeValue(),
+		button->sizeValue()
+	) | rpl::on_next([=](QSize outer, QSize inner) {
+		button->moveToRight(
+			0,
+			(outer.height() - inner.height()) / 2,
+			outer.width());
+	}, widget->lifetime());
+	return weak;
+}
+
 } // namespace
 
 object_ptr<Ui::GenericBox> MakeResaleGiftPriceChangeBox(
@@ -1488,48 +1536,32 @@ void PaintGiftMoveUserpic(
 	icon.paintInCenter(p, QRect(x, y, size, size));
 }
 
-void ShowToastWithAction(
+base::weak_ptr<Ui::Toast::Instance> ShowToastWithAction(
 		std::shared_ptr<Ui::Show> show,
 		Ui::Toast::Config &&config,
 		rpl::producer<QString> action,
 		Fn<void()> callback) {
-	const auto &st = st::historyPremiumToast;
-	const auto &viewSt = st::historyPremiumViewSet;
-	const auto font = viewSt.style.font;
-	const auto skip = viewSt.width + st.padding.right();
-	config.padding = rpl::duplicate(
-		action
-	) | rpl::map([=](const QString &label) {
-		return QMargins(0, 0, font->width(label) - skip, 0);
-	});
-	config.st = &st;
-	config.acceptinput = true;
-	const auto weak = show->showToast(std::move(config));
-	const auto strong = weak.get();
-	if (!strong) {
-		return;
-	}
-	const auto widget = strong->widget();
-	const auto button = Ui::CreateChild<Ui::RoundButton>(
-		widget.get(),
+	return ShowToastWithActionImpl(
+		[&](Ui::Toast::Config &&config) {
+			return show->showToast(std::move(config));
+		},
+		std::move(config),
 		std::move(action),
-		viewSt);
-	button->show();
-	button->setClickedCallback([=] {
-		if (const auto strong = weak.get()) {
-			strong->hideAnimated();
-		}
-		callback();
-	});
-	rpl::combine(
-		widget->sizeValue(),
-		button->sizeValue()
-	) | rpl::on_next([=](QSize outer, QSize inner) {
-		button->moveToRight(
-			0,
-			(outer.height() - inner.height()) / 2,
-			outer.width());
-	}, widget->lifetime());
+		std::move(callback));
+}
+
+base::weak_ptr<Ui::Toast::Instance> ShowToastWithAction(
+		not_null<QWidget*> parent,
+		Ui::Toast::Config &&config,
+		rpl::producer<QString> action,
+		Fn<void()> callback) {
+	return ShowToastWithActionImpl(
+		[&](Ui::Toast::Config &&config) {
+			return Ui::Toast::Show(parent, std::move(config));
+		},
+		std::move(config),
+		std::move(action),
+		std::move(callback));
 }
 
 void ShowGiftMovedToast(

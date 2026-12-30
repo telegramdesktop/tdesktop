@@ -425,7 +425,6 @@ void Stickers::applyArchivedResult(
 		if (set->flags & SetFlag::NotLoaded) {
 			setsToRequest.insert(set->id, set->accessHash);
 		}
-		set->flags |= SetFlag::Archived;
 		if (firstTitle.isEmpty()) {
 			firstTitle = set->title;
 		}
@@ -441,11 +440,6 @@ void Stickers::applyArchivedResult(
 		if (index >= 0) {
 			order.removeAt(index);
 		}
-		auto &archivedOrder = isMasks
-			? archivedMaskSetsOrderRef()
-			: archivedSetsOrderRef();
-		archivedOrder.removeOne(set->id);
-		archivedOrder.push_front(set->id);
 	}
 	if (!setsToRequest.isEmpty()) {
 		for (auto i = setsToRequest.cbegin(), e = setsToRequest.cend(); i != e; ++i) {
