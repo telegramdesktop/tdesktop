@@ -33,6 +33,7 @@ public:
 	, lastRow(lastRow) {
 	}
 	bool paused, lastRow;
+	bool videoLayer = false;
 	Ui::PathShiftGradient *pathGradient = nullptr;
 
 };
@@ -55,7 +56,14 @@ public:
 	virtual void inlineItemLayoutChanged(const ItemBase *layout) = 0;
 	virtual bool inlineItemVisible(const ItemBase *item) = 0;
 	virtual void inlineItemRepaint(const ItemBase *item) = 0;
+	[[nodiscard]] virtual bool inlineVideoEnabled() {
+		return false;
+	}
+	virtual void inlineVideoFrame(const ItemBase *item, bool repaint) {
+		inlineItemRepaint(item);
+	}
 	virtual Data::FileOrigin inlineItemFileOrigin() = 0;
+
 };
 
 class ItemBase : public LayoutItemBase {

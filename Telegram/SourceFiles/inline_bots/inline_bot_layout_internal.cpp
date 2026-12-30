@@ -152,6 +152,7 @@ void Gif::initDimensions() {
 void Gif::setPosition(int32 position) {
 	AbstractLayoutItem::setPosition(position);
 	if (_position < 0) {
+		_video = false;
 		_gif.reset();
 	}
 }
@@ -170,12 +171,31 @@ int Gif::resizeGetHeight(int width) {
 }
 
 QRect Gif::innerContentRect() const {
+	if (_video) {
+		return QRect(0, 0, _width, st::inlineMediaHeight);
+	}
 	ensureDataMediaCreated(getShownDocument());
 
 	const auto size = (!_thumb.isNull())
 		? (_thumb.size() / style::DevicePixelRatio())
 		: countFrameSize();
 	return QRect(QPoint(), size);
+}
+
+Media::Clip::Reader *Gif::videoReader() const {
+	return (_gif && _gif->started()) ? _gif.get() : nullptr;
+}
+
+std::shared_ptr<const AVFrame> Gif::takeVideoFrame(
+		crl::time now,
+		QSize &scaled) const {
+	const auto reader = videoReader();
+	auto result = reader ? reader->videoFrame() : nullptr;
+	if (result) {
+		scaled = countFrameSize();
+		reader->videoFrameDisplayed(result.get(), scaled, now);
+	}
+	return result;
 }
 
 void Gif::paint(
@@ -203,7 +223,8 @@ void Gif::paint(
 		});
 	}
 
-	const auto animating = (_gif && _gif->started());
+	const auto reader = videoReader();
+	_video = (reader && context->videoLayer && reader->videoFrame());
 	if (displayLoading) {
 		ensureAnimation();
 		if (!_animation->radial.animating()) {
@@ -214,17 +235,19 @@ void Gif::paint(
 
 	const auto frame = countFrameSize();
 	const auto r = QRect(0, 0, _width, st::inlineMediaHeight);
-	if (animating) {
-		const auto pixmap = _gif->current({
-			.frame = frame,
-			.outer = r.size(),
-		}, context->paused ? 0 : context->ms);
+	if (reader && (!_video || _thumb.isNull())) {
+		const auto pixmap = reader->frameInfo(
+			{ .frame = frame, .outer = r.size() },
+			context->paused ? 0 : context->ms).image;
 		if (_thumb.isNull()) {
 			_thumb = pixmap;
-			_thumbGood = true;
+			_thumbGood = !pixmap.isNull();
 		}
-		p.drawImage(r.topLeft(), pixmap);
-	} else {
+		if (!_video) {
+			reader->moveToNextFrame();
+			p.drawImage(r.topLeft(), pixmap);
+		}
+	} else if (!reader) {
 		prepareThumbnail(r.size(), frame);
 		if (_thumb.isNull()) {
 			p.fillRect(r, st::overviewPhotoBg);
@@ -445,6 +468,7 @@ void Gif::radialAnimationCallback(crl::time now) const {
 }
 
 void Gif::unloadHeavyPart() {
+	_video = false;
 	_gif.reset();
 	_dataMedia = nullptr;
 }
@@ -465,6 +489,7 @@ void Gif::clipCallback(Media::Clip::Notification notification) {
 					_gif->start({
 						.frame = countFrameSize(),
 						.outer = { _width, st::inlineMediaHeight },
+						.preferVideoFrame = context()->inlineVideoEnabled(),
 					});
 				}
 			} else if (_gif->autoPausedGif() && !context()->inlineItemVisible(this)) {
@@ -477,7 +502,11 @@ void Gif::clipCallback(Media::Clip::Notification notification) {
 
 	case Notification::Repaint: {
 		if (_gif && !_gif->currentDisplayed()) {
-			update();
+			if (_gif->videoFrame()) {
+				context()->inlineVideoFrame(this, !_video);
+			} else {
+				update();
+			}
 		}
 	} break;
 	}

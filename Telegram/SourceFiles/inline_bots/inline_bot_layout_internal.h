@@ -92,6 +92,9 @@ public:
 	void unloadHeavyPart() override;
 
 	QRect innerContentRect() const override;
+	[[nodiscard]] std::shared_ptr<const AVFrame> takeVideoFrame(
+		crl::time now,
+		QSize &scaled) const;
 
 private:
 	enum class StateFlag {
@@ -112,6 +115,7 @@ private:
 	};
 
 	void ensureDataMediaCreated(not_null<DocumentData*> document) const;
+	[[nodiscard]] Media::Clip::Reader *videoReader() const;
 	QSize countFrameSize() const;
 
 	void validateThumbnail(
@@ -134,6 +138,7 @@ private:
 	mutable QImage _thumb;
 	mutable bool _thumbGood = false;
 	bool _inlineOverCap = false;
+	mutable bool _video = false;
 
 	mutable std::shared_ptr<Data::DocumentMedia> _dataMedia;
 

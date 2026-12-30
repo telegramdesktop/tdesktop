@@ -693,6 +693,8 @@ PRIVATE
     chat_helpers/gifs_list_video.h
     chat_helpers/gifs_list_widget.cpp
     chat_helpers/gifs_list_widget.h
+    chat_helpers/gifs_list_widget_video.cpp
+    chat_helpers/gifs_list_widget_video.h
     chat_helpers/message_field.cpp
     chat_helpers/message_field.h
     chat_helpers/rich_paste_toast.cpp
