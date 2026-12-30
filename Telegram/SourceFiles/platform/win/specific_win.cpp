@@ -12,14 +12,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/platform/win/base_windows_shlobj_h.h"
 #include "base/platform/win/base_windows_winrt.h"
 #include "base/platform/base_platform_info.h"
+#include "core/application.h"
 #include "core/crash_reports.h"
 #include "core/version.h"
 #include "history/history_location_manager.h"
+#include "lang/lang_keys.h"
 #include "platform/win/main_window_win.h"
 #include "platform/win/notifications_manager_win.h"
 #include "platform/win/windows_app_user_model_id.h"
 #include "platform/win/windows_autostart_task.h"
 #include "platform/win/windows_dlls.h"
+#include "ui/boxes/confirm_box.h"
+#include "window/window_controller.h"
 
 #include <QtCore/QOperatingSystemVersion>
 #include <QtGui/QDesktopServices>
