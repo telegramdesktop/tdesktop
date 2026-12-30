@@ -347,6 +347,7 @@ public:
 		TextWithEntities before;
 		TextWithEntities selected;
 		TextWithEntities after;
+		bool preserveParagraphAnchors = false;
 	};
 	struct ActiveTextBlockActionResult {
 		ApplyResult result = ApplyResult::Failed;

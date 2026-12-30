@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <array>
 #include <cstdio>
+#include <tuple>
 #include <vector>
 
 // WHY: the real one in lang_instance.cpp needs Core::App(); use generated English.
@@ -3396,6 +3397,225 @@ void CheckSpans(Expect &expect, const StaleCase &test) {
 	return RunRows(rows, CheckSpans);
 }
 
+[[nodiscard]] Report InputRuleParagraphAnchors() {
+	using Type = State::InsertBlockType;
+	const auto mainId = u"paragraph-id"_q;
+	const auto textId = u"text-id"_q;
+	const auto alias = u"alias-id"_q;
+	const auto previousListId = u"previous-list"_q;
+	auto report = Report();
+	for (const auto &[id, type, kind] : std::array{
+		std::tuple{ "heading", Type::Heading, BlockKind::Heading },
+		std::tuple{ "quote", Type::Blockquote, BlockKind::Quote },
+		std::tuple{ "code", Type::Code, BlockKind::Code },
+		std::tuple{ "list", Type::BulletList, BlockKind::List },
+		std::tuple{ "task", Type::TaskList, BlockKind::List },
+	}) {
+		++report.cases;
+		auto expect = Expect(report.failures, id);
+		const auto list = (kind == BlockKind::List);
+		auto page = Flat({ u"body\nnext line"_q, u"neighbor"_q });
+		auto &source = page.blocks.front();
+		source.anchorId = mainId;
+		source.text.anchorId = textId;
+		source.text.anchorIds = { alias };
+		if (list) {
+			auto previous = List({ u"first"_q });
+			previous.anchorId = previousListId;
+			if (type == Type::TaskList) {
+				previous.listItems.front().taskState = RichPage::TaskState::Unchecked;
+			}
+			page.blocks.insert(page.blocks.begin(), std::move(previous));
+		}
+		auto state = State(std::make_shared<RichPage>(std::move(page)), nullptr);
+		if (!state.setActiveTextByOrdinal(list ? 1 : 0)) {
+			expect.number("source ordinal", state.activeTextOrdinal(), list ? 1 : 0);
+			continue;
+		}
+		const auto result = state.applyActiveTextBlockAction(
+			{ .type = type, .headingLevel = 1, .taskChecked = true },
+			{
+				.after = { u"body\nnext line"_q },
+				.preserveParagraphAnchors = true,
+			});
+		expect.number("result", int(result.result), int(Result::Changed));
+		expect.number("caret", result.selectionTo, 0);
+		const auto &blocks = state.richPage().blocks;
+		expect.number("block count after sibling merge", int(blocks.size()), 3);
+		if (blocks.size() != 3) {
+			continue;
+		}
+		const auto &converted = blocks.front();
+		expect.number("converted kind", int(converted.kind), int(kind));
+		if (list && converted.listItems.size() != 2) {
+			expect.number("item count", int(converted.listItems.size()), 2);
+			continue;
+		}
+		const auto &text = list ? converted.listItems.back().text : converted.text;
+		expect.text("moved block/item anchor", list
+			? converted.listItems.back().anchorId
+			: converted.anchorId, mainId);
+		expect.text("moved text anchor", text.anchorId, textId);
+		expect.number("alias count", int(text.anchorIds.size()), 1);
+		if (!text.anchorIds.empty()) {
+			expect.text("alias", text.anchorIds.front(), alias);
+		}
+		expect.text("converted body", text.text.text, u"body"_q);
+		expect.text("trailing line", blocks[1].text.text.text, u"next line"_q);
+		expect.text("trailing block anchor", blocks[1].anchorId, QString());
+		expect.text("trailing text anchor", blocks[1].text.anchorId, QString());
+		expect.number("trailing aliases", int(blocks[1].text.anchorIds.size()), 0);
+		expect.text("neighbor", blocks[2].text.text.text, u"neighbor"_q);
+		if (list) {
+			expect.text(
+				"list container anchor",
+				converted.anchorId,
+				previousListId);
+			expect.text(
+				"first item anchor",
+				converted.listItems.front().anchorId,
+				QString());
+			const auto task = (type == Type::TaskList)
+				? RichPage::TaskState::Checked
+				: RichPage::TaskState::None;
+			expect.number(
+				"task state",
+				int(converted.listItems.back().taskState),
+				int(task));
+		}
+	}
+	const auto nextListId = u"old-list"_q;
+	const auto nextItemId = u"b"_q;
+	for (const auto anchored : { true, false }) {
+		++report.cases;
+		const auto id = anchored
+			? "right list with a container anchor"
+			: "right list without a container anchor";
+		auto expect = Expect(report.failures, id);
+		auto page = Flat({ u"body"_q });
+		page.blocks.front().anchorId = u"a"_q;
+		auto next = List({ u"next"_q });
+		const auto containerId = anchored ? nextListId : QString();
+		next.anchorId = containerId;
+		next.listItems.front().anchorId = nextItemId;
+		page.blocks.push_back(std::move(next));
+		auto state = State(std::make_shared<RichPage>(std::move(page)), nullptr);
+		const auto result = state.applyActiveTextBlockAction(
+			{ .type = Type::BulletList },
+			{
+				.after = { u"body"_q },
+				.preserveParagraphAnchors = true,
+			});
+		expect.number("result", int(result.result), int(Result::Changed));
+		const auto leaf = LeafPath{
+			.kind = LeafKind::ListItemText,
+			.block = { .index = 0 },
+			.listItemIndex = 0,
+		};
+		expect.number("destination leaf", result.destinationLeaf == leaf, 1);
+		expect.number("active leaf", state.activeLeafPath() == leaf, 1);
+		expect.number("selection start", result.selectionFrom, 0);
+		expect.number("selection end", result.selectionTo, 0);
+		const auto &blocks = state.richPage().blocks;
+		expect.number("block count", int(blocks.size()), anchored ? 2 : 1);
+		if (blocks.empty()) {
+			continue;
+		}
+		const auto &converted = blocks.front();
+		const auto &following = blocks.back();
+		expect.text("new list anchor", converted.anchorId, QString());
+		expect.text("right list anchor", following.anchorId, containerId);
+		expect.number(
+			"converted list items",
+			int(converted.listItems.size()),
+			anchored ? 1 : 2);
+		if (!converted.listItems.empty()) {
+			const auto &item = converted.listItems.front();
+			expect.text("converted item anchor", item.anchorId, u"a"_q);
+			expect.text("converted item text", item.text.text.text, u"body"_q);
+		}
+		if (anchored) {
+			expect.number("right list items", int(following.listItems.size()), 1);
+		}
+		if (!following.listItems.empty()) {
+			const auto &item = following.listItems.back();
+			expect.text("right item anchor", item.anchorId, nextItemId);
+			expect.text("right item text", item.text.text.text, u"next"_q);
+		}
+	}
+	++report.cases;
+	auto expect = Expect(report.failures, "empty converted line");
+	auto page = Flat({ u"\nnext line"_q });
+	page.blocks.front().text.anchorIds = { alias };
+	auto state = State(std::make_shared<RichPage>(page), nullptr);
+	const auto result = state.applyActiveTextBlockAction(
+		{ .type = Type::Heading },
+		{
+			.after = { u"\nnext line"_q },
+			.preserveParagraphAnchors = true,
+		});
+	expect.number("result", int(result.result), int(Result::Failed));
+	expect.page("original paragraph", state.richPage(), page);
+	return report;
+}
+
+[[nodiscard]] Report InputRuleListTrailingLines() {
+	struct Row {
+		const char *id = nullptr;
+		QString body;
+		std::optional<QString> tail;
+	};
+	const auto rows = std::array{
+		Row{ "no line break", u"body"_q, std::nullopt },
+		Row{ "empty trailing line", u"body\n"_q, u""_q },
+		Row{ "nonempty trailing line", u"body\ntext"_q, u"text"_q },
+		Row{ "two trailing lines", u"body\n\n"_q, u"\n"_q },
+	};
+	const auto leaf = LeafPath{
+		.kind = LeafKind::ListItemText,
+		.block = { .index = 0 },
+		.listItemIndex = 0,
+	};
+	auto next = List({ u"next"_q });
+	next.listItems.front().anchorId = u"next-item"_q;
+	auto report = Report();
+	for (const auto &[id, body, tail] : rows) {
+		++report.cases;
+		auto expect = Expect(report.failures, id);
+		auto page = Flat({ body });
+		auto &source = page.blocks.front();
+		source.anchorId = u"paragraph-id"_q;
+		source.text.anchorIds = { u"paragraph-alias"_q };
+		auto converted = List({ u"body"_q });
+		converted.listItems.front().anchorId = source.anchorId;
+		converted.listItems.front().text.anchorIds = source.text.anchorIds;
+		page.blocks.push_back(next);
+		auto state = State(std::make_shared<RichPage>(std::move(page)), nullptr);
+		const auto result = state.applyActiveTextBlockAction(
+			{ .type = State::InsertBlockType::BulletList },
+			{
+				.after = { body },
+				.preserveParagraphAnchors = true,
+			});
+		auto expected = RichPage();
+		if (!tail) {
+			converted.listItems.push_back(next.listItems.front());
+		}
+		expected.blocks.push_back(std::move(converted));
+		if (tail) {
+			expected.blocks.push_back(Paragraph(*tail));
+			expected.blocks.push_back(next);
+		}
+		expect.number("result", int(result.result), int(Result::Changed));
+		expect.page("converted page", state.richPage(), expected);
+		expect.number("destination leaf", result.destinationLeaf == leaf, 1);
+		expect.number("active leaf", state.activeLeafPath() == leaf, 1);
+		expect.number("selection start", result.selectionFrom, 0);
+		expect.number("selection end", result.selectionTo, 0);
+	}
+	return report;
+}
+
 [[nodiscard]] int RunChecks() {
 	const auto checks = std::vector<Check>{
 		{ "setup.fixtures", SetupFixtures },
@@ -3445,6 +3665,8 @@ void CheckSpans(Expect &expect, const StaleCase &test) {
 			DropRejectedKeepsTemporaryParagraph,
 		},
 		{ "snapshot.restore-after-drop", SnapshotRestoreAfterDrop },
+		{ "input-rule.paragraph-anchors", InputRuleParagraphAnchors },
+		{ "input-rule.list-trailing-lines", InputRuleListTrailingLines },
 		{ "tags.convert", TagsConvert },
 		{ "tags.state", TagsState },
 		{ "tags.conflicts", TagsConflicts },

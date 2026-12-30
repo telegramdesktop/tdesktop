@@ -1582,6 +1582,12 @@ bool Widget::canInsertListAtCaret() const {
 }
 
 void Widget::insertBlock(State::InsertAction action) {
+	insertBlock(std::move(action), std::nullopt);
+}
+
+void Widget::insertBlock(
+		State::InsertAction action,
+		std::optional<InputRuleInsert> inputRule) {
 	using InsertType = State::InsertBlockType;
 	const auto listAction = (action.type == InsertType::OrderedList)
 		|| (action.type == InsertType::BulletList)
@@ -1592,13 +1598,13 @@ void Widget::insertBlock(State::InsertAction action) {
 		&& activeLeafIsTableCell()) {
 		return;
 	}
-	recordMutationTransaction([&] {
+	const auto apply = [&] {
 		auto committed = ApplyResult::Unchanged;
 		const auto wrapAction = listAction
 			|| (action.type == InsertType::Blockquote)
 			|| (action.type == InsertType::Pullquote)
 			|| (action.type == InsertType::Details);
-		if (wrapAction && !hasStructuralSelection()) {
+		if (wrapAction && !inputRule && !hasStructuralSelection()) {
 			const auto converted = structuralSelectionForTextSelection();
 			const auto usable = (converted.kind
 				== PreparedEditSelectionKind::Blocks)
@@ -1631,7 +1637,9 @@ void Widget::insertBlock(State::InsertAction action) {
 				}
 			}
 		}
-		const auto context = activeTextInsertContext();
+		const auto context = inputRule
+			? std::make_optional(std::move(inputRule->context))
+			: activeTextInsertContext();
 		const auto reversedFieldSelection = [&] {
 			if (!context) {
 				return false;
@@ -1760,7 +1768,41 @@ void Widget::insertBlock(State::InsertAction action) {
 			.committed = committed,
 			.changed = true,
 		};
-	});
+	};
+	if (!inputRule) {
+		recordMutationTransaction(apply);
+		return;
+	}
+	const auto document = QPointer<QTextDocument>(
+		_field->rawTextEdit()->document());
+	const auto viewState = captureHistoryViewState();
+	const auto token = _retainedLeafFieldToken;
+	const auto changed = apply().changed;
+	if (changed) {
+		auto &current = _history[_historyIndex];
+		const auto pending = !RichPagesEqual(
+			current.snapshot.richPage,
+			inputRule->before.snapshot.richPage);
+		if (document) {
+			document->clearUndoRedoStacks(pending
+				? QTextDocument::UndoAndRedoStacks
+				: QTextDocument::RedoStack);
+		}
+		if (pending) {
+			if (current.viewState == HistoryViewState()) {
+				current.viewState = viewState;
+			}
+			truncateHistoryRedo();
+			_history.push_back(inputRule->before);
+			++_historyIndex;
+		}
+	}
+	finishMutationTransaction(
+		inputRule->before,
+		changed,
+		_historyIndex,
+		token,
+		AutosaveEventType::StructuralMutation);
 }
 
 void Widget::insertPreparedBlock(RichPage::Block block) {
@@ -8668,10 +8710,10 @@ bool Widget::handleFieldInputRule(QKeyEvent *e) {
 		return false;
 	}
 	const auto cursor = _field->textCursor();
-	const auto typed = _field->getLastText();
-	if (cursor.hasSelection() || (cursor.position() != int(typed.size()))) {
+	if (cursor.hasSelection()) {
 		return false;
 	}
+	const auto typed = _field->getTextWithTagsPart(0, cursor.position()).text;
 	const auto rule = MatchInputRule(typed);
 	if (!rule) {
 		return false;
@@ -8679,6 +8721,52 @@ bool Widget::handleFieldInputRule(QKeyEvent *e) {
 	const auto leaf = _state->activeLeafPath();
 	if (!leaf) {
 		return false;
+	}
+	if (!cursor.atEnd()) {
+		auto context = activeTextInsertContext();
+		if (!context) {
+			return false;
+		}
+		const auto left = inlineFieldTrimmedLeft();
+		const auto right = inlineFieldTrimmedRight();
+		const auto offset = int(left.size() + context->before.text.size());
+		auto before = HistoryEntry{
+			.snapshot = _state->snapshot(),
+			.viewState = {
+				.leafSelection = HistoryLeafSelection{
+					.leaf = *leaf,
+					.anchorOffset = offset,
+					.cursorOffset = offset,
+				},
+			},
+		};
+		auto &page = before.snapshot.richPage;
+		auto &paragraph = page.blocks[leaf->block.index];
+		paragraph.text.text = ConvertEditorTagsToRichText(RestoreInlineFieldEdges(
+			_field->getTextWithAppliedMarkdown(),
+			left,
+			right));
+		page.rtl = DetermineRichPageRtl(page);
+		if (before.snapshot.temporaryDownParagraph == leaf) {
+			before.snapshot.temporaryDownParagraph = std::nullopt;
+		}
+		auto body = TextWithEntities();
+		body.text = left;
+		body.append(std::move(context->after));
+		body.text += right;
+		const auto historyIndexBefore = _historyIndex;
+		insertBlock(rule->action, InputRuleInsert{
+			.context = {
+				.after = std::move(body),
+				.preserveParagraphAnchors = true,
+			},
+			.before = std::move(before),
+		});
+		if (_historyIndex == historyIndexBefore) {
+			return false;
+		}
+		e->accept();
+		return true;
 	}
 	auto erase = _field->textCursor();
 	erase.movePosition(QTextCursor::Start);
