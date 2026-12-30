@@ -3078,6 +3078,8 @@ PRIVATE
     window/window_session_controller_link_info.h
     window/window_setup_email.cpp
     window/window_setup_email.h
+    window/window_stickers_toast.cpp
+    window/window_stickers_toast.h
     window/window_text_drop.cpp
     window/window_text_drop.h
     window/window_top_bar_wrap.h
