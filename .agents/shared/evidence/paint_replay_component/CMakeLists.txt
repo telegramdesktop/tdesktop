@@ -46,7 +46,6 @@ function(add_paint_component name source)
     PRIVATE
         QT_NO_KEYWORDS
         QT_NO_CAST_FROM_BYTEARRAY
-        QT_DEPRECATED_WARNINGS_SINCE=0x051500
     )
     target_compile_options(${name}
     PRIVATE
