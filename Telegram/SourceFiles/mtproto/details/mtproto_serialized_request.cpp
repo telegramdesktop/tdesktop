@@ -9,6 +9,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/random.h"
 
+#include <algorithm>
+#include <cstring>
+#include <limits>
+
 namespace MTP::details {
 namespace {
 
@@ -35,8 +39,28 @@ uint32 CountPaddingPrimesCount(
 
 } // namespace
 
+RequestData::RequestData(
+	const RequestConstructHider::Tag &,
+	uint32 bodyWords)
+: mtpBuffer(SerializedRequest::kMessageBodyPosition + bodyWords) {
+	// Preserve the reservation when a shared request detaches after growing.
+	reserve(size());
+}
+
 SerializedRequest::SerializedRequest(const RequestConstructHider::Tag &tag)
 : _data(std::make_shared<RequestData>(tag)) {
+}
+
+SerializedRequest::SerializedRequest(
+	const RequestConstructHider::Tag &tag,
+	uint32 bodyWords)
+: _data(std::make_shared<RequestData>(tag, bodyWords)) {
+	initHeader(bodyWords);
+}
+
+void SerializedRequest::initHeader(uint32 size) {
+	(*_data)[kMessageLengthPosition] = (size << 2);
+	_data->lastSentTime = crl::now();
 }
 
 SerializedRequest SerializedRequest::Prepare(
@@ -49,8 +73,35 @@ SerializedRequest SerializedRequest::Prepare(
 	auto result = SerializedRequest(RequestConstructHider::Tag{});
 	result->reserve(kMessageBodyPosition + finalSize);
 	result->resize(kMessageBodyPosition);
-	result->back() = (size << 2);
-	result->lastSentTime = crl::now();
+	result.initHeader(size);
+	return result;
+}
+
+SerializedRequest SerializedRequest::SerializeVector(
+		mtpTypeId outerType,
+		qsizetype count,
+		bytes::const_span data) {
+	const auto headerWords = outerType ? 3 : 2;
+	const auto size = headerWords + (data.size() / sizeof(mtpPrime));
+	Expects(size <= std::numeric_limits<uint32>::max() / sizeof(mtpPrime));
+
+	auto result = SerializedRequest(RequestConstructHider::Tag{});
+	auto &buffer = static_cast<mtpBuffer&>(*result._data);
+	buffer = mtpBuffer(kMessageBodyPosition + size, Qt::Uninitialized);
+	std::fill_n(buffer.data(), kMessageLengthPosition, 0);
+	// Preserve capacity when a shared request detaches after growing.
+	buffer.reserve(buffer.size());
+	result.initHeader(uint32(size));
+
+	auto out = buffer.data() + kMessageBodyPosition;
+	if (outerType) {
+		*out++ = mtpPrime(outerType);
+	}
+	*out++ = mtpPrime(tl::id_vector);
+	*out++ = mtpPrime(count);
+	if (!data.empty()) {
+		std::memcpy(out, data.data(), data.size());
+	}
 	return result;
 }
 

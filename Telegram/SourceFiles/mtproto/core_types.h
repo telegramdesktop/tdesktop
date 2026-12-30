@@ -269,6 +269,22 @@ struct Reader;
 
 template <>
 struct Writer<mtpBuffer> {
+	template <typename Item>
+	requires (std::is_same_v<Item, int_type>
+		|| std::is_same_v<Item, long_type>)
+	static void PutVector(mtpBuffer &to, const QVector<Item> &values) {
+		constexpr auto kWide = std::is_same_v<Item, long_type>;
+		const auto start = to.size();
+		to.resizeForOverwrite(start + values.size() * (kWide ? 2 : 1));
+		auto out = to.data() + start;
+		for (const auto &item : values) {
+			*out++ = mtpPrime(item.v);
+			if constexpr (kWide) {
+				*out++ = mtpPrime(item.v >> 32);
+			}
+		}
+	}
+
 	static void PutBytes(mtpBuffer &to, const void *bytes, uint32 count) {
 		constexpr auto kPrime = sizeof(uint32);
 		const auto primes = (count / kPrime) + (count % kPrime ? 1 : 0);

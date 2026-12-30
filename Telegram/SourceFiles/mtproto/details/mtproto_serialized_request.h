@@ -11,6 +11,29 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <crl/crl_time.h>
 
+namespace tl {
+namespace details {
+
+struct ScalarWriter {
+	mtpPrime *out = nullptr;
+	uint32 size = 0;
+	uint32 written = 0;
+};
+
+} // namespace details
+
+template <>
+struct Writer<details::ScalarWriter> final {
+	static void Put(details::ScalarWriter &to, uint32 value) noexcept {
+		if (to.written < to.size) {
+			to.out[to.written] = mtpPrime(value);
+		}
+		++to.written;
+	}
+};
+
+} // namespace tl
+
 namespace MTP {
 namespace details {
 
@@ -73,6 +96,13 @@ public:
 
 private:
 	explicit SerializedRequest(const RequestConstructHider::Tag &);
+	SerializedRequest(const RequestConstructHider::Tag &, uint32 bodyWords);
+	void initHeader(uint32 size);
+
+	static SerializedRequest SerializeVector(
+		mtpTypeId outerType,
+		qsizetype count,
+		bytes::const_span data);
 
 	[[nodiscard]] size_t sizeInBytes() const;
 	[[nodiscard]] const void *dataInBytes() const;
@@ -85,6 +115,7 @@ class RequestData : public mtpBuffer {
 public:
 	explicit RequestData(const RequestConstructHider::Tag &) {
 	}
+	RequestData(const RequestConstructHider::Tag &, uint32 bodyWords);
 
 	SerializedRequest after;
 	crl::time lastSentTime = 0;
@@ -98,10 +129,30 @@ public:
 
 template <typename Request, typename>
 SerializedRequest SerializedRequest::Serialize(const Request &request) {
-	const auto requestSize = tl::count_length(request) >> 2;
-	auto serialized = Prepare(requestSize);
-	request.template write<mtpBuffer>(*serialized);
-	return serialized;
+	if constexpr (requires { requires Request::kOnlyScalars; }) {
+		const auto size = tl::count_length(request) >> 2;
+		auto result = SerializedRequest(RequestConstructHider::Tag{}, size);
+		const auto out = result._data->data() + kMessageBodyPosition;
+		auto writer = tl::details::ScalarWriter{ out, size };
+		request.write(writer);
+		Ensures(writer.written == writer.size);
+		return result;
+	} else if constexpr (requires {
+		request.vectorPayload().numericBytes();
+	}) {
+		const auto &payload = request.vectorPayload();
+		return SerializeVector(
+			request.type(),
+			payload.v.size(),
+			payload.numericBytes());
+	} else if constexpr (requires { request.numericBytes(); }) {
+		return SerializeVector(0, request.v.size(), request.numericBytes());
+	} else {
+		const auto requestSize = tl::count_length(request) >> 2;
+		auto serialized = Prepare(requestSize);
+		request.template write<mtpBuffer>(*serialized);
+		return serialized;
+	}
 }
 
 } // namespace details
