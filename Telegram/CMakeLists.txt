@@ -689,6 +689,8 @@ PRIVATE
     chat_helpers/field_autocomplete.h
     chat_helpers/gif_picker_panel.cpp
     chat_helpers/gif_picker_panel.h
+    chat_helpers/gifs_list_video.cpp
+    chat_helpers/gifs_list_video.h
     chat_helpers/gifs_list_widget.cpp
     chat_helpers/gifs_list_widget.h
     chat_helpers/message_field.cpp
