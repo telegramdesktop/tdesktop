@@ -9,13 +9,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "chat_helpers/compose/compose_show.h"
 #include "data/data_peer.h"
+#include "history/view/controls/history_view_voice_live_text.h"
 #include "history/view/controls/history_view_voice_record_bar.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "media/audio/media_audio_capture.h"
+#include "speech/speech_recognizer.h"
 #include "window/section_widget.h"
 
 namespace HistoryView::Controls {
+namespace {
+
+constexpr auto kSaveEditsDelay = crl::time(500);
+
+} // namespace
+
 VoiceDraft::VoiceDraft(
 	not_null<Main::Session*> session,
 	Storage::VoiceDraftId id,
@@ -42,6 +50,8 @@ void VoiceDraft::read(Fn<void(Storage::VoiceDraft)> done) {
 		_id,
 		crl::guard(this, [=](Storage::VoiceDraft draft) {
 			_file = draft.file;
+			_hadLiveText = draft.options.liveText;
+			_editedText = draft.options.editedText;
 			done(std::move(draft));
 		}));
 }
@@ -58,6 +68,31 @@ bool VoiceDraft::saving() const {
 	return _saving;
 }
 
+void VoiceDraft::watchEdits(
+		not_null<VoiceLiveText*> liveText,
+		Fn<void()> save) {
+	_saveEdits.setCallback(std::move(save));
+	liveText->edits() | rpl::on_next([=] {
+		_saveEdits.callOnce(kSaveEditsDelay);
+	}, _lifetime);
+}
+
+bool VoiceDraft::editsPending() const {
+	return _saveEdits.isActive();
+}
+
+void VoiceDraft::saveText(
+		Storage::VoiceDraftOptions &options,
+		const VoiceLiveText *liveText) {
+	_saveEdits.cancel();
+	if (liveText) {
+		_hadLiveText = true;
+		_editedText = liveText->editedText();
+	}
+	options.liveText = _hadLiveText;
+	options.editedText = _editedText;
+}
+
 bool VoiceDraft::canDetach() const {
 	return !_cleared
 		&& !_saving
@@ -66,10 +101,12 @@ bool VoiceDraft::canDetach() const {
 
 void VoiceDraft::detach(
 		bool once,
+		const VoiceLiveText *liveText,
 		Fn<void(Storage::VoiceDraft&)> capture,
 		Fn<void(bool)> done) {
 	auto draft = Storage::VoiceDraft{ .file = _file };
 	draft.options.once = once;
+	saveText(draft.options, liveText);
 	const auto file = _session->local().voiceDrafts().write(
 		_id,
 		draft,
@@ -81,9 +118,11 @@ void VoiceDraft::detach(
 bool VoiceDraft::save(
 		const Ui::RoundVideoResult &data,
 		Storage::VoiceDraftOptions options,
+		const VoiceLiveText *liveText,
 		bool audioChanged,
 		Fn<void(bool)> done) {
 	auto &drafts = _session->local().voiceDrafts();
+	saveText(options, liveText);
 	if (!audioChanged && !_audioChanged) {
 		const auto saving = std::exchange(_saving, true);
 		const auto result = drafts.update(_id, _file, options);
@@ -194,14 +233,52 @@ void VoiceRecordBar::applyVoiceDraft(Storage::VoiceDraft saved) {
 	};
 	_recordingSamples = samplesFromDuration(_data.duration);
 	showVoicePreview(saved.options);
+	restoreVoiceText(saved.options);
+}
+
+void VoiceRecordBar::restoreVoiceText(
+		const Storage::VoiceDraftOptions &options) {
+	const auto session = &_show->session();
+	if (!options.liveText || !Speech::Recognizer::Ready(session)) {
+		return;
+	}
+	_recognizer = std::make_shared<Speech::Recognizer>(session);
+	lockRecognizer();
+	if (!_liveText) {
+		return;
+	}
+	_liveText->pause();
+	if (options.editedText) {
+		_liveText->restoreEditedText(*options.editedText);
+		_recognizer->stop();
+	} else {
+		const auto duration = _data.duration / 1000.;
+		if (options.left > 0. || options.right < 1.) {
+			_liveText->setTrim(
+				{ options.left * duration, options.right * duration },
+				false);
+		}
+		_pausedRawDuration = _data.duration;
+		_recognizer->restoreDraft(_data.content, _liveText->lifetime());
+	}
 }
 
 void VoiceRecordBar::resumeVoiceDraft() {
+	if (_liveText
+		&& (!_recognizer->stoppedAt() || _recognizer->overflowed())) {
+		discardRecognition();
+	}
+	if (_liveText) {
+		_liveText->resume((_data.duration - _pausedRawDuration) / 1000.);
+	}
+	_pausedRawDuration = 0;
 	setupResumePrefixFromCurrentData();
 	_resume.waveforms = { { _data.waveform, _data.duration } };
 	_recordingSamples = _resumePrefixSamples;
 	_resumeFromTrimmedListen = false;
-	::Media::Capture::instance()->start();
+	::Media::Capture::instance()->start(
+		nullptr,
+		_recognizer ? _recognizer->tap() : nullptr);
 }
 
 bool VoiceRecordBar::saveVoiceDraft(bool audioChanged) {
@@ -220,7 +297,12 @@ bool VoiceRecordBar::saveVoiceDraft(bool audioChanged) {
 			crl::on_main(this, std::move(callback));
 		}
 	};
-	if (_draft->save(_data, draftOptions(), audioChanged, done)) {
+	if (_draft->save(
+			_data,
+			draftOptions(),
+			_liveText.get(),
+			audioChanged,
+			done)) {
 		return true;
 	}
 	done(false);
@@ -253,7 +335,7 @@ bool VoiceRecordBar::detachVoiceDraft() {
 			show->showToast(tr::lng_iv_editor_save_draft_failed(tr::now));
 		}
 	};
-	_draft->detach(peekTTLState(), std::move(capture), done);
+	_draft->detach(peekTTLState(), _liveText.get(), std::move(capture), done);
 	return true;
 }
 

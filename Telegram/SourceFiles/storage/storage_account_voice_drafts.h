@@ -23,6 +23,8 @@ struct VoiceDraftOptions {
 	float64 left = 0.;
 	float64 right = 1.;
 	bool once = false;
+	bool liveText = false;
+	std::optional<QString> editedText;
 
 	friend bool operator==(VoiceDraftOptions, VoiceDraftOptions) = default;
 };

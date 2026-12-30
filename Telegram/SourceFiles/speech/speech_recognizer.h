@@ -45,6 +45,7 @@ public:
 
 	[[nodiscard]] Fn<void(gsl::span<const int16>)> tap() const;
 	void lock();
+	void restoreDraft(const QByteArray &bytes, rpl::lifetime &lifetime);
 	void stop();
 	[[nodiscard]] float64 resume();
 	void pick(const QString &base);

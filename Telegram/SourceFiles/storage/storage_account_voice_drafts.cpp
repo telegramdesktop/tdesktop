@@ -19,7 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Storage {
 namespace {
 
-constexpr auto kVersion = quint32(1);
+constexpr auto kVersion = quint32(2);
 
 [[nodiscard]] QString AudioPath(const QString &path, FileKey file) {
 	return path + details::ToFilePart(file) + 's';
@@ -136,7 +136,7 @@ void VoiceDrafts::readIndex() {
 	auto user = quint64();
 	auto count = quint32();
 	data.stream >> version >> user >> count;
-	if (version != kVersion || user != _user.bare) {
+	if (!version || version > kVersion || user != _user.bare) {
 		return;
 	}
 	auto entries = base::flat_map<VoiceDraftId, Entry>();
@@ -153,6 +153,13 @@ void VoiceDrafts::readIndex() {
 			>> options.left
 			>> options.right
 			>> options.once;
+		if (version >= 2) {
+			auto edited = false;
+			data.stream >> options.liveText >> edited;
+			if (edited) {
+				data.stream >> options.editedText.emplace();
+			}
+		}
 		if (!details::CheckStreamStatus(data.stream)) {
 			return;
 		}
@@ -187,7 +194,12 @@ bool VoiceDrafts::writeIndex() const {
 			<< entry.date
 			<< entry.options.left
 			<< entry.options.right
-			<< entry.options.once;
+			<< entry.options.once
+			<< entry.options.liveText
+			<< entry.options.editedText.has_value();
+		if (entry.options.editedText) {
+			data.stream << *entry.options.editedText;
+		}
 	}
 	auto file = details::FileWriteDescriptor(u"index"_q, _path, true);
 	file.writeEncrypted(data, _key);

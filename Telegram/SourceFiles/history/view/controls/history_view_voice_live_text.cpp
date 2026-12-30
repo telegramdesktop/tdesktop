@@ -549,6 +549,19 @@ void VoiceLiveText::trimApplied(float64 origin) {
 	_origin = origin;
 }
 
+std::optional<QString> VoiceLiveText::editedText() const {
+	return (_fixed || _head) ? std::make_optional(_shown) : std::nullopt;
+}
+
+void VoiceLiveText::restoreEditedText(QString text) {
+	_fixed = std::move(text);
+	refresh();
+}
+
+rpl::producer<> VoiceLiveText::edits() const {
+	return _edits.events();
+}
+
 std::optional<VoiceLiveText::Dictation> VoiceLiveText::dictation() const {
 	if (_fixed
 		|| _head
@@ -1230,6 +1243,7 @@ void VoiceLiveText::startEditing(QPoint point) {
 		if (text != _shown) {
 			_fixed = text;
 			refresh();
+			_edits.fire({});
 		}
 	}, field->lifetime());
 	field->heightChanges() | rpl::on_next([=] {
@@ -1362,6 +1376,7 @@ void VoiceLiveText::styled(
 		}
 		_fixed = text;
 	});
+	_edits.fire({});
 }
 
 void VoiceLiveText::styleFailed(const QString &error) {
@@ -1387,6 +1402,7 @@ void VoiceLiveText::reset() {
 		const auto original = base::take(_original);
 		_fixed = _originalFixed ? original : std::nullopt;
 	});
+	_edits.fire({});
 }
 
 void VoiceLiveText::swapText(Fn<void()> apply) {

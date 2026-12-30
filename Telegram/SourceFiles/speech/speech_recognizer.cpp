@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "ffmpeg/ffmpeg_utility.h"
 #include "media/audio/media_audio.h"
+#include "media/media_audio_waveform.h"
 #include "platform/platform_specific.h"
 #include "speech/speech_catalog.h"
 #include "speech/speech_native.h"
@@ -242,6 +243,42 @@ void Recognizer::lock() {
 	if (_automatic) {
 		_checkTimer.callEach(kCheckPeriod);
 	}
+}
+
+void Recognizer::restoreDraft(
+		const QByteArray &bytes,
+		rpl::lifetime &lifetime) {
+	const auto weak = base::make_weak(this);
+	const auto consume = tap();
+	const auto cancel = std::make_shared<std::atomic<bool>>(false);
+	lifetime.add([=] { *cancel = true; });
+	crl::async([=] {
+		constexpr auto rate = Media::Player::kDefaultFrequency;
+		constexpr auto limit = int64(kMaxSamples) * rate / kFrequency;
+		const auto samples = Media::Audio::LoadMonoSamples(
+			QString(),
+			bytes,
+			rate,
+			limit + 1,
+			cancel);
+		if (*cancel) {
+			return;
+		}
+		const auto failed = samples.data.empty();
+		if (!failed) {
+			consume(samples.data);
+		}
+		crl::on_main(weak, [=] {
+			if (*cancel) {
+				return;
+			}
+			if (failed) {
+				const auto lock = std::lock_guard(_shared->mutex);
+				_shared->overflowed = true;
+			}
+			stop();
+		});
+	});
 }
 
 void Recognizer::stop() {

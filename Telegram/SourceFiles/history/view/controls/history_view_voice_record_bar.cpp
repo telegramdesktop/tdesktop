@@ -2545,6 +2545,9 @@ VoiceRecordBar::VoiceRecordBar(
 }
 
 VoiceRecordBar::~VoiceRecordBar() {
+	if (_draft && _draft->editsPending()) {
+		saveVoiceDraft();
+	}
 	if (isActive() && !detachVoiceDraft()) {
 		stopRecording(StopType::Cancel);
 	}
@@ -3393,6 +3396,9 @@ void VoiceRecordBar::lockRecognizer() {
 			_liveText->shownValue(
 			) | rpl::then(_listenChanges.events() | rpl::map_to(false)));
 	}
+	if (_draft) {
+		_draft->watchEdits(_liveText.get(), [=] { saveVoiceDraft(); });
+	}
 	updateLockGeometry();
 	orderControls();
 }
@@ -3516,6 +3522,9 @@ void VoiceRecordBar::dismiss() {
 	if (isHidden()) {
 		_draft = nullptr;
 		return;
+	}
+	if (_draft && _draft->editsPending()) {
+		saveVoiceDraft();
 	}
 	const auto active = isActive() && !_restored && !detachVoiceDraft();
 	auto ghost = _liveText ? _liveText->createGhost() : nullptr;

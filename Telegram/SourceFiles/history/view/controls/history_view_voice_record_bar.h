@@ -197,6 +197,7 @@ private:
 	[[nodiscard]] Storage::VoiceDraftOptions draftOptions() const;
 	bool saveVoiceDraft(bool audioChanged = false);
 	void applyVoiceDraft(Storage::VoiceDraft saved);
+	void restoreVoiceText(const Storage::VoiceDraftOptions &options);
 	void resumeVoiceDraft();
 	[[nodiscard]] bool preventsClose(
 		Fn<void()> &&callback,
