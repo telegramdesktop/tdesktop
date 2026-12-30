@@ -305,6 +305,12 @@ struct RichPageBlocksSlice {
 	}
 };
 
+enum class RichCopyFormat : uchar {
+	Text,
+	Markdown,
+	Html,
+};
+
 struct RichMessageLimits {
 	int lengthLimit = 32768;
 	int maxBlocks = 500;

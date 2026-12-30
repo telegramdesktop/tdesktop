@@ -1900,6 +1900,8 @@ PRIVATE
     iv/iv_instance.h
     iv/iv_rich_message_html_export.cpp
     iv/iv_rich_message_html_export.h
+    iv/iv_rich_message_markdown_export.cpp
+    iv/iv_rich_message_markdown_export.h
     iv/iv_rich_message_serializer.cpp
     iv/iv_rich_message_serializer.h
     iv/iv_rich_page.cpp

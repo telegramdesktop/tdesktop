@@ -370,7 +370,7 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 
 ### iv — Instant View windows
 - Paths: `SourceFiles/iv/`, `SourceFiles/iv/markdown/iv_markdown_controller*`
-- `Iv::Instance` routing IV pages, rich messages and TON sites to their native or webview windows, search, zoom, and exporting rich messages to HTML. It must not own the document model or rendering.
+- `Iv::Instance` routing IV pages, rich messages and TON sites to their native or webview windows, search, zoom, and exporting rich messages to HTML and Markdown. It must not own the document model or rendering.
 
 ### iv/editor — rich document editor
 - Paths: `SourceFiles/iv/editor/`

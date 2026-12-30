@@ -3370,14 +3370,16 @@ TextForMimeData Element::selectedText(
 }
 
 Iv::RichPageBlocksSlice Element::selectedRichBlocks(
-		const MessageSelection &selection) const {
+		const MessageSelection &selection,
+		bool leafAlone) const {
 	const auto rich = richpage();
 	if (!rich || !selection.isRichPage()) {
 		return {};
 	}
 	return {
 		.blocks = rich->article.richPageSliceForSelection(
-			selection.richPage.selection),
+			selection.richPage.selection,
+			leafAlone),
 		.rtl = (rich->page && rich->page->rtl),
 	};
 }

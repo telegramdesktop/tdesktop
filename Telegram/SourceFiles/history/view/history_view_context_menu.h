@@ -15,6 +15,10 @@ class Session;
 struct ReactionId;
 } // namespace Data
 
+namespace Iv {
+enum class RichCopyFormat : uchar;
+} // namespace Iv
+
 namespace Main {
 class Session;
 class SessionShow;
@@ -51,6 +55,7 @@ struct ContextMenuRequest {
 	SelectedItems selectedItems;
 	TextForMimeData selectedText;
 	SelectedQuote quote;
+	bool richSelection = false;
 	bool overSelection = false;
 	PointState pointState = PointState();
 };
@@ -156,6 +161,14 @@ void AddCopyFilename(
 	not_null<Ui::PopupMenu*> menu,
 	not_null<DocumentData*> document,
 	Fn<bool()> showCopyRestrictionForSelected);
+[[nodiscard]] bool CanCopyRichText(
+	not_null<HistoryItem*> item,
+	bool asGroup);
+void AddCopyTextAction(
+	not_null<Ui::PopupMenu*> menu,
+	const QString &text,
+	bool rich,
+	Fn<void(Iv::RichCopyFormat)> copy);
 
 enum class EmojiPacksSource {
 	Message,

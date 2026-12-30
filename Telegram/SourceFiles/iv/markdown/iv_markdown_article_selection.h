@@ -143,6 +143,7 @@ void CollectAnchors(
 	Fn<std::optional<MarkdownArticleLeafPoint>(
 		const PreparedEditLeafSource &source,
 		MarkdownArticleSelectionPosition position,
-		MarkdownArticleTextEdge edge)> pointForDisplay = nullptr);
+		MarkdownArticleTextEdge edge)> pointForDisplay = nullptr,
+	bool leafAlone = false);
 
 } // namespace Iv::Markdown

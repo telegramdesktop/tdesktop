@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
+#include "ui/text/format_song_name.h"
 #include "ui/text/text.h"
 #include "ui/text/text_entity.h"
 #include "ui/text/text_options.h"
@@ -282,9 +283,9 @@ SelectedCopyAlbumCounts CountSelectedCopyAlbumMedia(
 	return result;
 }
 
-TextForMimeData SelectedCopyAlbumLabel(SelectedCopyAlbumCounts counts) {
+QString SelectedCopyAlbumText(SelectedCopyAlbumCounts counts) {
 	const auto medias = counts.photos + counts.videos;
-	const auto label = (counts.photos && counts.videos)
+	return (counts.photos && counts.videos)
 		? tr::lng_in_dlg_media_count(tr::now, lt_count, medias)
 		: (counts.photos > 1)
 		? tr::lng_in_dlg_photo_count(tr::now, lt_count, counts.photos)
@@ -303,7 +304,6 @@ TextForMimeData SelectedCopyAlbumLabel(SelectedCopyAlbumCounts counts) {
 		: counts.files
 		? tr::lng_in_dlg_file(tr::now)
 		: tr::lng_in_dlg_album(tr::now);
-	return BracketedSelectedCopyLabel(TextWithEntities{ label });
 }
 
 struct SelectedCopyReplyContext {
@@ -617,6 +617,44 @@ Iv::RichPageBlocksSlice HistoryItemRichBlocks(not_null<HistoryItem*> item) {
 		: Iv::RichPageBlocksSlice();
 }
 
+QString HistoryRichMediaCopyLabel(const Iv::RichPage::Block &block) {
+	using Kind = Iv::RichPage::BlockKind;
+	switch (block.kind) {
+	case Kind::Photo:
+		return SelectedCopyAlbumText({ .photos = 1 });
+	case Kind::Video:
+		return SelectedCopyAlbumText({ .videos = 1 });
+	case Kind::GroupedMedia: {
+		auto counts = SelectedCopyAlbumCounts();
+		for (const auto &item : block.mediaItems) {
+			++((item.kind == Kind::Video) ? counts.videos : counts.photos);
+		}
+		return SelectedCopyAlbumText(counts);
+	}
+	case Kind::Audio: {
+		const auto name = TextUtilities::SingleLine(block.fileName);
+		const auto title = TextUtilities::SingleLine(block.audioTitle);
+		const auto performer = TextUtilities::SingleLine(
+			block.audioPerformer);
+		return !title.isEmpty()
+			? Ui::Text::FormatSongName(name, title, performer).string()
+			: !name.isEmpty()
+			? name
+			: !performer.isEmpty()
+			? performer
+			: tr::lng_in_dlg_audio_file(tr::now);
+	}
+	case Kind::File: {
+		const auto name = TextUtilities::SingleLine(block.fileName);
+		return name.isEmpty() ? tr::lng_in_dlg_file(tr::now) : name;
+	}
+	case Kind::Map:
+		return tr::lng_maps_point(tr::now);
+	default:
+		return QString();
+	}
+}
+
 TextForMimeData HistoryGroupText(not_null<const Data::Group*> group) {
 	Expects(!group->items.empty());
 
@@ -711,7 +749,8 @@ HistorySelectedTextParts HistoryGroupTextForSelectedCopy(
 	if (!counts.photos && !counts.videos && !counts.audios && !counts.files) {
 		return TextParts(std::move(textResult));
 	}
-	auto mediaResult = TextParts(SelectedCopyAlbumLabel(counts));
+	auto mediaResult = TextParts(BracketedSelectedCopyLabel(
+		tr::marked(SelectedCopyAlbumText(counts))));
 	for (const auto &item : group->items) {
 		if (const auto photo = SelectedCopyImage(item)) {
 			AddImageSlot(mediaResult, {

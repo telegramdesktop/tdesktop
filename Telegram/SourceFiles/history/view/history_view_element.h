@@ -633,7 +633,8 @@ public:
 	virtual TextForMimeData selectedText(
 		const MessageSelection &selection) const;
 	[[nodiscard]] Iv::RichPageBlocksSlice selectedRichBlocks(
-		const MessageSelection &selection) const;
+		const MessageSelection &selection,
+		bool leafAlone = false) const;
 	[[nodiscard]] std::optional<Iv::BuiltRichQuote> selectedRichQuote(
 		const MessageSelection &selection) const;
 	[[nodiscard]] SelectedQuote selectedReplyQuote(

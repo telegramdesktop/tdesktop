@@ -4166,7 +4166,8 @@ HistorySelectedTextParts ListWidget::getSelectedTextParts() const {
 	return HistorySelectedItemsTextParts(entries, richContext);
 }
 
-Iv::RichPageBlocksSlice ListWidget::getSelectedRichBlocks() const {
+Iv::RichPageBlocksSlice ListWidget::getSelectedRichBlocks(
+		bool leafAlone) const {
 	auto selected = _selected;
 
 	if (_mouseAction == MouseAction::Selecting && !_dragSelected.empty()) {
@@ -4176,7 +4177,7 @@ Iv::RichPageBlocksSlice ListWidget::getSelectedRichBlocks() const {
 	if (selected.empty()) {
 		const auto view = viewForItem(_selectedTextItem);
 		return view
-			? view->selectedRichBlocks(_selectedTextSelection)
+			? view->selectedRichBlocks(_selectedTextSelection, leafAlone)
 			: Iv::RichPageBlocksSlice();
 	} else if (selected.size() != 1) {
 		return {};
@@ -4187,7 +4188,9 @@ Iv::RichPageBlocksSlice ListWidget::getSelectedRichBlocks() const {
 		: HistoryItemRichBlocks(item);
 }
 
-void ListWidget::copySelectedText(bool withImageText) {
+void ListWidget::copySelectedText(
+		bool withImageText,
+		Iv::RichCopyFormat format) {
 	if (showCopyRestrictionForSelected()) {
 		return;
 	}
@@ -4199,8 +4202,10 @@ void ListWidget::copySelectedText(bool withImageText) {
 		.show = _delegate->listUiShow(),
 		.session = &session(),
 		.text = std::move(text),
-		.blocks = getSelectedRichBlocks(),
+		.blocks = getSelectedRichBlocks(
+			format != Iv::RichCopyFormat::Text),
 		.withImageText = withImageText,
+		.format = format,
 	});
 }
 
@@ -4858,6 +4863,8 @@ void ListWidget::showContextMenu(
 			: SelectedQuote();
 		request.selectedText = _selectedText;
 		request.selectedItems = collectSelectedItems();
+		request.richSelection = request.selectedItems.empty()
+			&& _selectedTextSelection.isRichPage();
 		const auto hasSelection = !request.selectedItems.empty()
 			|| !request.selectedText.empty();
 		request.overSelection = (showFromTouch && hasSelection)

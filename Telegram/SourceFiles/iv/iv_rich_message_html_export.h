@@ -127,7 +127,8 @@ private:
 void SetRichBlocksClipboard(
 	const TextForMimeData &text,
 	RichPageBlocksSlice slice,
-	Main::Session *session = nullptr);
+	Main::Session *session = nullptr,
+	RichCopyFormat format = RichCopyFormat::Text);
 
 void AddSaveRichMessageHtmlAction(
 	not_null<Ui::PopupMenu*> menu,

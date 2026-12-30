@@ -3928,7 +3928,8 @@ public:
 		const PreparedEditSelection *structuralSelection) const;
 
 	[[nodiscard]] std::vector<RichPage::Block> richPageSliceForSelection(
-		MarkdownArticleSelection selection) const;
+		MarkdownArticleSelection selection,
+		bool leafAlone) const;
 
 	[[nodiscard]] bool richPageRtl() const;
 
@@ -5388,7 +5389,8 @@ TextForMimeData MarkdownArticle::Impl::textForSelection(
 }
 
 std::vector<RichPage::Block> MarkdownArticle::Impl::richPageSliceForSelection(
-		MarkdownArticleSelection selection) const {
+		MarkdownArticleSelection selection,
+		bool leafAlone) const {
 	if (!_content.richPage) {
 		return {};
 	}
@@ -5405,8 +5407,10 @@ std::vector<RichPage::Block> MarkdownArticle::Impl::richPageSliceForSelection(
 			const auto &modifications = segment->leaf->modifications();
 			const auto shifted = !modifications.empty()
 				&& (modifications.front().position < SegmentLength(*segment));
+			const auto code = leafAlone
+				&& (segment->kind == SelectableSegmentKind::CodeBlock);
 			if (_content.editMode
-				|| (_content.linkSplices.empty() && !shifted)) {
+				|| (_content.linkSplices.empty() && !shifted && !code)) {
 				return MarkdownArticleLeafPoint{
 					.leaf = source,
 					.position = position.offset,
@@ -5417,7 +5421,8 @@ std::vector<RichPage::Block> MarkdownArticle::Impl::richPageSliceForSelection(
 				source,
 				position.offset,
 				edge);
-		});
+		},
+		leafAlone);
 }
 
 bool MarkdownArticle::Impl::richPageRtl() const {
@@ -7449,8 +7454,9 @@ TextForMimeData MarkdownArticle::textForSelection(
 }
 
 std::vector<RichPage::Block> MarkdownArticle::richPageSliceForSelection(
-		MarkdownArticleSelection selection) const {
-	return _impl->richPageSliceForSelection(selection);
+		MarkdownArticleSelection selection,
+		bool leafAlone) const {
+	return _impl->richPageSliceForSelection(selection, leafAlone);
 }
 
 bool MarkdownArticle::richPageRtl() const {

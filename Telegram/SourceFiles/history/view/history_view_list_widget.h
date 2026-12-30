@@ -441,10 +441,13 @@ public:
 	void overrideInitialScroll(Fn<bool()> callback);
 
 	[[nodiscard]] TextForMimeData getSelectedText() const;
-	[[nodiscard]] Iv::RichPageBlocksSlice getSelectedRichBlocks() const;
+	[[nodiscard]] Iv::RichPageBlocksSlice getSelectedRichBlocks(
+		bool leafAlone = false) const;
 	[[nodiscard]] bool canCopySelected() const;
 	[[nodiscard]] bool canDeleteSelected() const;
-	void copySelectedText(bool withImageText = false);
+	void copySelectedText(
+		bool withImageText = false,
+		Iv::RichCopyFormat format = Iv::RichCopyFormat::Text);
 	[[nodiscard]] MessageIdsList getSelectedIds() const;
 	[[nodiscard]] SelectedItems getSelectedItems() const;
 	[[nodiscard]] TextSelection getSelectedTextRange(

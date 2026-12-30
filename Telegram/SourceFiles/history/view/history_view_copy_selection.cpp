@@ -340,7 +340,8 @@ void CopySelection(CopySelectionArgs &&args) {
 		Iv::SetRichBlocksClipboard(
 			text,
 			std::move(args.blocks),
-			args.session);
+			args.session,
+			args.format);
 		return;
 	}
 	PendingCopy() = nullptr;

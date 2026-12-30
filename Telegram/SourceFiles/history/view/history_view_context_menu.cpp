@@ -121,6 +121,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
+#include "styles/style_iv.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 
@@ -1949,10 +1950,11 @@ void FillContextMenuItems(
 		const auto text = request.selectedItems.empty()
 			? tr::lng_context_copy_selected(tr::now)
 			: tr::lng_context_copy_selected_items(tr::now);
-		result->addAction(text, [=] {
-			list->copySelectedText();
+		const auto copy = [=](Iv::RichCopyFormat format) {
+			list->copySelectedText(false, format);
 			list->clearSelected();
-		}, &st::menuIconCopy);
+		};
+		AddCopyTextAction(result, text, request.richSelection, copy);
 	}
 	if (request.overSelection
 		&& view
@@ -2016,10 +2018,10 @@ void FillContextMenuItems(
 		if (!link && (view->hasVisibleText() || mediaHasTextForCopy)) {
 			if (!list->hasCopyRestriction(view->data())) {
 				const auto asGroup = (request.pointState != PointState::GroupPart);
-				result->addAction(tr::lng_context_copy_text(tr::now), [=] {
+				const auto copy = [=](Iv::RichCopyFormat format) {
 					if (const auto item = owner->message(itemId)) {
 						if (!list->showCopyRestriction(item)) {
-							if (asGroup) {
+							if (asGroup && format == Iv::RichCopyFormat::Text) {
 								if (const auto group = owner->groups().find(item)) {
 									TextUtilities::SetClipboardText(HistoryGroupText(group));
 									return;
@@ -2028,10 +2030,16 @@ void FillContextMenuItems(
 							Iv::SetRichBlocksClipboard(
 								HistoryItemText(item),
 								HistoryItemRichBlocks(item),
-								&item->history()->session());
+								&item->history()->session(),
+								format);
 						}
 					}
-				}, &st::menuIconCopy);
+				};
+				AddCopyTextAction(
+					result,
+					tr::lng_context_copy_text(tr::now),
+					CanCopyRichText(view->data(), asGroup),
+					copy);
 			}
 
 			const auto translate = !item->computeUnavailableReason().isEmpty()
@@ -2899,6 +2907,48 @@ void AddCopyFilename(
 			}
 		}, &st::menuIconCopy);
 	}
+}
+
+bool CanCopyRichText(not_null<HistoryItem*> item, bool asGroup) {
+	if (asGroup && item->history()->owner().groups().find(item)) {
+		return false;
+	}
+	const auto page = item->richPage();
+	return page
+		&& !page->blocks.empty()
+		&& item->computeUnavailableReason().isEmpty();
+}
+
+void AddCopyTextAction(
+		not_null<Ui::PopupMenu*> menu,
+		const QString &text,
+		bool rich,
+		Fn<void(Iv::RichCopyFormat)> copy) {
+	using Format = Iv::RichCopyFormat;
+	if (!rich) {
+		menu->addAction(
+			text,
+			[=] { copy(Format::Text); },
+			&st::menuIconCopy);
+		return;
+	}
+	const auto action = menu->addAction(
+		tr::lng_context_copy_as(tr::now),
+		Fn<void()>(),
+		&st::menuIconCopy);
+	const auto sub = menu->ensureSubmenu(action, st::popupMenuWithIcons);
+	sub->addAction(
+		tr::lng_context_copy_as_text(tr::now),
+		[=] { copy(Format::Text); },
+		&st::ivEditorToolbarPlainTextIcon);
+	sub->addAction(
+		tr::lng_context_copy_as_markdown(tr::now),
+		[=] { copy(Format::Markdown); },
+		&st::ivEditorToolbarTextStyleIcon);
+	sub->addAction(
+		tr::lng_context_copy_as_html(tr::now),
+		[=] { copy(Format::Html); },
+		&st::ivEditorToolbarCodeIcon);
 }
 
 void ShowWhoReactedMenu(

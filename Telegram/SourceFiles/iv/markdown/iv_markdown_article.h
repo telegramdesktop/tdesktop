@@ -586,7 +586,8 @@ public:
 		const MarkdownArticleSelectionEndpoints *endpoints,
 		const PreparedEditSelection *structuralSelection = nullptr) const;
 	[[nodiscard]] std::vector<RichPage::Block> richPageSliceForSelection(
-		MarkdownArticleSelection selection) const;
+		MarkdownArticleSelection selection,
+		bool leafAlone = false) const;
 	[[nodiscard]] bool richPageRtl() const;
 	[[nodiscard]] bool highlightProcessDone(
 		Spellchecker::HighlightProcessId processId);

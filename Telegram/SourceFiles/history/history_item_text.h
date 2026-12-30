@@ -39,6 +39,8 @@ struct HistorySelectedTextParts {
 TextForMimeData HistoryItemText(not_null<HistoryItem*> item);
 [[nodiscard]] Iv::RichPageBlocksSlice HistoryItemRichBlocks(
 	not_null<HistoryItem*> item);
+[[nodiscard]] QString HistoryRichMediaCopyLabel(
+	const Iv::RichPage::Block &block);
 TextForMimeData HistoryGroupText(not_null<const Data::Group*> group);
 [[nodiscard]] HistorySelectedTextParts HistorySelectedItemsTextParts(
 	const std::vector<HistorySelectedTextEntry> &entries,

@@ -28,10 +28,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_inner_widget.h"
 #include "history/history_item.h"
+#include "history/history_item_text.h"
 #include "iv/editor/iv_editor_clipboard.h"
 #include "iv/markdown/iv_markdown_prepare_links.h"
 #include "iv/markdown/iv_markdown_prepare_serialize.h"
 #include "iv/iv_instance.h"
+#include "iv/iv_rich_message_markdown_export.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/image/image.h"
@@ -96,6 +98,7 @@ struct HtmlContext {
 		bool display)> renderFormula;
 	bool *slideshowUsed = nullptr;
 	bool clipboard = false;
+	bool source = false;
 };
 
 void SerializeBlocks(
@@ -124,7 +127,11 @@ void SerializeBlocks(
 	return result;
 }
 
-void AppendEscaped(QString *out, QStringView value, bool lineBreaks) {
+void AppendEscaped(
+		QString *out,
+		QStringView value,
+		bool lineBreaks,
+		bool keepQuotes = false) {
 	for (const auto ch : value) {
 		if (ch == QChar('\n') && lineBreaks) {
 			*out += u"<br>\n"_q;
@@ -134,14 +141,20 @@ void AppendEscaped(QString *out, QStringView value, bool lineBreaks) {
 			*out += u"&gt;"_q;
 		} else if (ch == QChar('&')) {
 			*out += u"&amp;"_q;
-		} else if (ch == QChar('"')) {
+		} else if (ch == QChar('"') && !keepQuotes) {
 			*out += u"&quot;"_q;
-		} else if (ch == QChar('\'')) {
+		} else if (ch == QChar('\'') && !keepQuotes) {
 			*out += u"&#39;"_q;
 		} else {
 			*out += ch;
 		}
 	}
+}
+
+[[nodiscard]] QString EscapeSourceText(QStringView value) {
+	auto result = QString();
+	AppendEscaped(&result, value, false, true);
+	return result;
 }
 
 [[nodiscard]] QString SafeUrl(const QString &url) {
@@ -270,6 +283,13 @@ struct EntityTags {
 		const auto data = std::get_if<Markdown::InlineTextObjectFormulaData>(
 			&object->data);
 		const auto tex = data ? data->trimmedTex : QString();
+		if (context.source) {
+			return {
+				.replace = u"<tg-math>%1</tg-math>"_q.arg(
+					EscapeSourceText(tex)),
+				.replaced = true,
+			};
+		}
 		if (context.renderFormula && !tex.isEmpty()) {
 			if (const auto image = context.renderFormula(tex, false)) {
 				return {
@@ -411,7 +431,8 @@ void SerializeTextPart(
 		AppendEscaped(
 			out,
 			QStringView(text).mid(pos, entity.offset() - pos),
-			lineBreaks);
+			lineBreaks,
+			context.source);
 		const auto inner = QStringView(text).mid(
 			entity.offset(),
 			end - entity.offset());
@@ -433,7 +454,11 @@ void SerializeTextPart(
 		}
 		pos = end;
 	}
-	AppendEscaped(out, QStringView(text).mid(pos, till - pos), lineBreaks);
+	AppendEscaped(
+		out,
+		QStringView(text).mid(pos, till - pos),
+		lineBreaks,
+		context.source);
 }
 
 void SerializeText(
@@ -587,8 +612,11 @@ void SerializeMathBlock(
 			return;
 		}
 	}
-	*out += u"<tg-math-block%1>%2</tg-math-block>\n"_q
-		.arg(IdAttribute(block.anchorId), EscapeHtml(block.formula));
+	*out += u"<tg-math-block%1>%2</tg-math-block>\n"_q.arg(
+		IdAttribute(block.anchorId),
+		(context.source
+			? EscapeSourceText(block.formula)
+			: EscapeHtml(block.formula)));
 }
 
 void SerializeFillMedia(
@@ -866,10 +894,40 @@ void SerializeRelatedArticles(
 	*out += u"</section>\n"_q;
 }
 
+[[nodiscard]] bool SerializeSourceBlock(
+		QString *out,
+		const RichPage::Block &block,
+		const HtmlContext &context) {
+	const auto label = HistoryRichMediaCopyLabel(block);
+	if (!label.isEmpty()) {
+		*out += u"<figure%1>[ %2 ]"_q.arg(
+			IdAttribute(block.anchorId),
+			EscapeSourceText(label));
+		SerializeCaption(out, block.caption, context);
+		*out += u"</figure>\n"_q;
+		return true;
+	} else if (block.kind != RichPage::BlockKind::ButtonRow) {
+		return false;
+	}
+	*out += u"<p%1>"_q.arg(IdAttribute(block.anchorId));
+	auto first = true;
+	for (const auto &button : block.buttons) {
+		if (!base::take(first)) {
+			*out += QChar(' ');
+		}
+		SerializeRichText(out, button.text, context);
+	}
+	*out += u"</p>\n"_q;
+	return true;
+}
+
 void SerializeBlock(
 		QString *out,
 		const RichPage::Block &block,
 		const HtmlContext &context) {
+	if (context.source && SerializeSourceBlock(out, block, context)) {
+		return;
+	}
 	using Kind = RichPage::BlockKind;
 	switch (block.kind) {
 	case Kind::Heading: {
@@ -1459,6 +1517,22 @@ void CollectClipboardMedia(
 	}
 }
 
+[[nodiscard]] QString RichBlocksHtmlSource(const RichPageBlocksSlice &slice) {
+	const auto paths = base::flat_map<uint64, QString>();
+	auto result = QString();
+	SerializeBlocks(&result, slice.blocks, {
+		.photoPaths = &paths,
+		.documentPaths = &paths,
+		.source = true,
+	});
+	if (result.endsWith(QChar('\n'))) {
+		result.chop(1);
+	}
+	return (slice.rtl && !result.isEmpty())
+		? u"<div dir=\"rtl\">\n%1\n</div>"_q.arg(result)
+		: result;
+}
+
 } // namespace
 
 QByteArray RichBlocksClipboardHtml(
@@ -1548,7 +1622,26 @@ QByteArray RichBlocksClipboardHtml(
 void SetRichBlocksClipboard(
 		const TextForMimeData &text,
 		RichPageBlocksSlice slice,
-		Main::Session *session) {
+		Main::Session *session,
+		RichCopyFormat format) {
+	if (format != RichCopyFormat::Text) {
+		if (slice.empty() && !text.rich.empty()) {
+			auto &block = slice.blocks.emplace_back();
+			block.kind = RichPage::BlockKind::Paragraph;
+			block.text.text = text.rich;
+		}
+		const auto tableLimits = session
+			? Markdown::PrepareTableRenderLimitsForRichMessage(
+				ResolveRichMessageLimits(session))
+			: Markdown::PrepareMarkdownTableRenderLimitsForIv();
+		const auto source = (format == RichCopyFormat::Markdown)
+			? RichBlocksMarkdown(slice, tableLimits)
+			: RichBlocksHtmlSource(slice);
+		if (!source.isEmpty()) {
+			QGuiApplication::clipboard()->setText(source);
+		}
+		return;
+	}
 	if (slice.empty()) {
 		TextUtilities::SetClipboardText(text);
 		return;

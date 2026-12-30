@@ -3481,6 +3481,20 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			}),
 			&st::menuIconAdd);
 	};
+	const auto addCopySelectedAction = [&] {
+		HistoryView::AddCopyTextAction(
+			_menu,
+			(isUponSelected > 1
+				? tr::lng_context_copy_selected_items(tr::now)
+				: tr::lng_context_copy_selected(tr::now)),
+			(isUponSelected == 1 && _selectedTextSelection.isRichPage()),
+			[=](Iv::RichCopyFormat format) {
+				copySelectedText(false, format);
+				if (hasSelectedItems()) {
+					clearSelected();
+				}
+			});
+	};
 	const auto lnkPhoto = link
 		? reinterpret_cast<PhotoData*>(
 			link->property(kPhotoLinkMediaProperty).toULongLong())
@@ -3498,17 +3512,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			const auto selectedText = getSelectedText();
 			if (!hasCopyRestrictionForSelected()
 				&& !selectedText.empty()) {
-				_menu->addAction(
-					(isUponSelected > 1
-						? tr::lng_context_copy_selected_items(tr::now)
-						: tr::lng_context_copy_selected(tr::now)),
-					[=] {
-						copySelectedText();
-						if (hasSelectedItems()) {
-							clearSelected();
-						}
-					},
-					&st::menuIconCopy);
+				addCopySelectedAction();
 			}
 			if (item && !Ui::SkipTranslate(session, selectedText.rich)) {
 				const auto peer = item->history()->peer;
@@ -3665,17 +3669,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			addReplyAction(item);
 				const auto selectedText = getSelectedText();
 			if (!hasCopyRestrictionForSelected() && !selectedText.empty()) {
-				_menu->addAction(
-					((isUponSelected > 1)
-						? tr::lng_context_copy_selected_items(tr::now)
-						: tr::lng_context_copy_selected(tr::now)),
-					[=] {
-						copySelectedText();
-						if (hasSelectedItems()) {
-							clearSelected();
-						}
-					},
-					&st::menuIconCopy);
+				addCopySelectedAction();
 			}
 			if (item && !Ui::SkipTranslate(session, selectedText.rich)) {
 				const auto peer = item->history()->peer;
@@ -3782,10 +3776,13 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					const auto hasRestriction = hasCopyRestriction(item);
 					if (!hasRestriction
 						&& (view->hasVisibleText() || mediaHasTextForCopy)) {
-						_menu->addAction(
+						HistoryView::AddCopyTextAction(
+							_menu,
 							tr::lng_context_copy_text(tr::now),
-							[=] { copyContextText(itemId); },
-							&st::menuIconCopy);
+							HistoryView::CanCopyRichText(item, true),
+							[=](Iv::RichCopyFormat format) {
+								copyContextText(itemId, format);
+							});
 					}
 					if ((!item->translation() || !_history->translatedTo())
 						&& (view->hasVisibleText() || mediaHasTextForCopy)
@@ -4104,7 +4101,9 @@ bool HistoryInner::showCopyRestrictionForSelected() {
 	return textItem && showCopyRestriction(textItem);
 }
 
-void HistoryInner::copySelectedText(bool withImageText) {
+void HistoryInner::copySelectedText(
+		bool withImageText,
+		Iv::RichCopyFormat format) {
 	if (showCopyRestrictionForSelected()) {
 		return;
 	}
@@ -4116,8 +4115,10 @@ void HistoryInner::copySelectedText(bool withImageText) {
 		.show = _controller->uiShow(),
 		.session = &session(),
 		.text = std::move(text),
-		.blocks = getSelectedRichBlocks(),
+		.blocks = getSelectedRichBlocks(
+			format != Iv::RichCopyFormat::Text),
 		.withImageText = withImageText,
+		.format = format,
 	});
 }
 
@@ -4213,16 +4214,22 @@ void HistoryInner::saveContextGif(FullMsgId itemId) {
 	}
 }
 
-void HistoryInner::copyContextText(FullMsgId itemId) {
+void HistoryInner::copyContextText(
+		FullMsgId itemId,
+		Iv::RichCopyFormat format) {
 	if (const auto item = session().data().message(itemId)) {
 		if (!showCopyRestriction(item)) {
-			if (const auto group = session().data().groups().find(item)) {
+			const auto group = (format == Iv::RichCopyFormat::Text)
+				? session().data().groups().find(item)
+				: nullptr;
+			if (group) {
 				TextUtilities::SetClipboardText(HistoryGroupText(group));
 			} else {
 				Iv::SetRichBlocksClipboard(
 					HistoryItemText(item),
 					HistoryItemRichBlocks(item),
-					&session());
+					&session(),
+					format);
 			}
 		}
 	}
@@ -4303,7 +4310,8 @@ HistorySelectedTextParts HistoryInner::getSelectedTextParts() const {
 	return HistorySelectedItemsTextParts(entries, richContext);
 }
 
-Iv::RichPageBlocksSlice HistoryInner::getSelectedRichBlocks() const {
+Iv::RichPageBlocksSlice HistoryInner::getSelectedRichBlocks(
+		bool leafAlone) const {
 	auto selected = _selected;
 
 	if (_mouseAction == MouseAction::Selecting && _dragSelFrom && _dragSelTo) {
@@ -4313,7 +4321,7 @@ Iv::RichPageBlocksSlice HistoryInner::getSelectedRichBlocks() const {
 	if (selected.empty()) {
 		const auto view = viewByItem(_selectedTextItem);
 		return view
-			? view->selectedRichBlocks(_selectedTextSelection)
+			? view->selectedRichBlocks(_selectedTextSelection, leafAlone)
 			: Iv::RichPageBlocksSlice();
 	} else if (selected.size() != 1) {
 		return {};

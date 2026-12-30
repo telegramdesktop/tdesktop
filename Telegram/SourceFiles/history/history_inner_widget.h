@@ -178,7 +178,8 @@ public:
 		const QVector<MTPMessage> &messages);
 
 	[[nodiscard]] TextForMimeData getSelectedText() const;
-	[[nodiscard]] Iv::RichPageBlocksSlice getSelectedRichBlocks() const;
+	[[nodiscard]] Iv::RichPageBlocksSlice getSelectedRichBlocks(
+		bool leafAlone = false) const;
 
 	void touchScrollUpdated(const QPoint &screenPos);
 
@@ -469,7 +470,7 @@ private:
 	void cancelContextDownload(not_null<DocumentData*> document);
 	void openContextGif(FullMsgId itemId);
 	void saveContextGif(FullMsgId itemId);
-	void copyContextText(FullMsgId itemId);
+	void copyContextText(FullMsgId itemId, Iv::RichCopyFormat format);
 	void showContextInFolder(not_null<DocumentData*> document);
 	void savePhotoToFile(not_null<PhotoData*> photo);
 	void saveDocumentToFile(
@@ -566,7 +567,9 @@ private:
 	void reportAsGroup(FullMsgId itemId);
 	void blockSenderItem(FullMsgId itemId);
 	void blockSenderAsGroup(FullMsgId itemId);
-	void copySelectedText(bool withImageText = false);
+	void copySelectedText(
+		bool withImageText = false,
+		Iv::RichCopyFormat format = Iv::RichCopyFormat::Text);
 	void editCaptionUploadLayer(not_null<HistoryItem*> item);
 
 	[[nodiscard]] auto reactionButtonParameters(

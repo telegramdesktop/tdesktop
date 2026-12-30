@@ -25,6 +25,7 @@ struct CopySelectionArgs {
 	HistorySelectedTextParts text;
 	Iv::RichPageBlocksSlice blocks;
 	bool withImageText = false;
+	Iv::RichCopyFormat format = Iv::RichCopyFormat::Text;
 };
 
 void CopySelection(CopySelectionArgs &&args);
