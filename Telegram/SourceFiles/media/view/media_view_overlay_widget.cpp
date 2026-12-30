@@ -8431,7 +8431,8 @@ void OverlayWidget::setStoriesPeer(PeerData *peer) {
 		_stories = std::make_unique<Stories::View>(delegate);
 		_stories->finalShownGeometryValue(
 		) | rpl::skip(1) | rpl::on_next([=] {
-			updateControlsGeometry();
+			resizeContentByScreenSize();
+			updateControls();
 		}, _stories->lifetime());
 		_storiesChanged.fire({});
 	}
