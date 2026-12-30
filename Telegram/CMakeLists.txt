@@ -2373,6 +2373,8 @@ PRIVATE
     secret_chats/secret_chats_instance.cpp
     secret_chats/secret_chats_file_access.cpp
     secret_chats/secret_chats_file_access.h
+    secret_chats/secret_chats_attach.cpp
+    secret_chats/secret_chats_attach.h
     secret_chats/secret_chats_contact.cpp
     secret_chats/secret_chats_contact.h
     secret_chats/secret_chats_forward.cpp

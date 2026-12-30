@@ -36,6 +36,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
+#include "secret_chats/secret_chats_attach.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "storage/file_upload.h"
 #include "storage/localimageloader.h"
@@ -859,6 +860,12 @@ void SendMusicSelection(
 		Fn<void()> done) {
 	if (items.empty()) {
 		return;
+	} else if (message.action.history->peer->isSecretChat()) {
+		SecretChats::SendMusic(std::move(message), items);
+		if (done) {
+			done();
+		}
+		return;
 	}
 
 	auto caption = TextWithEntities{
@@ -1084,6 +1091,10 @@ bool SendDice(MessageToSend &message) {
 }
 
 void SendLocation(SendAction action, float64 lat, float64 lon) {
+	if (action.history->peer->isSecretChat()) {
+		SecretChats::SendLocation(action, lat, lon);
+		return;
+	}
 	SendSimpleMedia(
 		action,
 		MTP_inputMediaGeoPoint(

@@ -3181,7 +3181,6 @@ std::unique_ptr<Ui::DropdownMenu> MakeAttachBotsMenu(
 	auto result = std::make_unique<Ui::DropdownMenu>(
 		parent,
 		st::dropdownMenuWithIcons);
-	const auto bots = &peer->session().attachWebView();
 	const auto raw = result.get();
 	if (Data::CanSend(peer, ChatRestriction::SendPhotos, false)) {
 		raw->addAction(tr::lng_attach_photo_or_video(tr::now), [=] {
@@ -3232,7 +3231,8 @@ std::unique_ptr<Ui::DropdownMenu> MakeAttachBotsMenu(
 				sendMenuDetails());
 		}, &st::menuIconCreateTodoList);
 	}
-	if (Iv::Editor::CanAuthorRichMessages(&controller->session())
+	if (!peer->isSecretChat()
+		&& Iv::Editor::CanAuthorRichMessages(&controller->session())
 		&& Data::CanSendAnyOf(peer, ChatRestriction::SendOther, false)) {
 		raw->addAction(tr::lng_article_menu_item(tr::now), [=] {
 			const auto action = actionFactory();
@@ -3267,6 +3267,10 @@ std::unique_ptr<Ui::DropdownMenu> MakeAttachBotsMenu(
 			}
 		}, &st::menuIconSoundOn);
 	}
+	if (peer->isSecretChat()) {
+		return raw->items().empty() ? nullptr : std::move(result);
+	}
+	const auto bots = &session->attachWebView();
 	const auto addBots = Data::CanSend(peer, ChatRestriction::SendInline, false)
 		&& !peer->starsPerMessageChecked();
 	for (const auto &bot : bots->attachBots()) {

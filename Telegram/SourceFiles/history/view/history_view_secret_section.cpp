@@ -123,7 +123,6 @@ SecretWidget::SecretWidget(
 		.section = this,
 		.stickerOrEmojiChosen = controller->stickerOrEmojiChosen(),
 		.features = {
-			.attachBotsMenu = false,
 			.inlineBots = false,
 			.commonTabbedPanel = false,
 			.webpagePreview = false,
