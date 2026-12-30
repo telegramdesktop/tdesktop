@@ -67,6 +67,13 @@ using ChatHelpers::RecordEntities;
 constexpr auto kSeenRandomIdsLimit = 8192;
 constexpr auto kMaxInboundTextLength = 64 * 1024;
 
+void UpdateChatListPosition(not_null<History*> history) {
+	history->updateChatListSortPosition();
+	if (const auto folder = history->folder()) {
+		folder->updateChatListSortPosition();
+	}
+}
+
 [[nodiscard]] MTPInputEncryptedFile InputEncryptedFile(
 		const OutboxFile &file) {
 	switch (file.kind) {
@@ -2552,6 +2559,14 @@ void Chat::registerChatListEntry() {
 	}
 	if (session().data().chatsListLoaded()) {
 		showInChatList();
+	} else {
+		using Stage = ApiWrap::InitialDialogs;
+		session().api().initialDialogs().value(
+		) | rpl::filter([](Stage stage) {
+			return stage == Stage::FirstPage;
+		}) | rpl::take(1) | rpl::on_next([=] {
+			UpdateChatListPosition(history);
+		}, _lifetime);
 	}
 }
 
@@ -2564,11 +2579,7 @@ void Chat::setupLocalEntry(not_null<History*> history) {
 
 void Chat::showInChatList() {
 	const auto history = session().data().history(_peer->id);
-	history->updateChatListSortPosition();
-
-	if (const auto folder = history->folder()) {
-		folder->updateChatListSortPosition();
-	}
+	UpdateChatListPosition(history);
 	if (_state.pinned && !history->isPinnedDialog(FilterId())) {
 		session().data().setChatPinned(history, FilterId(), true);
 	}

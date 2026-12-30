@@ -205,15 +205,12 @@ Task<> Instance::start() {
 
 	auto &data = _session->data();
 	if (!data.chatsListLoaded()) {
-		LOG(("SecretChats Info: deferring %1 chats until dialogs "
-			"load."
-			).arg(_chats.size()));
 		data.chatsListLoadedEvents(
 		) | rpl::filter([](Data::Folder *folder) {
 			return (folder == nullptr);
 		}) | rpl::take(1) | rpl::on_next([=] {
 			LOG(("SecretChats Info: dialogs loaded, "
-				"revealing %1 chats."
+				"restoring pins and user data for %1 chats."
 				).arg(_chats.size()));
 			for (const auto &[id, chat] : _chats) {
 				chat->showInChatList();

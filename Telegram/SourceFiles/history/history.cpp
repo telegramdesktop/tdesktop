@@ -3642,7 +3642,9 @@ bool History::shouldBeInChatList() const {
 		; broadcast && broadcast->inNews()) {
 		return false;
 	} else if (peer->isSecretChat()) {
-		return owner().chatsListLoaded();
+		return owner().chatsListLoaded()
+			|| (session().api().initialDialogs().current()
+				== ApiWrap::InitialDialogs::FirstPage);
 	} else if (isPinnedDialog(FilterId())) {
 		return true;
 	} else if (const auto channel = peer->asChannel()) {
