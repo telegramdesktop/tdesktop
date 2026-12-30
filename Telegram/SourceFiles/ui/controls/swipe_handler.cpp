@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/platform/base_platform_haptic.h"
 #include "base/platform/base_platform_info.h"
-#include "base/qt/qt_common_adapters.h"
 #include "base/event_filter.h"
 #include "ui/chat/chat_style.h"
 #include "ui/controls/swipe_handler_data.h"
@@ -404,7 +403,8 @@ void SetupSwipeHandler(SwipeHandlerArgs &&args) {
 		case QEvent::TouchCancel: {
 			const auto t = static_cast<QTouchEvent*>(e.get());
 			const auto touchscreen = t->device()
-				&& (t->device()->type() == base::TouchDevice::TouchScreen);
+				&& (t->device()->type()
+					== QInputDevice::DeviceType::TouchScreen);
 			if (!touchscreen && type != QEvent::TouchCancel) {
 				break;
 			} else if (type == QEvent::TouchBegin) {

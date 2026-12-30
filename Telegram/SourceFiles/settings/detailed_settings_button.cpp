@@ -73,11 +73,9 @@ Ui::AccessibilityState DetailedSettingsButton::accessibilityState() const {
 	return { .checkable = bool(_toggle), .checked = toggled() };
 }
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)
 QAccessible::Role DetailedSettingsButton::accessibilityRole() {
 	return _toggle ? QAccessible::Role::Switch : QAccessible::Role::Button;
 }
-#endif
 
 bool DetailedSettingsButton::toggled() const {
 	return _toggle && _toggle->checked();

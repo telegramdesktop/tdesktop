@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "iv/markdown/iv_markdown_article_scroll_forwarder.h"
 
-#include "base/qt/qt_common_adapters.h"
 #include "base/algorithm.h"
 #include "iv/markdown/iv_markdown_article.h"
 
@@ -19,17 +18,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <cmath>
 
 namespace Iv::Markdown {
-namespace {
-
-[[nodiscard]] QPoint LocalPosition(QWheelEvent *e) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-	return e->position().toPoint();
-#else // Qt >= 6.0
-	return e->pos();
-#endif // Qt >= 6.0
-}
-
-} // namespace
 
 bool MarkdownArticleScrollForwarder::IsTouchEvent(QEvent *e) {
 	const auto type = e->type();
@@ -53,7 +41,7 @@ void MarkdownArticleScrollForwarder::handleWheel(
 	const auto horizontal = locked
 		? (*locked == Qt::Horizontal)
 		: (std::abs(delta.x()) > std::abs(delta.y()));
-	const auto local = LocalPosition(e) - articleTopLeft;
+	const auto local = e->position().toPoint() - articleTopLeft;
 	if (!article->horizontalScrollHit(local).scrollable) {
 		e->ignore();
 		return;
@@ -123,7 +111,7 @@ bool MarkdownArticleScrollForwarder::handleTouchHook(
 		return false;
 	}
 	const auto touch = static_cast<QTouchEvent*>(e);
-	if (touch->device()->type() != base::TouchDevice::TouchScreen) {
+	if (touch->device()->type() != QInputDevice::DeviceType::TouchScreen) {
 		return false;
 	}
 	return handleTouch(article, widget, touch, articleTopLeft);

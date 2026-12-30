@@ -115,7 +115,7 @@ bool Window::eventHook(QEvent *event) {
 bool Window::nativeEvent(
 		const QByteArray &eventType,
 		void *message,
-		native_event_filter_result *result) {
+		qintptr *result) {
 	if (message) {
 		const auto msg = static_cast<MSG*>(message);
 		if (msg->message == WM_IME_STARTCOMPOSITION) {

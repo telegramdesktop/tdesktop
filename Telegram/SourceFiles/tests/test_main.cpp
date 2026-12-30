@@ -28,7 +28,7 @@ namespace Test {
 bool App::nativeEventFilter(
 		const QByteArray &eventType,
 		void *message,
-		native_event_filter_result *result) {
+		qintptr *result) {
 	registerEnterFromEventLoop();
 	return false;
 }

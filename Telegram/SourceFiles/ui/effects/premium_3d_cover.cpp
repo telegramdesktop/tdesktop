@@ -13,9 +13,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/premium_3d_support.h"
 #include "ui/gl/gl_surface.h"
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
 #include <QRhiWidget>
-#endif // Qt >= 6.7 && !DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#endif // !DESKTOP_APP_DISABLE_PRIVATE_QT_API
 
 namespace Ui::Premium {
 namespace {
@@ -77,7 +77,7 @@ void Object3dCover::setPaused(bool paused) {
 void Object3dCover::freeze() {
 	stopAnimation();
 	_pausedAt = crl::now();
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
 	const auto w = surfaceWidget();
 	if (!w || w->isHidden()) {
 		return;
@@ -95,7 +95,7 @@ void Object3dCover::freeze() {
 	pushState();
 	w->update();
 	update();
-#endif // Qt >= 6.7 && !DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#endif // !DESKTOP_APP_DISABLE_PRIVATE_QT_API
 }
 
 void Object3dCover::unfreeze() {
@@ -156,7 +156,7 @@ QWidget *Object3dCover::surfaceWidget() const {
 }
 
 void Object3dCover::ensureSurface() {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
 	if (_surface) {
 		return;
 	}
@@ -180,7 +180,7 @@ void Object3dCover::ensureSurface() {
 	// WHY: show animations grab a frame before the first tick, and that
 	// frame must match the one the live surface continues from.
 	pushState();
-#endif // Qt >= 6.7 && !DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#endif // !DESKTOP_APP_DISABLE_PRIVATE_QT_API
 }
 
 void Object3dCover::startAnimation() {

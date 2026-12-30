@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "tgw/tgw_touch.h"
 
-#include "base/platform/base_platform_info.h"
 #include "base/event_filter.h"
 #include "history/view/media/history_view_html_widget.h"
 #include "history/view/history_view_element.h"
@@ -40,12 +39,8 @@ auto BridgeDepth = 0;
 }
 
 [[nodiscard]] bool MenuOnRelease() {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
 	return (QGuiApplication::styleHints()->contextMenuTrigger()
 		== Qt::ContextMenuTrigger::Release);
-#else // Qt >= 6.8.0
-	return Platform::IsWindows();
-#endif // Qt < 6.8.0
 }
 
 } // namespace

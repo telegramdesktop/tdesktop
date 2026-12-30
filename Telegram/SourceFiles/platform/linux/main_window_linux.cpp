@@ -38,8 +38,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QTextEdit>
 
-#include <gio/gio.hpp>
-
 namespace Platform {
 namespace {
 
@@ -154,50 +152,7 @@ void MainWindow::updateWindowIcon() {
 }
 
 void MainWindow::updateUnityCounter() {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
 	qApp->setBadgeNumber(Core::App().unreadBadge());
-#else // Qt >= 6.6.0
-	using namespace gi::repository;
-
-	static const auto djbStringHash = [](const std::string &string) {
-		uint hash = 5381;
-		for (const auto &curChar : string) {
-			hash = (hash << 5) + hash + curChar;
-		}
-		return hash;
-	};
-
-	const auto launcherUrl = "application://"
-		+ QGuiApplication::desktopFileName().toStdString()
-		+ ".desktop";
-
-	const auto counterSlice = std::min(Core::App().unreadBadge(), 9999);
-
-	auto connection = Gio::bus_get_sync(Gio::BusType::SESSION_, nullptr);
-	if (!connection) {
-		return;
-	}
-
-	connection.emit_signal(
-		{},
-		"/com/canonical/unity/launcherentry/"
-			+ std::to_string(djbStringHash(launcherUrl)),
-		"com.canonical.Unity.LauncherEntry",
-		"Update",
-		GLib::Variant::new_tuple({
-			GLib::Variant::new_string(launcherUrl),
-			GLib::Variant::new_array({
-				GLib::Variant::new_dict_entry(
-					GLib::Variant::new_string("count"),
-					GLib::Variant::new_variant(
-						GLib::Variant::new_int64(counterSlice))),
-				GLib::Variant::new_dict_entry(
-					GLib::Variant::new_string("count-visible"),
-					GLib::Variant::new_variant(
-						GLib::Variant::new_boolean(counterSlice))),
-			}),
-		}));
-#endif // Qt < 6.6.0
 }
 
 void MainWindow::createGlobalMenu() {

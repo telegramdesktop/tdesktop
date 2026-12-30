@@ -753,9 +753,6 @@ bool DcOptions::loadFromFile(const QString &path) {
 		return false;
 	}
 	QTextStream stream(&f);
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-	stream.setCodec("UTF-8");
-#endif // Qt < 6.0.0
 	while (!stream.atEnd()) {
 		static const auto RegExp = QRegularExpression(R"(\s)");
 		auto line = stream.readLine();
@@ -818,9 +815,6 @@ bool DcOptions::writeToFile(const QString &path) const {
 		return false;
 	}
 	QTextStream stream(&f);
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-	stream.setCodec("UTF-8");
-#endif // Qt < 6.0.0
 
 	ReadLocker lock(this);
 	for (const auto &item : _data) {

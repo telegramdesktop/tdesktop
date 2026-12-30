@@ -28,7 +28,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/main_queue_processor.h"
 
 #include <QtCore/QFileInfo>
-#include <QtCore/QLibraryInfo>
 #include <QtCore/QLoggingCategory>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTemporaryFile>
@@ -50,10 +49,7 @@ base::options::toggle OptionHighDpiDownscale({
 	.name = "High DPI downscale",
 	.description = "Follow system interface scale settings exactly"
 		" (another approach, likely better quality).",
-	.scope = [] {
-		return !Platform::IsMac()
-			&& QLibraryInfo::version() >= QVersionNumber(6, 8);
-	},
+	.scope = [] { return !Platform::IsMac(); },
 	.restartRequired = true,
 });
 
@@ -361,28 +357,10 @@ void Launcher::init() {
 
 	QApplication::setApplicationName(u"TelegramDesktop"_q);
 
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-	// fallback session management is useless for tdesktop since it doesn't have
-	// any "are you sure you want to close this window?" dialogs
-	// but it produces bugs like https://github.com/telegramdesktop/tdesktop/issues/5022
-	// and https://github.com/telegramdesktop/tdesktop/issues/7549
-	// and https://github.com/telegramdesktop/tdesktop/issues/948
-	// more info: https://doc.qt.io/qt-5/qguiapplication.html#isFallbackSessionManagementEnabled
-	QApplication::setFallbackSessionManagementEnabled(false);
-#endif // Qt < 6.0.0
-
 	initHook();
 }
 
 void Launcher::initHighDpi() {
-#if QT_VERSION < QT_VERSION_CHECK(6, 2, 0)
-	qputenv("QT_DPI_ADJUSTMENT_POLICY", "AdjustDpi");
-#endif // Qt < 6.2.0
-
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-	QApplication::setAttribute(Qt::AA_EnableHighDpiScaling, true);
-#endif // Qt < 6.0.0
-
 	if (OptionHighDpiDownscale.value()) {
 		qputenv("QT_WIDGETS_HIGHDPI_DOWNSCALE", "1");
 	} else {

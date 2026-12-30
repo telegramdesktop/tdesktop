@@ -62,11 +62,7 @@ void PopupSelector::popup(const QPoint &p) {
 	windowHandle()->removeEventFilter(this);
 	windowHandle()->installEventFilter(this);
 	if (screen) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 		setScreen(screen);
-#else
-		windowHandle()->setScreen(screen);
-#endif
 	}
 
 	auto w = p;

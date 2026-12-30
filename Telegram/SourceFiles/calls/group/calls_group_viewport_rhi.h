@@ -15,7 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rhi/rhi_renderer.h"
 #include "ui/round_rect.h"
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
 
 class QPainter;
 class QRhi;
@@ -255,4 +255,4 @@ private:
 
 } // namespace Calls::Group
 
-#endif // Qt >= 6.7 && !DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#endif // !DESKTOP_APP_DISABLE_PRIVATE_QT_API

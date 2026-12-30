@@ -69,9 +69,9 @@ constexpr auto kCleanupQuitTimeout = 30 * crl::time(1000);
 const char kOptionDeadlockDetector[] = "deadlock-detector";
 
 QString Cli::ServerName(const QString &directory, QLocalSocket &socket) {
-#if defined Q_OS_LINUX && QT_VERSION >= QT_VERSION_CHECK(6, 2, 0)
+#ifdef Q_OS_LINUX
 	socket.setSocketOptions(QLocalSocket::AbstractNamespaceOption);
-#endif // Q_OS_LINUX && Qt >= 6.2.0
+#endif // Q_OS_LINUX
 	const auto path = QFile::encodeName(QDir(directory).absolutePath());
 	char hash[33] = {};
 	hashMd5Hex(path.constData(), path.size(), hash);
@@ -129,9 +129,9 @@ int Sandbox::start(Cli::Activation activation) {
 		}
 	}
 
-#if defined Q_OS_LINUX && QT_VERSION >= QT_VERSION_CHECK(6, 2, 0)
+#ifdef Q_OS_LINUX
 	_localServer.setSocketOptions(QLocalServer::AbstractNamespaceOption);
-#endif // Q_OS_LINUX && Qt >= 6.2.0
+#endif // Q_OS_LINUX
 
 	connect(
 		&_localSocket,
@@ -779,7 +779,7 @@ void Sandbox::setPostponedCallsDeferred(bool deferred) {
 bool Sandbox::nativeEventFilter(
 		const QByteArray &eventType,
 		void *message,
-		native_event_filter_result *result) {
+		qintptr *result) {
 	registerEnterFromEventLoop();
 	return false;
 }

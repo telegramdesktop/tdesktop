@@ -72,7 +72,7 @@ private:
 	bool nativeEventFilter(
 		const QByteArray &eventType,
 		void *message,
-		native_event_filter_result *result) override;
+		qintptr *result) override;
 
 	rpl::event_stream<> _widgetUpdateRequests;
 	Qt::HANDLE _mainThreadId = QThread::currentThreadId();

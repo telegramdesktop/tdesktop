@@ -65,13 +65,11 @@ void WindowsIntegration::init() {
 			_powerState = PowerState::Awake;
 		}
 	});
-#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
 	using namespace QNativeInterface::Private;
 	const auto native = qApp->nativeInterface<QWindowsApplication>();
 	if (native) {
 		native->setHasBorderInFullScreenDefault(true);
 	}
-#endif // Qt >= 6.5.0
 	QCoreApplication::instance()->installNativeEventFilter(this);
 	_taskbarCreatedMsgId = RegisterWindowMessage(L"TaskbarButtonCreated");
 }
@@ -93,7 +91,7 @@ WindowsIntegration &WindowsIntegration::Instance() {
 bool WindowsIntegration::nativeEventFilter(
 		const QByteArray &eventType,
 		void *message,
-		native_event_filter_result *result) {
+		qintptr *result) {
 	return Core::Sandbox::Instance().customEnterFromEventLoop([&] {
 		const auto msg = static_cast<MSG*>(message);
 		return processEvent(
@@ -269,9 +267,6 @@ bool WindowsIntegration::processEvent(
 
 	case WM_SETTINGCHANGE:
 		RefreshTaskbarThemeValue();
-#if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
-		Core::App().settings().setSystemDarkMode(Platform::IsDarkMode());
-#endif // Qt < 6.5.0
 		Core::App().tray().updateIconCounters();
 		if (_taskbarButtons) {
 			_taskbarButtons->refreshTheme();

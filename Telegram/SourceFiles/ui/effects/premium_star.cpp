@@ -13,9 +13,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/premium_star_renderer.h"
 #include "ui/gl/gl_surface.h"
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
 #include <QRhiWidget>
-#endif // Qt >= 6.7 && !DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#endif // !DESKTOP_APP_DISABLE_PRIVATE_QT_API
 
 namespace Ui::Premium {
 namespace {
@@ -48,7 +48,7 @@ bool Star::Supported() {
 void Star::setColors(QColor gradient1, QColor gradient2) {
 	_gradient1 = gradient1;
 	_gradient2 = gradient2;
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
 	if (_renderer) {
 		_renderer->setColors(_gradient1, _gradient2);
 	}
@@ -57,7 +57,7 @@ void Star::setColors(QColor gradient1, QColor gradient2) {
 
 void Star::setGolden(bool golden) {
 	_golden = golden;
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
 	if (_renderer) {
 		_renderer->setGolden(_golden);
 	}
@@ -93,7 +93,7 @@ void Star::setPaused(bool paused) {
 void Star::freeze() {
 	stopAnimation();
 	_pausedAt = crl::now();
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
 	const auto w = surfaceWidget();
 	if (!w || w->isHidden()) {
 		return;
@@ -107,7 +107,7 @@ void Star::freeze() {
 	pushState();
 	w->update();
 	update();
-#endif // Qt >= 6.7 && !DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#endif // !DESKTOP_APP_DISABLE_PRIVATE_QT_API
 }
 
 void Star::unfreeze() {
@@ -139,7 +139,7 @@ QWidget *Star::surfaceWidget() const {
 }
 
 void Star::ensureSurface() {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
 	if (_surface) {
 		return;
 	}
@@ -164,7 +164,7 @@ void Star::ensureSurface() {
 	// WHY: show animations grab a frame before the first tick, and that
 	// frame must match the one the live surface continues from.
 	pushState();
-#endif // Qt >= 6.7 && !DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#endif // !DESKTOP_APP_DISABLE_PRIVATE_QT_API
 }
 
 void Star::startAnimation() {
@@ -257,7 +257,7 @@ void Star::tick(crl::time now) {
 }
 
 void Star::pushState() {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
 	if (_renderer) {
 		_renderer->setState({
 			.yaw = float(_yaw),
@@ -267,7 +267,7 @@ void Star::pushState() {
 			.alpha = _paused ? 0.f : float(_opacity),
 		});
 	}
-#endif // Qt >= 6.7 && !DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#endif // !DESKTOP_APP_DISABLE_PRIVATE_QT_API
 }
 
 void Star::frame() {

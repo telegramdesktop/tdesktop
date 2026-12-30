@@ -12,9 +12,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/platform/linux/base_linux_xdp_utilities.h"
 #include "core/sandbox.h"
 #include "core/application.h"
-#if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
-#include "core/core_settings.h"
-#endif
 #include "main/main_domain.h"
 #include "base/random.h"
 #include "base/qt_connection.h"
@@ -135,9 +132,6 @@ private:
 	const gi::ref_ptr<Application> _application;
 	XdpInhibit::InhibitProxy _inhibitProxy;
 	Logind::ManagerProxy _logindProxy;
-#if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
-	base::Platform::XDP::SettingWatcher _darkModeWatcher;
-#endif // Qt < 6.5.0
 #ifdef __GLIBC__
 	base::qt_connection _memoryTrim;
 	crl::time _memoryTrimmed = 0;
@@ -147,18 +141,7 @@ private:
 };
 
 LinuxIntegration::LinuxIntegration()
-: _application(MakeApplication())
-#if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
-, _darkModeWatcher(
-	"org.freedesktop.appearance",
-	"color-scheme",
-	[](GLib::Variant value) {
-		Core::Sandbox::Instance().customEnterFromEventLoop([&] {
-			Core::App().settings().setSystemDarkMode(value.get_uint32() == 1);
-		});
-})
-#endif // Qt < 6.5.0
-{
+: _application(MakeApplication()) {
 	LOG(("Icon theme: %1").arg(QIcon::themeName()));
 	LOG(("Fallback icon theme: %1").arg(QIcon::fallbackThemeName()));
 

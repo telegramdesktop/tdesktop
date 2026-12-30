@@ -252,11 +252,7 @@ inline MTPvector<T> MTP_vector() {
 template <typename Rng>
 inline auto MTP_vector_from_range(Rng &&range) {
 	using T = std::remove_cvref_t<decltype(*ranges::begin(range))>;
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0 ,0)
 	return MTP_vector<T>(std::forward<Rng>(range) | ranges::to<QList>());
-#else // QT_VERSION >= 6.0
-	return MTP_vector<T>(std::forward<Rng>(range) | ranges::to<QVector>());
-#endif // QT_VERSION < 6.0
 }
 
 namespace tl {

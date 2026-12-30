@@ -610,7 +610,7 @@ void SetApplicationIcon(const QIcon &icon) {
 }
 
 QString SingleInstanceLocalServerName(const QString &hash) {
-#if defined Q_OS_LINUX && QT_VERSION >= QT_VERSION_CHECK(6, 2, 0)
+#ifdef Q_OS_LINUX
 	if (KSandbox::isSnap()) {
 		return u"snap."_q
 			+ qEnvironmentVariable("SNAP_INSTANCE_NAME")
@@ -618,13 +618,13 @@ QString SingleInstanceLocalServerName(const QString &hash) {
 			+ hash;
 	}
 	return hash + '-' + QCoreApplication::applicationName();
-#else // Q_OS_LINUX && Qt >= 6.2.0
+#else // Q_OS_LINUX
 	return QDir::tempPath()
 		+ '/'
 		+ hash
 		+ '-'
 		+ QCoreApplication::applicationName();
-#endif // !Q_OS_LINUX || Qt < 6.2.0
+#endif // !Q_OS_LINUX
 }
 
 // WHY: abstract sockets have no file permissions, and another user can
@@ -651,18 +651,6 @@ bool LocalSocketPeerAllowed(qintptr descriptor) {
 		&& (uid == geteuid());
 #endif // !Q_OS_LINUX
 }
-
-#if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
-std::optional<bool> IsDarkMode() {
-	auto result = base::Platform::XDP::ReadSetting(
-		"org.freedesktop.appearance",
-		"color-scheme");
-
-	return result.has_value()
-		? std::make_optional(result->get_uint32() == 1)
-		: std::nullopt;
-}
-#endif // Qt < 6.5.0
 
 bool AutostartSupported() {
 	return true;

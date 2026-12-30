@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "iv/editor/iv_editor_widget.h"
 
-#include "base/qt/qt_common_adapters.h"
 #include "base/event_filter.h"
 #include "base/qt_signal_producer.h"
 #include "base/qthelp_url.h"
@@ -885,22 +884,6 @@ using PreparedMutationKind = State::PreparedMutationKind;
 			+ margins.top()
 			+ margins.bottom(),
 		1);
-}
-
-[[nodiscard]] QPoint LocalPosition(QWheelEvent *e) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-	return e->position().toPoint();
-#else // Qt >= 6.0
-	return e->pos();
-#endif // Qt >= 6.0
-}
-
-[[nodiscard]] QPoint GlobalPosition(QWheelEvent *e) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-	return e->globalPosition().toPoint();
-#else // Qt >= 6.0
-	return e->globalPos();
-#endif // Qt >= 6.0
 }
 
 [[nodiscard]] QString RowButtonTooltip(
@@ -3715,10 +3698,13 @@ bool Widget::eventFilter(QObject *object, QEvent *event) {
 					const auto wheel = static_cast<QWheelEvent*>(event);
 					auto articlePoint = std::optional<QPoint>();
 					if (const auto widget = qobject_cast<QWidget*>(object)) {
-						articlePoint = widget->mapTo(this, LocalPosition(wheel))
+						articlePoint = widget->mapTo(
+							this,
+							wheel->position().toPoint())
 							- articleTopLeft();
 					} else {
-						articlePoint = mapFromGlobal(GlobalPosition(wheel))
+						articlePoint = mapFromGlobal(
+							wheel->globalPosition().toPoint())
 							- articleTopLeft();
 					}
 					if (!articlePoint) {
@@ -3761,7 +3747,7 @@ bool Widget::eventHook(QEvent *e) {
 		|| e->type() == QEvent::TouchEnd
 		|| e->type() == QEvent::TouchCancel) {
 		auto *ev = static_cast<QTouchEvent*>(e);
-		if (ev->device()->type() == base::TouchDevice::TouchScreen) {
+		if (ev->device()->type() == QInputDevice::DeviceType::TouchScreen) {
 			const auto active = (_horizontalScrollDrag
 				== HorizontalScrollDrag::Touch);
 			touchEvent(ev);
@@ -5566,7 +5552,7 @@ void Widget::touchEvent(QTouchEvent *e) {
 void Widget::wheelEvent(QWheelEvent *e) {
 	if (handleHorizontalScrollWheel(
 			e,
-			LocalPosition(e) - articleTopLeft())) {
+			e->position().toPoint() - articleTopLeft())) {
 		return;
 	}
 	e->ignore();

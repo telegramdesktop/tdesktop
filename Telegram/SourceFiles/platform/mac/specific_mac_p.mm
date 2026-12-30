@@ -173,10 +173,6 @@ ApplicationDelegate *_sharedDelegate = nil;
 		LOG(("Audio Info: "
 			"-receiveWakeNote: received, scheduling detach from audio device"));
 		Media::Audio::ScheduleDetachFromDeviceSafe();
-
-#if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
-		Core::App().settings().setSystemDarkMode(Platform::IsDarkMode());
-#endif // Qt < 6.5.0
 	});
 }
 
