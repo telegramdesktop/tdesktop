@@ -8,7 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/changelogs.h"
 
 #include "apiwrap.h"
-#include "base/qt/qt_common_adapters.h"
 #include "core/application.h"
 #include "core/update_channel.h"
 #include "core/version.h"

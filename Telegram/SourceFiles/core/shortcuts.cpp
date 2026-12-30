@@ -979,12 +979,7 @@ bool HandleEvent(
 	if (ChatSwitchStarted) {
 		const auto full = event->key();
 		for (auto i = 0; i != full.count(); ++i) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-			const auto raw = full[i].key();
-#else // Qt >= 6.0.0
-			const auto raw = full[i];
-#endif // Qt < 6.0.0
-			if (CheckChatSwitchEvent(Qt::Key(raw))) {
+			if (CheckChatSwitchEvent(full[i].key())) {
 				return true;
 			}
 		}

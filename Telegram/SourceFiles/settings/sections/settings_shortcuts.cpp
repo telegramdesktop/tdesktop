@@ -542,15 +542,9 @@ struct SetupShortcutsResult {
 				if (m & Qt::ShiftModifier) {
 					const auto keys = base::PossibleKeys(key);
 					for (const auto &possible : keys) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
 						if (possible.keyboardModifiers() == m) {
 							return int(possible.key());
 						}
-#else // Qt >= 6.7.0
-						if (possible > int(m)) {
-							return possible - int(m);
-						}
-#endif // Qt < 6.7.0
 					}
 				}
 				return result;

@@ -507,11 +507,7 @@ void PipPanel::setPositionDefault() {
 	const auto parentScreen = _parent ? _parent->screen() : nullptr;
 	const auto myScreen = widget()->screen();
 	if (parentScreen && myScreen != parentScreen) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 		widget()->setScreen(parentScreen);
-#else // Qt >= 6.0.0
-		widget()->windowHandle()->setScreen(parentScreen);
-#endif // Qt < 6.0.0
 	}
 	auto position = Position();
 	position.snapped = RectPart::Top | RectPart::Left;
@@ -1414,7 +1410,7 @@ QImage Pip::currentVideoFrameImage() const {
 
 Ui::GL::ChosenRenderer Pip::chooseRenderer(
 		Ui::GL::Capabilities capabilities) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
 	if (Ui::GL::WidgetsRhiSupported()) {
 		LOG(("Renderer: [QRhi] (PipPanel)"));
 		_opengl = true;
@@ -1423,7 +1419,7 @@ Ui::GL::ChosenRenderer Pip::chooseRenderer(
 			.backend = Ui::GL::Backend::QRhi,
 		};
 	}
-#endif // Qt >= 6.8
+#endif // !DESKTOP_APP_DISABLE_PRIVATE_QT_API
 	const auto use = Platform::IsMac()
 		? true
 		: capabilities.transparency;

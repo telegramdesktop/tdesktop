@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "iv/markdown/iv_markdown_view_widget.h"
 
-#include "base/qt/qt_common_adapters.h"
 #include "base/algorithm.h"
 #include "base/event_filter.h"
 #include "base/unixtime.h"
@@ -113,14 +112,6 @@ void EnsurePrePaintCache(
 	cache->header.setAlpha(Ui::kDefaultOutline2Opacity * 255);
 	cache->icon = color->c;
 	cache->icon.setAlpha(Ui::kDefaultOutline3Opacity * 255);
-}
-
-[[nodiscard]] QPoint LocalPosition(QWheelEvent *e) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-	return e->position().toPoint();
-#else // Qt >= 6.0
-	return e->pos();
-#endif // Qt >= 6.0
 }
 
 [[nodiscard]] QPoint ArticlePointFromWidget(QPoint point, double scale) {
@@ -622,7 +613,9 @@ void MarkdownDocumentWidget::wheelEvent(QWheelEvent *e) {
 	const auto horizontal = locked
 		? (*locked == Qt::Horizontal)
 		: (std::abs(delta.x()) > std::abs(delta.y()));
-	const auto local = ArticlePointFromWidget(LocalPosition(e), zoomScale());
+	const auto local = ArticlePointFromWidget(
+		e->position().toPoint(),
+		zoomScale());
 	if (!_article->horizontalScrollHit(local).scrollable) {
 		e->ignore();
 		return;
@@ -848,7 +841,7 @@ bool MarkdownDocumentWidget::eventHook(QEvent *e) {
 		|| e->type() == QEvent::TouchEnd
 		|| e->type() == QEvent::TouchCancel) {
 		auto *ev = static_cast<QTouchEvent*>(e);
-		if (ev->device()->type() == base::TouchDevice::TouchScreen) {
+		if (ev->device()->type() == QInputDevice::DeviceType::TouchScreen) {
 			const auto active = _activeTouchHorizontalScroll;
 			touchEvent(ev);
 			if (active || _activeTouchHorizontalScroll) {

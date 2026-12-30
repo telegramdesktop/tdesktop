@@ -82,10 +82,6 @@ struct CoreCounts {
 [[nodiscard]] CoreCounts CountCores();
 [[nodiscard]] std::vector<QString> KeyboardLanguages();
 
-#if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
-[[nodiscard]] std::optional<bool> IsDarkMode();
-#endif // Qt < 6.5.0
-
 namespace ThirdParty {
 
 void start();

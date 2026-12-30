@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "test/test_widget_conformance_input.h"
 
-#include "base/platform/base_platform_info.h"
 #include "test/test_capture.h"
 #include "test/test_chat_show.h"
 #include "test/test_widgets.h"
@@ -58,15 +57,11 @@ constexpr auto kDeferredMenuBound = crl::time(250);
 // The menu reader's poll while it waits.
 constexpr auto kDeferredMenuPoll = crl::time(5);
 
-// The rule tgw_touch.cpp's MenuOnRelease() applies, Qt guard included: on
-// a release trigger the context-menu event follows the release.
+// The rule tgw_touch.cpp's MenuOnRelease() applies: on a release trigger
+// the context-menu event follows the release.
 [[nodiscard]] bool MenuOnRelease() {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
 	return (QGuiApplication::styleHints()->contextMenuTrigger()
 		== Qt::ContextMenuTrigger::Release);
-#else // Qt >= 6.8.0
-	return Platform::IsWindows();
-#endif // Qt < 6.8.0
 }
 
 [[nodiscard]] int DragSteps(int steps) {

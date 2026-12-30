@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "lang/lang_tag.h"
 
-#include "base/qt/qt_common_adapters.h"
 #include "base/qt/qt_string_view.h"
 #include "base/flat_set.h"
 #include "core/credits_amount.h"

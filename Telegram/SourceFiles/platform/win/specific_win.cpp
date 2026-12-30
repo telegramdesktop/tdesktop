@@ -25,7 +25,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 #include "window/window_controller.h"
 
-#include <QtCore/QOperatingSystemVersion>
 #include <QtGui/QDesktopServices>
 #include <QtGui/QWindow>
 #include <QtWidgets/QApplication>
@@ -378,46 +377,6 @@ void SetApplicationIcon(const QIcon &icon) {
 QString SingleInstanceLocalServerName(const QString &hash) {
 	return u"Global\\"_q + hash + '-' + cGUIDStr();
 }
-
-#if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
-std::optional<bool> IsDarkMode() {
-	static const auto kSystemVersion = QOperatingSystemVersion::current();
-	static const auto kDarkModeAddedVersion = QOperatingSystemVersion(
-		QOperatingSystemVersion::Windows,
-		10,
-		0,
-		17763);
-	static const auto kSupported = (kSystemVersion >= kDarkModeAddedVersion);
-	if (!kSupported) {
-		return std::nullopt;
-	}
-
-	HIGHCONTRAST hcf = {};
-	hcf.cbSize = static_cast<UINT>(sizeof(HIGHCONTRAST));
-	if (SystemParametersInfo(SPI_GETHIGHCONTRAST, hcf.cbSize, &hcf, FALSE)
-			&& (hcf.dwFlags & HCF_HIGHCONTRASTON)) {
-		return std::nullopt;
-	}
-
-	const auto keyName = L""
-		"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
-	const auto valueName = L"AppsUseLightTheme";
-	auto key = HKEY();
-	auto result = RegOpenKeyEx(HKEY_CURRENT_USER, keyName, 0, KEY_READ, &key);
-	if (result != ERROR_SUCCESS) {
-		return std::nullopt;
-	}
-
-	DWORD value = 0, type = 0, size = sizeof(value);
-	result = RegQueryValueEx(key, valueName, 0, &type, (LPBYTE)&value, &size);
-	RegCloseKey(key);
-	if (result != ERROR_SUCCESS) {
-		return std::nullopt;
-	}
-
-	return (value == 0);
-}
-#endif // Qt < 6.5.0
 
 bool AutostartSupported() {
 	return true;

@@ -60,7 +60,7 @@ protected:
 	bool nativeEvent(
 		const QByteArray &eventType,
 		void *message,
-		native_event_filter_result *result) override;
+		qintptr *result) override;
 #elif defined Q_OS_MACOS // Q_OS_WIN
 	bool nativeEvent(
 		const QByteArray &eventType,

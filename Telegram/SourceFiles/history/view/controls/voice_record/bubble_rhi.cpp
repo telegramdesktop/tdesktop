@@ -9,8 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/gl/gl_surface.h"
 #include "ui/rp_widget.h"
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) \
-	&& !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
 #include "ui/paint/blobs.h"
 #include "ui/rhi/rhi_renderer.h"
 #include "ui/rhi/rhi_shader.h"
@@ -21,8 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace HistoryView::Controls {
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) \
-	&& !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
 namespace {
 
 constexpr auto kNodeCount = kRecordMinorSegments + kRecordMajorSegments;
@@ -189,8 +187,7 @@ std::unique_ptr<Ui::RpWidgetWrap> CreateRecordBubbleOverlay(
 		const Ui::Paint::Blobs &blobs,
 		Fn<RecordBubbleFrame()> frame,
 		Fn<void()> failed) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) \
-	&& !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
 	auto renderer = std::make_unique<Renderer>(
 		blobs,
 		std::move(frame),

@@ -7,8 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/controls/rhi_overlay.h"
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) \
-	&& !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
 #include "ui/gl/gl_detection.h"
 #include "ui/widgets/shadow.h"
 #include "ui/resize_area.h"
@@ -21,8 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Ui {
 
 QRect RhiOverlayRect(QWidget *widget) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) \
-	&& !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
 	if (!Ui::GL::WidgetsRhiEnabled()) {
 		return {};
 	}

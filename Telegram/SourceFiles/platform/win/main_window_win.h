@@ -51,7 +51,7 @@ protected:
 	bool nativeEvent(
 		const QByteArray &eventType,
 		void *message,
-		native_event_filter_result *result) override;
+		qintptr *result) override;
 
 private:
 	struct Private;

@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/effects/peer_qr_surface.h"
 
-#include "base/qt/qt_common_adapters.h"
 #include "base/weak_qptr.h"
 #include "qr/qr_generate.h"
 #include "ui/effects/animated_string.h"
@@ -1539,7 +1538,7 @@ bool PeerQrSurface::eventHook(QEvent *e) {
 		const auto touch = static_cast<QTouchEvent*>(e);
 		const auto device = touch->device();
 		if (device
-			&& device->type() == base::TouchDevice::TouchScreen
+			&& device->type() == QInputDevice::DeviceType::TouchScreen
 			&& handleTouch(touch)) {
 			touch->accept();
 			return true;

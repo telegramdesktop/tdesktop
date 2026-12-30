@@ -347,36 +347,6 @@ bool LocalSocketPeerAllowed(qintptr descriptor) {
 		&& (uid == geteuid());
 }
 
-#if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
-namespace {
-
-QString strStyleOfInterface() {
-	const uint32 letters[] = { 0x3BBB7F05, 0xED4C5EC3, 0xC62C15A3, 0x5D10B283, 0x1BB35729, 0x63FB674D, 0xDBE5C174, 0x401EA195, 0x87B0C82A, 0x311BD596, 0x7063ECFA, 0x4AB90C27, 0xDA587DC4, 0x0B6296F8, 0xAA5603FA, 0xE1140A9F, 0x3D12D094, 0x339B5708, 0x712BA5B1 };
-	return Platform::MakeFromLetters(letters);
-}
-
-bool IsDarkMenuBar() {
-	bool result = false;
-	@autoreleasepool {
-
-	NSDictionary *dict = [[NSUserDefaults standardUserDefaults] persistentDomainForName:NSGlobalDomain];
-	id style = [dict objectForKey:Q2NSString(strStyleOfInterface())];
-	BOOL darkModeOn = (style && [style isKindOfClass:[NSString class]] && NSOrderedSame == [style caseInsensitiveCompare:@"dark"]);
-	result = darkModeOn ? true : false;
-
-	}
-	return result;
-}
-
-} // namespace
-
-std::optional<bool> IsDarkMode() {
-	return IsMac10_14OrGreater()
-		? std::make_optional(IsDarkMenuBar())
-		: std::nullopt;
-}
-#endif // Qt < 6.5.0
-
 void WriteCrashDumpDetails() {
 #ifndef TDESKTOP_DISABLE_CRASH_REPORTS
 	double v = objc_appkitVersion();

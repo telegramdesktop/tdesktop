@@ -192,15 +192,9 @@ void DeliverPointerLeave(const base::weak_qptr<QWidget> &widget) {
 
 void InjectActivation(QWindow *window) {
 #ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
-#if QT_VERSION >= QT_VERSION_CHECK(6, 3, 0)
 	QWindowSystemInterface::handleFocusWindowChanged(
 		window,
 		Qt::ActiveWindowFocusReason);
-#else // Qt >= 6.3.0
-	QWindowSystemInterface::handleWindowActivated(
-		window,
-		Qt::ActiveWindowFocusReason);
-#endif // Qt < 6.3.0
 	QWindowSystemInterface::flushWindowSystemEvents();
 #endif // !DESKTOP_APP_DISABLE_PRIVATE_QT_API
 }

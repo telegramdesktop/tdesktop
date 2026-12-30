@@ -45,7 +45,7 @@ private:
 	bool nativeEventFilter(
 		const QByteArray &eventType,
 		void *message,
-		native_event_filter_result *result) override;
+		qintptr *result) override;
 	bool processEvent(
 		HWND hWnd,
 		UINT msg,

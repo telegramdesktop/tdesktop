@@ -1656,9 +1656,8 @@ qtAngleCmake = os.path.realpath(os.path.join(
     scriptPath, '../../../cmake/external/angle/qt.cmake')).replace('\\', '/')
 # checkouts share Libraries, so the cache key gets the content, not the path
 modifiedEnv['QT_ANGLE_CMAKE'] = qtAngleCmake
-branch = 'v$QT' + ('-lts-lgpl' if qt.startswith('6.2.') else '')
 stage('qt_' + qt, """
-    git clone -b """ + branch + """ https://github.com/qt/qt5.git qt_$QT
+    git clone -b v$QT https://github.com/qt/qt5.git qt_$QT
     cd qt_$QT
     git submodule update --init --recursive --progress qtbase qtimageformats qtshadertools qtsvg
 depends:patches/qtbase_""" + qt + """/*.patch

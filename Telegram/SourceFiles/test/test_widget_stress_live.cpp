@@ -941,9 +941,7 @@ void ReleaseOnTop(LiveState &state) {
 	case QSurface::OpenVGSurface: return u"OpenVGSurface"_q;
 	case QSurface::VulkanSurface: return u"VulkanSurface"_q;
 	case QSurface::MetalSurface: return u"MetalSurface"_q;
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 	case QSurface::Direct3DSurface: return u"Direct3DSurface"_q;
-#endif // Qt >= 6.0.0
 	}
 	return u"surface type %1"_q.arg(int(type));
 }

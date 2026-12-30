@@ -43,14 +43,6 @@ constexpr auto kButtonExpandedHideDelay = crl::time(0);
 constexpr auto kMaxReactionsScrollAtOnce = 2;
 constexpr auto kRefreshListDelay = crl::time(100);
 
-[[nodiscard]] QPoint LocalPosition(not_null<QWheelEvent*> e) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-	return e->position().toPoint();
-#else // Qt >= 6.0
-	return e->pos();
-#endif // Qt >= 6.0
-}
-
 [[nodiscard]] QSize CountMaxSizeWithMargins(style::margins margins) {
 	return QRect(
 		QPoint(),
@@ -124,7 +116,7 @@ bool Button::consumeWheelEvent(not_null<QWheelEvent*> e) {
 	const auto scrollMax = (_expandedInnerHeight - _expandedHeight);
 	if (_state != State::Inside
 		|| scrollMax <= 0
-		|| !_geometry.contains(LocalPosition(e))) {
+		|| !_geometry.contains(e->position().toPoint())) {
 		return false;
 	}
 	const auto delta = e->angleDelta();

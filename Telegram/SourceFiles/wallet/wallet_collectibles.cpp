@@ -8,7 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_collectibles.h"
 
 #include "apiwrap.h"
-#include "base/qt/qt_common_adapters.h"
 #include "base/call_delayed.h"
 #include "base/event_filter.h"
 #include "base/timer.h"
@@ -71,32 +70,6 @@ namespace {
 
 constexpr auto kPreloadScreens = 3;
 constexpr auto kPreloadRows = 2;
-
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-using TouchScreenKey = const QTouchDevice*;
-using TouchScreenDevice = TouchScreenKey;
-
-[[nodiscard]] TouchScreenKey DeviceOf(not_null<QTouchEvent*> e) {
-	return e->device();
-}
-
-[[nodiscard]] QTouchEvent TouchCancelFrom(TouchScreenDevice device) {
-	return QTouchEvent(
-		QEvent::TouchCancel,
-		const_cast<QTouchDevice*>(device));
-}
-#else // Qt < 6.0.0
-using TouchScreenKey = const QPointingDevice*;
-using TouchScreenDevice = QPointer<const QPointingDevice>;
-
-[[nodiscard]] TouchScreenKey DeviceOf(not_null<QTouchEvent*> e) {
-	return e->pointingDevice();
-}
-
-[[nodiscard]] QTouchEvent TouchCancelFrom(const TouchScreenDevice &device) {
-	return QTouchEvent(QEvent::TouchCancel, device.data());
-}
-#endif // Qt >= 6.0.0
 
 struct CoverCardState {
 	bool onSale = false;
@@ -168,7 +141,7 @@ private:
 	struct Touch {
 		QString address;
 		QPoint origin;
-		TouchScreenDevice device = {};
+		QPointer<const QPointingDevice> device;
 		int id = 0;
 		TouchPhase phase = TouchPhase::Waiting;
 		bool moved = false;
@@ -320,7 +293,8 @@ private:
 	int _mediaTill = -1;
 	bool _over = false;
 	bool _scrollPressing = false;
-	std::vector<std::pair<TouchScreenDevice, int>> _touchContacts;
+	std::vector<
+		std::pair<QPointer<const QPointingDevice>, int>> _touchContacts;
 	std::optional<Touch> _touch;
 	base::Timer _touchTimer;
 	base::unique_qptr<QObject> _touchFilter;
@@ -685,16 +659,16 @@ void Activate(
 	}
 	const auto touch = static_cast<QTouchEvent*>(e.get());
 	const auto device = touch->device();
-	return (device && device->type() == base::TouchDevice::TouchScreen)
+	return (device && device->type() == QInputDevice::DeviceType::TouchScreen)
 		? touch
 		: nullptr;
 }
 
 void SendTouchCancel(
 		not_null<Ui::ScrollArea*> scroll,
-		const TouchScreenDevice &device) {
+		const QPointer<const QPointingDevice> &device) {
 	if (device) {
-		auto cancel = TouchCancelFrom(device);
+		auto cancel = QTouchEvent(QEvent::TouchCancel, device.data());
 		scroll->viewportEvent(&cancel);
 	}
 }
@@ -955,7 +929,7 @@ int CollectiblesGrid::touchContacts() const {
 }
 
 bool CollectiblesGrid::takeTouch(not_null<QTouchEvent*> e) {
-	const auto device = DeviceOf(e);
+	const auto device = e->pointingDevice();
 	if (_touch && _touch->device && _touch->device != device) {
 		interruptTouch();
 		return false;
@@ -986,7 +960,7 @@ bool CollectiblesGrid::takeTouch(not_null<QTouchEvent*> e) {
 
 void CollectiblesGrid::handleTouch(not_null<QTouchEvent*> e) {
 	const auto type = e->type();
-	if (!_touch || _touch->device != DeviceOf(e)) {
+	if (!_touch || _touch->device != e->pointingDevice()) {
 		return;
 	} else if (type == QEvent::TouchCancel) {
 		interruptTouch();
@@ -1110,7 +1084,7 @@ void CollectiblesGrid::observeTouchFrame(not_null<QEvent*> e) {
 	if (!touch) {
 		return;
 	}
-	const auto device = DeviceOf(touch);
+	const auto device = touch->pointingDevice();
 	const auto contacts = int(ranges::count_if(
 		touch->touchPoints(),
 		[](const QTouchEvent::TouchPoint &point) {

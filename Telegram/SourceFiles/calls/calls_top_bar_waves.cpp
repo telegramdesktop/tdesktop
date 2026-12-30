@@ -11,8 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/gl/gl_surface.h"
 #include "ui/rp_widget.h"
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) \
-	&& !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
 #include "ui/paint/blobs_linear.h"
 #include "ui/rhi/rhi_renderer.h"
 #include "ui/rhi/rhi_shader.h"
@@ -23,8 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Calls {
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) \
-	&& !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
 namespace {
 
 using Vec4 = std::array<float, 4>;
@@ -162,8 +160,7 @@ void TopBarWaves::refresh(
 		const Ui::Paint::LinearBlobs &blobs,
 		const QBrush &brush,
 		bool visible) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) \
-	&& !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
 	const auto area = (visible && !_failed && parent->isVisible())
 		? Ui::RhiOverlayRect(parent)
 		: QRect();

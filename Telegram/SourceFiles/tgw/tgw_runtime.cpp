@@ -41,11 +41,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/style/style_core_scale.h"
 #include "wallet/wallet_panel.h"
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 #include <QtCore/QStringDecoder>
-#else // Qt >= 6.0.0
-#include <QtCore/QTextCodec>
-#endif // Qt < 6.0.0
 
 #include "styles/style_tgw.h"
 
@@ -540,19 +536,11 @@ void ApplyTheme(
 
 // fromStdString() strips a leading U+FEFF, and the copy must be exact.
 [[nodiscard]] QString DecodeCopiedText(const std::string &text) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 	auto decoder = QStringDecoder(
 		QStringDecoder::Utf8,
 		QStringDecoder::Flag::Stateless
 			| QStringDecoder::Flag::ConvertInitialBom);
 	return decoder(text);
-#else // Qt >= 6.0.0
-	auto state = QTextCodec::ConverterState(QTextCodec::IgnoreHeader);
-	return QTextCodec::codecForName("UTF-8")->toUnicode(
-		text.data(),
-		int(text.size()),
-		&state);
-#endif // Qt < 6.0.0
 }
 
 [[nodiscard]] QString YesNo(bool value) {

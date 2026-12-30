@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/themes/window_themes_embedded.h"
 
-#include "base/platform/base_platform_info.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "data/data_wall_paper.h"
@@ -293,11 +292,6 @@ void ApplyColorizerAccent(style::colorizer &colorizer, const QColor &color) {
 }
 
 std::optional<QColor> SystemAccentColor() {
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-	if (Platform::IsWindows() && Platform::IsWindows8OrGreater()) {
-		return std::nullopt;
-	}
-#endif // Qt < 6.0.0
 	const auto accent = QPalette().color(QPalette::Highlight);
 	return accent.isValid() ? std::make_optional(accent) : std::nullopt;
 }

@@ -1525,13 +1525,7 @@ void FillPeerQrBox(
 	surface->touchPresses(
 	) | rpl::on_next([=](not_null<QTouchEvent*> e) {
 		// stops a kinetic scroll left running by an earlier touch
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-		auto cancel = QTouchEvent(
-			QEvent::TouchCancel,
-			const_cast<QTouchDevice*>(e->device()));
-#else // Qt < 6.0.0
 		auto cancel = QTouchEvent(QEvent::TouchCancel, e->pointingDevice());
-#endif // Qt >= 6.0.0
 		cancel.setTimestamp(e->timestamp());
 		box->sendScrollViewportEvent(&cancel);
 	}, box->lifetime());
