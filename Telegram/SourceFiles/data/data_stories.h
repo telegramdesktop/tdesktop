@@ -316,7 +316,7 @@ private:
 	};
 	struct Albums {
 		rpl::variable<std::vector<Data::StoryAlbum>> list;
-		base::flat_map<int, Set> sets;
+		std::unordered_map<int, Set> sets;
 		uint64 hash = 0;
 		mtpRequestId requestId = 0;
 	};

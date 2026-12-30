@@ -1259,6 +1259,9 @@ void Reactions::animateAndProcess(Chosen &&chosen) {
 }
 
 void Reactions::assignLikedId(Data::ReactionId id) {
+	if (_liked.current() != id) {
+		_likeIconWaitLifetime.destroy();
+	}
 	invalidate_weak_ptrs(&_likeIconGuard);
 	_likeIcon = nullptr;
 	_liked = id;

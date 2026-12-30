@@ -1816,7 +1816,7 @@ Stories::Set *Stories::albumIdsSet(PeerId peerId, int albumId, bool lazy) {
 		? &j->second
 		: lazy
 		? nullptr
-		: &i->second.sets.emplace(albumId).first->second;
+		: &i->second.sets[albumId];
 }
 
 const StoriesIds &Stories::albumIds(PeerId peerId, int albumId) const {
@@ -1886,12 +1886,10 @@ void Stories::albumIdsLoadMore(PeerId peerId, int albumId, bool reload) {
 			}
 			set->lastId = id;
 			if (!parseAndApply(peer, story, now)) {
-				if (ordered) {
-					RemoveSorted(set->ids.list, id);
-				} else {
-					set->ids.list.pop_back();
-				}
-				if (set->total > 0) {
+				const auto removed = ordered
+					? RemoveSorted(set->ids.list, id)
+					: RemoveUnsorted(set->ids.list, id);
+				if (removed && set->total > 0) {
 					--set->total;
 				}
 			}
