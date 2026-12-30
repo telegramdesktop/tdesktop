@@ -294,6 +294,7 @@ bool Photo::hasHeavyPart() const {
 
 void Photo::unloadHeavyPart() {
 	stopAnimation();
+	_animation = nullptr;
 	_dataMedia = nullptr;
 	if (_spoiler) {
 		_spoiler->background = _spoiler->cornerCache = QImage();
