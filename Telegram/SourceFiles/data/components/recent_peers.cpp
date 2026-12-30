@@ -54,6 +54,9 @@ void RecentPeers::remove(not_null<PeerData*> peer) {
 }
 
 void RecentPeers::bump(not_null<PeerData*> peer) {
+	if (peer->isSecretChat()) {
+		return;
+	}
 	_session->local().readSearchSuggestions();
 
 	if (!_list.empty() && _list.front() == peer) {

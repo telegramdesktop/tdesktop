@@ -3136,10 +3136,16 @@ void History::refreshChatListNameSortKey() {
 }
 
 const base::flat_set<QString> &History::chatListNameWords() const {
+	if (const auto user = peer->secretChatUser()) {
+		return user->nameWords();
+	}
 	return peer->nameWords();
 }
 
 const base::flat_set<QChar> &History::chatListFirstLetters() const {
+	if (const auto user = peer->secretChatUser()) {
+		return user->nameFirstLetters();
+	}
 	return peer->nameFirstLetters();
 }
 

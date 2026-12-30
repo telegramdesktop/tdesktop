@@ -195,20 +195,11 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 		if (_state.userAccessHash && !user->accessHash()) {
 			user->setAccessHash(_state.userAccessHash);
 		}
-		if (!_state.userFirstName.isEmpty()
-			|| !_state.userLastName.isEmpty()) {
-			user->setName(
-				_state.userFirstName,
-				_state.userLastName,
-				QString(),
-				QString());
-		} else {
-			LOG(("SecretChats Info: user %1 of chat %2 is not "
-				"loaded yet."
-				).arg(
-					_state.userId
-				).arg(_state.rawId));
-		}
+		user->setName(
+			_state.userFirstName,
+			_state.userLastName,
+			user->nameOrPhone,
+			user->editableUsername());
 	}
 	_peer = data->secretChat(id());
 	_peer->setUser(user);
@@ -225,6 +216,12 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 		return (item->history()->peer == _peer);
 	}) | rpl::on_next([=](not_null<const HistoryItem*> item) {
 		dropRecordOfRemovedItem(item->id.bare);
+	}, _lifetime);
+
+	session().changes().realtimeNameUpdates(
+		user
+	) | rpl::on_next([=](const Data::NameUpdate &update) {
+		session().changes().nameUpdated(_peer, update.oldFirstLetters);
 	}, _lifetime);
 
 	session().changes().peerUpdates(
