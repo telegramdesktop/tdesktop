@@ -1412,11 +1412,12 @@ void StickerSetBox::Inner::mousePressEvent(QMouseEvent *e) {
 	if (e->button() != Qt::LeftButton) {
 		return;
 	}
-	if (addCellFromGlobalPos(e->globalPos())) {
+	const auto globalPosition = e->globalPosition().toPoint();
+	if (addCellFromGlobalPos(globalPosition)) {
 		_addCellPressed = !_dragging.enabled;
 		return;
 	}
-	const auto index = stickerFromGlobalPos(e->globalPos());
+	const auto index = stickerFromGlobalPos(globalPosition);
 	if (!elementDocument(index)) {
 		return;
 	}
@@ -1515,7 +1516,7 @@ void StickerSetBox::Inner::mouseMoveEvent(QMouseEvent *e) {
 		update();
 	}
 	if (_previewShown >= 0 && !_previewLocked) {
-		showPreviewAt(e->globalPos());
+		showPreviewAt(e->globalPosition().toPoint());
 	}
 }
 
@@ -1602,7 +1603,8 @@ void StickerSetBox::Inner::mouseReleaseEvent(QMouseEvent *e) {
 		_shiftAnimations.clear();
 		update();
 	} else if (_dragging.index >= 0 && !isDraggedAnimating()) {
-		const auto fromPos = mapFromGlobal(e->globalPos()) - _dragging.point;
+		const auto fromPos = mapFromGlobal(e->globalPosition().toPoint())
+			- _dragging.point;
 		const auto toPos = posFromIndex(_dragging.lastSelected);
 		const auto document = _elements[_dragging.index].document;
 		const auto wasPosition = _dragging.index;
@@ -1666,10 +1668,11 @@ void StickerSetBox::Inner::mouseReleaseEvent(QMouseEvent *e) {
 		_previewShown = -1;
 		return;
 	}
+	const auto globalPosition = e->globalPosition().toPoint();
 	if (_addCellPressed) {
 		_addCellPressed = false;
-		if (addCellFromGlobalPos(e->globalPos())) {
-			showAddMenu(e->globalPos());
+		if (addCellFromGlobalPos(globalPosition)) {
+			showAddMenu(globalPosition);
 		}
 		return;
 	}
@@ -1677,7 +1680,7 @@ void StickerSetBox::Inner::mouseReleaseEvent(QMouseEvent *e) {
 		return;
 	}
 	_previewTimer.cancel();
-	const auto index = stickerFromGlobalPos(e->globalPos());
+	const auto index = stickerFromGlobalPos(globalPosition);
 	const auto document = elementDocument(index);
 	if (!document) {
 		return;

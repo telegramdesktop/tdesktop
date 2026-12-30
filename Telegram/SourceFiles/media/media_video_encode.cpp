@@ -1805,7 +1805,7 @@ struct GeometryPlan {
 			image = image.transformed(QTransform().rotate(rotation));
 		}
 		if (plan.flipped) {
-			image = image.mirrored(true, false);
+			image = image.flipped(Qt::Horizontal);
 		}
 	};
 	// Turning costs a full pass, so it runs on the smaller size.

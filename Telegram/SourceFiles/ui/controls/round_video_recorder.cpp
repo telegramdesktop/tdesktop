@@ -1532,14 +1532,14 @@ void RoundVideoRecorder::prepareFrame(bool blurred) {
 				QSize(kBlurredSize, kBlurredSize),
 				Qt::KeepAspectRatio,
 				Qt::FastTransformation),
-			kRadius).mirrored(true, false);
+			kRadius).flipped(Qt::Horizontal);
 		preparePlaceholder(image);
 		_placeholderUpdates.fire(std::move(image));
 	} else {
 		auto scaled = copy.scaled(
 			QSize(_side, _side) * ratio,
 			Qt::KeepAspectRatio,
-			Qt::SmoothTransformation).mirrored(true, false);
+			Qt::SmoothTransformation).flipped(Qt::Horizontal);
 		_framePrepared = _shapeChanges
 			? std::move(scaled)
 			: Images::Circle(std::move(scaled));

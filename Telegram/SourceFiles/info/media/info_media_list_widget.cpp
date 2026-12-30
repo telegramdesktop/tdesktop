@@ -1476,7 +1476,7 @@ void ListWidget::mousePressEvent(QMouseEvent *e) {
 		e->accept();
 		return; // ignore mouse press, that was hiding context menu
 	}
-	mouseActionStart(e->globalPos(), e->button());
+	mouseActionStart(e->globalPosition().toPoint(), e->button());
 }
 
 void ListWidget::mouseMoveEvent(QMouseEvent *e) {
@@ -1484,18 +1484,18 @@ void ListWidget::mouseMoveEvent(QMouseEvent *e) {
 	if (!buttonsPressed && _mouseAction != MouseAction::None) {
 		mouseReleaseEvent(e);
 	}
-	mouseActionUpdate(e->globalPos());
+	mouseActionUpdate(e->globalPosition().toPoint());
 }
 
 void ListWidget::mouseReleaseEvent(QMouseEvent *e) {
-	mouseActionFinish(e->globalPos(), e->button());
+	mouseActionFinish(e->globalPosition().toPoint(), e->button());
 	if (!rect().contains(e->pos())) {
 		leaveEvent(e);
 	}
 }
 
 void ListWidget::mouseDoubleClickEvent(QMouseEvent *e) {
-	mouseActionStart(e->globalPos(), e->button());
+	mouseActionStart(e->globalPosition().toPoint(), e->button());
 	trySwitchToWordSelection();
 }
 

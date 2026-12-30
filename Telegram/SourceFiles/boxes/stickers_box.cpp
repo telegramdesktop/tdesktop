@@ -1803,7 +1803,7 @@ void StickersBox::Inner::mousePressEvent(QMouseEvent *e) {
 	if (_dragging >= 0) {
 		mouseReleaseEvent(e);
 	}
-	_mouse = e->globalPos();
+	_mouse = e->globalPosition().toPoint();
 	updateSelected();
 
 	setPressed(_selected);
@@ -1949,7 +1949,7 @@ void StickersBox::Inner::ensureRipple(
 }
 
 void StickersBox::Inner::mouseMoveEvent(QMouseEvent *e) {
-	_mouse = e->globalPos();
+	_mouse = e->globalPosition().toPoint();
 	updateSelected();
 }
 
@@ -2095,7 +2095,7 @@ void StickersBox::Inner::mouseReleaseEvent(QMouseEvent *e) {
 
 	updateCursor();
 
-	_mouse = e->globalPos();
+	_mouse = e->globalPosition().toPoint();
 	updateSelected();
 	const auto down = _actionDown;
 	setActionDown(-1);

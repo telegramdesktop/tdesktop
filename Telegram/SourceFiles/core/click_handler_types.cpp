@@ -54,6 +54,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QDateTime>
 #include <QtCore/QLocale>
+#include <QtCore/QTimeZone>
 
 namespace {
 
@@ -319,12 +320,10 @@ void SearchByHashtag(ClickContext context, const QString &tag) {
 }
 
 void ExportToCalendar(TimeId date, const QString &messageText) {
-	const auto start = QDateTime::fromSecsSinceEpoch(
-		date,
-		Qt::UTC);
+	const auto start = QDateTime::fromSecsSinceEpoch(date, QTimeZone::UTC);
 	const auto end = QDateTime::fromSecsSinceEpoch(
 		date + 3600,
-		Qt::UTC);
+		QTimeZone::UTC);
 	const auto now = QDateTime::currentDateTimeUtc();
 	const auto format = u"yyyyMMdd'T'HHmmss'Z'"_q;
 	const auto locale = QLocale();

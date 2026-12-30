@@ -177,9 +177,9 @@ void MainWindow::createGlobalMenu() {
 
 	auto quit = file->addAction(
 		tr::lng_mac_menu_quit_telegram(tr::now, lt_telegram, u"Telegram"_q),
+		QKeySequence::Quit,
 		this,
-		[=] { quitFromTray(); },
-		QKeySequence::Quit);
+		[=] { quitFromTray(); });
 
 	quit->setMenuRole(QAction::QuitRole);
 	quit->setShortcutContext(Qt::WidgetShortcut);
@@ -188,19 +188,19 @@ void MainWindow::createGlobalMenu() {
 
 	psUndo = edit->addAction(
 		tr::lng_linux_menu_undo(tr::now),
-		[] { SendKeySequence(Qt::Key_Z, Qt::ControlModifier); },
-		QKeySequence::Undo);
+		QKeySequence::Undo,
+		[] { SendKeySequence(Qt::Key_Z, Qt::ControlModifier); });
 
 	psUndo->setShortcutContext(Qt::WidgetShortcut);
 
 	psRedo = edit->addAction(
 		tr::lng_linux_menu_redo(tr::now),
+		QKeySequence::Redo,
 		[] {
 			SendKeySequence(
 				Qt::Key_Z,
 				Qt::ControlModifier | Qt::ShiftModifier);
-		},
-		QKeySequence::Redo);
+		});
 
 	psRedo->setShortcutContext(Qt::WidgetShortcut);
 
@@ -208,29 +208,29 @@ void MainWindow::createGlobalMenu() {
 
 	psCut = edit->addAction(
 		tr::lng_mac_menu_cut(tr::now),
-		[] { SendKeySequence(Qt::Key_X, Qt::ControlModifier); },
-		QKeySequence::Cut);
+		QKeySequence::Cut,
+		[] { SendKeySequence(Qt::Key_X, Qt::ControlModifier); });
 
 	psCut->setShortcutContext(Qt::WidgetShortcut);
 
 	psCopy = edit->addAction(
 		tr::lng_mac_menu_copy(tr::now),
-		[] { SendKeySequence(Qt::Key_C, Qt::ControlModifier); },
-		QKeySequence::Copy);
+		QKeySequence::Copy,
+		[] { SendKeySequence(Qt::Key_C, Qt::ControlModifier); });
 
 	psCopy->setShortcutContext(Qt::WidgetShortcut);
 
 	psPaste = edit->addAction(
 		tr::lng_mac_menu_paste(tr::now),
-		[] { SendKeySequence(Qt::Key_V, Qt::ControlModifier); },
-		QKeySequence::Paste);
+		QKeySequence::Paste,
+		[] { SendKeySequence(Qt::Key_V, Qt::ControlModifier); });
 
 	psPaste->setShortcutContext(Qt::WidgetShortcut);
 
 	psDelete = edit->addAction(
 		tr::lng_mac_menu_delete(tr::now),
-		[] { SendKeySequence(Qt::Key_Delete); },
-		QKeySequence(Qt::ControlModifier | Qt::Key_Backspace));
+		QKeySequence(Qt::ControlModifier | Qt::Key_Backspace),
+		[] { SendKeySequence(Qt::Key_Delete); });
 
 	psDelete->setShortcutContext(Qt::WidgetShortcut);
 
@@ -238,66 +238,66 @@ void MainWindow::createGlobalMenu() {
 
 	psBold = edit->addAction(
 		tr::lng_menu_formatting_bold(tr::now),
-		[] { SendKeySequence(Qt::Key_B, Qt::ControlModifier); },
-		QKeySequence::Bold);
+		QKeySequence::Bold,
+		[] { SendKeySequence(Qt::Key_B, Qt::ControlModifier); });
 
 	psBold->setShortcutContext(Qt::WidgetShortcut);
 
 	psItalic = edit->addAction(
 		tr::lng_menu_formatting_italic(tr::now),
-		[] { SendKeySequence(Qt::Key_I, Qt::ControlModifier); },
-		QKeySequence::Italic);
+		QKeySequence::Italic,
+		[] { SendKeySequence(Qt::Key_I, Qt::ControlModifier); });
 
 	psItalic->setShortcutContext(Qt::WidgetShortcut);
 
 	psUnderline = edit->addAction(
 		tr::lng_menu_formatting_underline(tr::now),
-		[] { SendKeySequence(Qt::Key_U, Qt::ControlModifier); },
-		QKeySequence::Underline);
+		QKeySequence::Underline,
+		[] { SendKeySequence(Qt::Key_U, Qt::ControlModifier); });
 
 	psUnderline->setShortcutContext(Qt::WidgetShortcut);
 
 	psStrikeOut = edit->addAction(
 		tr::lng_menu_formatting_strike_out(tr::now),
+		Ui::kStrikeOutSequence,
 		[] {
 			SendKeySequence(
 				Qt::Key_X,
 				Qt::ControlModifier | Qt::ShiftModifier);
-		},
-		Ui::kStrikeOutSequence);
+		});
 
 	psStrikeOut->setShortcutContext(Qt::WidgetShortcut);
 
 	psBlockquote = edit->addAction(
 		tr::lng_menu_formatting_blockquote(tr::now),
+		Ui::kBlockquoteSequence,
 		[] {
 			SendKeySequence(
 				Qt::Key_Period,
 				Qt::ControlModifier | Qt::ShiftModifier);
-		},
-		Ui::kBlockquoteSequence);
+		});
 
 	psBlockquote->setShortcutContext(Qt::WidgetShortcut);
 
 	psMonospace = edit->addAction(
 		tr::lng_menu_formatting_monospace(tr::now),
+		Ui::kMonospaceSequence,
 		[] {
 			SendKeySequence(
 				Qt::Key_M,
 				Qt::ControlModifier | Qt::ShiftModifier);
-		},
-		Ui::kMonospaceSequence);
+		});
 
 	psMonospace->setShortcutContext(Qt::WidgetShortcut);
 
 	psClearFormat = edit->addAction(
 		tr::lng_menu_formatting_clear(tr::now),
+		Ui::kClearFormatSequence,
 		[] {
 			SendKeySequence(
 				Qt::Key_N,
 				Qt::ControlModifier | Qt::ShiftModifier);
-		},
-		Ui::kClearFormatSequence);
+		});
 
 	psClearFormat->setShortcutContext(Qt::WidgetShortcut);
 
@@ -305,8 +305,8 @@ void MainWindow::createGlobalMenu() {
 
 	psSelectAll = edit->addAction(
 		tr::lng_mac_menu_select_all(tr::now),
-		[] { SendKeySequence(Qt::Key_A, Qt::ControlModifier); },
-		QKeySequence::SelectAll);
+		QKeySequence::SelectAll,
+		[] { SendKeySequence(Qt::Key_A, Qt::ControlModifier); });
 
 	psSelectAll->setShortcutContext(Qt::WidgetShortcut);
 
@@ -314,12 +314,12 @@ void MainWindow::createGlobalMenu() {
 
 	auto prefs = edit->addAction(
 		tr::lng_mac_menu_preferences(tr::now),
+		QKeySequence(Qt::ControlModifier | Qt::Key_Comma),
 		this,
 		[=] {
 			ensureWindowShown();
 			controller().showSettings();
-		},
-		QKeySequence(Qt::ControlModifier | Qt::Key_Comma));
+		});
 
 	prefs->setMenuRole(QAction::PreferencesRole);
 

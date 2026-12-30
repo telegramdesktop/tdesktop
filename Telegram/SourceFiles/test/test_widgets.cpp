@@ -871,7 +871,7 @@ TextDrop DropText(not_null<Ui::InputField*> field, const QString &text) {
 	const auto viewportObject = static_cast<QObject*>(viewport);
 	auto mime = QMimeData();
 	mime.setText(text);
-	const auto point = raw->cursorRect().center();
+	const auto point = QPointF(raw->cursorRect().center());
 	auto viewportDied = false;
 	Settle([&] {
 		auto shield = DropShield(viewport);
@@ -894,7 +894,7 @@ TextDrop DropText(not_null<Ui::InputField*> field, const QString &text) {
 			}
 		} else if (result.enterAccepted) {
 			auto drop = QDropEvent(
-				QPointF(point),
+				point,
 				Qt::CopyAction,
 				&mime,
 				Qt::LeftButton,

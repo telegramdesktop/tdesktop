@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/session.h"
 #include "test/test_l10n_seams.h"
 
+#include <QtCore/QTimeZone>
 #include <ksandbox.h>
 #include <zlib.h>
 
@@ -605,7 +606,7 @@ mtpMsgId SessionPrivate::placeToContainer(
 
 MTPVector<MTPJSONObjectValue> SessionPrivate::prepareInitParams() {
 	const auto local = QDateTime::currentDateTime();
-	const auto utc = QDateTime(local.date(), local.time(), Qt::UTC);
+	const auto utc = QDateTime(local.date(), local.time(), QTimeZone::UTC);
 	const auto shift = base::unixtime::now() - (TimeId)::time(nullptr);
 	const auto delta = int(utc.toSecsSinceEpoch()) - int(local.toSecsSinceEpoch()) - shift;
 	auto sliced = delta;

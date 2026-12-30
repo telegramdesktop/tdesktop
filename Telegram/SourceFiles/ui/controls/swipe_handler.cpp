@@ -356,13 +356,13 @@ void SetupSwipeHandler(SwipeHandlerArgs &&args) {
 		}
 	};
 	const auto handoffTouch = [=](not_null<QTouchEvent*> t, bool cancel) {
-		const auto &touches = t->touchPoints();
+		const auto &touches = t->points();
 		const auto end = (t->type() == QEvent::TouchEnd);
 		const auto swipe = handoff.swipe(t);
 		const auto horizontal = (state->orientation == Qt::Horizontal);
 		const auto delta = touches.empty()
 			? std::optional<QPointF>()
-			: (state->startAt - touches[0].pos());
+			: (state->startAt - touches[0].position());
 		if (swipe && delta && (end || !cancel)) {
 			updateWith({
 				.delta = *delta,
@@ -416,7 +416,7 @@ void SetupSwipeHandler(SwipeHandlerArgs &&args) {
 					processEnd();
 				}
 			}
-			const auto &touches = t->touchPoints();
+			const auto &touches = t->points();
 			const auto released = [&](int index) {
 				return (touches.size() > index)
 					&& (int(touches.at(index).state())
@@ -432,14 +432,14 @@ void SetupSwipeHandler(SwipeHandlerArgs &&args) {
 			} else if (cancel) {
 				processEnd(touches.empty()
 					? std::optional<QPointF>()
-					: (state->startAt - touches[0].pos()));
+					: (state->startAt - touches[0].position()));
 			} else {
 				const auto args = UpdateArgs{
 					.globalCursor = (touchscreen
-						? touches[0].screenPos().toPoint()
+						? touches[0].globalPosition().toPoint()
 						: QCursor::pos()),
-					.position = touches[0].pos(),
-					.delta = state->startAt - touches[0].pos(),
+					.position = touches[0].position(),
+					.delta = state->startAt - touches[0].position(),
 					.touch = true,
 					.inverted = true,
 				};

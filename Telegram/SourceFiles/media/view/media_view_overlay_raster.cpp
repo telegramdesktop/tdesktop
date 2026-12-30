@@ -220,7 +220,7 @@ void OverlayWidget::RendererSW::paintControlsFade(
 					|| _topShadowColor != st::windowShadowFg->c) {
 					_topShadowColor = st::windowShadowFg->c;
 					_topShadowCache = top.instance(
-						_topShadowColor).mirrored(true, false);
+						_topShadowColor).flipped(Qt::Horizontal);
 				}
 				_p->drawImage(0, 0, _topShadowCache);
 			} else {

@@ -994,7 +994,7 @@ void OverlayWidget::RendererGL::validateControlsFade() {
 	p.end();
 
 	if (flip) {
-		image = std::move(image).mirrored(true, false);
+		image = std::move(image).flipped(Qt::Horizontal);
 	}
 
 	_controlsFadeImage.setImage(std::move(image));

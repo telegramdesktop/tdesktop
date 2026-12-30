@@ -1471,7 +1471,7 @@ void FieldAutocomplete::Inner::resizeEvent(QResizeEvent *e) {
 }
 
 void FieldAutocomplete::Inner::mouseMoveEvent(QMouseEvent *e) {
-	const auto globalPosition = e->globalPos();
+	const auto globalPosition = e->globalPosition().toPoint();
 	updateEphemeralIconHover(e->pos());
 	if (!_lastMousePosition) {
 		_lastMousePosition = globalPosition;
@@ -1645,7 +1645,7 @@ bool FieldAutocomplete::Inner::isRemovableMentionRow(int index) const {
 }
 
 void FieldAutocomplete::Inner::mousePressEvent(QMouseEvent *e) {
-	selectByMouse(e->globalPos());
+	selectByMouse(e->globalPosition().toPoint());
 	if (e->button() == Qt::LeftButton) {
 		if (_overDelete
 			&& (_mrows->empty()
@@ -1668,7 +1668,7 @@ void FieldAutocomplete::Inner::mousePressEvent(QMouseEvent *e) {
 			}
 			_parent->updateFiltered();
 
-			selectByMouse(e->globalPos());
+			selectByMouse(e->globalPosition().toPoint());
 		} else if (_srows->empty()) {
 			chooseSelected(FieldAutocomplete::ChooseMethod::ByClick);
 		} else {
@@ -1692,7 +1692,7 @@ void FieldAutocomplete::Inner::mouseReleaseEvent(QMouseEvent *e) {
 
 	const auto pressed = std::exchange(_down, -1);
 
-	selectByMouse(e->globalPos());
+	selectByMouse(e->globalPosition().toPoint());
 
 	if (_dragSelect) {
 		_dragSelect = false;

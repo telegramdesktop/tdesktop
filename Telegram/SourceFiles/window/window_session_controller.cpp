@@ -3518,7 +3518,10 @@ void SessionController::showInNewWindow(
 			highlight)->widget();
 		if (Platform::IsWindows() && widget->isActiveWindow()) {
 			// Qt can delay activation or skip it while a popup is open.
+QT_WARNING_PUSH
+QT_WARNING_DISABLE_DEPRECATED
 			QApplication::setActiveWindow(widget);
+QT_WARNING_POP
 		}
 	};
 	const auto history = (id.type == SeparateType::Chat)

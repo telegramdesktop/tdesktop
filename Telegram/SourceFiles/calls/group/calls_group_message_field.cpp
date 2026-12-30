@@ -264,7 +264,8 @@ void ReactionPanel::create() {
 				if (event->button() == Qt::LeftButton) {
 					if (!_selector
 						|| !_selector->geometry().contains(
-							_parent->mapFromGlobal(event->globalPos()))) {
+							_parent->mapFromGlobal(
+								event->globalPosition().toPoint()))) {
 						collapse();
 					}
 				}

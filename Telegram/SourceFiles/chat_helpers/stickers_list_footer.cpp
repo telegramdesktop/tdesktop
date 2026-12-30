@@ -845,7 +845,7 @@ void StickersListFooter::mousePressEvent(QMouseEvent *e) {
 	if (e->button() != Qt::LeftButton) {
 		return;
 	}
-	_iconsMousePos = e->globalPos();
+	_iconsMousePos = e->globalPosition().toPoint();
 	updateSelected();
 
 	if (_selected == SpecialOver::Settings) {
@@ -861,7 +861,7 @@ void StickersListFooter::mousePressEvent(QMouseEvent *e) {
 }
 
 void StickersListFooter::mouseMoveEvent(QMouseEvent *e) {
-	_iconsMousePos = e ? e->globalPos() : QCursor::pos();
+	_iconsMousePos = e ? e->globalPosition().toPoint() : QCursor::pos();
 	updateSelected();
 
 	if (!_iconState.dragging
@@ -901,7 +901,7 @@ void StickersListFooter::mouseReleaseEvent(QMouseEvent *e) {
 
 	const auto wasDown = std::exchange(_pressed, SpecialOver::None);
 
-	_iconsMousePos = e ? e->globalPos() : QCursor::pos();
+	_iconsMousePos = e ? e->globalPosition().toPoint() : QCursor::pos();
 	if (finishDragging()) {
 		return;
 	}

@@ -2024,7 +2024,7 @@ void PaintQuoteBlock(
 							bottom,
 							quoteStyle.icon.width(),
 							quoteStyle.icon.height()),
-						icon.mirrored(true, false));
+						icon.flipped(Qt::Horizontal));
 				}
 			}
 			p.restore();

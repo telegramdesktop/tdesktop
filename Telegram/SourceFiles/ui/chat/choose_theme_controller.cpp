@@ -460,17 +460,18 @@ void ChooseThemeController::initList() {
 		const auto type = event->type();
 		if (type == QEvent::MouseMove) {
 			const auto mouse = static_cast<QMouseEvent*>(event.get());
+			const auto globalPosition = mouse->globalPosition().toPoint();
 			const auto skip = _inner->width() - _content->width();
 			if (skip <= 0) {
 				_dragStartPosition = _pressPosition = std::nullopt;
 			} else if (_pressPosition.has_value()
-				&& ((mouse->globalPos() - *_pressPosition).manhattanLength()
+				&& ((globalPosition - *_pressPosition).manhattanLength()
 					>= QApplication::startDragDistance())) {
 				_dragStartPosition = base::take(_pressPosition);
 				_dragStartInnerLeft = _inner->x();
 			}
 			if (_dragStartPosition.has_value()) {
-				const auto shift = mouse->globalPos().x()
+				const auto shift = globalPosition.x()
 					- _dragStartPosition->x();
 				updateInnerLeft(_dragStartInnerLeft + shift);
 			} else {
@@ -481,7 +482,7 @@ void ChooseThemeController::initList() {
 		} else if (type == QEvent::MouseButtonPress) {
 			const auto mouse = static_cast<QMouseEvent*>(event.get());
 			if (mouse->button() == Qt::LeftButton) {
-				_pressPosition = mouse->globalPos();
+				_pressPosition = mouse->globalPosition().toPoint();
 			}
 			_pressed = chosenText(byPoint(mouse->pos()));
 		} else if (type == QEvent::MouseButtonRelease) {

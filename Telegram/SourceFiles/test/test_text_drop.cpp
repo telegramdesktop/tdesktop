@@ -558,7 +558,7 @@ void AppendTextDropSelfTest(not_null<Runner*> runner) {
 			Settle([=] {
 				auto mime = QMimeData();
 				mime.setText(kText);
-				const auto point = viewport->rect().center();
+				const auto point = QPointF(viewport->rect().center());
 				auto enter = QDragEnterEvent(
 					point,
 					Qt::CopyAction,
@@ -571,7 +571,7 @@ void AppendTextDropSelfTest(not_null<Runner*> runner) {
 				state->premiseTargetWasCounter
 					= (DragTargetReading(counter) == u"counter"_q);
 				auto drop = QDropEvent(
-					QPointF(point),
+					point,
 					Qt::CopyAction,
 					&mime,
 					Qt::LeftButton,

@@ -2427,7 +2427,7 @@ void ResolveAndShowUniqueGift(
 
 TimeId ParseVideoTimestamp(QStringView value) {
 	const auto kExp = u"^(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+)s)?$"_q;
-	const auto m = QRegularExpression(kExp).match(value);
+	const auto m = QRegularExpression(kExp).matchView(value);
 	if (!m.hasMatch()) {
 		return value.toInt();
 	}

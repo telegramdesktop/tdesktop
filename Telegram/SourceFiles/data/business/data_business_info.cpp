@@ -15,6 +15,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "main/main_session.h"
 
+#include <QtCore/QTimeZone>
+
 namespace Data {
 namespace {
 
@@ -295,7 +297,7 @@ bool BusinessInfo::timezonesLoaded() const {
 
 QString FindClosestTimezoneId(const std::vector<Timezone> &list) {
 	const auto local = QDateTime::currentDateTime();
-	const auto utc = QDateTime(local.date(), local.time(), Qt::UTC);
+	const auto utc = QDateTime(local.date(), local.time(), QTimeZone::UTC);
 	const auto shift = base::unixtime::now() - (TimeId)::time(nullptr);
 	const auto delta = int(utc.toSecsSinceEpoch())
 		- int(local.toSecsSinceEpoch())

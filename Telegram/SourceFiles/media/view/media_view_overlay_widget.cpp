@@ -907,7 +907,7 @@ OverlayWidget::OverlayWidget()
 	setupSwipeNavigation();
 	_helper->mouseEvents(
 	) | rpl::on_next([=](not_null<QMouseEvent*> e) {
-		if (_helper->skipTitleHitTest(e->windowPos().toPoint())) {
+		if (_helper->skipTitleHitTest(e->scenePosition().toPoint())) {
 			return;
 		}
 		const auto type = e->type();
@@ -1587,7 +1587,7 @@ void OverlayWidget::setStaticContent(QImage image) {
 	}
 	image.setDevicePixelRatio(style::DevicePixelRatio());
 	if (_flip) {
-		image = image.mirrored(_flip & Qt::Horizontal, _flip & Qt::Vertical);
+		image = image.flipped(_flip);
 	}
 	_translation->invalidateImage();
 	_staticContent = std::move(image);
@@ -4826,7 +4826,10 @@ void OverlayWidget::activate() {
 	_window->raise();
 	_window->activateWindow();
 	setFocus();
+QT_WARNING_PUSH
+QT_WARNING_DISABLE_DEPRECATED // activateWindow() only asks the system.
 	QApplication::setActiveWindow(_window);
+QT_WARNING_POP
 	setFocus();
 }
 
@@ -8148,7 +8151,7 @@ bool OverlayWidget::handleNativeGesture(not_null<QNativeGestureEvent*> e) {
 			base::Platform::Haptic();
 		}
 	};
-	const auto anchor = zoomAnchor(e->globalPos());
+	const auto anchor = zoomAnchor(e->globalPosition());
 	_pinchZoomAccumulated += e->value();
 	while (_pinchZoomAccumulated >= kPinchZoomStep) {
 		_pinchZoomAccumulated -= kPinchZoomStep;
@@ -9299,29 +9302,31 @@ bool OverlayWidget::handleTouchEvent(not_null<QTouchEvent*> e) {
 	if (e->device()->type() != QInputDevice::DeviceType::TouchScreen) {
 		return false;
 	} else if (e->type() == QEvent::TouchBegin
-		&& !e->touchPoints().isEmpty()
+		&& !e->points().isEmpty()
 		&& _widget->childAt(
-			_widget->mapFromGlobal(
-				e->touchPoints().cbegin()->screenPos().toPoint()))) {
+			_widget->mapFromGlobal(e->points().cbegin()->globalPosition()))) {
 		return false;
 	}
 	switch (e->type()) {
 	case QEvent::TouchBegin: {
-		if (_touchPress || e->touchPoints().isEmpty()) {
+		if (_touchPress || e->points().isEmpty()) {
 			break;
 		}
 		_touchTimer.callOnce(QApplication::startDragTime());
 		_touchPress = true;
 		_touchMove = _touchRightButton = false;
-		_touchStart = e->touchPoints().cbegin()->screenPos().toPoint();
+		_touchStart = e->points().cbegin()->globalPosition().toPoint();
 		activateControls();
 	} break;
 
 	case QEvent::TouchUpdate: {
-		if (!_touchPress || e->touchPoints().isEmpty()) {
+		if (!_touchPress || e->points().isEmpty()) {
 			break;
 		}
-		if (!_touchMove && (e->touchPoints().cbegin()->screenPos().toPoint() - _touchStart).manhattanLength() >= QApplication::startDragDistance()) {
+		const auto point = e->points().cbegin()->globalPosition().toPoint();
+		if (!_touchMove
+			&& ((point - _touchStart).manhattanLength()
+				>= QApplication::startDragDistance())) {
 			_touchMove = true;
 		}
 		activateControls();
@@ -9345,7 +9350,8 @@ bool OverlayWidget::handleTouchEvent(not_null<QTouchEvent*> e) {
 			}
 		} else if (_touchMove) {
 			if ((!_leftNavVisible || !_leftNav.contains(_widget->mapFromGlobal(_touchStart))) && (!_rightNavVisible || !_rightNav.contains(_widget->mapFromGlobal(_touchStart)))) {
-				QPoint d = (e->touchPoints().cbegin()->screenPos().toPoint() - _touchStart);
+				const auto &point = e->points().front();
+				const auto d = point.globalPosition().toPoint() - _touchStart;
 				if (d.x() * d.x() > d.y() * d.y() && (d.x() > st::mediaviewSwipeDistance || d.x() < -st::mediaviewSwipeDistance)) {
 					moveToNext(d.x() > 0 ? -1 : 1);
 				}
@@ -9418,7 +9424,7 @@ bool OverlayWidget::filterApplicationEvent(
 			&& static_cast<QWidget*>(object.get())->window() == _window) {
 			const auto mouseEvent = static_cast<QMouseEvent*>(e.get());
 			const auto mousePosition = _body->mapFromGlobal(
-				mouseEvent->globalPos());
+				mouseEvent->globalPosition().toPoint());
 			const auto delta = (mousePosition - _lastMouseMovePos);
 			auto activate = delta.manhattanLength()
 				>= st::mediaviewDeltaFromLastAction;

@@ -710,7 +710,7 @@ void GlobalMusicSearchSection::mousePressEvent(QMouseEvent *e) {
 	if (e->button() != Qt::LeftButton) {
 		return;
 	}
-	_lastMousePos = e->globalPos();
+	_lastMousePos = e->globalPosition().toPoint();
 	updateHovered();
 	_pressed = _hovered;
 	ClickHandler::pressed();
@@ -719,7 +719,7 @@ void GlobalMusicSearchSection::mousePressEvent(QMouseEvent *e) {
 void GlobalMusicSearchSection::mouseReleaseEvent(QMouseEvent *e) {
 	const auto pressed = std::exchange(_pressed, -1);
 	const auto activated = ClickHandler::unpressed();
-	_lastMousePos = e->globalPos();
+	_lastMousePos = e->globalPosition().toPoint();
 	updateHovered();
 	if (pressed < 0 || _hovered != pressed || pressed >= int(_rows.size())) {
 		return;
@@ -746,7 +746,7 @@ void GlobalMusicSearchSection::mouseReleaseEvent(QMouseEvent *e) {
 }
 
 void GlobalMusicSearchSection::mouseMoveEvent(QMouseEvent *e) {
-	_lastMousePos = e->globalPos();
+	_lastMousePos = e->globalPosition().toPoint();
 	updateHovered();
 }
 

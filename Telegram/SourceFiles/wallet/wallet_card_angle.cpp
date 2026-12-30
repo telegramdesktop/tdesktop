@@ -281,10 +281,10 @@ void CardAngle::subscribe(not_null<QWidget*> window) {
 		switch (e->type()) {
 		case QEvent::MouseMove:
 		case QEvent::NonClientAreaMouseMove:
-			cursorEvent(static_cast<QMouseEvent*>(e.get())->windowPos());
+			cursorEvent(static_cast<QMouseEvent*>(e.get())->scenePosition());
 			break;
 		case QEvent::Enter:
-			cursorEvent(static_cast<QEnterEvent*>(e.get())->windowPos());
+			cursorEvent(static_cast<QEnterEvent*>(e.get())->scenePosition());
 			break;
 		case QEvent::Leave:
 			_cursor = std::nullopt;

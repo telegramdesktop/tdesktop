@@ -266,7 +266,7 @@ void TopPeersStrip::stripMousePressEvent(QMouseEvent *e) {
 	if (e->button() != Qt::LeftButton) {
 		return;
 	}
-	_lastMousePosition = e->globalPos();
+	_lastMousePosition = e->globalPosition().toPoint();
 	_selectionByKeyboard = false;
 	updateSelected();
 
@@ -299,16 +299,17 @@ void TopPeersStrip::stripMousePressEvent(QMouseEvent *e) {
 }
 
 void TopPeersStrip::stripMouseMoveEvent(QMouseEvent *e) {
+	const auto globalPosition = e->globalPosition().toPoint();
 	if (!_lastMousePosition) {
-		_lastMousePosition = e->globalPos();
+		_lastMousePosition = globalPosition;
 		if (_selectionByKeyboard) {
 			return;
 		}
 	} else if (_selectionByKeyboard
-		&& (_lastMousePosition == e->globalPos())) {
+		&& (_lastMousePosition == globalPosition)) {
 		return;
 	}
-	selectByMouse(e->globalPos());
+	selectByMouse(globalPosition);
 
 	if (!_dragging && _mouseDownPosition) {
 		if ((*_lastMousePosition - *_mouseDownPosition).manhattanLength()
@@ -398,7 +399,7 @@ void TopPeersStrip::subscribeUserpic(Entry &entry) {
 void TopPeersStrip::stripMouseReleaseEvent(QMouseEvent *e) {
 	_pressCancelled.fire({});
 
-	_lastMousePosition = e->globalPos();
+	_lastMousePosition = e->globalPosition().toPoint();
 	const auto guard = gsl::finally([&] {
 		_mouseDownPosition = std::nullopt;
 

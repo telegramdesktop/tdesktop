@@ -3312,7 +3312,7 @@ void VoiceRecordBar::startRecording(
 		const auto type = e->type();
 		if (type == QEvent::MouseMove) {
 			const auto mouse = static_cast<QMouseEvent*>(e.get());
-			const auto globalPos = mouse->globalPos();
+			const auto globalPos = mouse->globalPosition().toPoint();
 			const auto localPos = mapFromGlobal(globalPos);
 			const auto inField = rect().contains(localPos);
 			_inField = inField
@@ -3322,7 +3322,7 @@ void VoiceRecordBar::startRecording(
 			if (_showLockAnimation.animating() || !hasDuration()) {
 				return;
 			}
-			const auto inputProgress = calcLockProgress(mouse->globalPos());
+			const auto inputProgress = calcLockProgress(globalPos);
 			if (inputProgress > state->animationProgress) {
 				state->cursorProgress = inputProgress;
 			}

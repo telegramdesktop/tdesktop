@@ -734,7 +734,7 @@ void TopBar::refreshTags() {
 	parent->events() | rpl::on_next([=](not_null<QEvent*> e) {
 		if (e->type() == QEvent::MouseMove) {
 			const auto mouse = static_cast<QMouseEvent*>(e.get());
-			_mouseGlobalPosition = mouse->globalPos();
+			_mouseGlobalPosition = mouse->globalPosition().toPoint();
 			const auto point = mouse->pos() - position;
 			const auto handler = _searchTags->lookupHandler(point);
 			ClickHandler::setActive(handler);

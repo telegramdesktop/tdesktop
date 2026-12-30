@@ -57,7 +57,8 @@ protected:
 	}
 	void mouseMoveEvent(QMouseEvent *e) override {
 		if (_moving) {
-			_moveLeft.fire(e->globalPos().x() - _moveStartLeft);
+			const auto global = e->globalPosition().toPoint();
+			_moveLeft.fire(global.x() - _moveStartLeft);
 		}
 	}
 

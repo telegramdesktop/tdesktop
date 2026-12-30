@@ -360,8 +360,8 @@ QString LanguageNameNative(LanguageId id) {
 	if (locale.language() != id.language()) {
 		return LanguageNameLocal(id);
 	} else if (locale.language() == QLocale::English
-			&& (locale.country() == QLocale::UnitedStates
-				|| locale.country() == QLocale::AnyCountry)) {
+			&& (locale.territory() == QLocale::UnitedStates
+				|| locale.territory() == QLocale::AnyTerritory)) {
 		return u"English"_q;
 	} else if (locale.language() == QLocale::Spanish) {
 		return QString::fromUtf8("\x45\x73\x70\x61\xc3\xb1\x6f\x6c");

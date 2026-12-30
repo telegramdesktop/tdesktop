@@ -5490,11 +5490,12 @@ void Widget::touchEvent(QTouchEvent *e) {
 		e->accept();
 		return;
 	}
-	if (!_article || e->touchPoints().isEmpty()) {
+	if (!_article || e->points().isEmpty()) {
 		return;
 	}
 	const auto articlePoint = mapFromGlobal(
-		e->touchPoints().cbegin()->screenPos().toPoint()) - articleTopLeft();
+		e->points().cbegin()->globalPosition().toPoint())
+		- articleTopLeft();
 	switch (e->type()) {
 	case QEvent::TouchBegin: {
 		_pendingTouchHorizontalScrollPoint = std::nullopt;
@@ -5687,7 +5688,7 @@ void Widget::mouseMoveEvent(QMouseEvent *e) {
 		articlePoint,
 		Ui::Text::StateRequest::Flag::LookupSymbol);
 	const auto editHit = _article->editHitTest(articlePoint);
-	const auto movedFarEnough = (e->globalPos()
+	const auto movedFarEnough = (e->globalPosition().toPoint()
 		- _articleSelectionDrag.globalPressPoint).manhattanLength()
 		>= QApplication::startDragDistance();
 	if (!_articleSelectionDrag.dragStarted) {
@@ -5791,16 +5792,17 @@ void Widget::mousePressEvent(QMouseEvent *e) {
 		}
 		return false;
 	}();
+	const auto globalPosition = e->globalPosition().toPoint();
 	if ((pressedSelectedText || pressedSelectedStructuralOwner)
 		&& startSelectionDragFromExistingState(
 			articlePoint,
-			e->globalPos(),
+			globalPosition,
 			editHit)) {
 		e->accept();
 		return;
 	}
 	if (hit.codeHeaderCopy) {
-		startArticleSelection(articlePoint, e->globalPos(), hit, editHit);
+		startArticleSelection(articlePoint, globalPosition, hit, editHit);
 		e->accept();
 		return;
 	}
@@ -5811,7 +5813,7 @@ void Widget::mousePressEvent(QMouseEvent *e) {
 		return;
 	}
 	if (hit.valid() && hit.direct && _article->segmentIsText(hit.segmentIndex)) {
-		startArticleSelection(articlePoint, e->globalPos(), hit, editHit);
+		startArticleSelection(articlePoint, globalPosition, hit, editHit);
 		e->accept();
 		return;
 	}
@@ -5819,7 +5821,7 @@ void Widget::mousePressEvent(QMouseEvent *e) {
 		if (editHit.valid()) {
 			startArticleSelection(
 				articlePoint,
-				e->globalPos(),
+				globalPosition,
 				hit,
 				editHit,
 				false,
@@ -5831,7 +5833,7 @@ void Widget::mousePressEvent(QMouseEvent *e) {
 		return;
 	}
 	if (editHit.valid()) {
-		startArticleSelection(articlePoint, e->globalPos(), hit, editHit);
+		startArticleSelection(articlePoint, globalPosition, hit, editHit);
 		e->accept();
 		return;
 	}
@@ -5850,6 +5852,7 @@ void Widget::mouseReleaseEvent(QMouseEvent *e) {
 	const auto finishDrag = gsl::finally([&] {
 		finishArticleSelection();
 	});
+	const auto globalPosition = e->globalPosition().toPoint();
 	const auto articlePoint = e->pos() - articleTopLeft();
 	if (_horizontalScrollDrag == HorizontalScrollDrag::Mouse) {
 		const auto changed = _article->updateHorizontalScroll(articlePoint);
@@ -5938,7 +5941,7 @@ void Widget::mouseReleaseEvent(QMouseEvent *e) {
 				break;
 			case Markdown::MarkdownArticleEditControlHitKind::ButtonRowMenu:
 				if (pressedControl.block) {
-					showButtonRowMenu(*pressedControl.block, e->globalPos());
+					showButtonRowMenu(*pressedControl.block, globalPosition);
 				}
 				break;
 			case Markdown::MarkdownArticleEditControlHitKind::None:
@@ -5988,9 +5991,9 @@ void Widget::mouseReleaseEvent(QMouseEvent *e) {
 					showGroupedMediaMenu(
 						pressed.path,
 						pressed.itemIndex,
-						e->globalPos());
+						globalPosition);
 				} else {
-					showSimpleMediaMenu(pressed.path, e->globalPos());
+					showSimpleMediaMenu(pressed.path, globalPosition);
 				}
 				break;
 			case MediaControl::Plus:
@@ -6108,7 +6111,7 @@ void Widget::mouseReleaseEvent(QMouseEvent *e) {
 		const auto startedBelow = _articleSelectionDrag.startedBelow;
 		const auto operation = _articleSelectionDrag.operation;
 		const auto clickLike = !_articleSelectionDrag.dragStarted
-			&& ((e->globalPos()
+			&& ((globalPosition
 				- _articleSelectionDrag.globalPressPoint).manhattanLength()
 				< QApplication::startDragDistance());
 		const auto updateOnRelease
@@ -6131,7 +6134,7 @@ void Widget::mouseReleaseEvent(QMouseEvent *e) {
 			if (showMediaMenuFromHit(
 					editHit,
 					hit,
-					e->globalPos(),
+					globalPosition,
 					MediaClickKind::Left)) {
 				e->accept();
 				return;
@@ -6261,7 +6264,7 @@ void Widget::mouseReleaseEvent(QMouseEvent *e) {
 	} else if (!showMediaMenuFromHit(
 			editHit,
 			hit,
-			e->globalPos(),
+			globalPosition,
 			MediaClickKind::Left)) {
 		focusOrActivateInitial();
 	}
@@ -10804,7 +10807,7 @@ void Widget::dragEnterEvent(QDragEnterEvent *e) {
 		e->ignore();
 		return;
 	}
-	updateExternalDropTarget(e->pos() - articleTopLeft());
+	updateExternalDropTarget(e->position().toPoint() - articleTopLeft());
 	e->setDropAction(Qt::CopyAction);
 	e->accept();
 }
@@ -10815,7 +10818,7 @@ void Widget::dragMoveEvent(QDragMoveEvent *e) {
 		e->ignore();
 		return;
 	}
-	updateExternalDropTarget(e->pos() - articleTopLeft());
+	updateExternalDropTarget(e->position().toPoint() - articleTopLeft());
 	e->setDropAction(Qt::CopyAction);
 	e->accept();
 }
@@ -10831,7 +10834,7 @@ void Widget::dropEvent(QDropEvent *e) {
 		|| !IsAcceptableDropMedia(e->mimeData())) {
 		return;
 	}
-	updateExternalDropTarget(e->pos() - articleTopLeft());
+	updateExternalDropTarget(e->position().toPoint() - articleTopLeft());
 	const auto target = _externalMediaDrag.dropTarget;
 	if (!target) {
 		return;
@@ -11304,7 +11307,7 @@ bool Widget::handleFieldMouseEvent(QEvent *event) {
 		if (!anchorHit.valid()) {
 			return false;
 		}
-		const auto globalPoint = mouse->globalPos();
+		const auto globalPoint = mouse->globalPosition().toPoint();
 		const auto widgetPoint = mapFromGlobal(globalPoint);
 		const auto articlePoint = widgetPoint - articleTopLeft();
 		const auto cursor = _field->textCursor();
@@ -11365,7 +11368,7 @@ bool Widget::handleFieldMouseEvent(QEvent *event) {
 		return false;
 	}
 
-	const auto globalPoint = mouse->globalPos();
+	const auto globalPoint = mouse->globalPosition().toPoint();
 	const auto widgetPoint = mapFromGlobal(globalPoint);
 	const auto articlePoint = widgetPoint - articleTopLeft();
 	const auto operation = _articleSelectionDrag.operation;

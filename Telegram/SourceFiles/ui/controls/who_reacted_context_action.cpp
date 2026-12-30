@@ -854,9 +854,9 @@ int WhoReactedEntryAction::contentHeight() const {
 }
 
 void WhoReactedEntryAction::mousePressEvent(QMouseEvent *e) {
-	updateCloseHovered(e->globalPos());
+	updateCloseHovered(e->globalPosition().toPoint());
 	const auto menu = static_cast<Menu::Menu*>(parentWidget());
-	if (!menu->hasMouseMoved(e->globalPos())) {
+	if (!menu->hasMouseMoved(e->globalPosition().toPoint())) {
 		return;
 	}
 	const auto closePressed = closeAffordanceActive()
@@ -883,27 +883,27 @@ void WhoReactedEntryAction::mouseMoveEvent(QMouseEvent *e) {
 	if (_closePressed) {
 		const auto menu = static_cast<Menu::Menu*>(parentWidget());
 		menu->mouseMoved();
-		if (!menu->hasMouseMoved(e->globalPos())) {
+		if (!menu->hasMouseMoved(e->globalPosition().toPoint())) {
 			return;
 		}
 		RippleButton::mouseMoveEvent(e);
-		updateCloseHovered(e->globalPos());
+		updateCloseHovered(e->globalPosition().toPoint());
 		return;
 	}
 	ItemBase::mouseMoveEvent(e);
-	updateCloseHovered(e->globalPos());
+	updateCloseHovered(e->globalPosition().toPoint());
 }
 
 void WhoReactedEntryAction::mouseReleaseEvent(QMouseEvent *e) {
 	const auto menu = static_cast<Menu::Menu*>(parentWidget());
-	if (!menu->hasMouseMoved(e->globalPos())) {
+	if (!menu->hasMouseMoved(e->globalPosition().toPoint())) {
 		return;
 	}
 	if (!base::take(_closePressed)) {
 		const auto weak = base::make_weak(this);
 		ItemBase::mouseReleaseEvent(e);
 		if (weak) {
-			updateCloseHovered(e->globalPos());
+			updateCloseHovered(e->globalPosition().toPoint());
 		}
 		return;
 	}
@@ -924,7 +924,7 @@ void WhoReactedEntryAction::mouseReleaseEvent(QMouseEvent *e) {
 	if (overRow) {
 		setOver(true, StateChangeSource::ByHover);
 	}
-	updateCloseHovered(e->globalPos());
+	updateCloseHovered(e->globalPosition().toPoint());
 	if (overClose && _closeCallback) {
 		_closeCallback();
 	}

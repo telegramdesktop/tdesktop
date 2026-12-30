@@ -113,7 +113,7 @@ void CameraBox(
 				.keepAspectRatio = true,
 			},
 			std::move(callback),
-			track->frame(FrameRequest()).mirrored(true, false));
+			track->frame(FrameRequest()).flipped(Qt::Horizontal));
 	};
 
 	box->setTitle(tr::lng_profile_camera_title());

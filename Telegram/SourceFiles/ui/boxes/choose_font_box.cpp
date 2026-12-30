@@ -461,18 +461,19 @@ void Selector::leaveEventHook(QEvent *e) {
 }
 
 void Selector::mouseMoveEvent(QMouseEvent *e) {
+	const auto globalPoint = e->globalPosition().toPoint();
 	if (!_lastGlobalPoint) {
-		_lastGlobalPoint = e->globalPos();
+		_lastGlobalPoint = globalPoint;
 		if (_selectedByKeyboard) {
 			return;
 		}
-	} else if (*_lastGlobalPoint == e->globalPos() && _selectedByKeyboard) {
+	} else if (*_lastGlobalPoint == globalPoint && _selectedByKeyboard) {
 		return;
 	} else {
-		_lastGlobalPoint = e->globalPos();
+		_lastGlobalPoint = globalPoint;
 	}
 	_selectedByKeyboard = false;
-	const auto y = e->y() - _rowsSkip;
+	const auto y = e->pos().y() - _rowsSkip;
 	const auto index = (y >= 0) ? (y / _rowHeight) : -1;
 	updateSelected((index >= 0 && index < shownRowsCount()) ? index : -1);
 }
@@ -528,8 +529,7 @@ void Selector::addRipple(int index, QPoint position) {
 std::vector<Selector::Entry> Selector::FullList(const QString &now) {
 	using namespace TextUtilities;
 
-	auto database = QFontDatabase();
-	auto families = database.families();
+	auto families = QFontDatabase::families();
 	auto result = std::vector<Entry>();
 	result.reserve(families.size() + 3);
 	const auto add = [&](const QString &text, const QString &id = {}) {
@@ -542,7 +542,7 @@ std::vector<Selector::Entry> Selector::FullList(const QString &now) {
 	add(tr::lng_font_default(tr::now));
 	add(tr::lng_font_system(tr::now), style::SystemFontTag());
 	for (const auto &family : families) {
-		if (database.isScalable(family)) {
+		if (QFontDatabase::isScalable(family)) {
 			result.push_back({ .id = family });
 		}
 	}

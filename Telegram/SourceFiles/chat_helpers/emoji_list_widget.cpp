@@ -264,13 +264,13 @@ void EmojiColorPicker::mousePressEvent(QMouseEvent *e) {
 	if (e->button() != Qt::LeftButton) {
 		return;
 	}
-	_lastMousePos = e->globalPos();
+	_lastMousePos = e->globalPosition().toPoint();
 	updateSelected();
 	_pressedSel = _selected;
 }
 
 void EmojiColorPicker::mouseReleaseEvent(QMouseEvent *e) {
-	handleMouseRelease(e->globalPos());
+	handleMouseRelease(e->globalPosition().toPoint());
 }
 
 void EmojiColorPicker::handleMouseRelease(QPoint globalPos) {
@@ -305,7 +305,7 @@ void EmojiColorPicker::handleMouseMove(QPoint globalPos) {
 }
 
 void EmojiColorPicker::mouseMoveEvent(QMouseEvent *e) {
-	handleMouseMove(e->globalPos());
+	handleMouseMove(e->globalPosition().toPoint());
 }
 
 void EmojiColorPicker::animationCallback() {
@@ -2960,7 +2960,7 @@ FileChosen EmojiListWidget::lookupChosen(
 
 void EmojiListWidget::mousePressEvent(QMouseEvent *e) {
 	checkPointer(e);
-	_lastMousePos = e->globalPos();
+	_lastMousePos = e->globalPosition().toPoint();
 	updateSelected();
 	if (checkPickerHide() || e->button() != Qt::LeftButton) {
 		return;
@@ -3015,7 +3015,7 @@ void EmojiListWidget::mouseReleaseEvent(QMouseEvent *e) {
 
 	auto pressed = _pressed;
 	setPressed(v::null);
-	_lastMousePos = e->globalPos();
+	_lastMousePos = e->globalPosition().toPoint();
 	if (!_picker->isHidden()) {
 		if (_picker->rect().contains(_picker->mapFromGlobal(_lastMousePos))) {
 			return _picker->handleMouseRelease(QCursor::pos());
@@ -3484,7 +3484,7 @@ void EmojiListWidget::wheelEvent(QWheelEvent *e) {
 
 void EmojiListWidget::mouseMoveEvent(QMouseEvent *e) {
 	checkPointer(e);
-	_lastMousePos = e->globalPos();
+	_lastMousePos = e->globalPosition().toPoint();
 	if (std::get_if<OverSearchShortcut>(&_pressed)
 		&& _searchShortcutsScrollMax > 0) {
 		const auto delta = _lastMousePos - _searchShortcutsMouseDown;

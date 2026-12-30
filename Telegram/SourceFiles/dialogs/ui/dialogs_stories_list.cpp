@@ -1248,7 +1248,7 @@ void List::mousePressEvent(QMouseEvent *e) {
 	} else if (_state != State::Full) {
 		return;
 	}
-	_lastMousePosition = e->globalPos();
+	_lastMousePosition = e->globalPosition().toPoint();
 	updateSelected();
 
 	_mouseDownPosition = _lastMousePosition;
@@ -1257,7 +1257,7 @@ void List::mousePressEvent(QMouseEvent *e) {
 }
 
 void List::mouseMoveEvent(QMouseEvent *e) {
-	_lastMousePosition = e->globalPos();
+	_lastMousePosition = e->globalPosition().toPoint();
 	if (std::exchange(_dragOverBadge, false)) {
 		update();
 	}
@@ -1300,7 +1300,7 @@ void List::mouseReleaseEvent(QMouseEvent *e) {
 	if (e->button() != Qt::LeftButton) {
 		return;
 	}
-	_lastMousePosition = e->globalPos();
+	_lastMousePosition = e->globalPosition().toPoint();
 	const auto guard = gsl::finally([&] {
 		_mouseDownPosition = std::nullopt;
 	});
@@ -1322,7 +1322,7 @@ void List::mouseReleaseEvent(QMouseEvent *e) {
 			requestExpanded(true);
 		} else if (_selected >= 0 && _selected < _data.items.size()) {
 			const auto &element = _data.items[_selected].element;
-			const auto point = QPointF(mapFromGlobal(e->globalPos()));
+			const auto point = QWidget::mapFromGlobal(e->globalPosition());
 			if (element.canAddFirstStory()
 				|| (_addBadge
 					&& (_addBadge->first == element.id)

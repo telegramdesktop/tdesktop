@@ -2052,9 +2052,9 @@ void HistoryInner::touchEvent(QTouchEvent *e) {
 		return;
 	}
 
-	if (!e->touchPoints().isEmpty()) {
+	if (!e->points().isEmpty()) {
 		_touchPrevPos = _touchPos;
-		_touchPos = e->touchPoints().cbegin()->screenPos().toPoint();
+		_touchPos = e->points().cbegin()->globalPosition().toPoint();
 	}
 	registerReadMetricsActivity();
 
@@ -2066,7 +2066,7 @@ void HistoryInner::touchEvent(QTouchEvent *e) {
 			return; // ignore mouse press, that was hiding context menu
 		}
 		_widgetTouch->retire();
-		if (_touchInProgress || e->touchPoints().isEmpty()) {
+		if (_touchInProgress || e->points().isEmpty()) {
 			return;
 		}
 
@@ -2176,12 +2176,13 @@ void HistoryInner::touchEvent(QTouchEvent *e) {
 }
 
 void HistoryInner::mouseMoveEvent(QMouseEvent *e) {
-	static auto lastGlobalPosition = e->globalPos();
-	auto reallyMoved = (lastGlobalPosition != e->globalPos());
+	const auto globalPosition = e->globalPosition().toPoint();
+	static auto lastGlobalPosition = globalPosition;
+	auto reallyMoved = (lastGlobalPosition != globalPosition);
 	if (_middleClickAutoscroll.active()) {
 		if (reallyMoved) {
 			_mouseActive = true;
-			lastGlobalPosition = e->globalPos();
+			lastGlobalPosition = globalPosition;
 		}
 		e->accept();
 		return;
@@ -2193,12 +2194,12 @@ void HistoryInner::mouseMoveEvent(QMouseEvent *e) {
 	if (reallyMoved) {
 		_mouseActive = true;
 		registerReadMetricsActivity();
-		lastGlobalPosition = e->globalPos();
+		lastGlobalPosition = globalPosition;
 		if (!buttonsPressed || (_scrollDateLink && ClickHandler::getPressed() == _scrollDateLink)) {
 			keepScrollDateForNow();
 		}
 	}
-	mouseActionUpdate(e->globalPos());
+	mouseActionUpdate(globalPosition);
 }
 
 void HistoryInner::mouseActionUpdate(const QPoint &screenPos) {
@@ -2260,13 +2261,14 @@ void HistoryInner::mousePressEvent(QMouseEvent *e) {
 	if (e->button() == Qt::MiddleButton) {
 		mouseActionCancel();
 		ClickHandler::unpressed();
-		_middleClickAutoscroll.toggleOrBeginHold(e->globalPos());
+		_middleClickAutoscroll.toggleOrBeginHold(
+			e->globalPosition().toPoint());
 		e->accept();
 		return;
 	}
 	_mouseActive = true;
 	registerReadMetricsActivity();
-	mouseActionStart(e->globalPos(), e->button());
+	mouseActionStart(e->globalPosition().toPoint(), e->button());
 }
 
 void HistoryInner::mouseActionStart(
@@ -2777,7 +2779,7 @@ void HistoryInner::mouseReleaseEvent(QMouseEvent *e) {
 		return;
 	}
 	registerReadMetricsActivity();
-	mouseActionFinish(e->globalPos(), e->button());
+	mouseActionFinish(e->globalPosition().toPoint(), e->button());
 	_widgetTouch->mouseRelease(e->button());
 	if (!rect().contains(e->pos())) {
 		leaveEvent(e);
@@ -2786,7 +2788,7 @@ void HistoryInner::mouseReleaseEvent(QMouseEvent *e) {
 
 void HistoryInner::mouseDoubleClickEvent(QMouseEvent *e) {
 	registerReadMetricsActivity();
-	mouseActionStart(e->globalPos(), e->button());
+	mouseActionStart(e->globalPosition().toPoint(), e->button());
 
 	const auto mouseActionView = viewByItem(_mouseActionItem);
 	if (_mouseSelectType == TextSelectType::Letters
@@ -2810,7 +2812,7 @@ void HistoryInner::mouseDoubleClickEvent(QMouseEvent *e) {
 			}
 			mouseMoveEvent(e);
 
-			_trippleClickPoint = e->globalPos();
+			_trippleClickPoint = e->globalPosition().toPoint();
 			_trippleClickTimer.callOnce(QApplication::doubleClickInterval());
 		}
 	}

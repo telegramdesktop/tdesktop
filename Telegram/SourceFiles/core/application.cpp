@@ -1447,7 +1447,8 @@ bool Application::openCustomUrl(
 	if (protocol == u"internal:"_q) {
 		static const auto kTagExp = QRegularExpression(
 			u"^\\~[a-zA-Z0-9_\\-]+\\~:"_q);
-		const auto match = kTagExp.match(QStringView(urlTrimmed).mid(skip));
+		const auto match = kTagExp.matchView(
+			QStringView(urlTrimmed).mid(skip));
 		if (match.hasMatch()) {
 			skip += match.capturedLength();
 		}

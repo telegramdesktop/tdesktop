@@ -1998,7 +1998,8 @@ void InnerWidget::mousePressEvent(QMouseEvent *e) {
 	if (e->button() != Qt::LeftButton) {
 		return;
 	}
-	const auto index = giftFromGlobalPos(e->globalPos());
+	const auto globalPosition = e->globalPosition().toPoint();
+	const auto index = giftFromGlobalPos(globalPosition);
 	if (index < 0 || index >= _list->size()) {
 		return;
 	}
@@ -2018,8 +2019,8 @@ void InnerWidget::mousePressEvent(QMouseEvent *e) {
 		_dragging.enabled = false;
 		_dragging.index = index;
 		_dragging.lastSelected = index;
-		_dragging.point = mapFromGlobal(e->globalPos()) - posFromIndex(index);
-		_dragging.startPos = e->globalPos();
+		_dragging.point = mapFromGlobal(globalPosition) - posFromIndex(index);
+		_dragging.startPos = globalPosition;
 		grabMouse();
 		e->accept();
 		return;
@@ -2033,10 +2034,11 @@ void InnerWidget::mouseMoveEvent(QMouseEvent *e) {
 	}
 
 	const auto draggedAnimating = isDraggedAnimating();
+	const auto currentPos = e->globalPosition().toPoint();
 
 	if (!_dragging.enabled) {
 		const auto distance
-			= (e->globalPos() - _dragging.startPos).manhattanLength();
+			= (currentPos - _dragging.startPos).manhattanLength();
 		if (distance > QApplication::startDragDistance()) {
 			_dragging.enabled = true;
 		}
@@ -2048,7 +2050,6 @@ void InnerWidget::mouseMoveEvent(QMouseEvent *e) {
 
 	e->accept();
 
-	const auto currentPos = e->globalPos();
 	auto selected = giftFromGlobalPos(currentPos);
 	const auto collectionId = _descriptor.current().collectionId;
 	if (!collectionId && selected >= 0) {
@@ -2198,7 +2199,8 @@ void InnerWidget::mouseReleaseEvent(QMouseEvent *e) {
 	}
 
 	if (_dragging.enabled && _dragging.index >= 0 && !isDraggedAnimating()) {
-		const auto fromPos = mapFromGlobal(e->globalPos()) - _dragging.point;
+		const auto fromPos = mapFromGlobal(e->globalPosition().toPoint())
+			- _dragging.point;
 		const auto toPos = posFromIndex(_dragging.lastSelected);
 		const auto wasPosition = _dragging.index;
 		const auto nowPosition = _dragging.lastSelected;
@@ -2272,7 +2274,7 @@ void InnerWidget::mouseReleaseEvent(QMouseEvent *e) {
 			toPos.y(),
 			st::fadeWrapDuration);
 	} else {
-		const auto index = giftFromGlobalPos(e->globalPos());
+		const auto index = giftFromGlobalPos(e->globalPosition().toPoint());
 		_dragging = {};
 		_shiftAnimations.clear();
 		_draggedView = nullptr;

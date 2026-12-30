@@ -270,7 +270,7 @@ void Inner::mousePressEvent(QMouseEvent *e) {
 	if (e->button() != Qt::LeftButton) {
 		return;
 	}
-	_lastMousePos = e->globalPos();
+	_lastMousePos = e->globalPosition().toPoint();
 	updateSelected();
 
 	_pressed = _selected;
@@ -290,7 +290,7 @@ void Inner::mouseReleaseEvent(QMouseEvent *e) {
 		return;
 	}
 
-	_lastMousePos = e->globalPos();
+	_lastMousePos = e->globalPosition().toPoint();
 	updateSelected();
 
 	if (_selected < 0 || _selected != pressed || !activated) {
@@ -359,7 +359,7 @@ void Inner::selectInlineResult(
 }
 
 void Inner::mouseMoveEvent(QMouseEvent *e) {
-	_lastMousePos = e->globalPos();
+	_lastMousePos = e->globalPosition().toPoint();
 	updateSelected();
 }
 

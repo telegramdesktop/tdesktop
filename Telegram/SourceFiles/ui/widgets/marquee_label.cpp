@@ -204,7 +204,7 @@ void MarqueeLabel::handleOutsidePress(QEvent *e) {
 		return;
 	}
 	const auto mouse = static_cast<QMouseEvent*>(e);
-	const auto global = mouse->globalPos();
+	const auto global = mouse->globalPosition().toPoint();
 	if (QRect(mapToGlobal(QPoint(0, 0)), size()).contains(global)) {
 		return;
 	}
@@ -635,7 +635,7 @@ void MarqueeLabel::mouseMoveEvent(QMouseEvent *e) {
 		RpWidget::mouseMoveEvent(e);
 		return;
 	}
-	_lastMousePos = e->globalPos();
+	_lastMousePos = e->globalPosition().toPoint();
 	dragActionUpdate();
 	checkEdgeScroll();
 }
@@ -648,7 +648,7 @@ void MarqueeLabel::mousePressEvent(QMouseEvent *e) {
 		RpWidget::mousePressEvent(e);
 		return;
 	}
-	dragActionStart(e->globalPos(), e->button());
+	dragActionStart(e->globalPosition().toPoint(), e->button());
 }
 
 void MarqueeLabel::mouseReleaseEvent(QMouseEvent *e) {
@@ -656,7 +656,7 @@ void MarqueeLabel::mouseReleaseEvent(QMouseEvent *e) {
 		RpWidget::mouseReleaseEvent(e);
 		return;
 	}
-	dragActionFinish(e->globalPos(), e->button());
+	dragActionFinish(e->globalPosition().toPoint(), e->button());
 	if (!rect().contains(e->pos())) {
 		_inside = false;
 		refreshMarqueeState();
@@ -668,14 +668,14 @@ void MarqueeLabel::mouseDoubleClickEvent(QMouseEvent *e) {
 		RpWidget::mouseDoubleClickEvent(e);
 		return;
 	}
-	dragActionStart(e->globalPos(), e->button());
+	dragActionStart(e->globalPosition().toPoint(), e->button());
 	if (_selecting && _selectionType == TextSelectType::Letters) {
 		const auto state = getTextState(mapFromGlobal(_lastMousePos));
 		if (state.uponSymbol) {
 			_dragSymbol = state.symbol;
 			_selectionType = TextSelectType::Words;
 			updateSelection(state);
-			_trippleClickPoint = e->globalPos();
+			_trippleClickPoint = e->globalPosition().toPoint();
 			_trippleClickTimer.callOnce(QApplication::doubleClickInterval());
 		}
 	}
@@ -686,7 +686,7 @@ void MarqueeLabel::enterEventHook(QEnterEvent *e) {
 		return;
 	}
 	_inside = true;
-	_lastMousePos = e->globalPos();
+	_lastMousePos = e->globalPosition().toPoint();
 	dragActionUpdate();
 	refreshMarqueeState();
 }

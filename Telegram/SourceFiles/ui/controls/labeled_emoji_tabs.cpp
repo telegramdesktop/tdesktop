@@ -260,7 +260,7 @@ bool LabeledEmojiScrollTabs::DragScroll::eventFilter(
 			break;
 		}
 		_pressed = button;
-		_pressGlobal = mouse->globalPos();
+		_pressGlobal = mouse->globalPosition().toPoint();
 		_scrollStart = _scroll->scrollLeft();
 		_dragging = false;
 		break;
@@ -270,7 +270,7 @@ bool LabeledEmojiScrollTabs::DragScroll::eventFilter(
 		if (_pressed != button || !(mouse->buttons() & Qt::LeftButton)) {
 			break;
 		}
-		const auto delta = mouse->globalPos() - _pressGlobal;
+		const auto delta = mouse->globalPosition().toPoint() - _pressGlobal;
 		if (!_dragging) {
 			if (!_scroll->scrollLeftMax()) {
 				break;

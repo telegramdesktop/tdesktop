@@ -615,7 +615,7 @@ QPoint SuggestionsWidget::mapToInner(QPoint globalPosition) const {
 }
 
 void SuggestionsWidget::mouseMoveEvent(QMouseEvent *e) {
-	const auto globalPosition = e->globalPos();
+	const auto globalPosition = e->globalPosition().toPoint();
 	if (_dragScrollStart >= 0) {
 		const auto delta = (_mousePressPosition.x() - globalPosition.x());
 		const auto scroll = std::clamp(
@@ -658,7 +658,7 @@ void SuggestionsWidget::selectByMouse(QPoint globalPosition) {
 }
 
 void SuggestionsWidget::mousePressEvent(QMouseEvent *e) {
-	selectByMouse(e->globalPos());
+	selectByMouse(e->globalPosition().toPoint());
 	if (_selected >= 0) {
 		setPressed(_selected);
 	}

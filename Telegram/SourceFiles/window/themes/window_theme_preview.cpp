@@ -1256,9 +1256,9 @@ void DefaultPreviewWindowFramePaint(QImage &preview, const style::palette &palet
 	}
 	auto width = shadow.width();
 	auto height = shadow.height();
-	auto topRight = topLeft.mirrored(true, false);
-	auto bottomRight = topLeft.mirrored(true, true);
-	auto bottomLeft = topLeft.mirrored(false, true);
+	auto topRight = topLeft.flipped(Qt::Horizontal);
+	auto bottomRight = topLeft.flipped(Qt::Horizontal | Qt::Vertical);
+	auto bottomLeft = topLeft.flipped(Qt::Vertical);
 
 	auto p = QPainter(&preview);
 	DefaultPreviewWindowTitle(p, palette, body, outerWidth);

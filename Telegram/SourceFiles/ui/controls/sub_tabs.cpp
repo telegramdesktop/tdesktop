@@ -211,8 +211,9 @@ void SubTabs::mouseMoveEvent(QMouseEvent *e) {
 	const auto drag = QApplication::startDragDistance();
 
 	if (_reorderEnable && _reorderIndex >= 0) {
+		const auto globalPosition = e->globalPosition().toPoint();
 		if (_reorderState != SubTabsReorderUpdate::State::Started) {
-			const auto shift = e->globalPos().x() - _reorderStart;
+			const auto shift = globalPosition.x() - _reorderStart;
 			if (std::abs(shift) > drag) {
 				_reorderState = SubTabsReorderUpdate::State::Started;
 				_reorderStart += (shift > 0) ? drag : -drag;
@@ -225,7 +226,7 @@ void SubTabs::mouseMoveEvent(QMouseEvent *e) {
 				});
 			}
 		} else {
-			updateReorder(e->globalPos());
+			updateReorder(globalPosition);
 		}
 		return;
 	}
@@ -297,7 +298,7 @@ void SubTabs::mousePressEvent(QMouseEvent *e) {
 	_pressx = e->pos().x();
 
 	if (_reorderEnable && _selected >= 0 && !isIndexPinned(_selected)) {
-		startReorder(_selected, e->globalPos());
+		startReorder(_selected, e->globalPosition().toPoint());
 	}
 }
 

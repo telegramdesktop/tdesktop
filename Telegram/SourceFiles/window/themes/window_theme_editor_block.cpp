@@ -665,8 +665,9 @@ bool EditorBlock::checkCopyOf(int index, const QString &possibleCopyOf) {
 }
 
 void EditorBlock::mouseMoveEvent(QMouseEvent *e) {
-	if (_lastGlobalPos != e->globalPos() || _mouseSelection) {
-		_lastGlobalPos = e->globalPos();
+	const auto globalPos = e->globalPosition().toPoint();
+	if (_lastGlobalPos != globalPos || _mouseSelection) {
+		_lastGlobalPos = globalPos;
 		updateSelected(e->pos());
 	}
 }

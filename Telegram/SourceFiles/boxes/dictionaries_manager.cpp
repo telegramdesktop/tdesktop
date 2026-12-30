@@ -124,7 +124,7 @@ auto AddButtonWithLoader(
 	const std::vector<QString> indexList = {
 		dict.name,
 		QLocale::languageToString(locale.language()),
-		QLocale::countryToString(locale.country())
+		QLocale::territoryToString(locale.territory())
 	};
 
 	const auto wrap = content->insert(

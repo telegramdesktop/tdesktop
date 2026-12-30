@@ -72,6 +72,7 @@ public:
 	}
 
 	rpl::producer<> widgetUpdateRequests() const;
+	rpl::producer<> applicationPaletteChanges() const;
 
 	MTP::ProxyData sandboxProxy() const;
 
@@ -159,6 +160,7 @@ private:
 	MTP::ProxyData _sandboxProxy;
 
 	rpl::event_stream<> _widgetUpdateRequests;
+	rpl::event_stream<> _applicationPaletteChanges;
 
 	std::unique_ptr<QThread> _deadlockDetector;
 

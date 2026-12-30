@@ -231,12 +231,13 @@ void Inner::paintEvent(QPaintEvent *e) {
 
 void Inner::mouseMoveEvent(QMouseEvent *e) {
 	static auto lastGlobalPos = QPoint();
-	const auto moved = (e->globalPos() != lastGlobalPos);
+	const auto globalPos = e->globalPosition().toPoint();
+	const auto moved = (globalPos != lastGlobalPos);
 	if (!moved && _selectByKeys) {
 		return;
 	}
 	_selectByKeys = false;
-	lastGlobalPos = e->globalPos();
+	lastGlobalPos = globalPos;
 	const auto i = ranges::upper_bound(
 		_rows,
 		e->pos().y(),
