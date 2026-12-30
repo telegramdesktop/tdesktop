@@ -85,6 +85,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/platform_specific.h"
 #include "speech/speech_catalog.h"
 #include "storage/localstorage.h"
+#include "storage/storage_account_voice_drafts.h"
 #include "storage/storage_databases.h"
 #include "storage/storage_domain.h"
 #include "storage/storage_folder_archive.h"
@@ -1248,6 +1249,25 @@ bool Application::preventsQuit(QuitReason reason) {
 		|| !_mediaView->isFullScreen())
 		&& Platform::PreventsQuit(reason)) {
 		return true;
+	}
+	for (const auto &window : ranges::views::values(_windows)) {
+		const auto content = window->widget()->sessionContent();
+		if (content
+			&& content->preventsCloseSection(
+				[] { Quit(); },
+				Window::SectionCloseReason::Window)) {
+			return true;
+		}
+	}
+	for (const auto &[index, account] : _domain->accounts()) {
+		const auto session = account->maybeSession();
+		if (session && !session->local().voiceDrafts().flush()) {
+			if (_lastActiveWindow) {
+				_lastActiveWindow->showToast(
+					tr::lng_iv_editor_save_draft_failed(tr::now));
+			}
+			return true;
+		}
 	}
 	return false;
 }

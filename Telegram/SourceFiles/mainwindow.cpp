@@ -786,6 +786,12 @@ void MainWindow::closeEvent(QCloseEvent *e) {
 		e->accept();
 		Core::Quit();
 		return;
+	} else if (_main
+		&& _main->preventsCloseSection(
+			crl::guard(this, [=] { close(); }),
+			Window::SectionCloseReason::Window)) {
+		e->ignore();
+		return;
 	} else if (Core::App().closeNonLastAsync(&controller())) {
 		e->accept();
 		return;
