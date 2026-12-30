@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/zlib_help.h"
 #include "boxes/background_box.h"
 #include "core/application.h"
+#include "core/sandbox.h"
 #include "data/data_document.h"
 #include "data/data_document_resolver.h"
 #include "data/data_session.h"
@@ -624,13 +625,10 @@ void ChatBackground::start() {
 			)
 		),
 		rpl::single(
-			QGuiApplication::palette()
+			rpl::empty
 		) | rpl::then(
-			base::qt_signal_producer(
-				qApp,
-				&QGuiApplication::paletteChanged
-			)
-		)
+			Core::Sandbox::Instance().applicationPaletteChanges()
+		) | rpl::map(QGuiApplication::palette)
 	) | rpl::map([](Qt::ColorScheme colorScheme, const QPalette &palette) {
 		return colorScheme != Qt::ColorScheme::Unknown
 			? colorScheme == Qt::ColorScheme::Dark
@@ -642,9 +640,7 @@ void ChatBackground::start() {
 	}, _lifetime);
 
 	_systemAccent = SystemAccentColor();
-	base::qt_signal_producer(
-		qApp,
-		&QGuiApplication::paletteChanged
+	Core::Sandbox::Instance().applicationPaletteChanges(
 	) | rpl::on_next([=] {
 		if (!AreTestingTheme() && systemAccentChanged()) {
 			applyAccentColor();

@@ -134,11 +134,12 @@ bool MarkdownArticleScrollForwarder::handleTouch(
 		e->accept();
 		return true;
 	}
-	if (!article || e->touchPoints().isEmpty()) {
+	if (!article || e->points().isEmpty()) {
 		return wasActive;
 	}
 	const auto local = widget->mapFromGlobal(
-		e->touchPoints().cbegin()->screenPos().toPoint()) - articleTopLeft;
+		e->points().cbegin()->globalPosition().toPoint())
+		- articleTopLeft;
 	switch (e->type()) {
 	case QEvent::TouchBegin: {
 		_pendingTouchPoint = std::nullopt;

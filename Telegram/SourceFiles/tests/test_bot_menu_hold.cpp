@@ -66,15 +66,15 @@ public:
 protected:
 	void mousePressEvent(QMouseEvent *e) override {
 		_pressDragSelect = false;
-		updateHover(e->globalPos());
+		updateHover(e->globalPosition().toPoint());
 	}
 
 	void mouseMoveEvent(QMouseEvent *e) override {
-		updateHover(e->globalPos());
+		updateHover(e->globalPosition().toPoint());
 	}
 
 	void mouseReleaseEvent(QMouseEvent *e) override {
-		updateHover(e->globalPos());
+		updateHover(e->globalPosition().toPoint());
 		if (_pressDragSelect) {
 			_pressDragSelect = false;
 			if (mouseGrabber() == this) {

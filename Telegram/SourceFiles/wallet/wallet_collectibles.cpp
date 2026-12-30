@@ -855,7 +855,7 @@ void CollectiblesGrid::mousePressEvent(QMouseEvent *e) {
 	}
 	endGesture(std::nullopt);
 	finishTravel();
-	const auto global = e->globalPos();
+	const auto global = e->globalPosition().toPoint();
 	const auto index = squareAt(mapFromGlobal(global));
 	if (index < 0) {
 		return;
@@ -886,14 +886,14 @@ void CollectiblesGrid::mouseMoveEvent(QMouseEvent *e) {
 		endGesture(std::nullopt);
 		return;
 	}
-	pointerMoved(e->globalPos());
+	pointerMoved(e->globalPosition().toPoint());
 }
 
 void CollectiblesGrid::mouseReleaseEvent(QMouseEvent *e) {
 	if (e->button() != Qt::LeftButton || touchOwned()) {
 		return;
 	}
-	const auto global = e->globalPos();
+	const auto global = e->globalPosition().toPoint();
 	const auto press = base::take(_press);
 	const auto lost = (mouseGrabber() != this)
 		&& (press.grabbed || dragFollowing());
@@ -936,7 +936,7 @@ bool CollectiblesGrid::takeTouch(not_null<QTouchEvent*> e) {
 	}
 	interruptTouch();
 	_touch = std::nullopt;
-	const auto &points = e->touchPoints();
+	const auto &points = e->points();
 	if (points.size() != 1
 		|| touchContacts() > 1
 		|| !_press.address.isEmpty()
@@ -944,7 +944,7 @@ bool CollectiblesGrid::takeTouch(not_null<QTouchEvent*> e) {
 		return false;
 	}
 	const auto &point = points.front();
-	const auto origin = point.screenPos().toPoint();
+	const auto origin = point.globalPosition().toPoint();
 	const auto index = squareAt(mapFromGlobal(origin));
 	if (index < 0 || !dragSource(_records[index].address)) {
 		return false;
@@ -967,7 +967,7 @@ void CollectiblesGrid::handleTouch(not_null<QTouchEvent*> e) {
 		_touch = std::nullopt;
 		return;
 	}
-	const auto &points = e->touchPoints();
+	const auto &points = e->points();
 	const auto i = ranges::find(
 		points,
 		_touch->id,
@@ -988,7 +988,7 @@ void CollectiblesGrid::handleTouch(not_null<QTouchEvent*> e) {
 		}
 		break;
 	case TouchPhase::Held: {
-		const auto global = i->screenPos().toPoint();
+		const auto global = i->globalPosition().toPoint();
 		moveHeldTouch(global);
 		if (end) {
 			finishHeldTouch(global);
@@ -1086,7 +1086,7 @@ void CollectiblesGrid::observeTouchFrame(not_null<QEvent*> e) {
 	}
 	const auto device = touch->pointingDevice();
 	const auto contacts = int(ranges::count_if(
-		touch->touchPoints(),
+		touch->points(),
 		[](const QTouchEvent::TouchPoint &point) {
 			return (int(point.state()) != int(Qt::TouchPointReleased));
 		}));

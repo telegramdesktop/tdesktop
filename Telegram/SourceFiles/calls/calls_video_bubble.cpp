@@ -173,7 +173,7 @@ void VideoBubble::prepareFrame() {
 		ImageRoundRadius::Large,
 		RectPart::AllCorners,
 		QRect(QPoint(), size)
-	).mirrored(_mirrored, false);
+	).flipped(_mirrored ? Qt::Horizontal : Qt::Orientations());
 }
 
 void VideoBubble::setState(Webrtc::VideoState state) {

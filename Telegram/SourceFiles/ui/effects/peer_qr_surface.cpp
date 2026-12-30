@@ -1580,7 +1580,7 @@ void PeerQrSurface::mouseReleaseEvent(QMouseEvent *e) {
 }
 
 bool PeerQrSurface::handleTouch(not_null<QTouchEvent*> e) {
-	const auto &points = e->touchPoints();
+	const auto &points = e->points();
 	switch (e->type()) {
 	case QEvent::TouchBegin: {
 		stopTouchSwipe();
@@ -1589,7 +1589,7 @@ bool PeerQrSurface::handleTouch(not_null<QTouchEvent*> e) {
 			return false;
 		}
 		const auto &point = points.front();
-		const auto position = point.pos();
+		const auto position = point.position();
 		if (cardRect().contains(position) || childAt(position.toPoint())) {
 			return false;
 		}
@@ -1610,7 +1610,7 @@ bool PeerQrSurface::handleTouch(not_null<QTouchEvent*> e) {
 		if (i != points.end() && _layer.pressed()) {
 			const auto state = int(i->state());
 			if (state == int(Qt::TouchPointMoved)) {
-				_layer.move(i->pos(), crl::now());
+				_layer.move(i->position(), crl::now());
 				update();
 			} else if (state == int(Qt::TouchPointReleased)) {
 				_layer.release(crl::now(), !anim::Disabled());

@@ -118,7 +118,7 @@ bool TransparentMessagesEventFilter::mousePressFilter(
 	if (watched != scroll->window()->windowHandle()) {
 		return false;
 	}
-	const auto global = event->globalPos();
+	const auto global = event->globalPosition().toPoint();
 	const auto local = scroll->mapFromGlobal(global);
 	if (!scroll->rect().contains(local)) {
 		return false;
@@ -1478,7 +1478,7 @@ void MessagesUi::receiveAllMouseEvents() {
 				if (m->button() == Qt::LeftButton) {
 					handleClick(entry, point);
 				} else {
-					showContextMenu(entry, m->globalPos());
+					showContextMenu(entry, m->globalPosition().toPoint());
 				}
 			}
 			break;

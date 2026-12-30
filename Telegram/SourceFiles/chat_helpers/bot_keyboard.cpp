@@ -229,19 +229,19 @@ void BotKeyboard::paintEvent(QPaintEvent *e) {
 }
 
 void BotKeyboard::mousePressEvent(QMouseEvent *e) {
-	_lastMousePos = e->globalPos();
+	_lastMousePos = e->globalPosition().toPoint();
 	updateSelected();
 
 	ClickHandler::pressed();
 }
 
 void BotKeyboard::mouseMoveEvent(QMouseEvent *e) {
-	_lastMousePos = e->globalPos();
+	_lastMousePos = e->globalPosition().toPoint();
 	updateSelected();
 }
 
 void BotKeyboard::mouseReleaseEvent(QMouseEvent *e) {
-	_lastMousePos = e->globalPos();
+	_lastMousePos = e->globalPosition().toPoint();
 	updateSelected();
 
 	if (ClickHandlerPtr activated = ClickHandler::unpressed()) {

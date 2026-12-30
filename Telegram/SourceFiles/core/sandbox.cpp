@@ -346,6 +346,8 @@ bool Sandbox::event(QEvent *e) {
 		return false;
 	} else if (e->type() == QEvent::Close) {
 		Quit();
+	} else if (e->type() == QEvent::ApplicationPaletteChange) {
+		_applicationPaletteChanges.fire({});
 	} else if (e->type() == DeadlockDetector::PingPongEvent::Type()) {
 		postEvent(
 			static_cast<DeadlockDetector::PingPongEvent*>(e)->sender(),
@@ -786,6 +788,10 @@ bool Sandbox::nativeEventFilter(
 
 rpl::producer<> Sandbox::widgetUpdateRequests() const {
 	return _widgetUpdateRequests.events();
+}
+
+rpl::producer<> Sandbox::applicationPaletteChanges() const {
+	return _applicationPaletteChanges.events();
 }
 
 MTP::ProxyData Sandbox::sandboxProxy() const {

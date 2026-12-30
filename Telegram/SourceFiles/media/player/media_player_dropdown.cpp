@@ -615,7 +615,7 @@ void WithDropdownController::showMenu() {
 			_menuOverCallback(false);
 		} else if (type == QEvent::MouseMove) {
 			const auto mouse = static_cast<QMouseEvent*>(e.get());
-			handleMenuMove(mouse->globalPos());
+			handleMenuMove(mouse->globalPosition().toPoint());
 		}
 	}, _menu->lifetime());
 	_menu->setHiddenCallback([=]{

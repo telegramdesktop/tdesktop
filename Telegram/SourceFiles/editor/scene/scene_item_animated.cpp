@@ -106,7 +106,7 @@ void ItemAnimated::paintFrame(
 			Qt::IgnoreAspectRatio,
 			Qt::SmoothTransformation);
 		if (mirror) {
-			_preview.image = _preview.image.mirrored(true, false);
+			_preview.image = _preview.image.flipped(Qt::Horizontal);
 		}
 		_preview.image.setDevicePixelRatio(ratio);
 		_preview.key = frame.cacheKey();

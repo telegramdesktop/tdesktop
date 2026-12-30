@@ -644,11 +644,11 @@ void MarkdownDocumentWidget::touchEvent(QTouchEvent *e) {
 		e->accept();
 		return;
 	}
-	if (!_article || e->touchPoints().isEmpty()) {
+	if (!_article || e->points().isEmpty()) {
 		return;
 	}
 	const auto point = mapFromGlobal(
-		e->touchPoints().cbegin()->screenPos().toPoint());
+		e->points().cbegin()->globalPosition().toPoint());
 	const auto local = ArticlePointFromWidget(point, zoomScale());
 	switch (e->type()) {
 	case QEvent::TouchBegin: {

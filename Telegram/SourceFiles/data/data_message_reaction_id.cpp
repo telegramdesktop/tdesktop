@@ -41,7 +41,7 @@ std::vector<ReactionId> SearchTagsFromQuery(
 }
 
 HashtagWithUsername HashtagWithUsernameFromQuery(QStringView query) {
-	const auto match = TextUtilities::RegExpHashtag(true).match(query);
+	const auto match = TextUtilities::RegExpHashtag(true).matchView(query);
 	if (match.hasMatch()) {
 		const auto username = match.capturedView(2).mid(1).toString();
 		const auto offset = int(match.capturedLength(1));

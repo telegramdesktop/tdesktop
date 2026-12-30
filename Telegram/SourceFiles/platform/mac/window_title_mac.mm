@@ -167,9 +167,9 @@ void PreviewWindowFramePaint(QImage &preview, const style::palette &palette, QCo
 	preview.fill(bg);
 
 	auto topLeft = st::macWindowShadowTopLeft.instance(QColor(0, 0, 0), 100);
-	auto topRight = topLeft.mirrored(true, false);
-	auto bottomLeft = topLeft.mirrored(false, true);
-	auto bottomRight = bottomLeft.mirrored(true, false);
+	auto topRight = topLeft.flipped(Qt::Horizontal);
+	auto bottomLeft = topLeft.flipped(Qt::Vertical);
+	auto bottomRight = bottomLeft.flipped(Qt::Horizontal);
 	auto extend = QMargins(37, 28, 37, 28);
 	auto left = topLeft.copy(0, topLeft.height() - retina, extend.left() * retina, retina);
 	auto top = topLeft.copy(topLeft.width() - retina, 0, retina, extend.top() * retina);

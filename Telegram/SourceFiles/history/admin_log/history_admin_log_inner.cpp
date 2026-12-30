@@ -2225,7 +2225,7 @@ void InnerWidget::keyPressEvent(QKeyEvent *e) {
 }
 
 void InnerWidget::mouseDoubleClickEvent(QMouseEvent *e) {
-	mouseActionStart(e->globalPos(), e->button());
+	mouseActionStart(e->globalPosition().toPoint(), e->button());
 	if (((_mouseAction == MouseAction::Selecting && _selectedItem != nullptr) || (_mouseAction == MouseAction::None)) && _mouseSelectType == TextSelectType::Letters && _mouseActionItem) {
 		StateRequest request;
 		request.flags |= Ui::Text::StateRequest::Flag::LookupSymbol;
@@ -2243,7 +2243,7 @@ void InnerWidget::mouseDoubleClickEvent(QMouseEvent *e) {
 			}
 			mouseMoveEvent(e);
 
-			_trippleClickPoint = e->globalPos();
+			_trippleClickPoint = e->globalPosition().toPoint();
 			_trippleClickTimer.callOnce(QApplication::doubleClickInterval());
 		}
 	}
@@ -2995,7 +2995,7 @@ void InnerWidget::mousePressEvent(QMouseEvent *e) {
 		e->accept();
 		return; // ignore mouse press, that was hiding context menu
 	}
-	mouseActionStart(e->globalPos(), e->button());
+	mouseActionStart(e->globalPosition().toPoint(), e->button());
 }
 
 void InnerWidget::mouseMoveEvent(QMouseEvent *e) {
@@ -3003,11 +3003,11 @@ void InnerWidget::mouseMoveEvent(QMouseEvent *e) {
 	if (!buttonsPressed && _mouseAction != MouseAction::None) {
 		mouseReleaseEvent(e);
 	}
-	mouseActionUpdate(e->globalPos());
+	mouseActionUpdate(e->globalPosition().toPoint());
 }
 
 void InnerWidget::mouseReleaseEvent(QMouseEvent *e) {
-	mouseActionFinish(e->globalPos(), e->button());
+	mouseActionFinish(e->globalPosition().toPoint(), e->button());
 	_widgetTouch->mouseRelease(e->button());
 	if (!rect().contains(e->pos())) {
 		leaveEvent(e);
@@ -3624,9 +3624,9 @@ void InnerWidget::touchEvent(QTouchEvent *e) {
 		return;
 	}
 
-	if (!e->touchPoints().isEmpty()) {
+	if (!e->points().isEmpty()) {
 		_touchPrevPos = _touchPos;
-		_touchPos = e->touchPoints().cbegin()->screenPos().toPoint();
+		_touchPos = e->points().cbegin()->globalPosition().toPoint();
 	}
 
 	switch (e->type()) {
@@ -3637,7 +3637,7 @@ void InnerWidget::touchEvent(QTouchEvent *e) {
 			return;
 		}
 		_widgetTouch->retire();
-		if (_touchInProgress || e->touchPoints().isEmpty()) {
+		if (_touchInProgress || e->points().isEmpty()) {
 			return;
 		}
 

@@ -722,7 +722,8 @@ bool MainWindow::eventFilter(QObject *object, QEvent *e) {
 	} break;
 
 	case QEvent::MouseMove: {
-		const auto position = static_cast<QMouseEvent*>(e)->globalPos();
+		const auto mouse = static_cast<QMouseEvent*>(e);
+		const auto position = mouse->globalPosition().toPoint();
 		if (_lastMousePosition != position) {
 			if (const auto controller = sessionController()) {
 				if (controller->session().updates().isIdle()) {

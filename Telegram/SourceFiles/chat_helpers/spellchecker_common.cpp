@@ -71,8 +71,8 @@ inline auto LanguageFromLocale(QLocale loc) {
 	}
 	const auto locLang = loc.language();
 	return (ranges::contains(kLangsForLWC, locLang)
-		&& (loc.country() != QLocale::AnyCountry))
-			? LWC(locLang, loc.country())
+		&& (loc.territory() != QLocale::AnyTerritory))
+			? LWC(locLang, loc.territory())
 			: int(locLang);
 }
 

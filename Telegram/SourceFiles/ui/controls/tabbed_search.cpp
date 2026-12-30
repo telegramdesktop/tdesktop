@@ -307,7 +307,7 @@ void GroupsStrip::scrollByWheel(QWheelEvent *e) {
 }
 
 void GroupsStrip::mouseMoveEvent(QMouseEvent *e) {
-	const auto point = e->globalPos();
+	const auto point = e->globalPosition().toPoint();
 	if (!_dragging) {
 		const auto distance = (point - _globalPressPoint).manhattanLength();
 		if (distance >= QApplication::startDragDistance()) {
@@ -328,7 +328,7 @@ void GroupsStrip::mousePressEvent(QMouseEvent *e) {
 		? -1
 		: index;
 	_pressed = chosen;
-	_globalPressPoint = e->globalPos();
+	_globalPressPoint = e->globalPosition().toPoint();
 }
 
 void GroupsStrip::mouseReleaseEvent(QMouseEvent *e) {

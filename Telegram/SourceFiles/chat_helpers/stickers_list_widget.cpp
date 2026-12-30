@@ -2892,7 +2892,7 @@ void StickersListWidget::mousePressEvent(QMouseEvent *e) {
 	if (e->button() != Qt::LeftButton) {
 		return;
 	}
-	_lastMousePosition = e->globalPos();
+	_lastMousePosition = e->globalPosition().toPoint();
 	updateSelected();
 
 	setPressed(_selected);
@@ -3387,7 +3387,7 @@ void StickersListWidget::mouseReleaseEvent(QMouseEvent *e) {
 		return;
 	}
 
-	_lastMousePosition = e->globalPos();
+	_lastMousePosition = e->globalPosition().toPoint();
 	updateSelected();
 	if (_searchShortcutsDragging) {
 		_searchShortcutsDragging = false;
@@ -3558,7 +3558,7 @@ void StickersListWidget::wheelEvent(QWheelEvent *e) {
 
 void StickersListWidget::mouseMoveEvent(QMouseEvent *e) {
 	checkPointer(e);
-	_lastMousePosition = e->globalPos();
+	_lastMousePosition = e->globalPosition().toPoint();
 	if (std::get_if<OverSearchShortcut>(&_pressed)
 		&& _searchShortcutsScrollMax > 0) {
 		const auto delta = _lastMousePosition - _searchShortcutsMouseDown;

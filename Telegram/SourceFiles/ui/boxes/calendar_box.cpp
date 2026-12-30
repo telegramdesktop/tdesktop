@@ -977,7 +977,7 @@ void CalendarBox::Inner::paintRows(QPainter &p, QRect clip) {
 }
 
 void CalendarBox::Inner::mouseMoveEvent(QMouseEvent *e) {
-	const auto globalPosition = e->globalPos();
+	const auto globalPosition = e->globalPosition().toPoint();
 	_mouseMoved = (_lastGlobalPosition != globalPosition);
 	_lastGlobalPosition = globalPosition;
 

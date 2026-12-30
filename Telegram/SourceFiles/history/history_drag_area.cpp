@@ -595,7 +595,7 @@ void DragArea::mouseMoveEvent(QMouseEvent *e) {
 }
 
 void DragArea::dragMoveEvent(QDragMoveEvent *e) {
-	setIn((rect() - st::dragPadding).contains(e->pos()));
+	setIn((rect() - st::dragPadding).contains(e->position().toPoint()));
 	e->setDropAction(_in ? Qt::CopyAction : Qt::IgnoreAction);
 	e->accept();
 }

@@ -54,12 +54,14 @@ void ChatsFiltersTabsReorder::start() {
 	_layout->events()
 	| rpl::on_next_done([this](not_null<QEvent*> e) {
 		switch (e->type()) {
-		case QEvent::MouseMove:
-			mouseMove(static_cast<QMouseEvent*>(e.get())->globalPos());
+		case QEvent::MouseMove: {
+			const auto m = static_cast<QMouseEvent*>(e.get());
+			mouseMove(m->globalPosition().toPoint());
 			break;
+		}
 		case QEvent::MouseButtonPress: {
 			const auto m = static_cast<QMouseEvent*>(e.get());
-			mousePress(m->button(), m->pos(), m->globalPos());
+			mousePress(m->button(), m->pos(), m->globalPosition().toPoint());
 			break;
 		}
 		case QEvent::MouseButtonRelease:

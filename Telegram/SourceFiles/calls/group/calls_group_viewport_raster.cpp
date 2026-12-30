@@ -104,20 +104,21 @@ void Viewport::RendererSW::paintTile(
 	_userpicFrame = (data.format == Webrtc::FrameFormat::None);
 	_pausedFrame = (track->state() == Webrtc::VideoState::Paused);
 	validateUserpicFrame(tile, tileData);
+	const auto flip = tile->mirror() ? Qt::Horizontal : Qt::Orientations();
 	if (_userpicFrame || !_pausedFrame) {
 		tileData.blurredFrame = QImage();
 	} else if (tileData.blurredFrame.isNull()) {
 		tileData.blurredFrame = Images::BlurLargeImage(
 			data.original.scaled(
 				VideoTile::PausedVideoSize(),
-				Qt::KeepAspectRatio).mirrored(tile->mirror(), false),
+				Qt::KeepAspectRatio).flipped(flip),
 			kBlurRadius);
 	}
 	const auto &image = _userpicFrame
 		? tileData.userpicFrame
 		: _pausedFrame
 		? tileData.blurredFrame
-		: data.original.mirrored(tile->mirror(), false);
+		: data.original.flipped(flip);
 	const auto frameRotation = _userpicFrame ? 0 : data.rotation;
 	Assert(!image.isNull());
 

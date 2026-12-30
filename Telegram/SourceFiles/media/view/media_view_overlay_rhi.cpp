@@ -917,7 +917,7 @@ void OverlayWidget::RendererRhi::validateControlsFade() {
 		bottom.fill(p, QRect(0, bottomTop, width, bottom.height()));
 	}
 	if (flip) {
-		image = std::move(image).mirrored(true, false);
+		image = std::move(image).flipped(Qt::Horizontal);
 	}
 
 	const auto size = image.size();

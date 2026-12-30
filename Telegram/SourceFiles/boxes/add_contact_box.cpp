@@ -1283,7 +1283,7 @@ void SetupChannelBox::resizeEvent(QResizeEvent *e) {
 }
 
 void SetupChannelBox::mouseMoveEvent(QMouseEvent *e) {
-	updateSelected(e->globalPos());
+	updateSelected(e->globalPosition().toPoint());
 }
 
 void SetupChannelBox::mousePressEvent(QMouseEvent *e) {

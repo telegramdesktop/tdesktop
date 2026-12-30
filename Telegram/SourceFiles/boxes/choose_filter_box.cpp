@@ -794,7 +794,7 @@ void SetupFilterDragAndDrop(
 	const auto hasAction = [=](not_null<QDropEvent*> drop, bool perform) {
 		const auto mimeData = drop->mimeData();
 		const auto filterId = filterIdAtPosition(
-			outer->mapToGlobal(drop->pos()));
+			outer->mapToGlobal(drop->position().toPoint()));
 		if (!filterId) {
 			selectByFilterId(-1);
 			return false;

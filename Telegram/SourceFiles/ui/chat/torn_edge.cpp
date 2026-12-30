@@ -64,7 +64,7 @@ void ValidateTornEdges(TornEdgeCache &cache, int width) {
 	}
 	cache.width = width;
 	cache.maskTop = GenerateTornEdgeMaskTop(width);
-	cache.maskBottom = cache.maskTop.mirrored(false, true);
+	cache.maskBottom = cache.maskTop.flipped(Qt::Vertical);
 	cache.maskBottom.setDevicePixelRatio(cache.maskTop.devicePixelRatio());
 	cache.patternCacheTop = QImage();
 	cache.patternCacheBottom = QImage();

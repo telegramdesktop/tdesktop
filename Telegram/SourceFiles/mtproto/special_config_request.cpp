@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonObject>
+#include <QtCore/QTimeZone>
 
 namespace MTP::details {
 namespace {
@@ -179,7 +180,7 @@ QByteArray ParseRealtimeResponse(const QByteArray &bytes) {
 	return QDateTime(
 		QDate(year, month, day),
 		QTime(hour, minute, second),
-		Qt::UTC);
+		QTimeZone::UTC);
 }
 
 } // namespace

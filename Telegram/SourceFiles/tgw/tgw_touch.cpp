@@ -238,14 +238,14 @@ bool WidgetTouch::handoff(not_null<QTouchEvent*> e) {
 		lose();
 		return false;
 	}
-	const auto &points = e->touchPoints();
+	const auto &points = e->points();
 	if (points.size() != 1
 		|| (e->type() != QEvent::TouchEnd
 			&& (int(points.front().state()) & int(Qt::TouchPointReleased)))) {
 		lose();
 		return false;
 	}
-	const auto global = points.front().screenPos().toPoint();
+	const auto global = points.front().globalPosition().toPoint();
 	if (e->type() == QEvent::TouchEnd) {
 		release(global);
 	} else {

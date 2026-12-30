@@ -537,7 +537,7 @@ void MessageBar::ensureGradientsCreated(int size) {
 	memset(bits, 255, perLine * 2);
 	auto bottom = style::colorizeImage(bottomMask, st::historyPinnedBg);
 	bottom.setDevicePixelRatio(style::DevicePixelRatio());
-	auto top = bottom.mirrored();
+	auto top = bottom.flipped(Qt::Vertical);
 	_bottomBarGradient = Images::PixmapFast(std::move(bottom));
 	_topBarGradient = Images::PixmapFast(std::move(top));
 }

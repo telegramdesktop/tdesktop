@@ -768,9 +768,9 @@ bool Suggestions::ObjectListController::rowTrackPressSkipMouseSelection() {
 
 bool Suggestions::ObjectListController::processTouchEvent(
 		not_null<QTouchEvent*> e) {
-	const auto point = e->touchPoints().empty()
+	const auto point = e->points().empty()
 		? std::optional<QPoint>()
-		: e->touchPoints().front().screenPos().toPoint();
+		: e->points().front().globalPosition().toPoint();
 	switch (e->type()) {
 	case QEvent::TouchBegin: {
 		if (!point) {

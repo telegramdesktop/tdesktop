@@ -83,7 +83,7 @@ void MaxInviteBox::prepare() {
 }
 
 void MaxInviteBox::mouseMoveEvent(QMouseEvent *e) {
-	updateSelected(e->globalPos());
+	updateSelected(e->globalPosition().toPoint());
 }
 
 void MaxInviteBox::mousePressEvent(QMouseEvent *e) {

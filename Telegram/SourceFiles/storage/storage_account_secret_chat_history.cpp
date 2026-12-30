@@ -35,8 +35,12 @@ details::SecretChatLogLocation SecretChatPayloadLocation(
 		qint64 msgId,
 		const QByteArray &sealed) {
 	auto hash = QCryptographicHash(QCryptographicHash::Sha256);
-	hash.addData(reinterpret_cast<const char*>(&chatId), sizeof(chatId));
-	hash.addData(reinterpret_cast<const char*>(&msgId), sizeof(msgId));
+	hash.addData(QByteArrayView(
+		reinterpret_cast<const char*>(&chatId),
+		sizeof(chatId)));
+	hash.addData(QByteArrayView(
+		reinterpret_cast<const char*>(&msgId),
+		sizeof(msgId)));
 	hash.addData(sealed);
 	return {
 		.offset = msgId,

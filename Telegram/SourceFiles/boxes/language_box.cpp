@@ -372,7 +372,7 @@ void Rows::keyPressEvent(QKeyEvent *e) {
 }
 
 void Rows::mouseMoveEvent(QMouseEvent *e) {
-	const auto position = e->globalPos();
+	const auto position = e->globalPosition().toPoint();
 	if (_menu) {
 		const auto rect = (_menuShownIndex >= 0)
 			? menuToggleArea(&rowByIndex(_menuShownIndex))

@@ -61,14 +61,17 @@ void SubsectionSliderReorder::start() {
 		eventsProducer->events(
 		) | rpl::on_next_done([=](not_null<QEvent*> e) {
 			switch (e->type()) {
-			case QEvent::MouseMove:
-				mouseMove(
-					button,
-					static_cast<QMouseEvent*>(e.get())->globalPos());
+			case QEvent::MouseMove: {
+				const auto event = static_cast<QMouseEvent*>(e.get());
+				mouseMove(button, event->globalPosition().toPoint());
 				break;
+			}
 			case QEvent::MouseButtonPress: {
 				const auto event = static_cast<QMouseEvent*>(e.get());
-				mousePress(button, event->button(), event->globalPos());
+				mousePress(
+					button,
+					event->button(),
+					event->globalPosition().toPoint());
 				break;
 			}
 			case QEvent::MouseButtonRelease:
