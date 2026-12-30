@@ -202,20 +202,13 @@ Stories::Stories(not_null<Session*> owner)
 			if (!channel) {
 				return;
 			} else if (!channel->canEditStories()) {
-				const auto peerId = channel->id;
-				const auto i = _peersWithDeletedStories.find(peerId);
-				if (i != end(_peersWithDeletedStories)) {
-					_peersWithDeletedStories.erase(i);
-					for (auto j = begin(_deleted); j != end(_deleted);) {
-						if (j->peer == peerId) {
-							j = _deleted.erase(j);
-						} else {
-							++j;
-						}
+				clearArchive(channel);
+			} else if (_peersWithDeletedStories.remove(channel->id)) {
+				for (const auto &id : _deleted) {
+					if (id.peer == channel->id) {
+						resolve(id, nullptr, true);
 					}
 				}
-			} else {
-				clearArchive(channel);
 			}
 		}, _lifetime);
 	});
