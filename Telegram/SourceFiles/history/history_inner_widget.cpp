@@ -188,6 +188,9 @@ public:
 	HistoryView::Context elementContext() override {
 		return HistoryView::Context::History;
 	}
+	bool elementIsDetached() const override {
+		return !_widget;
+	}
 	bool elementUnderCursor(
 			not_null<const Element*> view) override {
 		return (Element::Moused() == view);
