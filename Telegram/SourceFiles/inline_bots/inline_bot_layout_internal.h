@@ -130,10 +130,13 @@ private:
 	void radialAnimationCallback(crl::time now) const;
 
 	void clipCallback(Media::Clip::Notification notification);
+	void checkThumbnailLoop();
 
 	StateFlags _state;
 
 	Media::Clip::ReaderPointer _gif;
+	Media::Clip::ReaderPointer _pendingOriginal;
+	crl::time _thumbnailPosition = -1;
 	ClickHandlerPtr _delete;
 	mutable QImage _thumb;
 	mutable bool _thumbGood = false;

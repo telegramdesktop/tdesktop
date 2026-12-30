@@ -47,6 +47,7 @@ using TextState = HistoryView::TextState;
 
 constexpr auto kMaxInlineArea = 1280 * 720;
 constexpr auto kMaxInlineFrameSide = 4096;
+constexpr auto kThumbnailDurationTolerance = crl::time(250);
 
 using ::Media::ValidFrameSize;
 
@@ -153,6 +154,7 @@ void Gif::setPosition(int32 position) {
 	AbstractLayoutItem::setPosition(position);
 	if (_position < 0) {
 		_video = false;
+		_pendingOriginal.reset();
 		_gif.reset();
 	}
 }
@@ -217,6 +219,7 @@ void Gif::paint(
 		&& !_inlineOverCap
 		&& CanPlayInline(document)) {
 		auto that = const_cast<Gif*>(this);
+		that->_thumbnailPosition = preview.usingThumbnail() ? 0 : -1;
 		that->_gif = preview.makeAnimation([=](
 				Media::Clip::Notification notification) {
 			that->clipCallback(notification);
@@ -469,14 +472,43 @@ void Gif::radialAnimationCallback(crl::time now) const {
 
 void Gif::unloadHeavyPart() {
 	_video = false;
+	_pendingOriginal.reset();
 	_gif.reset();
 	_dataMedia = nullptr;
+}
+
+void Gif::checkThumbnailLoop() {
+	const auto position = _gif->getPositionMs();
+	const auto previous = std::exchange(_thumbnailPosition, position);
+	if (position >= previous || !_dataMedia->loaded()) {
+		return;
+	}
+	_thumbnailPosition = -1;
+	_pendingOriginal = Media::Clip::MakeReader(
+		_dataMedia->owner()->location(),
+		_dataMedia->bytes(),
+		[=](Media::Clip::Notification notification) {
+			clipCallback(notification);
+		});
 }
 
 void Gif::clipCallback(Media::Clip::Notification notification) {
 	using namespace Media::Clip;
 	switch (notification) {
 	case Notification::Reinit: {
+		if (_pendingOriginal) {
+			if (_pendingOriginal->state() == State::Error) {
+				_pendingOriginal.reset();
+			} else if (_pendingOriginal->ready()) {
+				const auto size = QSize(
+					_pendingOriginal->width(),
+					_pendingOriginal->height());
+				if (ValidFrameSize(size, kMaxInlineArea)) {
+					_gif.swap(_pendingOriginal);
+				}
+				_pendingOriginal.reset();
+			}
+		}
 		if (_gif) {
 			if (_gif->state() == State::Error) {
 				_gif.setBad();
@@ -486,6 +518,12 @@ void Gif::clipCallback(Media::Clip::Notification notification) {
 					_inlineOverCap = true;
 					_gif.reset();
 				} else {
+					const auto duration = _gif->getDurationMs();
+					if (duration <= 0
+						|| duration + kThumbnailDurationTolerance
+							>= _dataMedia->owner()->duration()) {
+						_thumbnailPosition = -1;
+					}
 					_gif->start({
 						.frame = countFrameSize(),
 						.outer = { _width, st::inlineMediaHeight },
@@ -501,6 +539,9 @@ void Gif::clipCallback(Media::Clip::Notification notification) {
 	} break;
 
 	case Notification::Repaint: {
+		if (_gif && _thumbnailPosition >= 0) {
+			checkThumbnailLoop();
+		}
 		if (_gif && !_gif->currentDisplayed()) {
 			if (_gif->videoFrame()) {
 				context()->inlineVideoFrame(this, !_video);
