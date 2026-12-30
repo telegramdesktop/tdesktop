@@ -364,6 +364,42 @@ class Repository:
         return done.returncode, done.stderr
 
 
+class CastHook(unittest.TestCase):
+    def setUp(self):
+        self.repo = Repository()
+        self.addCleanup(self.repo.folder.cleanup)
+
+    def check_casts(self):
+        return subprocess.run([sys.executable, os.path.join(HERE, "qobject_cast.py")],
+            cwd=self.repo.path, capture_output=True, text=True)
+
+    def test_dynamic_cast_reports_staged_location_and_design_guidance(self):
+        self.repo.put({"new file.mm": "auto peer =\n\tdynamic_cast\n\t<Peer*>(item);\n"})
+        Path(self.repo.path, "new file.mm").write_text("auto peer = item;\n")
+        done = self.check_casts()
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("new file.mm:2: New dynamic_cast", done.stderr)
+        self.assertIn("Improve the architecture", done.stderr)
+        self.assertIn("typed dependency", done.stderr)
+
+    def test_casts_in_old_code_comments_and_literals_pass(self):
+        old = "auto p = dynamic_cast<Peer*>(item);\n/*\n"
+        self.repo.commit({"a.hpp": old + "*/\n"})
+        self.repo.put({"a.hpp": old + 'dynamic_cast\n*/\n'
+            '// dynamic_cast<Item*>(p)\n'
+            'auto s = R"(dynamic_cast<Item*>(p))";\n'
+            'auto dynamic_cast_count = 0;\n'})
+        done = self.check_casts()
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_both_casts_on_one_line(self):
+        self.repo.put({"a.cpp": "f(qobject_cast<A*>(a), dynamic_cast<B*>(b));\n"})
+        done = self.check_casts()
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("New qobject_cast uses are forbidden. Pass the typed object explicitly.", done.stderr)
+        self.assertIn("New dynamic_cast uses are forbidden.", done.stderr)
+
+
 class StagedHook(unittest.TestCase):
     def setUp(self):
         self.repo = Repository()

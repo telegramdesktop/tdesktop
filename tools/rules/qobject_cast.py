@@ -7,7 +7,14 @@ from hook import LAW_FIXTURES, SOURCES, lexical_views, staged_changes
 
 
 EXTENSIONS = SOURCES + (".cc", ".hh", ".hpp", ".hxx", ".ipp", ".inl", ".inc")
-CAST = re.compile(r"\bqobject_cast\b")
+GUIDANCE = {
+    "qobject_cast": "Pass the typed object explicitly.",
+    "dynamic_cast": (
+        "Improve the architecture. Move the operation to the owning type, "
+        "expose it through an interface, or pass the typed dependency "
+        "explicitly. Do not substitute an unchecked cast."),
+}
+CAST = re.compile(r"\b(?:" + "|".join(GUIDANCE) + r")\b")
 
 
 def cpp_source(path):
@@ -28,9 +35,9 @@ def main():
         _, code = lexical_views(text)
         masked = code.split("\n")
         for number in candidates:
-            if CAST.search(masked[number - 1]):
-                print(f"{path}:{number}: New qobject_cast uses are forbidden. "
-                    "Pass the typed object explicitly.", file=sys.stderr)
+            for cast in dict.fromkeys(CAST.findall(masked[number - 1])):
+                print(f"{path}:{number}: New {cast} uses are forbidden. "
+                    f"{GUIDANCE[cast]}", file=sys.stderr)
                 failed = True
     return int(failed)
 
