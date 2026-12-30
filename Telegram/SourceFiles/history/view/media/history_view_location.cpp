@@ -280,12 +280,14 @@ void Location::unloadHeavyPart() {
 		_imageCache = QImage();
 	}
 	_media = nullptr;
+	_imageCache = QImage();
 	if (_userpic) {
 		_userpic->subscribeToUpdates(nullptr);
 		_userpic = nullptr;
 	}
 	if (_live) {
 		_live->previous = QImage();
+		_live->previousCache = QImage();
 	}
 }
 
