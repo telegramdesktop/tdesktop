@@ -41,6 +41,11 @@ class WallPaper;
 class Session;
 struct UniqueGift;
 
+// Returns true while a photo still needs downloader notifications.
+[[nodiscard]] bool UpdatePhotoPreviews(
+	std::vector<HistoryView::ItemPreviewImage> &images,
+	const Fn<void()> &repaint);
+
 enum class CallState : char {
 	Missed,
 	Busy,

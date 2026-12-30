@@ -7,11 +7,22 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+namespace Data {
+class PhotoMedia;
+} // namespace Data
+
 namespace HistoryView {
 
 struct ItemPreviewImage {
+	struct LoadingPhoto {
+		std::shared_ptr<Data::PhotoMedia> media;
+		QImage ready;
+		Fn<void()> repaint;
+	};
+
 	QImage data;
 	uint64 cacheKey = 0;
+	std::shared_ptr<LoadingPhoto> loading = nullptr;
 
 	[[nodiscard]] bool hasSpoiler() const {
 		return (cacheKey & 1);

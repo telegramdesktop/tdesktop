@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/ui/dialogs_message_view.h"
 
 #include "core/ui_integration.h"
+#include "data/data_media_types.h"
 #include "dialogs/ui/dialogs_layout.h"
 #include "dialogs/ui/dialogs_topics_view.h"
 #include "dialogs/dialogs_three_state_icon.h"
@@ -364,12 +365,19 @@ void MessageView::prepare(
 	} else if (!_spoiler) {
 		_spoiler = std::make_unique<SpoilerAnimation>(customEmojiRepaint);
 	}
-	if (preview.loadingContext.has_value()) {
+	const auto waiting = Data::UpdatePhotoPreviews(
+		_imagesCache,
+		customEmojiRepaint);
+	if (waiting || preview.loadingContext.has_value()) {
 		if (!_loadingContext) {
 			_loadingContext = std::make_unique<LoadingContext>();
 			item->history()->session().downloaderTaskFinished(
 			) | rpl::on_next([=] {
 				_textCachedFor = nullptr;
+				if (!Data::UpdatePhotoPreviews(_imagesCache, customEmojiRepaint)
+					&& !_loadingContext->context.has_value()) {
+					_loadingContext = nullptr;
+				}
 			}, _loadingContext->lifetime);
 		}
 		_loadingContext->context = std::move(preview.loadingContext);
@@ -534,7 +542,11 @@ void MessageView::paint(
 					: _leftIcon->skipMedia));
 		}
 	}
-	for (const auto &image : _imagesCache) {
+	for (auto &image : _imagesCache) {
+		if (image.loading && !image.loading->ready.isNull()) {
+			image.data = image.loading->ready;
+			image.loading = nullptr;
+		}
 		const auto w = st::dialogsMiniPreview + st::dialogsMiniPreviewSkip;
 		if (rect.width() < w) {
 			break;
