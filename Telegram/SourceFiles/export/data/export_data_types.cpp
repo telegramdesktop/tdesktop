@@ -1502,9 +1502,23 @@ QString DocumentFolder(const Document &data) {
 	return u"files"_q;
 }
 
+QString DocumentThumbExtension(const QByteArray &content, bool isSticker) {
+	if (content.size() >= 12
+		&& content.startsWith("RIFF")
+		&& content.mid(8, 4) == "WEBP") {
+		return u".webp"_q;
+	} else if (content.startsWith("\x89PNG\r\n\x1a\n")) {
+		return u".png"_q;
+	} else if (content.startsWith("\xFF\xD8\xFF")) {
+		return u".jpg"_q;
+	}
+	return isSticker ? u".webp"_q : u".jpg"_q;
+}
+
 Image ParseDocumentThumb(
 		const MTPDdocument &document,
-		const QString &documentPath) {
+		const QString &documentPath,
+		bool isSticker) {
 	const auto thumbs = document.vthumbs();
 	if (!thumbs) {
 		return Image();
@@ -1556,7 +1570,9 @@ Image ParseDocumentThumb(
 			result.file.content = QByteArray();
 			result.file.size = data.vsize().v;
 		}
-		result.file.suggestedPath = documentPath + "_thumb.jpg";
+		result.file.suggestedPath = documentPath
+			+ u"_thumb"_q
+			+ DocumentThumbExtension(result.file.content, isSticker);
 		return result;
 	});
 }
@@ -1587,7 +1603,8 @@ Document ParseDocument(
 
 		result.thumb = ParseDocumentThumb(
 			data,
-			result.file.suggestedPath);
+			result.file.suggestedPath,
+			result.isSticker);
 	}, [&](const MTPDdocumentEmpty &data) {
 		result.id = data.vid().v;
 	});
