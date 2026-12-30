@@ -489,7 +489,9 @@ DocumentData::DocumentData(not_null<Data::Session*> owner, DocumentId id)
 
 DocumentData::~DocumentData() {
 	base::take(_thumbnail.loader).reset();
-	base::take(_videoThumbnail.loader).reset();
+	if (_videoThumbnail) {
+		base::take(_videoThumbnail->loader).reset();
+	}
 	destroyLoader();
 }
 
@@ -700,7 +702,9 @@ void DocumentData::setattributes(
 			_inlineThumbnailBytes = {};
 			_flags &= ~Flag::InlineThumbnailIsPath;
 			_thumbnail.clear();
-			_videoThumbnail.clear();
+			if (_videoThumbnail) {
+				_videoThumbnail->clear();
+			}
 		}
 	}
 
@@ -972,8 +976,17 @@ void DocumentData::updateThumbnails(
 				media->setThumbnail(std::move(preloaded));
 			}
 		});
+	if (!_videoThumbnail) {
+		const auto &location = videoThumbnail.location;
+		if (!location.valid()
+			&& !videoThumbnail.progressivePartSize
+			&& (!location.width() || !location.height())) {
+			return;
+		}
+		_videoThumbnail = std::make_unique<Data::CloudFile>();
+	}
 	Data::UpdateCloudFile(
-		_videoThumbnail,
+		*_videoThumbnail,
 		videoThumbnail,
 		owner().cache(),
 		Data::kAnimationCacheTag,
@@ -1073,14 +1086,17 @@ int DocumentData::thumbnailByteSize() const {
 }
 
 bool DocumentData::hasVideoThumbnail() const {
-	return _videoThumbnail.location.valid();
+	return _videoThumbnail && _videoThumbnail->location.valid();
 }
 
 bool DocumentData::videoThumbnailLoading() const {
-	return _videoThumbnail.loader != nullptr;
+	return _videoThumbnail && _videoThumbnail->loader != nullptr;
 }
 
 void DocumentData::loadVideoThumbnail(Data::FileOrigin origin) {
+	if (!_videoThumbnail) {
+		return;
+	}
 	const auto autoLoading = false;
 	const auto finalCheck = [=] {
 		if (const auto active = activeMediaView()) {
@@ -1095,7 +1111,7 @@ void DocumentData::loadVideoThumbnail(Data::FileOrigin origin) {
 	};
 	Data::LoadCloudFile(
 		&session(),
-		_videoThumbnail,
+		*_videoThumbnail,
 		origin,
 		LoadFromCloudOrLocal,
 		autoLoading,
@@ -1105,11 +1121,13 @@ void DocumentData::loadVideoThumbnail(Data::FileOrigin origin) {
 }
 
 const ImageLocation &DocumentData::videoThumbnailLocation() const {
-	return _videoThumbnail.location;
+	return _videoThumbnail
+		? _videoThumbnail->location
+		: ImageLocation::Invalid();
 }
 
 int DocumentData::videoThumbnailByteSize() const {
-	return _videoThumbnail.byteSize;
+	return _videoThumbnail ? _videoThumbnail->byteSize : 0;
 }
 
 Storage::Cache::Key DocumentData::goodThumbnailCacheKey() const {
@@ -1575,7 +1593,10 @@ void DocumentData::clearLocalCache() {
 	auto &cache = _owner->cache();
 	cache.remove(cacheKey());
 	cache.remove(goodThumbnailCacheKey());
-	for (const auto file : { &_thumbnail, &_videoThumbnail }) {
+	for (const auto file : { &_thumbnail, _videoThumbnail.get() }) {
+		if (!file) {
+			continue;
+		}
 		if (file->loader) {
 			file->loader->cancel();
 		}
@@ -1994,7 +2015,9 @@ QByteArray DocumentData::fileReference() const {
 void DocumentData::refreshFileReference(const QByteArray &value) {
 	_fileReference = value;
 	_thumbnail.location.refreshFileReference(value);
-	_videoThumbnail.location.refreshFileReference(value);
+	if (_videoThumbnail) {
+		_videoThumbnail->location.refreshFileReference(value);
+	}
 }
 
 QString DocumentData::filename() const {

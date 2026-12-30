@@ -451,7 +451,7 @@ private:
 
 	QByteArray _inlineThumbnailBytes;
 	Data::CloudFile _thumbnail;
-	Data::CloudFile _videoThumbnail;
+	std::unique_ptr<Data::CloudFile> _videoThumbnail;
 	std::unique_ptr<Data::ReplyPreview> _replyPreview;
 	std::weak_ptr<Data::DocumentMedia> _media;
 	PhotoData *_goodThumbnailPhoto = nullptr;
