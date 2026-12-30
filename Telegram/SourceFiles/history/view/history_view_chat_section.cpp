@@ -5339,6 +5339,10 @@ void ChatWidget::listTryProcessKeyInput(not_null<QKeyEvent*> e) {
 	}
 }
 
+Ui::InputField *ChatWidget::listImeRedirectField() const {
+	return _composeControls ? _composeControls->imeRedirectField() : nullptr;
+}
+
 void ChatWidget::checkSuggestToGigagroup() {
 	if (mode() != Mode::History || _topic) {
 		return;

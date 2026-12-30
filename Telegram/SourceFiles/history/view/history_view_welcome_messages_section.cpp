@@ -957,6 +957,10 @@ void WelcomeMessagesWidget::listTryProcessKeyInput(not_null<QKeyEvent*> e) {
 	_composeControls->tryProcessKeyInput(e);
 }
 
+Ui::InputField *WelcomeMessagesWidget::listImeRedirectField() const {
+	return _composeControls ? _composeControls->imeRedirectField() : nullptr;
+}
+
 not_null<HistoryItem*> WelcomeMessagesWidget::noticeItem() {
 	if (!_notice) {
 		_notice = _history->makeMessage({
