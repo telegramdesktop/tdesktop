@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <al.h>
 #include <alc.h>
 
+#include <future>
 #include <numbers>
 #include <numeric>
 
@@ -231,6 +232,20 @@ void Instance::stop(Fn<void(Result&&)> callback) {
 			});
 		});
 	});
+}
+
+Fn<Result()> Instance::takeForDraft() {
+	const auto promise = std::make_shared<std::promise<Result>>();
+	const auto future = promise->get_future().share();
+	const auto inner = _inner.get();
+	InvokeQueued(inner, [=] {
+		auto result = Result();
+		inner->pause(true, [&](Result &&data) { result = std::move(data); });
+		inner->stop();
+		promise->set_value(std::move(result));
+		crl::on_main(this, [=] { _started = false; });
+	});
+	return [=] { return future.get(); };
 }
 
 void Instance::pause(bool value, Fn<void(Result&&)> callback) {

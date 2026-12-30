@@ -2475,13 +2475,18 @@ std::vector<Window::SavedChat> MainWidget::chatStackForSave() const {
 	return result;
 }
 
-bool MainWidget::preventsCloseSection(Fn<void()> callback) const {
-	if (Core::App().passcodeLocked()) {
+bool MainWidget::preventsCloseSection(
+		Fn<void()> callback,
+		Window::SectionCloseReason reason) const {
+	if (reason != Window::SectionCloseReason::Window
+		&& Core::App().passcodeLocked()) {
 		return false;
 	}
-	auto copy = callback;
-	return (_mainSection && _mainSection->preventsClose(std::move(copy)))
-		|| (_history && _history->preventsClose(std::move(callback)));
+	if (_mainSection
+		&& _mainSection->preventsClose(base::duplicate(callback), reason)) {
+		return true;
+	}
+	return _history && _history->preventsClose(std::move(callback), reason);
 }
 
 bool MainWidget::preventsCloseSection(
@@ -2490,14 +2495,6 @@ bool MainWidget::preventsCloseSection(
 	return !params.thirdColumn
 		&& (params.activation != anim::activation::background)
 		&& preventsCloseSection(std::move(callback));
-}
-
-bool MainWidget::preventsLock(Fn<void()> callback) const {
-	const auto chat = dynamic_cast<HistoryView::ChatWidget*>(
-		_mainSection.data());
-	return chat
-		? chat->preventsLock(std::move(callback))
-		: preventsCloseSection(std::move(callback));
 }
 
 void MainWidget::showNonPremiumLimitToast(bool download) {

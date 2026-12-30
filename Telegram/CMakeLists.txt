@@ -1289,6 +1289,8 @@ PRIVATE
     history/view/controls/history_view_video_cover_uploader.h
     history/view/controls/history_view_voice_live_effects.cpp
     history/view/controls/history_view_voice_live_effects.h
+    history/view/controls/history_view_voice_draft.cpp
+    history/view/controls/history_view_voice_draft.h
     history/view/controls/history_view_voice_live_text.cpp
     history/view/controls/history_view_voice_live_text.h
     history/view/controls/history_view_voice_record_bar.cpp

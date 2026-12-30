@@ -9,6 +9,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Window {
 
+enum class SectionCloseReason {
+	Navigate,
+	KeepSection,
+	Window,
+};
+
 enum class SectionActionResult {
 	Handle, // Handle an action and stay in the current section.
 	Fallback, // Ignore an action and fallback to the HistoryWidget.

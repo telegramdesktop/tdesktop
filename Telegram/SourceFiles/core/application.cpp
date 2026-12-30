@@ -1484,7 +1484,9 @@ bool Application::askToStopRecording(
 		not_null<Window::Controller*> window) {
 	const auto content = window->widget()->sessionContent();
 	if (!content
-		|| !content->preventsLock([=] { lockIfNotRecording(); })) {
+		|| !content->preventsCloseSection(
+			[=] { lockIfNotRecording(); },
+			Window::SectionCloseReason::KeepSection)) {
 		return false;
 	}
 	if (_mediaView && _mediaView->takeFocusFrom(window->widget())) {

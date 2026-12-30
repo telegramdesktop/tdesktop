@@ -1339,6 +1339,9 @@ ComposeControls::ComposeControls(
 , _gifCaptionRequested(std::move(descriptor.gifCaptionRequested))
 , _saveDraftTimer([=] { saveDraft(); })
 , _saveCloudDraftTimer([=] { saveCloudDraft(); }) {
+	if (descriptor.section) {
+		_voiceRecordBar->bindToSection(descriptor.section);
+	}
 	if (_st.radius > 0) {
 		_backgroundRect.emplace(_st.radius, _st.bg);
 	}
@@ -2581,6 +2584,9 @@ void ComposeControls::showFinished() {
 	}
 	_expand->raise();
 	_discardRichDraft->raise();
+	if (_history && !_wrap->isHidden() && !_isInlineBot) {
+		_voiceRecordBar->restoreVoiceDraft();
+	}
 	_voiceRecordBar->orderControls();
 }
 
@@ -4918,15 +4924,20 @@ void ComposeControls::initVoiceRecordBar() {
 		updateExpandButtonVisibility();
 	}, _recordingStateLifetime);
 
-	_voiceRecordBar->setRecordingCallbacks([=] {
-		return _history ? _history->peer.get() : nullptr;
-	}, [=] {
-		return _sendActionFactory
-			? _sendActionFactory().replyTo.messageId
-			: FullMsgId();
-	}, [=] {
-		return _showSlowmodeError && _showSlowmodeError();
-	});
+	_voiceRecordBar->setRecordingCallbacks(
+		[=] { return _history ? _history->peer.get() : nullptr; },
+		[=] {
+			return _sendActionFactory
+				? _sendActionFactory().replyTo.messageId
+				: FullMsgId();
+		},
+		[=] {
+			return (_features.recordMediaMessage
+				&& !bypassNormalDraftHandling())
+				? draftKeyCurrent()
+				: Data::DraftKey::None();
+		},
+		[=] { return _showSlowmodeError && _showSlowmodeError(); });
 
 	_voiceRecordBar->setTTLFilter([=] {
 		if (_mode == Mode::Scheduled) {
@@ -5006,6 +5017,7 @@ void ComposeControls::initVoiceRecordBar() {
 			: Data::DraftKey::None();
 		return Controls::CanSendLiveText(_show, _history, key, _field);
 	}) | rpl::on_next([=](const QString &text) {
+		_voiceRecordBar->discardVoiceDraft();
 		_voiceRecordBar->dismiss();
 		setText({ text });
 		_sendCustomRequests.fire({});
@@ -6970,14 +6982,6 @@ Ui::RpWidget *ComposeControls::likeAnimationTarget() const {
 
 int ComposeControls::fieldCharacterCount() const {
 	return _fieldCharsCountManager.count();
-}
-
-bool ComposeControls::preventsClose(Fn<void()> &&continueCallback) const {
-	if (_voiceRecordBar->isActive()) {
-		_voiceRecordBar->showDiscardBox(std::move(continueCallback));
-		return true;
-	}
-	return false;
 }
 
 bool ComposeControls::hasSilentBroadcastToggle() const {

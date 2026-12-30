@@ -48,6 +48,7 @@ struct VoiceToSend {
 	bool video = false;
 	Api::RoundVideoSource videoSource;
 	Fn<bool()> outdated;
+	Fn<void()> clearVoiceDraft;
 	base::weak_ptr<ListenWrap> preview;
 	rpl::producer<HistoryTranscription> transcription;
 };

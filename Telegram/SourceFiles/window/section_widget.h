@@ -73,6 +73,12 @@ public:
 		return _controller;
 	}
 
+	using CloseGuard = Fn<bool(Fn<void()>, SectionCloseReason)>;
+	void setCloseGuard(CloseGuard guard);
+	[[nodiscard]] bool preventsClose(
+		Fn<void()> callback,
+		SectionCloseReason reason) const;
+
 	// Tabbed selector management.
 	virtual bool pushTabbedSelectorToThirdSection(
 			not_null<Data::Thread*> thread,
@@ -86,7 +92,12 @@ public:
 	virtual bool processChosenSticker(ChatHelpers::FileChosen &&chosen);
 
 private:
+	[[nodiscard]] virtual bool confirmDiscard(Fn<void()> callback) const {
+		return false;
+	}
+
 	const not_null<SessionController*> _controller;
+	CloseGuard _closeGuard;
 
 };
 
@@ -187,11 +198,6 @@ public:
 	}
 	[[nodiscard]] virtual Ui::ChatTheme *customChatTheme() const {
 		return nullptr;
-	}
-
-	[[nodiscard]] virtual bool preventsClose(
-			Fn<void()> &&continueCallback) const {
-		return false;
 	}
 
 	// Send bot command from peer info or media viewer.

@@ -250,6 +250,18 @@ Main::Session &AbstractSectionWidget::session() const {
 	return _controller->session();
 }
 
+void AbstractSectionWidget::setCloseGuard(CloseGuard guard) {
+	_closeGuard = std::move(guard);
+}
+
+bool AbstractSectionWidget::preventsClose(
+		Fn<void()> callback,
+		SectionCloseReason reason) const {
+	return (_closeGuard && _closeGuard(callback, reason))
+		|| (reason == SectionCloseReason::Navigate
+			&& confirmDiscard(std::move(callback)));
+}
+
 SendMenu::Details AbstractSectionWidget::sendMenuDetails() const {
 	return {};
 }

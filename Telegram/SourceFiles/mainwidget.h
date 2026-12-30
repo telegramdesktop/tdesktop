@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/weak_ptr.h"
 #include "media/player/media_player_float.h"
 #include "mtproto/sender.h"
+#include "window/window_section_common.h"
 
 class HistoryWidget;
 class StackItem;
@@ -238,11 +239,13 @@ public:
 
 	void stopAndClosePlayer();
 
-	bool preventsCloseSection(Fn<void()> callback) const;
+	[[nodiscard]] bool preventsCloseSection(
+		Fn<void()> callback,
+		Window::SectionCloseReason reason
+			= Window::SectionCloseReason::Navigate) const;
 	bool preventsCloseSection(
 		Fn<void()> callback,
 		const SectionShow &params) const;
-	[[nodiscard]] bool preventsLock(Fn<void()> callback) const;
 
 	void showNonPremiumLimitToast(bool download);
 

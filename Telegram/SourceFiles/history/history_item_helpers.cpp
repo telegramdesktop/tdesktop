@@ -119,6 +119,9 @@ void SendDisplacedVoice(
 		data.videoSource,
 		data.transcription,
 		action);
+	if (data.clearVoiceDraft) {
+		data.clearVoiceDraft();
+	}
 }
 
 [[nodiscard]] int CountTextParts(

@@ -21,6 +21,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 struct VoiceData;
 class PeerData;
 
+namespace Data {
+class DraftKey;
+} // namespace Data
+
+namespace Storage {
+struct VoiceDraft;
+struct VoiceDraftOptions;
+} // namespace Storage
+
 namespace style {
 struct RecordBar;
 } // namespace style
@@ -40,6 +49,8 @@ class RoundVideoRecorder;
 } // namespace Ui
 
 namespace Window {
+class AbstractSectionWidget;
+enum class SectionCloseReason;
 class SessionController;
 } // namespace Window
 
@@ -54,6 +65,7 @@ class ListenWrap;
 class RecordLock;
 class CancelButton;
 class VoiceLiveText;
+class VoiceDraft;
 
 struct VoiceRecordBarDescriptor {
 	not_null<Ui::RpWidget*> outerContainer;
@@ -82,6 +94,9 @@ public:
 		int recorderHeight);
 	~VoiceRecordBar();
 
+	void bindToSection(not_null<Window::AbstractSectionWidget*> section);
+	void restoreVoiceDraft();
+	void discardVoiceDraft();
 	void showDiscardBox(
 		Fn<void()> &&callback,
 		anim::type animated = anim::type::instant);
@@ -114,6 +129,7 @@ public:
 	void setRecordingCallbacks(
 		Fn<PeerData*()> peer,
 		Fn<FullMsgId()> replyTo,
+		Fn<Data::DraftKey()> draftKey,
 		FilterCallback &&startFilter);
 	void setTTLFilter(FilterCallback &&callback);
 	void setPauseInsteadSend(bool pauseInsteadSend);
@@ -176,13 +192,32 @@ private:
 	void startRecording(std::optional<Ui::RoundVideoResult> prefix = {});
 	void lockRecognizer();
 	void prepareOnSendPress();
+	[[nodiscard]] std::unique_ptr<VoiceDraft> createVoiceDraft(bool restore);
+	void showVoicePreview(Storage::VoiceDraftOptions options);
+	[[nodiscard]] Storage::VoiceDraftOptions draftOptions() const;
+	bool saveVoiceDraft(bool audioChanged = false);
+	void applyVoiceDraft(Storage::VoiceDraft saved);
+	void resumeVoiceDraft();
+	[[nodiscard]] bool preventsClose(
+		Fn<void()> &&callback,
+		Window::SectionCloseReason reason);
+	[[nodiscard]] bool canDetachVoiceDraft() const;
+	[[nodiscard]] bool detachVoiceDraft();
 	[[nodiscard]] bool applyListenTrimForResume();
 	void clearResumePrefix();
 	void clearResumeState();
 	void setupResumePrefixFromCurrentData();
 	[[nodiscard]] int samplesFromDuration(crl::time duration) const;
-	[[nodiscard]] Ui::RoundVideoResult mergeWithResumePrefix(
-		Ui::RoundVideoResult data);
+	struct Resume {
+		Ui::RoundVideoResult prefix;
+		std::vector<std::pair<VoiceWaveform, crl::time>> waveforms;
+		std::pair<VoiceWaveform, crl::time> tailWaveform;
+		crl::time rawDuration = 0;
+		bool tailLost = false;
+
+		[[nodiscard]] Ui::RoundVideoResult merge(
+			::Media::Capture::Result &&raw);
+	};
 
 	[[nodiscard]] bool isTypeRecord() const;
 	[[nodiscard]] bool hasDuration() const;
@@ -212,15 +247,11 @@ private:
 	std::unique_ptr<ListenWrap> _listen;
 
 	Ui::RoundVideoResult _data;
-	Ui::RoundVideoResult _resumePrefixData;
-	std::vector<std::pair<VoiceWaveform, crl::time>> _resumePrefixWaveforms;
-	std::pair<VoiceWaveform, crl::time> _resumeTailWaveform;
+	Resume _resume;
 	int _resumePrefixSamples = 0;
 	int _resumeRawSamples = 0;
 	crl::time _pausedRawDuration = 0;
-	crl::time _resumeRawDuration = 0;
 	bool _resumeFromTrimmedListen = false;
-	bool _resumeTailLost = false;
 	rpl::variable<bool> _paused;
 	std::shared_ptr<bool> _deleted;
 	base::has_weak_ptr _resultGuard;
@@ -245,6 +276,11 @@ private:
 
 	Fn<PeerData*()> _peer;
 	Fn<FullMsgId()> _replyTo;
+	Fn<Data::DraftKey()> _draftKey;
+	std::unique_ptr<VoiceDraft> _draft;
+	Fn<void()> _afterPause;
+	bool _voicePauseRequested = false;
+	bool _restored = false;
 	QString _textOnlyRefusal;
 	FilterCallback _startRecordingFilter;
 	FilterCallback _hasTTLFilter;

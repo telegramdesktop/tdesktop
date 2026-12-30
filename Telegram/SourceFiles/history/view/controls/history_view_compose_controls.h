@@ -103,6 +103,7 @@ enum class RecordAvailability : uchar;
 } // namespace Webrtc
 
 namespace Window {
+class AbstractSectionWidget;
 struct SectionShow;
 class SessionController;
 } // namespace Window
@@ -146,6 +147,7 @@ struct ComposeControlsDescriptor {
 	ComposeControlsMode mode = ComposeControlsMode::Normal;
 	Fn<SendMenu::Details()> sendMenuDetails = nullptr;
 	Window::SessionController *regularWindow = nullptr;
+	Window::AbstractSectionWidget *section = nullptr;
 	rpl::producer<ChatHelpers::FileChosen> stickerOrEmojiChosen;
 	rpl::producer<QString> customPlaceholder;
 	QWidget *panelsParent = nullptr;
@@ -289,8 +291,6 @@ public:
 	void cancelReplyMessageExternal();
 	[[nodiscard]] FullReplyTo replyingToMessageExternal() const;
 	[[nodiscard]] rpl::producer<FullReplyTo> replyingToMessageExternalValue() const;
-
-	[[nodiscard]] bool preventsClose(Fn<void()> &&continueCallback) const;
 
 	void showForGrab();
 	void showStarted();
