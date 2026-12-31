@@ -2782,7 +2782,13 @@ QSize Element::countCurrentSize(int newWidth) {
 		_flags &= ~Flag::NeedsResize;
 		return QSize(newWidth, 0);
 	}
-	if (_flags & Flag::NeedsResize) {
+	const auto itemMedia = (_context == Context::AdminLog && _media)
+		? data()->media()
+		: nullptr;
+	// validateText() destroys _media of such a story while counting.
+	if ((_flags & Flag::NeedsResize)
+		|| (itemMedia
+			&& (itemMedia->storyExpired() || itemMedia->storyUnsupported()))) {
 		initDimensions();
 	}
 	return performCountCurrentSize(newWidth);
