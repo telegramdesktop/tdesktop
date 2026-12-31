@@ -19,6 +19,7 @@ public:
 	struct Item {
 		int id = 0;
 		QRect rect;
+		QPoint anchor;
 	};
 	using Layout = std::vector<Item>;
 
@@ -35,7 +36,10 @@ private:
 		int id = 0;
 		QPoint center;
 		QImage image;
+		QPoint anchor;
 		float64 opacity = 1.;
+
+		[[nodiscard]] QRect bounds() const;
 	};
 	using Frames = std::vector<Frame>;
 
@@ -45,6 +49,7 @@ private:
 		bool blend = false;
 
 		[[nodiscard]] QPoint center(float64 progress) const;
+		[[nodiscard]] QPoint anchor(float64 progress) const;
 		[[nodiscard]] float64 opacity(float64 progress) const;
 		void paint(QPainter &p, QPoint position, float64 progress) const;
 	};

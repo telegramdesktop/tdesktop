@@ -38,12 +38,17 @@ ChatFiltersTransition::Frames ChatFiltersTransition::capture(
 	const auto widget = _scroll->widget();
 	const auto image = GrabWidgetToImage(widget);
 	const auto ratio = image.devicePixelRatio();
-	for (const auto &[id, rect] : layout) {
+	for (const auto &[id, rect, anchor] : layout) {
 		if (!rect.isEmpty()) {
 			const auto pixels = QRect(
 				rect.topLeft() * ratio,
 				rect.size() * ratio);
-			result.push_back({ id, rect::center(rect), image.copy(pixels) });
+			result.push_back({
+				id,
+				rect::center(rect),
+				image.copy(pixels),
+				anchor,
+			});
 		}
 	}
 	return result;
@@ -118,6 +123,15 @@ void ChatFiltersTransition::stop() {
 	_motions.clear();
 }
 
+QRect ChatFiltersTransition::Frame::bounds() const {
+	const auto rect = QRect(QPoint(), image.deviceIndependentSize().toSize());
+	return rect.translated(-rect::center(rect) - anchor);
+}
+
+QPoint ChatFiltersTransition::Motion::anchor(float64 progress) const {
+	return from.anchor + (to.anchor - from.anchor) * progress;
+}
+
 QPoint ChatFiltersTransition::Motion::center(float64 progress) const {
 	return from.center + (to.center - from.center) * progress;
 }
@@ -135,21 +149,19 @@ void ChatFiltersTransition::Motion::paint(
 		QPainter &p,
 		QPoint position,
 		float64 progress) const {
-	const auto draw = [&](const QImage &image) {
-		const auto bounds = QRect(
-			QPoint(),
-			image.deviceIndependentSize().toSize());
-		p.drawImage(position - rect::center(bounds), image);
+	const auto origin = position + anchor(progress);
+	const auto draw = [&](const Frame &frame) {
+		p.drawImage(origin + frame.bounds().topLeft(), frame.image);
 	};
 	if (!blend) {
-		draw(from.image);
+		draw(from);
 		return;
 	}
 	const auto opacity = p.opacity();
 	p.setOpacity(opacity * (1. - progress));
-	draw(from.image);
+	draw(from);
 	p.setOpacity(opacity * progress);
-	draw(to.image);
+	draw(to);
 	p.setOpacity(opacity);
 }
 
@@ -188,16 +200,20 @@ ChatFiltersTransition::Frames ChatFiltersTransition::current(
 		auto &item = result.emplace_back(motion.from);
 		item.center = motion.center(progress);
 		item.opacity = visibility(motion, progress);
+		item.anchor = QPoint();
 		if (motion.blend) {
-			const auto size = item.image.size().expandedTo(
-				motion.to.image.size());
+			const auto bounds = motion.from.bounds().united(
+				motion.to.bounds());
+			const auto anchor = motion.anchor(progress);
+			item.center += rect::center(bounds) + anchor;
 			const auto ratio = item.image.devicePixelRatio();
-			item.image = QImage(size, QImage::Format_ARGB32_Premultiplied);
+			item.image = QImage(
+				bounds.size() * ratio,
+				QImage::Format_ARGB32_Premultiplied);
 			item.image.setDevicePixelRatio(ratio);
 			item.image.fill(Qt::transparent);
 			auto p = QPainter(&item.image);
-			const auto bounds = QRect(QPoint(), size / ratio);
-			motion.paint(p, rect::center(bounds), progress);
+			motion.paint(p, -bounds.topLeft() - anchor, progress);
 		}
 	}
 	return result;

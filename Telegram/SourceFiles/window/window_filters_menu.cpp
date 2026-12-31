@@ -47,6 +47,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
 
+#include "styles/style_filter_icons.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_widgets.h"
 #include "styles/style_window.h"
@@ -107,8 +108,8 @@ FiltersMenu::FiltersMenu(
 , _menu(&_outer, TextWithEntities(), st::windowFiltersMainMenu)
 , _scroll(&_outer)
 , _container(
-	_scroll.setOwnedWidget(
-		object_ptr<Ui::VerticalLayout>(&_scroll))) {
+	_scroll.setOwnedWidget(object_ptr<Ui::VerticalLayout>(&_scroll)))
+, _mode(tabsMode()) {
 
 	_drag.timer.setCallback([=] {
 		if (_drag.filterId >= 0) {
@@ -218,15 +219,6 @@ void FiltersMenu::setup() {
 	) | rpl::skip(1) | rpl::on_next([=] {
 		if (!_list) {
 			return;
-		}
-		_setup = prepareButton(
-			_container,
-			-1,
-			{ TextWithEntities{ tr::lng_filters_setup(tr::now) } },
-			Ui::FilterIcon::Edit);
-		if (_favorite) {
-			_favorite = nullptr;
-			updateFavorite();
 		}
 		refresh();
 	}, _outer.lifetime());
@@ -384,16 +376,35 @@ void FiltersMenu::refresh() {
 	if (!_list) {
 		setupList();
 	}
+	using Mode = Ui::ChatsFiltersTabsMode;
+	const auto mode = tabsMode();
+	const auto modeChanged = (mode != _mode);
+	const auto text = modeChanged
+		&& mode != Mode::IconsOnly
+		&& _mode != Mode::IconsOnly;
+	const auto icons = modeChanged
+		&& mode != Mode::TextOnly
+		&& _mode != Mode::TextOnly;
 	const auto layout = [&] {
 		auto result = Ui::ChatFiltersTransition::Layout();
+		const auto append = [&](int id, QRect rect) {
+			const auto &style = buttonStyle();
+			const auto center = rect.height() / 2;
+			const auto anchor = text
+				? style.textTop
+				: (icons && style.iconPosition.y() >= 0)
+				? style.iconPosition.y() + st::foldersAll.height() / 2
+				: center;
+			result.push_back({ id, rect, QPoint(0, anchor - center) });
+		};
 		for (const auto &[id, button] : _filters) {
 			const auto rect = button->geometry().translated(_list->pos());
-			result.push_back({ id, rect });
+			append(id, rect);
 		}
 		if (_favorite) {
-			result.push_back({ -2, _favorite->geometry() });
+			append(-2, _favorite->geometry());
 		}
-		result.push_back({ -1, _setup->geometry() });
+		append(-1, _setup->geometry());
 		return result;
 	};
 	_transition->begin((_filters.empty() || _reordering)
@@ -401,6 +412,20 @@ void FiltersMenu::refresh() {
 		: layout());
 	_reorder->cancel();
 	_reorder->finishReordering();
+
+	_mode = mode;
+	if (!_setup || modeChanged) {
+		_setup = prepareButton(
+			_container,
+			-1,
+			{ TextWithEntities{ tr::lng_filters_setup(tr::now) } },
+			Ui::FilterIcon::Edit);
+		if (_favorite) {
+			_favorite->entity()->setMode(_mode, buttonStyle());
+		} else {
+			updateFavorite();
+		}
+	}
 
 	_reorder->clearPinnedIntervals();
 	const auto maxLimit = (reorderAll ? 1 : 0)
@@ -427,8 +452,7 @@ void FiltersMenu::refresh() {
 
 	auto now = base::flat_map<int, base::unique_qptr<Ui::SideBarButton>>();
 	const auto &currentFilter = _session->activeChatsFilterCurrent();
-	using Mode = Ui::ChatsFiltersTabsMode;
-	const auto withIcons = (tabsMode() != Mode::TextOnly);
+	const auto withIcons = (mode != Mode::TextOnly);
 	_titleIconsLifetime.destroy();
 	for (const auto &filter : filters->list()) {
 		const auto nextIsLocked = (now.size() >= premiumFrom);
@@ -503,11 +527,6 @@ void FiltersMenu::setupList() {
 		st::windowFiltersButton.textBg);
 	_list = _container->add(object_ptr<TabListLayout>(_container));
 	_list->setAccessibleName(tr::lng_filters_title(tr::now));
-	_setup = prepareButton(
-		_container,
-		-1,
-		{ TextWithEntities{ tr::lng_filters_setup(tr::now) } },
-		Ui::FilterIcon::Edit);
 	_reorder = std::make_unique<Ui::VerticalLayoutReorder>(_list, &_scroll);
 
 	_reorder->updates(
@@ -529,7 +548,6 @@ void FiltersMenu::setupList() {
 	) | rpl::on_next([=] {
 		updateFavorite();
 	}, _outer.lifetime());
-	updateFavorite();
 }
 
 void FiltersMenu::updateFavorite() {
@@ -564,6 +582,7 @@ void FiltersMenu::createFavorite() {
 				object_ptr<FolderFavoriteButton>(
 					_container,
 					_session,
+					_mode,
 					buttonStyle()))));
 	_favorite->toggle(false, anim::type::instant);
 	_favorite->setFinishedCallback([=] {
@@ -600,7 +619,7 @@ Ui::ChatsFiltersTabsMode FiltersMenu::tabsMode() const {
 
 const style::SideBarButton &FiltersMenu::buttonStyle() const {
 	using Mode = Ui::ChatsFiltersTabsMode;
-	switch (tabsMode()) {
+	switch (_mode) {
 	case Mode::TextOnly: return st::windowFiltersButtonTextOnly;
 	case Mode::TextAndIcons: return st::windowFiltersButton;
 	case Mode::IconsOnly: return st::windowFiltersButtonIconsOnly;
@@ -627,7 +646,6 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 	// configuring the role up front avoids a transient or separately-announced
 	// role change.
 	const auto listItem = (id >= 0);
-	const auto mode = tabsMode();
 	auto prepared = object_ptr<Ui::SideBarButton>(
 		container,
 		!id
@@ -643,8 +661,8 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 		paused);
 	prepared->setLocked(locked);
 	prepared->setIsListItem(listItem);
-	prepared->setShowIcon(mode != Ui::ChatsFiltersTabsMode::TextOnly);
-	prepared->setShowText(mode != Ui::ChatsFiltersTabsMode::IconsOnly);
+	prepared->setShowIcon(_mode != Ui::ChatsFiltersTabsMode::TextOnly);
+	prepared->setShowText(_mode != Ui::ChatsFiltersTabsMode::IconsOnly);
 	auto added = toBeginning
 		? container->insert(0, std::move(prepared))
 		: container->add(std::move(prepared));

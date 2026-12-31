@@ -40,6 +40,9 @@ public:
 	void fitWidthToSections() override;
 	void setUnreadCount(int index, int unreadCount, bool muted);
 	void setTabsMode(ChatsFiltersTabsMode mode);
+	[[nodiscard]] ChatsFiltersTabsMode tabsMode() const {
+		return _tabsMode;
+	}
 	struct SectionIcon {
 		const style::internal::Icon *fallback = nullptr;
 		FilterEmojiIconPaint paintEmoji;

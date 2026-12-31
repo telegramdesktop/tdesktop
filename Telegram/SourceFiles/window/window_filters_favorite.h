@@ -40,6 +40,7 @@ public:
 	FolderFavoriteButton(
 		QWidget *parent,
 		not_null<SessionController*> controller,
+		Ui::ChatsFiltersTabsMode mode,
 		const style::SideBarButton &st);
 	~FolderFavoriteButton();
 
@@ -47,6 +48,9 @@ public:
 	[[nodiscard]] bool shown() const;
 
 	void setLink(const QString &link);
+	void setMode(
+		Ui::ChatsFiltersTabsMode mode,
+		const style::SideBarButton &st);
 
 	int resizeGetHeight(int newWidth) override;
 
@@ -57,8 +61,6 @@ private:
 	};
 
 	void paintEvent(QPaintEvent *e) override;
-
-	[[nodiscard]] Ui::ChatsFiltersTabsMode tabsMode() const;
 
 	void resolvePeer(const QString &usernameOrPhone, bool phone);
 	void resolveInvite(const QString &hash);
@@ -72,7 +74,8 @@ private:
 	void editLink();
 
 	const not_null<SessionController*> _controller;
-	const style::SideBarButton &_st;
+	Ui::ChatsFiltersTabsMode _mode;
+	not_null<const style::SideBarButton*> _st;
 	MTP::Sender _api;
 
 	QString _link;

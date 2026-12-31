@@ -239,7 +239,7 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 			transition->stop();
 		}
 	}, slider->lifetime());
-	const auto layout = [=] {
+	const auto layout = [=](int edge) {
 		auto result = ChatFiltersTransition::Layout();
 		const auto count = slider->count();
 		if (state->unreadFilterIds.size() == count) {
@@ -255,6 +255,7 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 						0,
 						right - left,
 						slider->height()),
+					QPoint(edge * ((right - left) / 2), 0),
 				});
 			}
 		}
@@ -418,17 +419,31 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 		if (!reorderAll) {
 			session->data().chatsFilters().moveAllToFront();
 		}
+		using Mode = ChatsFiltersTabsMode;
+		const auto mode = HorizontalChatsFiltersTabsMode(
+			Core::App().settings().chatFiltersTabsMode());
+		const auto previous = slider->tabsMode();
+		const auto compact = (previous == Mode::TextAndIcons)
+			? mode
+			: (mode == Mode::TextAndIcons)
+			? previous
+			: Mode::Default;
+		const auto right = style::RightToLeft() ? -1 : 1;
+		const auto edge = (compact == Mode::IconsOnly)
+			? -right
+			: (compact == Mode::TextOnly)
+			? right
+			: 0;
 		transition->begin(slider->reordering()
 			? ChatFiltersTransition::Layout()
-			: layout());
+			: layout(edge));
 		const auto context = Core::TextContext({ .session = session });
 		const auto paused = [=] {
 			return On(PowerSaving::kEmojiChat)
 				|| controller->isGifPausedAtLeastFor(pauseLevel);
 		};
-		const auto withIcons = HorizontalChatsFiltersTabsMode(
-			Core::App().settings().chatFiltersTabsMode()
-		) != ChatsFiltersTabsMode::TextOnly;
+		slider->setTabsMode(mode);
+		const auto withIcons = (mode != ChatsFiltersTabsMode::TextOnly);
 		state->titleIconsLifetime.destroy();
 		auto titles = std::vector<TextWithEntities>();
 		auto icons = std::vector<ChatsFiltersTabs::SectionIcon>();
@@ -503,11 +518,17 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 					ranges::equal_to(),
 					&Data::ChatFilter::id);
 		};
-		if (!sectionsChanged && !orderChanged(list)) {
+		const auto finish = [&] {
+			if (previous != mode) {
+				scrollToIndex(slider->activeSection(), anim::type::instant);
+			}
 			if (state->reorder) {
 				state->reorder->start();
 			}
-			transition->finish(layout());
+			transition->finish(layout(edge));
+		};
+		if (!sectionsChanged && !orderChanged(list)) {
+			finish();
 			return;
 		}
 		state->rebuildLifetime.destroy();
@@ -602,19 +623,12 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 		}, state->rebuildLifetime);
 		wrap->toggle((list.size() > 1), anim::type::instant);
 
-		if (state->reorder) {
-			state->reorder->start();
-		}
-		transition->finish(layout());
+		finish();
 	};
 	state->titleIconResolved.events(
 	) | rpl::on_next(rebuild, wrap->lifetime());
 	Core::App().settings().chatFiltersTabsModeValue(
-	) | rpl::on_next([=](ChatsFiltersTabsMode mode) {
-		slider->setTabsMode(HorizontalChatsFiltersTabsMode(mode));
-		rebuild();
-		scrollToIndex(slider->activeSection(), anim::type::instant);
-	}, wrap->lifetime());
+	) | rpl::on_next(rebuild, wrap->lifetime());
 	rpl::combine(
 		rpl::single(rpl::empty) | rpl::then(
 			session->data().chatsFilters().changed()),
