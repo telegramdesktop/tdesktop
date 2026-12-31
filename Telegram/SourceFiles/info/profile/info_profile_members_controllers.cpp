@@ -297,33 +297,44 @@ void MemberListRow::paintStatusText(
 	const auto shift = st::rtl() ? offset : -offset;
 	const auto height = st::contactsStatusFont->height;
 	const auto rect = style::rtlrect(x, y, width, height, outerWidth);
-	const auto from = rect.x() - shift;
-	const auto till = from + width;
+	auto frame = QImage(
+		rect.size() * ratio,
+		QImage::Format_ARGB32_Premultiplied);
+	frame.setDevicePixelRatio(ratio);
+	frame.fill(Qt::transparent);
+	auto q = QPainter(&frame);
+	q.translate(shift, 0);
+	if (offset < natural) {
+		PeerListRow::paintStatusText(q, st, 0, 0, natural, width, selected);
+	}
+	if (offset + width > total) {
+		PeerListRow::paintStatusText(
+			q,
+			st,
+			total,
+			0,
+			natural,
+			width,
+			selected);
+	}
+	q.resetTransform();
+
 	auto gradient = QLinearGradient(
-		st::rtl() ? till : from,
+		st::rtl() ? width : 0,
 		0,
-		st::rtl() ? from : till,
+		st::rtl() ? 0 : width,
 		0);
-	const auto color = statusFg(st, selected)->c;
 	const auto distance = std::min(offset, total - offset);
 	const auto ramp = std::min(1., distance / st::marqueeLabelFadeRamp);
 	const auto fade = std::min(0.5, st::marqueeLabelFade / float64(width));
-	gradient.setColorAt(0., anim::with_alpha(color, 1. - ramp));
-	gradient.setColorAt(fade, color);
-	gradient.setColorAt(1. - fade, color);
-	gradient.setColorAt(1., anim::with_alpha(color, 0.));
-
-	p.save();
-	p.setClipRect(rect, Qt::IntersectClip);
-	p.translate(shift, 0);
-	p.setPen(QPen(gradient, 0));
-	if (offset < natural) {
-		statusText().drawLeftElided(p, x, y, natural, outerWidth);
-	}
-	if (offset + width > total) {
-		statusText().drawLeftElided(p, x + total, y, natural, outerWidth);
-	}
-	p.restore();
+	gradient.setColorAt(0., anim::with_alpha(QColor(Qt::white), 1. - ramp));
+	gradient.setColorAt(fade, Qt::white);
+	gradient.setColorAt(1. - fade, Qt::white);
+	gradient.setColorAt(1., Qt::transparent);
+	q.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+	q.fillRect(0, 0, width, height, gradient);
+	q.end();
+	p.drawImage(rect.topLeft(), frame);
 }
 
 void MemberListRow::updateStatusScroll(bool hovered, int total) {
