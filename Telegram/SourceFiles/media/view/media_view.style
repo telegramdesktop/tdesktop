@@ -1042,8 +1042,8 @@ storiesViewsMenu: PopupMenu(storiesPopupMenuWithIcons) {
 	maxHeight: 320px;
 	menu: Menu(storiesMenuWithIcons) {
 		itemPadding: margins(54px, 8px, 17px, 8px);
-		widthMin: 240px;
-		widthMax: 240px;
+		widthMin: 260px;
+		widthMax: 260px;
 	}
 	radius: 7px;
 }
