@@ -117,6 +117,7 @@ public:
 
 	[[nodiscard]] bool hasViewForItem(
 		not_null<const HistoryItem*> item) const;
+	bool dropGoneStory(not_null<const HistoryItem*> item);
 
 	void showForwardSelector(Data::ResolvedForwardDraft draft);
 	[[nodiscard]] rpl::producer<SelectedQuote> showQuoteSelector(
@@ -162,7 +163,7 @@ private:
 
 	void clear(std::vector<Entry> entries);
 	[[nodiscard]] bool showsItem(not_null<const HistoryItem*> item) const;
-	void itemRemoved(not_null<const HistoryItem*> item);
+	void dropViewsForItem(not_null<const HistoryItem*> item);
 	void initElements();
 	void layoutElements(int width);
 	void relayoutRichView();
@@ -258,7 +259,7 @@ PreviewWrap::PreviewWrap(
 
 	session->data().itemRemoved(
 	) | rpl::on_next([=](not_null<const HistoryItem*> item) {
-		itemRemoved(item);
+		dropViewsForItem(item);
 	}, lifetime());
 
 	_selection.changes() | rpl::on_next([=] {
@@ -307,7 +308,7 @@ bool PreviewWrap::showsItem(not_null<const HistoryItem*> item) const {
 	});
 }
 
-void PreviewWrap::itemRemoved(not_null<const HistoryItem*> item) {
+void PreviewWrap::dropViewsForItem(not_null<const HistoryItem*> item) {
 	if (!showsItem(item)) {
 		return;
 	}
@@ -347,6 +348,19 @@ bool PreviewWrap::hasViewForItem(not_null<const HistoryItem*> item) const {
 	}
 	return (item->history() == _history)
 		&& ranges::contains(_views, item, &Element::data);
+}
+
+bool PreviewWrap::dropGoneStory(not_null<const HistoryItem*> item) {
+	const auto media = item->media();
+	if (_section != Section::Reply
+		|| !showsItem(item)
+		|| !media
+		|| !media->storyId()
+		|| !media->storyExpired(true)) {
+		return false;
+	}
+	dropViewsForItem(item);
+	return true;
 }
 
 void PreviewWrap::showForwardSelector(Data::ResolvedForwardDraft draft) {
@@ -1516,10 +1530,11 @@ void DraftOptionsBox(
 
 	args.show->session().data().itemViewRefreshRequest(
 	) | rpl::on_next([=](not_null<const HistoryItem*> item) {
+		const auto dropped = state->wrap->dropGoneStory(item);
 		const auto &quote = state->quote.current();
 		const auto richReply = (quote.item == item)
 			&& (quote.highlight.richQuote || item->richPage());
-		if (richReply || state->wrap->hasViewForItem(item)) {
+		if (dropped || richReply || state->wrap->hasViewForItem(item)) {
 			state->wrap->cancelRichSelection();
 			state->rebuild();
 		}

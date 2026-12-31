@@ -5776,6 +5776,8 @@ void Session::unregisterStoryItem(
 void Session::refreshStoryItemViews(FullStoryId id) {
 	const auto i = _storyItems.find(id);
 	if (i != _storyItems.end()) {
+		const auto story = stories().lookup(id);
+		const auto deleted = !story && story.error() == NoStory::Deleted;
 		for (const auto &item : i->second) {
 			if (const auto media = item->media()) {
 				if (media->storyMention()) {
@@ -5783,6 +5785,13 @@ void Session::refreshStoryItemViews(FullStoryId id) {
 				}
 			}
 			requestItemViewRefresh(item);
+			if (deleted) {
+				enumerateItemViews(item, [](not_null<ViewElement*> view) {
+					if (view->media()) {
+						view->unloadHeavyPart();
+					}
+				});
+			}
 		}
 	}
 }

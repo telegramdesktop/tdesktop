@@ -369,8 +369,7 @@ void ListWidget::setupStoriesTrackIds() {
 				}
 			}
 			if (_storiesInAlbum.size() > ids.size()) {
-				const auto endIt = end(_storiesInAlbum);
-				for (auto i = begin(_storiesInAlbum); i != endIt;) {
+				for (auto i = begin(_storiesInAlbum); i != end(_storiesInAlbum);) {
 					if (ids.contains(*i)) {
 						++i;
 					} else {
