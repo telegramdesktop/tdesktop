@@ -1583,7 +1583,8 @@ void Stories::loadReactionsSlice(
 
 	if (_reactionsStoryPeer == peer
 		&& _reactionsStoryId == id
-		&& _reactionsOffset == offset) {
+		&& _reactionsOffset == offset
+		&& (!offset.isEmpty() || _reactionsRequestId)) {
 		if (_reactionsRequestId) {
 			_reactionsDone = std::move(done);
 		}
@@ -1658,9 +1659,7 @@ void Stories::loadReactionsSlice(
 		}
 	}).fail([=] {
 		_reactionsRequestId = 0;
-		if (const auto done = base::take(_reactionsDone)) {
-			done({});
-		}
+		_reactionsDone = nullptr;
 	}).send();
 }
 

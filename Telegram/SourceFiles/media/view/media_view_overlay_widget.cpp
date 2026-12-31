@@ -8972,6 +8972,9 @@ void OverlayWidget::updateOver(QPoint pos) {
 	auto lnkhost = (ClickHandlerHost*)nullptr;
 	const auto captionShown = !_stories
 		|| !_storyCaptionLayer->isHidden();
+	const auto storyArea = _stories
+		? _stories->lookupAreaHandler(pos)
+		: nullptr;
 	if (isSaveMsgShown() && _saveMsg.contains(pos)) {
 		auto textState = _saveMsgText.getState(pos - _saveMsg.topLeft() - QPoint(st::mediaviewSaveMsgPadding.left(), st::mediaviewSaveMsgPadding.top()), _saveMsg.width() - st::mediaviewSaveMsgPadding.left() - st::mediaviewSaveMsgPadding.right());
 		lnk = textState.link;
@@ -9007,7 +9010,7 @@ void OverlayWidget::updateOver(QPoint pos) {
 		lnk = _groupThumbs->getState(point);
 		lnkhost = this;
 	} else if (_stories) {
-		lnk = _stories->lookupAreaHandler(pos);
+		lnk = storyArea;
 		lnkhost = this;
 	}
 

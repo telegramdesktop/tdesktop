@@ -1092,6 +1092,9 @@ void Controller::subscribeToSession() {
 					&& !peer->isMegagroup()),
 			});
 			updateAreas(update.story);
+			if (_areas.empty()) {
+				[[maybe_unused]] const auto handler = lookupAreaHandler({});
+			}
 		}
 	}, _sessionLifetime);
 	_sessionLifetime.add([=] {
@@ -1570,6 +1573,11 @@ SiblingView Controller::sibling(SiblingType type) const {
 }
 
 const Data::StoryViews &Controller::views(int limit, bool initial) {
+	if (!initial
+		&& peerIsChannel(_shown.peer)
+		&& _viewsSlice.nextOffset.isEmpty()) {
+		return _viewsSlice;
+	}
 	invalidate_weak_ptrs(&_viewsLoadGuard);
 	if (initial) {
 		refreshViewsFromData();
@@ -1776,7 +1784,12 @@ void Controller::refreshViewsFromData() {
 	if (!maybeStory || !check) {
 		_viewsSlice = {};
 	} else if (peer->isChannel()) {
-		_viewsSlice = (*maybeStory)->channelReactionsList();
+		const auto story = *maybeStory;
+		_viewsSlice = Data::StoryViews{
+			.total = std::min(
+				std::max(1, story->channelReactionsList().total),
+				story->reactions() + story->forwards()),
+		};
 	} else {
 		_viewsSlice = (*maybeStory)->viewsList();
 	}
