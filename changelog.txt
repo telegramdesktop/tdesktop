@@ -1,3 +1,7 @@
+7.6.1 beta (31.12.26)
+
+- Secret chats support.
+
 7.6 (29.12.26)
 
 - Undo deleting chats and messages, archiving, unpinning, bans and more.
