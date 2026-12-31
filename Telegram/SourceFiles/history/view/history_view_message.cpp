@@ -1748,6 +1748,9 @@ int Message::marginTop() const {
 			result += bubblelessSkipTop();
 		} else if (isAttachedToPrevious()) {
 			result += st::msgMarginTopAttached;
+			if (delegate()->elementBubblelessIncoming()) {
+				result += st::msgShadow;
+			}
 		} else {
 			result += st::msgMargin.top();
 		}

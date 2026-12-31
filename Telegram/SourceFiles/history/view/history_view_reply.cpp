@@ -561,6 +561,14 @@ void Reply::update(
 		_plainIcon = (_displaying
 			&& label
 			&& PreparePlainIcon(text, _hasPreview, voice)) ? 1 : 0;
+		text = _displaying
+			? PlainText(text)
+			: tr::marked(StateText(data));
+		if (hasQuoteIcon && !label && !restricted) {
+			text = Ui::Text::IconEmoji(
+				&st::plainReplyQuoteIcon
+			).append(std::move(text));
+		}
 		updatePlain(view, data, text, helper.context());
 		return;
 	}
@@ -602,11 +610,7 @@ void Reply::updatePlain(
 	if (_plainIcon) {
 		options.dir = Qt::LeftToRight;
 	}
-	_text.setMarkedText(
-		st::plainLineStyle,
-		_displaying ? PlainText(text) : tr::marked(StateText(data)),
-		options,
-		context);
+	_text.setMarkedText(st::plainLineStyle, text, options, context);
 }
 
 bool Reply::expand() {

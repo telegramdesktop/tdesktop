@@ -60,6 +60,10 @@ plainReplyVoiceIcon: IconEmoji {
 	icon: icon {{ "settings/premium/voice-18x18", windowFg }};
 	padding: margins(0px, 1px, 3px, 0px);
 }
+plainReplyQuoteIcon: IconEmoji {
+	icon: icon {{ "chat/mini_quote", windowFg }};
+	padding: margins(0px, 4px, 3px, 0px);
+}
 plainLinePressPadding: margins(6px, 3px, 6px, 3px);
 plainLinePressRadius: 10px;
 plainCurveRight: 3px;
