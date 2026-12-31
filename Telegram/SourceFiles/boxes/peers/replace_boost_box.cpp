@@ -396,7 +396,7 @@ void UpdateUserpics(
 		gsl::span<const not_null<PeerData*>> peers) {
 	auto old = base::take(pics);
 	pics.reserve(peers.size());
-	for (const auto peer : peers) {
+	for (const auto &peer : peers) {
 		const auto i = ranges::find_if(old, [&](const auto &pic) {
 			return pic && pic->peer() == peer;
 		});

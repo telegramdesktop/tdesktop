@@ -34,7 +34,7 @@ constexpr auto kVersion = quint32(2);
 	data.stream
 		<< SerializePeerId(id.peer)
 		<< id.key.serialize()
-		<< draft.duration
+		<< qint64(draft.duration)
 		<< draft.waveform
 		<< draft.bytes;
 	const auto bytes = details::PrepareEncrypted(data, key);
@@ -68,19 +68,21 @@ constexpr auto kVersion = quint32(2);
 	auto draft = VoiceDraft();
 	auto peer = quint64();
 	auto serialized = qint64();
+	auto duration = qint64();
 	data.stream
 		>> peer
 		>> serialized
-		>> draft.duration
+		>> duration
 		>> draft.waveform
 		>> draft.bytes;
 	if (!details::CheckStreamStatus(data.stream)
 		|| peer != SerializePeerId(id.peer)
 		|| serialized != id.key.serialize()
-		|| draft.duration <= 0
+		|| duration <= 0
 		|| draft.bytes.isEmpty()) {
 		return VoiceDraft();
 	}
+	draft.duration = duration;
 	draft.file = file;
 	return draft;
 }
