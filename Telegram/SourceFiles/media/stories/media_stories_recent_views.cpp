@@ -602,7 +602,12 @@ void RecentViews::addMenuRowPlaceholder(not_null<Main::Session*> session) {
 void RecentViews::rebuildMenuTail() {
 	const auto elements = _menuEntries.size() - _menuPlaceholderCount;
 	const auto views = _controller->views(elements + kAddPerPage, false);
-	if (views.list.size() <= elements) {
+	const auto complete = (views.total <= views.list.size());
+	if (views.list.size() <= elements
+		&& (!complete || !_menuPlaceholderCount)) {
+		return;
+	} else if (views.list.empty()) {
+		_menu->hideMenu();
 		return;
 	}
 	const auto now = QDateTime::currentDateTime();
@@ -614,9 +619,18 @@ void RecentViews::rebuildMenuTail() {
 		const auto &entry = views.list[i];
 		addMenuRow(entry, now);
 	}
+	if (complete) {
+		for (auto left = base::take(_menuPlaceholderCount); left; --left) {
+			_menuEntries.pop_back();
+			_menu->removeAction(_menuEntries.size());
+		}
+	}
 	_menuEntriesCount = _menuEntriesCount.current() + added;
 	if (const auto delta = _menu->height() - height) {
 		_menu->move(_menu->x(), _menu->y() - delta);
+		if (delta < 0) {
+			_menu->refreshAnimationCache();
+		}
 	}
 }
 

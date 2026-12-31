@@ -1610,18 +1610,9 @@ rpl::producer<> Controller::moreViewsLoaded() const {
 
 Fn<void(Data::StoryViews)> Controller::viewsGotMoreCallback() {
 	return crl::guard(&_viewsLoadGuard, [=](Data::StoryViews result) {
-		if (_viewsSlice.list.empty()) {
-			const auto peer = shownPeer();
-			const auto &stories = peer->owner().stories();
-			if (const auto maybeStory = stories.lookup(_shown)) {
-				if (peer->isChannel()) {
-					_viewsSlice = (*maybeStory)->channelReactionsList();
-				} else {
-					_viewsSlice = (*maybeStory)->viewsList();
-				}
-			} else {
-				_viewsSlice = {};
-			}
+		if (_viewsSlice.list.empty() && !peerIsChannel(_shown.peer)) {
+			const auto current = story();
+			_viewsSlice = current ? current->viewsList() : Data::StoryViews();
 		} else {
 			_viewsSlice.list.insert(
 				end(_viewsSlice.list),
