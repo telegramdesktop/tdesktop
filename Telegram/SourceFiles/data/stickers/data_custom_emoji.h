@@ -127,7 +127,6 @@ private:
 	void fillColoredFlags(not_null<DocumentData*> document);
 	void processLoaders(not_null<DocumentData*> document);
 	void processListeners(not_null<DocumentData*> document);
-	void requestSetFor(not_null<DocumentData*> document);
 
 	[[nodiscard]] Ui::CustomEmoji::Preview prepareNonExactPreview(
 		DocumentId documentId,
@@ -174,7 +173,6 @@ private:
 	crl::time _repaintNext = 0;
 	base::Timer _repaintTimer;
 	bool _repaintTimerScheduled = false;
-	bool _requestSetsScheduled = false;
 
 #if 0 // inject-to-on_main
 	crl::time _repaintsLastAdded = 0;

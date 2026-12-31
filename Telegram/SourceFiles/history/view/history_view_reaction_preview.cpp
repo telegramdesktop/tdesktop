@@ -251,7 +251,7 @@ bool ShowReactionPreview(
 		const auto setId = document->sticker()->set;
 		const auto packName
 			= document->owner().customEmojiManager().lookupSetName(setId.id);
-		if (!packName.isEmpty()) {
+		if (setId) {
 			state->background = base::make_unique_q<Ui::AbstractButton>(
 				mainwidget);
 			const auto show = controller->uiShow();
@@ -263,14 +263,20 @@ bool ShowReactionPreview(
 					setId,
 					Data::StickersType::Emoji));
 			});
-			state->label = base::make_unique_q<Ui::FlatLabel>(
-				state->background.get(),
-				(emojiPreview
+			const auto text = [&]() -> rpl::producer<TextWithEntities> {
+				if (packName.isEmpty()) {
+					return tr::lng_emoji_view_pack(tr::rich);
+				}
+				return (emojiPreview
 					? tr::lng_context_animated_emoji_preview
 					: tr::lng_context_animated_reaction)(
 						lt_name,
 						rpl::single(Ui::Text::Colorized(packName)),
-						tr::rich),
+						tr::rich);
+			};
+			state->label = base::make_unique_q<Ui::FlatLabel>(
+				state->background.get(),
+				text(),
 				st::reactionPreviewPackLabel);
 			state->label->setAttribute(Qt::WA_TransparentForMouseEvents);
 			const auto backgroundRaw = state->background.get();

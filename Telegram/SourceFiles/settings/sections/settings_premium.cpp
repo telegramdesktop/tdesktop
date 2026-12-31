@@ -917,22 +917,25 @@ void TopBarWithSticker::updateTitle(
 	const auto &sets = owner->stickers().sets();
 	const auto setId = stickerInfo->set.id;
 	const auto it = sets.find(setId);
-	if (it == sets.cend()) {
-		return;
-	}
-	const auto set = it->second.get();
+	const auto set = (it != sets.cend()) ? it->second.get() : nullptr;
 	const auto coloredId = owner->customEmojiManager().coloredSetId();
-
-	const auto text = (set->thumbnailDocumentId ? QChar('0') : QChar())
-		+ set->title;
 	const auto linkIndex = 1;
-	const auto entityEmojiData = Data::SerializeCustomEmojiId(
-		set->thumbnailDocumentId);
-	const auto entities = EntitiesInText{
-		{ EntityType::CustomEmoji, 0, 1, entityEmojiData },
-		tr::link(text, linkIndex).entities.front(),
-	};
-	auto title = (setId == coloredId)
+	const auto packName = (set && !set->title.isEmpty())
+		? set->title
+		: tr::lng_feature_custom_emoji_pack(tr::now);
+	const auto thumbnail = set ? set->thumbnailDocumentId : 0;
+	auto linkText = tr::link(
+		thumbnail ? QChar('0') + packName : packName,
+		linkIndex);
+	if (thumbnail) {
+		linkText.entities.push_front({
+			EntityType::CustomEmoji,
+			0,
+			1,
+			Data::SerializeCustomEmojiId(thumbnail),
+		});
+	}
+	auto title = (!stickerInfo->set || (setId && setId == coloredId))
 		? tr::lng_premium_emoji_status_title_colored(
 			tr::now,
 			lt_user,
@@ -943,7 +946,7 @@ void TopBarWithSticker::updateTitle(
 			lt_user,
 			std::move(name),
 			lt_link,
-			{ .text = text, .entities = entities, },
+			std::move(linkText),
 			tr::marked);
 	_title->setMarkedText(
 		std::move(title),

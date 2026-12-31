@@ -129,6 +129,14 @@ struct FileOriginTranscriptionModels {
 	}
 };
 
+struct FileOriginCustomEmoji {
+	DocumentId documentId = 0;
+
+	inline bool operator<(const FileOriginCustomEmoji &other) const {
+		return documentId < other.documentId;
+	}
+};
+
 struct FileOriginWebPage {
 	QString url;
 
@@ -178,7 +186,8 @@ struct FileOrigin {
 		FileOriginCloudDraft,
 		FileOriginStory,
 		FileOriginBotMediaPreview,
-		FileOriginTranscriptionModels>;
+		FileOriginTranscriptionModels,
+		FileOriginCustomEmoji>;
 
 	FileOrigin() = default;
 	FileOrigin(FileOriginMessage data) : data(data) {
@@ -210,6 +219,8 @@ struct FileOrigin {
 	FileOrigin(FileOriginBotMediaPreview data) : data(std::move(data)) {
 	}
 	FileOrigin(FileOriginTranscriptionModels data) : data(data) {
+	}
+	FileOrigin(FileOriginCustomEmoji data) : data(data) {
 	}
 
 	explicit operator bool() const {
@@ -272,6 +283,7 @@ UpdatedFileReferences GetFileReferences(
 	const MTPVector<MTPBotPreviewMedia> &data);
 UpdatedFileReferences GetFileReferences(
 	const MTPVector<MTPTranscriptionModel> &data);
+UpdatedFileReferences GetFileReferences(const MTPVector<MTPDocument> &data);
 
 // Admin Log Event.
 UpdatedFileReferences GetFileReferences(const MTPMessageMedia &data);

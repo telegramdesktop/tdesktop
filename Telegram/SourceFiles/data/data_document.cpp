@@ -1803,6 +1803,18 @@ StickerData *DocumentData::sticker() const {
 
 Data::FileOrigin DocumentData::stickerSetOrigin() const {
 	if (const auto data = sticker()) {
+		if (data->setType == Data::StickersType::Emoji
+			&& data->set.id
+			&& id) {
+			// Don't materialize an entire pack to refresh a single emoji.
+			const auto &sets = owner().stickers().sets();
+			const auto i = sets.find(data->set.id);
+			if (i == end(sets)
+				|| (i->second->stickers.isEmpty()
+					&& !(i->second->flags & Data::StickersSetFlag::Installed))) {
+				return Data::FileOriginCustomEmoji{ id };
+			}
+		}
 		if (const auto result = data->setOrigin()) {
 			return result;
 		} else if (owner().stickers().isFaved(this)) {

@@ -3284,6 +3284,9 @@ void ApiWrap::refreshFileReference(
 					local().writeFavedStickers();
 				}); });
 		}
+	}, [&](Data::FileOriginCustomEmoji data) {
+		request(MTPmessages_GetCustomEmojiDocuments(
+			MTP_vector<MTPlong>(1, MTP_long(data.documentId))));
 	}, [&](Data::FileOriginSavedGifs data) {
 		request(
 			MTPmessages_GetSavedGifs(MTP_long(0)),

@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "data/data_cloud_file.h"
+#include "data/data_types.h"
 
 class DocumentData;
 enum class StickerType : uchar;
@@ -28,6 +29,11 @@ enum class StickersType : uchar;
 
 class StickersSet;
 using StickersSets = base::flat_map<uint64, std::unique_ptr<StickersSet>>;
+
+struct EmojiPackCover {
+	StickerSetIdentifier set;
+	DocumentId documentId = 0;
+};
 
 class StickersSetThumbnailView final {
 public:

@@ -81,6 +81,10 @@ void StickerToast::showFor(
 	const auto title = lookupTitle();
 	if (!title.isEmpty()) {
 		showWithTitle(title);
+	} else if (sticker->setType == Data::StickersType::Emoji) {
+		if (sticker->set) {
+			showWithTitle(tr::lng_feature_custom_emoji_pack(tr::now));
+		}
 	} else {
 		requestSet();
 	}

@@ -790,7 +790,6 @@ void CustomEmojiManager::request() {
 			fillColoredFlags(document);
 			processLoaders(document);
 			processListeners(document);
-			requestSetFor(document);
 		}
 		requestFinished();
 	}).fail([=] {
@@ -841,30 +840,6 @@ void CustomEmojiManager::processListeners(
 			}
 		}
 	}
-}
-
-void CustomEmojiManager::requestSetFor(not_null<DocumentData*> document) {
-	const auto sticker = document->sticker();
-	if (!sticker || !sticker->set.id) {
-		return;
-	}
-	const auto &sets = document->owner().stickers().sets();
-	const auto i = sets.find(sticker->set.id);
-	if (i != end(sets)) {
-		return;
-	}
-	const auto session = &document->session();
-	session->api().scheduleStickerSetRequest(
-		sticker->set.id,
-		sticker->set.accessHash);
-	if (_requestSetsScheduled) {
-		return;
-	}
-	_requestSetsScheduled = true;
-	crl::on_main(this, [=] {
-		_requestSetsScheduled = false;
-		session->api().requestStickerSets();
-	});
 }
 
 int CustomEmojiManager::SizeIndex(SizeTag tag) {

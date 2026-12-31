@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/sticker_set_box.h"
 #include "chat_helpers/compose/compose_show.h"
 #include "chat_helpers/stickers_lottie.h"
+#include "data/stickers/data_custom_emoji.h"
 #include "data/stickers/data_stickers.h"
 #include "data/data_channel.h"
 #include "data/data_document.h"
@@ -119,6 +120,7 @@ public:
 	void updateSize(int newWidth = 0);
 	void updateRows(); // refresh only pack cover stickers
 	bool appendSet(not_null<StickersSet*> set);
+	void showEmojiSets(const std::vector<Data::EmojiPackCover> &packs);
 
 	[[nodiscard]] StickersSetsOrder order() const;
 	[[nodiscard]] StickersSetsOrder fullOrder() const;
@@ -188,6 +190,7 @@ private:
 		const not_null<StickersSet*> set;
 		DocumentData *sticker = nullptr;
 		std::shared_ptr<Data::DocumentMedia> stickerMedia;
+		std::unique_ptr<Ui::Text::CustomEmoji> emojiCover;
 		std::shared_ptr<StickersSetThumbnailView> thumbnailMedia;
 		int count = 0;
 		QString title;
@@ -291,6 +294,8 @@ private:
 
 	int _rowHeight = 0;
 
+	// Rows borrow these previews. Keep them out of the session's sets.
+	std::vector<std::unique_ptr<StickersSet>> _emojiPreviews;
 	std::vector<std::unique_ptr<Row>> _rows;
 	std::vector<std::unique_ptr<Row>> _oldRows;
 	std::vector<crl::time> _shiftingStartTimes;
@@ -473,7 +478,7 @@ StickersBox::StickersBox(
 StickersBox::StickersBox(
 	QWidget*,
 	std::shared_ptr<ChatHelpers::Show> show,
-	const std::vector<StickerSetIdentifier> &emojiSets)
+	const std::vector<Data::EmojiPackCover> &emojiSets)
 : _show(std::move(show))
 , _session(&_show->session())
 , _api(&_session->mtp())
@@ -506,12 +511,6 @@ void StickersBox::showAttachedStickers() {
 	};
 	for (const auto &set : _attachedSets) {
 		add(stickers->feedSet(set));
-	}
-	for (const auto &setId : _emojiSets) {
-		const auto i = stickers->sets().find(setId.id);
-		if (i != end(stickers->sets())) {
-			add(i->second.get());
-		}
 	}
 	if (addedSet) {
 		_attached.widget()->updateSize();
@@ -663,7 +662,11 @@ void StickersBox::prepare() {
 		}
 		if (const auto attached = _attached.widget()) {
 			attached->setInstallSetCallback(installCallback);
-			attached->setLoadMoreCallback([=] { showAttachedStickers(); });
+			if (_emojiSets.empty()) {
+				attached->setLoadMoreCallback([=] { showAttachedStickers(); });
+			} else {
+				attached->showEmojiSets(_emojiSets);
+			}
 		}
 	}
 
@@ -931,12 +934,65 @@ std::array<StickersBox::Inner*, 5> StickersBox::widgets() const {
 	};
 }
 
+void StickersBox::loadEmojiSetForInstall(StickerSetIdentifier set) {
+	const auto id = set.id;
+	if (!_loadingForInstall.emplace(id).second) {
+		return;
+	}
+	const auto failed = [=] {
+		_loadingForInstall.remove(id);
+		_show->showToast(tr::lng_stickers_not_found(tr::now));
+	};
+	_api.request(MTPmessages_GetStickerSet(
+		Data::InputStickerSet(set),
+		MTP_int(0)
+	)).done([=](const MTPmessages_StickerSet &result) {
+		result.match([&](const MTPDmessages_stickerSet &data) {
+			const auto &info = data.vset().data();
+			if (info.vid().v != id
+				|| !info.is_emojis()
+				|| data.vdocuments().v.isEmpty()) {
+				return failed();
+			}
+			const auto weak = base::make_weak(this);
+			session().data().stickers().feedSetFull(data);
+			if (!weak) {
+				return;
+			}
+			const auto &sets = session().data().stickers().sets();
+			const auto i = sets.find(id);
+			if (i == sets.end()
+				|| i->second->stickers.isEmpty()
+				|| (i->second->flags & SetFlag::NotLoaded)) {
+				return failed();
+			}
+			_loadingForInstall.remove(id);
+			installSet(id);
+		}, [&](const MTPDmessages_stickerSetNotModified &) {
+			failed();
+		});
+	}).fail([=](const MTP::Error &error) {
+		_loadingForInstall.remove(id);
+		MTP::ShowErrorFallback(_show, error);
+	}).send();
+}
+
 void StickersBox::installSet(uint64 setId) {
 	if (session().data().stickers().undoRemoval(setId)) {
 		return;
 	}
 	const auto &sets = session().data().stickers().sets();
 	const auto it = sets.find(setId);
+	if (!_emojiSets.empty() && (it == sets.cend()
+			|| it->second->stickers.isEmpty()
+			|| (it->second->flags & SetFlag::NotLoaded))) {
+		for (const auto &pack : _emojiSets) {
+			if (pack.set.id == setId) {
+				loadEmojiSetForInstall(pack.set);
+				return;
+			}
+		}
+	}
 	if (it == sets.cend()) {
 		rebuildList();
 		return;
@@ -1542,7 +1598,10 @@ void StickersBox::Inner::paintRow(
 			width()));
 	}
 
-	const auto statusText = (row->count == 0)
+	const auto statusText = (!row->count && row->isEmojiSet()
+			&& _section == Section::Attached)
+		? tr::lng_emoji_view_pack(tr::now)
+		: (row->count == 0)
 		? tr::lng_contacts_loading(tr::now)
 		: row->isEmojiSet()
 		? tr::lng_custom_emoji_count(tr::now, lt_count, row->count)
@@ -1564,6 +1623,26 @@ void StickersBox::Inner::paintRowThumbnail(
 		QPainter &p,
 		not_null<Row*> row,
 		int left) {
+	if (_section == Section::Attached
+		&& row->isEmojiSet()
+		&& row->set->stickers.isEmpty()) {
+		const auto tag = Data::CustomEmojiManager::SizeTag::SetIcon;
+		if (!row->emojiCover) {
+			row->emojiCover = session().data().customEmojiManager().create(
+				row->sticker->id,
+				[=] { updateRowThumbnail(row); },
+				tag);
+		}
+		const auto size = Data::FrameSizeFromTag(tag) / style::DevicePixelRatio();
+		const auto skip = (_st.photoSize - size) / 2;
+		row->emojiCover->paint(p, {
+			.textColor = st::windowFg->c,
+			.now = crl::now(),
+			.position = { left + skip, _st.photoPosition.y() + skip },
+			.paused = _show->paused(ChatHelpers::PauseReason::Layer),
+		});
+		return;
+	}
 	const auto origin = Data::FileOriginStickerSet(
 		row->set->id,
 		row->set->accessHash);
@@ -2124,7 +2203,13 @@ void StickersBox::Inner::mouseReleaseEvent(QMouseEvent *e) {
 		const auto selectedIndex = IndexOf(_selected);
 		const auto showSetByRow = [&](const Row &row) {
 			setSelected(SelectedRow());
-			_show->showBox(Box<StickerSetBox>(_show, row.set));
+			auto box = Box<StickerSetBox>(_show, row.set);
+			if (_section == Section::Attached && row.isEmojiSet()) {
+				box->boxClosing() | rpl::on_next(crl::guard(this, [=] {
+					updateRows();
+				}), box->lifetime());
+			}
+			_show->showBox(std::move(box));
 		};
 		if (selectedIndex >= 0 && !_inDragArea) {
 			const auto row = _rows[selectedIndex].get();
@@ -2593,6 +2678,37 @@ void StickersBox::Inner::updateRows() {
 	update();
 }
 
+void StickersBox::Inner::showEmojiSets(
+		const std::vector<Data::EmojiPackCover> &packs) {
+	const auto &sets = session().data().stickers().sets();
+	for (const auto &[set, documentId] : packs) {
+		const auto i = sets.find(set.id);
+		if (i != sets.end() && !i->second->stickers.isEmpty()) {
+			appendSet(i->second.get());
+			continue;
+		}
+		const auto known = (i != sets.end()) ? i->second.get() : nullptr;
+		auto preview = std::make_unique<StickersSet>(
+			&session().data(),
+			set.id,
+			set.accessHash,
+			0,
+			(known && !known->title.isEmpty())
+				? known->title
+				: tr::lng_feature_custom_emoji_pack(tr::now),
+			set.shortName,
+			known ? known->count : 0,
+			known
+				? (known->flags | SetFlag::Emoji)
+				: (SetFlag::Emoji | SetFlag::NotLoaded),
+			0);
+		preview->covers.push_back(session().data().document(documentId));
+		appendSet(preview.get());
+		_emojiPreviews.push_back(std::move(preview));
+	}
+	updateSize();
+}
+
 bool StickersBox::Inner::appendSet(not_null<StickersSet*> set) {
 	for (const auto &row : _rows) {
 		if (row->set == set) {
@@ -2696,10 +2812,15 @@ void StickersBox::Inner::rebuildAppendSet(not_null<StickersSet*> set) {
 
 StickersBox::Inner::Cover StickersBox::Inner::fillSetCover(
 		not_null<StickersSet*> set) const {
-	if (set->stickers.isEmpty()) {
+	const auto &covers = (set->stickers.isEmpty()
+			&& _section == Section::Attached
+			&& set->type() == Data::StickersType::Emoji)
+		? set->covers
+		: set->stickers;
+	if (covers.isEmpty()) {
 		return {};
 	}
-	const auto sticker = set->stickers.front();
+	const auto sticker = covers.front();
 	const auto size = set->hasThumbnail()
 		? QSize(
 			set->thumbnailLocation().width(),

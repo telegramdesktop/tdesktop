@@ -1854,12 +1854,14 @@ Fn<void()> TopBar::setupUserpicButton(
 					const auto packName
 						= _peer->owner().customEmojiManager().lookupSetName(
 							sticker->set.id);
-					if (!packName.isEmpty()) {
-						const auto text = tr::lng_profile_topic_toast(
-							tr::now,
-							lt_name,
-							tr::link(packName, u"internal:"_q),
-							tr::marked);
+					if (sticker->set) {
+						const auto text = packName.isEmpty()
+							? tr::link(tr::lng_emoji_view_pack(tr::now), u"internal:"_q)
+							: tr::lng_profile_topic_toast(
+								tr::now,
+								lt_name,
+								tr::link(packName, u"internal:"_q),
+								tr::marked);
 						const auto weak = base::make_weak(controller);
 						controller->showToast(Ui::Toast::Config{
 							.text = text,
