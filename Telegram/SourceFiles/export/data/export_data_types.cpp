@@ -1504,7 +1504,8 @@ QString DocumentFolder(const Document &data) {
 
 Image ParseDocumentThumb(
 		const MTPDdocument &document,
-		const QString &documentPath) {
+		const QString &documentPath,
+		bool isSticker) {
 	const auto thumbs = document.vthumbs();
 	if (!thumbs) {
 		return Image();
@@ -1526,6 +1527,14 @@ Image ParseDocumentThumb(
 	if (i == list.end()) {
 		return Image();
 	}
+
+	// Sticker thumbnails are WebP, except for some old stickers with JPEG
+	// ones. Only JPEG thumbnails have stripped or progressive sizes.
+	const auto jpeg = !isSticker
+		|| ranges::any_of(list, [](const MTPPhotoSize &size) {
+			return (size.type() == mtpc_photoStrippedSize)
+				|| (size.type() == mtpc_photoSizeProgressive);
+		});
 	return i->match([](const MTPDphotoSizeEmpty &) {
 		return Image();
 	}, [](const MTPDphotoStrippedSize &) {
@@ -1556,7 +1565,8 @@ Image ParseDocumentThumb(
 			result.file.content = QByteArray();
 			result.file.size = data.vsize().v;
 		}
-		result.file.suggestedPath = documentPath + "_thumb.jpg";
+		result.file.suggestedPath = documentPath
+			+ (jpeg ? "_thumb.jpg" : "_thumb.webp");
 		return result;
 	});
 }
@@ -1587,7 +1597,8 @@ Document ParseDocument(
 
 		result.thumb = ParseDocumentThumb(
 			data,
-			result.file.suggestedPath);
+			result.file.suggestedPath,
+			result.isSticker);
 	}, [&](const MTPDdocumentEmpty &data) {
 		result.id = data.vid().v;
 	});
