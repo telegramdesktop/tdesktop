@@ -27,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/menu/menu_action.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/chat_filters_tabs_slider_reorder.h"
+#include "ui/widgets/chat_filters_transition.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/wrap/slide_wrap.h"
@@ -230,6 +231,35 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 				? st::dialogsSearchTabs
 				: st::chatsFiltersTabs));
 	const auto state = wrap->lifetime().make_state<State>();
+	const auto transition = Ui::CreateChild<ChatFiltersTransition>(
+		scroll,
+		st::dialogsBg);
+	slider->events() | rpl::on_next([=](not_null<QEvent*> e) {
+		if (e->type() == QEvent::MouseButtonPress) {
+			transition->stop();
+		}
+	}, slider->lifetime());
+	const auto layout = [=] {
+		auto result = ChatFiltersTransition::Layout();
+		const auto count = slider->count();
+		if (state->unreadFilterIds.size() == count) {
+			for (auto i = 0; i < count; ++i) {
+				const auto left = slider->lookupSectionLeft(i);
+				const auto right = (i + 1 < count)
+					? slider->lookupSectionLeft(i + 1)
+					: slider->width();
+				result.push_back({
+					state->unreadFilterIds[i],
+					slider->myrtlrect(
+						left,
+						0,
+						right - left,
+						slider->height()),
+				});
+			}
+		}
+		return result;
+	};
 	const auto reassignUnreadValue = [=] {
 		state->reorderLifetime.destroy();
 		const auto &list = session->data().chatsFilters().list();
@@ -388,6 +418,9 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 		if (!reorderAll) {
 			session->data().chatsFilters().moveAllToFront();
 		}
+		transition->begin(slider->reordering()
+			? ChatFiltersTransition::Layout()
+			: layout());
 		const auto context = Core::TextContext({ .session = session });
 		const auto paused = [=] {
 			return On(PowerSaving::kEmojiChat)
@@ -437,6 +470,9 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 					paused),
 			});
 		}
+		if (state->reorder) {
+			state->reorder->cancel();
+		}
 		const auto sectionsChanged
 			= slider->setSectionsAndCheckChanged(
 				std::move(titles),
@@ -468,13 +504,14 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 					&Data::ChatFilter::id);
 		};
 		if (!sectionsChanged && !orderChanged(list)) {
+			if (state->reorder) {
+				state->reorder->start();
+			}
+			transition->finish(layout());
 			return;
 		}
 		state->rebuildLifetime.destroy();
 		slider->fitWidthToSections();
-		if (state->reorder) {
-			state->reorder->cancel();
-		}
 		if (trackActiveFilterAndUnreadAndReorder) {
 			reassignUnreadValue();
 		}
@@ -511,9 +548,16 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 			controller->activeChatsFilter(
 			) | rpl::on_next([=](FilterId id) {
 				const auto &list = session->data().chatsFilters().list();
+				if (!slider->reordering() && orderChanged(list)) {
+					state->lastFilterId = id;
+					return;
+				}
 				for (auto i = 0; i < list.size(); ++i) {
 					if (list[i].id() == id) {
 						state->ignoreActivation = true;
+						if (transition->isVisible()) {
+							transition->stop();
+						}
 						slider->setActiveSection(i);
 						state->ignoreActivation = false;
 						scrollToIndex(i, anim::type::normal);
@@ -561,6 +605,7 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 		if (state->reorder) {
 			state->reorder->start();
 		}
+		transition->finish(layout());
 	};
 	state->titleIconResolved.events(
 	) | rpl::on_next(rebuild, wrap->lifetime());

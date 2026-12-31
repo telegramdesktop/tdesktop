@@ -31,6 +31,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_folders.h"
 #include "storage/storage_media_prepare.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
+#include "ui/widgets/chat_filters_transition.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
@@ -46,11 +47,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
 
-#include <QtGui/QtEvents>
-
 #include "styles/style_menu_icons.h"
 #include "styles/style_widgets.h"
 #include "styles/style_window.h"
+
+#include <QtGui/QtEvents>
 
 namespace Window {
 namespace {
@@ -178,11 +179,18 @@ void FiltersMenu::setup() {
 			_activeFilterId = id;
 			return;
 		}
-		const auto activeRemoved = _reordering
-			&& !ranges::contains(
-				filters->list(),
-				_activeFilterId,
-				&Data::ChatFilter::id);
+		const auto activeRemoved = !ranges::contains(
+			filters->list(),
+			_activeFilterId,
+			&Data::ChatFilter::id);
+		if (activeRemoved && !_reordering) {
+			_activeFilterId = id;
+			if (const auto i = _filters.find(id); i != end(_filters)) {
+				scrollToButton(i->second);
+			}
+			return;
+		}
+		_transition->stop();
 		const auto i = _filters.find(_activeFilterId);
 		if (i != end(_filters)) {
 			i->second->setActive(false);
@@ -376,6 +384,21 @@ void FiltersMenu::refresh() {
 	if (!_list) {
 		setupList();
 	}
+	const auto layout = [&] {
+		auto result = Ui::ChatFiltersTransition::Layout();
+		for (const auto &[id, button] : _filters) {
+			const auto rect = button->geometry().translated(_list->pos());
+			result.push_back({ id, rect });
+		}
+		if (_favorite) {
+			result.push_back({ -2, _favorite->geometry() });
+		}
+		result.push_back({ -1, _setup->geometry() });
+		return result;
+	};
+	_transition->begin((_filters.empty() || _reordering)
+		? Ui::ChatFiltersTransition::Layout()
+		: layout());
 	_reorder->cancel();
 	_reorder->finishReordering();
 
@@ -471,9 +494,13 @@ void FiltersMenu::refresh() {
 		refocus->setFocus();
 		scrollToButton(refocus);
 	}
+	_transition->finish(layout());
 }
 
 void FiltersMenu::setupList() {
+	_transition = Ui::CreateChild<Ui::ChatFiltersTransition>(
+		&_scroll,
+		st::windowFiltersButton.textBg);
 	_list = _container->add(object_ptr<TabListLayout>(_container));
 	_list->setAccessibleName(tr::lng_filters_title(tr::now));
 	_setup = prepareButton(
@@ -723,6 +750,11 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 			return base::EventFilterResult::Cancel;
 		});
 	}
+	raw->events() | rpl::on_next([=](not_null<QEvent*> event) {
+		if (event->type() == QEvent::MouseButtonPress) {
+			_transition->stop();
+		}
+	}, raw->lifetime());
 	raw->setClickedCallback([=] {
 		if (_reordering) {
 			return;
