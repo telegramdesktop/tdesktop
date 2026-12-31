@@ -63,8 +63,16 @@ function ShowNotAvailableEmoji() {
 }
 
 function ShowTextCopied(content) {
-    navigator.clipboard.writeText(content);
-    ShowToast("Text copied to clipboard.");
+    var failed = function () {
+        ShowToast("Could not copy text to clipboard.");
+    };
+    try {
+        navigator.clipboard.writeText(content).then(function () {
+            ShowToast("Text copied to clipboard.");
+        }, failed);
+    } catch (error) {
+        failed();
+    }
     return false;
 }
 
