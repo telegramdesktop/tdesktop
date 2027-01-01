@@ -29,6 +29,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
+#include "data/data_chat_participant_status.h"
 #include "data/data_document.h"
 #include "data/data_file_click_handler.h"
 #include "data/data_folder.h"
@@ -39,6 +40,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer_values.h"
 #include "data/data_photo.h"
 #include "data/data_poll.h"
+#include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "dialogs/ui/dialogs_video_userpic.h"
@@ -146,6 +148,13 @@ constexpr auto kSendingLandingCheckDelay = crl::time(100);
 		});
 	result->registerActivity(); // Opening counts.
 	return result;
+}
+
+[[nodiscard]] bool CanQuickReplyTo(not_null<const HistoryItem*> item) {
+	if (const auto chat = item->history()->peer->asSecretChat()) {
+		return chat->valid() && !item->isService() && Data::CanSendAnything(chat);
+	}
+	return CanReplyToItem(item);
 }
 
 [[nodiscard]] bool HidesDates(Context context) {
@@ -4550,13 +4559,18 @@ void ListWidget::mouseDoubleClickEvent(QMouseEvent *e) {
 		&& (_mouseCursorState == CursorState::None
 			|| _mouseCursorState == CursorState::Date)
 		&& _selected.empty()
-		&& _overElement
-		&& (_overElement->data()->isRegular()
-			|| CanReplyToEphemeral(_overElement->data()))) {
+		&& _overElement) {
+		const auto item = _overElement->data();
+		const auto action = CurrentQuickAction();
+		if (action == DoubleClickQuickAction::Reply
+				? !CanQuickReplyTo(item)
+				: (!item->isRegular() && !CanReplyToEphemeral(item))) {
+			return;
+		}
 		mouseActionCancel();
-		switch (CurrentQuickAction()) {
+		switch (action) {
 		case DoubleClickQuickAction::Reply: {
-			replyToMessageRequestNotify({ _overElement->data()->fullId() });
+			replyToMessageRequestNotify({ item->fullId() });
 		} break;
 		case DoubleClickQuickAction::React: {
 			toggleFavoriteReaction(_overElement);
@@ -6878,7 +6892,7 @@ void ListWidget::replyNextMessage(FullMsgId fullId, bool next) {
 	const auto reply = [&](Element *view) {
 		if (view) {
 			const auto newFullId = view->data()->fullId();
-			if (!CanReplyToItem(view->data())) {
+			if (!CanQuickReplyTo(view->data())) {
 				return replyNextMessage(newFullId, next);
 			}
 			replyToMessageRequestNotify({ newFullId });
@@ -6907,14 +6921,11 @@ void ListWidget::replyNextMessage(FullMsgId fullId, bool next) {
 	const auto it = ranges::find_if(list, std::move(proj));
 	if (it == end(list)) {
 		replyFirst();
-		return;
+	} else if (next && it == begin(list)) {
+		reply(nullptr);
 	} else {
 		const auto nextIt = it + (next ? -1 : 1);
-		if (nextIt == end(list)) {
-			return;
-		} else if (next && (it == begin(list))) {
-			reply(nullptr);
-		} else {
+		if (nextIt != end(list)) {
 			reply(nextIt->get());
 		}
 	}
