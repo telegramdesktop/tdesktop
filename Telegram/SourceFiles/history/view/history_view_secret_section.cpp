@@ -166,6 +166,10 @@ SecretWidget::SecretWidget(
 	controller->adaptive().value(
 	) | rpl::on_next([=] { updateAdaptiveLayout(); }, lifetime());
 
+	if (!_peer->barSettings()) {
+		session().api().requestPeerSettings(_peer);
+	}
+
 	_inner = _scroll->setOwnedWidget(
 		object_ptr<ListWidget>(
 			this,
