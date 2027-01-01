@@ -125,6 +125,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QStandardPaths>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QScreen>
+#include <QtWidgets/QApplication>
+#include <QtWidgets/QDialog>
 #include <ksandbox.h>
 
 namespace Core {
@@ -799,6 +801,13 @@ bool Application::eventFilter(QObject *object, QEvent *e) {
 	} break;
 
 	case QEvent::ShortcutOverride: {
+		// Native file dialogs may run in our process (KDE, for example).
+		// They must be able to override their own shortcuts, otherwise
+		// Backspace in the file name field navigates to another folder.
+		if (qobject_cast<QDialog*>(QApplication::activeWindow())) {
+			break;
+		}
+
 		// Ctrl+Tab/Ctrl+Shift+Tab chat switch is a special shortcut case,
 		// because it not only does an action on the shortcut activation,
 		// but also keeps the UI visible until you release the Ctrl key.
