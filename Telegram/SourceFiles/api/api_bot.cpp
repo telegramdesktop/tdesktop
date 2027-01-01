@@ -95,12 +95,10 @@ void SendBotCallbackData(
 	} else if (ephemeralId && (isGame || withPassword)) {
 		return;
 	}
-	if (item->isEphemeral()) {
-		session->ephemeralMessages().noteCallbackTopic(
-			history,
-			item->from()->id,
-			item->topicRootId());
-	}
+	session->ephemeralMessages().noteCallbackTopic(
+		history,
+		item->from()->id,
+		item->topicRootId());
 	const auto weak = base::make_weak(controller);
 	const auto show = controller->uiShow();
 	const auto handleDone = [=](
