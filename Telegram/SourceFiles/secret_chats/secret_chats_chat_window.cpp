@@ -7,12 +7,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "secret_chats/secret_chats_chat_window.h"
 
+#include "base/flat_set.h"
 #include "base/unixtime.h"
 #include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "history/history_item_components.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_instance.h"
@@ -443,6 +445,37 @@ Task<Data::MessagesSlice> Chat::materializeAround(
 	if (!loaded || !visible() || (valid && !valid())) {
 		co_return {};
 	}
+	// A reply target outside this window may still exist in local history.
+	auto missing = base::flat_set<uint64>();
+	for (const auto &record : desired) {
+		if (record.replyToRandomId) {
+			missing.emplace(record.replyToRandomId);
+		}
+	}
+	if (!missing.empty()) {
+		for (const auto &record : desired) {
+			missing.remove(record.randomId);
+		}
+	}
+	if (!missing.empty()) {
+		const auto ids = std::vector<uint64>(begin(missing), end(missing));
+		const auto targets = co_await queryHeads({
+			.filter = HeadFilter::RandomId,
+			.randomIds = ids,
+			.limit = int(ids.size()) + 1,
+		});
+		if (!visible() || (valid && !valid())) {
+			co_return {};
+		}
+		if (!targets || targets->size() > ids.size()) {
+			// A failed or truncated lookup cannot establish absence.
+			missing.clear();
+		} else {
+			for (const auto &target : *targets) {
+				missing.remove(target.randomId);
+			}
+		}
+	}
 	const auto now = base::unixtime::now();
 	std::erase_if(desired, [&](HistoryRecord &record) {
 		if (!hidden(record.msgId) && !ExpiredAt(record.destroyAt, now)) {
@@ -462,6 +495,21 @@ Task<Data::MessagesSlice> Chat::materializeAround(
 		}
 	});
 	syncMaterializedHeads(desired);
+	if (!missing.empty()) {
+		for (const auto &record : desired) {
+			if (!missing.contains(record.replyToRandomId)) {
+				continue;
+			}
+			const auto item = session().data().message(
+				_peer->id,
+				MsgId(record.msgId));
+			if (item
+				&& !item->isService()
+				&& !item->Has<HistoryMessageReply>()) {
+				item->applyReplyTo({});
+			}
+		}
+	}
 	if (desired.empty()) {
 		_windowLo = _windowHi = -1;
 	} else {
