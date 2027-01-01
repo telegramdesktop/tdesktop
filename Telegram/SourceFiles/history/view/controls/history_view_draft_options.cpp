@@ -577,7 +577,12 @@ void PreviewWrap::paintEvent(QPaintEvent *e) {
 				: _selection.current();
 		}
 
-		entry.view->draw(p, context);
+		const auto height = entry.view->height();
+		const auto bounds = QRect(_position, QSize(width(), height));
+		if (_section != Section::Forward
+			|| (height > 0 && context.clip.intersects(bounds))) {
+			entry.view->draw(p, context);
+		}
 
 		if (_rich && !_rich->shownPath.isEmpty()) {
 			// Zero opacity skips the whole-message overlay and its own fill.
@@ -587,7 +592,6 @@ void PreviewWrap::paintEvent(QPaintEvent *e) {
 			p.fillPath(_rich->shownPath, color);
 		}
 
-		const auto height = entry.view->height();
 		p.translate(0, height);
 		context.translate(0, -height);
 	}
