@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_file_click_handler.h"
 #include "data/data_file_origin.h"
 #include "data/data_media_types.h"
+#include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "data/data_streaming.h"
 #include "history/history.h"
@@ -35,6 +36,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_instance.h"
 #include "media/streaming/media_streaming_player.h"
 #include "media/view/media_view_playback_progress.h"
+#include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "storage/storage_account.h"
 #include "window/window_controller.h"
@@ -391,6 +393,40 @@ void Instance::clearStreamed(not_null<Data*> data, bool savePosition) {
 }
 
 void Instance::refreshPlaylist(not_null<Data*> data) {
+	const auto history = data->history;
+	const auto peer = history ? history->peer->asSecretChat() : nullptr;
+	if (peer && data->type == AudioMsgId::Type::Song) {
+		// Secret message ids are local. Never query shared media for them.
+		data->playlistLifetime.destroy();
+		data->playlistOtherLifetime.destroy();
+		data->playlistRequestedKey.reset();
+		data->playlistOtherRequestedKey.reset();
+		data->playlistOtherSlice.reset();
+
+		const auto chat = history->session().secretChats().chatByRawId(
+			peer->rawId());
+		const auto ids = (chat && !Core::App().passcodeLocked())
+			? chat->localMusicIds()
+			: std::vector<MsgId>();
+		if (data->shuffleData && data->shuffleData->playlist != ids) {
+			data->shuffleData = nullptr;
+		}
+		const auto id = data->current.contextId();
+		data->playlistSliceKey = SliceKey(id.peer, 0, 0, 0, id.msg);
+		data->playlistSlice.emplace(
+			*data->playlistSliceKey,
+			SparseUnsortedIdsSlice(ids, int(ids.size()), 0, 0));
+		playlistUpdated(data);
+		return;
+	}
+	// Forget the local slice before waiting for a shared media update.
+	if (data->playlistSliceKey
+		&& peerIsSecretChat(data->playlistSliceKey->peerId)) {
+		data->playlistSlice.reset();
+		data->playlistSliceKey.reset();
+		data->playlistIndex.reset();
+		data->shuffleData = nullptr;
+	}
 	if (!validPlaylist(data)) {
 		validatePlaylist(data);
 	} else {
@@ -624,7 +660,14 @@ bool Instance::moveInPlaylist(
 		bool autonext) {
 	if (moveInItem(data, delta, autonext)) {
 		return true;
-	} else if (!data->playlistIndex) {
+	}
+	// A local song may have disappeared or finished downloading meanwhile.
+	if (data->type == AudioMsgId::Type::Song
+		&& data->history
+		&& data->history->peer->isSecretChat()) {
+		refreshPlaylist(data);
+	}
+	if (!data->playlistIndex) {
 		return false;
 	}
 	const auto jumpByItem = [&](not_null<HistoryItem*> item) {
@@ -660,7 +703,8 @@ bool Instance::moveInPlaylist(
 		return false;
 	};
 	const auto jumpById = [&](FullMsgId id) {
-		return jumpByItem(data->history->owner().message(id));
+		const auto item = data->history->owner().message(id);
+		return item && jumpByItem(item);
 	};
 	const auto repeatAll = (repeat(data) == RepeatMode::All);
 
@@ -1156,7 +1200,7 @@ void Instance::validateShuffleData(not_null<Data*> data) {
 			raw->nonPlayedIds.clear();
 		}
 	}
-	if (raw->scheduled) {
+	if (raw->scheduled || raw->history->peer->isSecretChat()) {
 		const auto count = data->playlistSlice
 			? int(data->playlistSlice->size())
 			: 0;

@@ -184,6 +184,7 @@ public:
 	Task<bool> openTimedMedia(MsgId msgId);
 	[[nodiscard]] bool mediaCovered(MsgId msgId) const;
 	[[nodiscard]] int32 mediaTtl(MsgId msgId) const;
+	[[nodiscard]] std::vector<MsgId> localMusicIds() const;
 	[[nodiscard]] std::vector<HistoryRecord> records() const;
 	[[nodiscard]] int cachedHistoryHeads() const {
 		return int(_history.size());

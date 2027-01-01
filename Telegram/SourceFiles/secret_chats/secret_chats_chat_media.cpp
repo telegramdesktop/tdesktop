@@ -5,6 +5,8 @@
 #include "base/call_delayed.h"
 #include "base/unixtime.h"
 #include "data/data_document.h"
+#include "data/data_document_media.h"
+#include "data/data_media_types.h"
 #include "data/data_photo.h"
 #include "data/data_secret_chat.h"
 #include "data/data_session.h"
@@ -327,6 +329,38 @@ Task<> Chat::rememberVerifiedSticker(
 			record = std::move(updated);
 		}
 	}
+}
+
+std::vector<MsgId> Chat::localMusicIds() const {
+	auto result = std::vector<MsgId>();
+	// Use only materialized songs, in local history order. Advancing the
+	// player must never start a download or a self-destruct timer.
+	for (const auto &record : _history) {
+		if (record.ttl
+			|| record.destroyAt
+			|| record.sendFailed
+			|| record.fileMissing
+			|| !record.payloadLoaded) {
+			continue;
+		}
+		const auto id = MsgId(record.msgId);
+		const auto item = session().data().message(_peer->id, id);
+		if (!item || item->isSending() || item->hasFailed()) {
+			continue;
+		}
+		const auto media = item->media();
+		const auto document = media ? media->document() : nullptr;
+		if (document
+			&& document->isAudioFile()
+			&& !media->ttlSeconds()
+			&& mediaOpenAllowed(id)) {
+			const auto view = document->createMediaView();
+			if (view->loaded() && view->canBePlayed()) {
+				result.push_back(id);
+			}
+		}
+	}
+	return result;
 }
 
 HistoryItem *Chat::createMaterializedMediaItem(const HistoryRecord &record) {
