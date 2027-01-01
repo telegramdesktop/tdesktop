@@ -104,6 +104,8 @@ private:
 		QPainter &p,
 		QRect geometry,
 		float64 shrinkProgress);
+	[[nodiscard]] int captionHeight() const;
+	void paintCaption(QPainter &p, int left, int top, int outerWidth);
 	void paintPlayVideo(QPainter &p, QRect geometry);
 	[[nodiscard]] bool canModify() const;
 

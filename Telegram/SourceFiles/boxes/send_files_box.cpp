@@ -375,13 +375,21 @@ void EditPriceBox(
 	});
 }
 
-[[nodiscard]] bool SkipCaption(
+[[nodiscard]] bool SkipRename(
 		const Ui::PreparedFile &file,
 		const Ui::SendFilesWay &way) {
 	return way.sendImagesAsPhotos()
 		? (file.type == Ui::PreparedFile::Type::Photo
 			|| file.type == Ui::PreparedFile::Type::Video)
 		: file.isSticker();
+}
+
+[[nodiscard]] bool SkipCaption(
+		const Ui::PreparedFile &file,
+		const Ui::SendFilesWay &way) {
+	return (way.sendImagesAsPhotos() && !way.groupFiles())
+		? file.isSticker()
+		: SkipRename(file, way);
 }
 
 } // namespace
@@ -478,7 +486,7 @@ SendFilesBox::Block::Block(
 				st,
 				first,
 				captionContext);
-			single->setRenameEnabled(!SkipCaption(first, way));
+			single->setRenameEnabled(!SkipRename(first, way));
 			_preview.reset(single);
 		}
 	}
@@ -596,7 +604,7 @@ void SendFilesBox::Block::setSendWay(Ui::SendFilesWay way) {
 		} else {
 			const auto single = static_cast<Ui::SingleFilePreview*>(
 				_preview.get());
-			single->setRenameEnabled(!SkipCaption((*_items)[_from], way));
+			single->setRenameEnabled(!SkipRename((*_items)[_from], way));
 		}
 		return;
 	}
@@ -1926,10 +1934,7 @@ void SendFilesBox::pushBlock(int from, int till) {
 			return;
 		}
 		const auto &file = _list.files[fileIndex];
-		const auto canEditFileData = !SkipCaption(
-			file,
-			_sendWay.current());
-		if (!canEditFileData) {
+		if (SkipRename(file, _sendWay.current())) {
 			return;
 		}
 		const auto allowExtensionEdit = file.path.isEmpty() && !file.archive;
@@ -2007,13 +2012,14 @@ void SendFilesBox::pushBlock(int from, int till) {
 				openInEditor(fileIndex);
 			}, &st::menuIconDraw);
 		}
-		const auto canEditFileData = !SkipCaption(
-			file,
-			_sendWay.current());
-		if (canEditFileData) {
+		const auto &way = _sendWay.current();
+		const auto canRename = !SkipRename(file, way);
+		if (canRename) {
 			state->menu->addAction(tr::lng_rename_file(tr::now), [=] {
 				renameFile(fileIndex);
 			}, &st::menuIconEdit);
+		}
+		if (canRename || (!file.caption.empty() && !SkipCaption(file, way))) {
 			state->menu->addAction(
 				tr::lng_context_upload_edit_caption(tr::now),
 				[=] {
