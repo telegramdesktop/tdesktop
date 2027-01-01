@@ -12,9 +12,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_file_origin.h"
 #include "data/data_photo.h"
 #include "data/data_photo_media.h"
+#include "history/view/media/history_view_video_message_shape.h"
 #include "ui/image/image.h"
 
 #include "styles/style_chat.h"
+
+#include <QtGui/QPainter>
 
 namespace Data {
 
@@ -36,7 +39,39 @@ void ReplyPreview::prepare(
 	if (image->isNull()) {
 		return;
 	}
-	int w = image->width(), h = image->height();
+	const auto round = _document
+		? HistoryView::LookupVideoMessageShapes(_document)
+		: nullptr;
+	const auto blur = spoiler || (options & Option::Blur);
+	auto original = image->original();
+	if (spoiler) {
+		original = original.scaled(
+			{ 40, 40 },
+			Qt::KeepAspectRatio,
+			Qt::SmoothTransformation);
+	}
+	if (round) {
+		if (blur) {
+			original = Blur(std::move(original));
+		}
+		const auto side = st::historyReplyPreview * style::DevicePixelRatio();
+		auto framed = QImage(side, side, QImage::Format_ARGB32_Premultiplied);
+		framed.fill(Qt::transparent);
+		{
+			auto p = QPainter(&framed);
+			HistoryView::PaintVideoMessageFrame(
+				p,
+				framed.rect(),
+				*round,
+				original,
+				{ .size = _document->dimensions.isEmpty()
+					? image->original().size()
+					: _document->dimensions });
+		}
+		original = std::move(framed);
+	}
+	int w = round ? original.width() : image->width();
+	int h = round ? original.height() : image->height();
 	if (w <= 0) w = 1;
 	if (h <= 0) h = 1;
 	auto thumbSize = (w > h)
@@ -49,14 +84,10 @@ void ReplyPreview::prepare(
 	thumbSize *= style::DevicePixelRatio();
 	options |= Option::TransparentBackground;
 	auto outerSize = st::historyReplyPreview;
-	auto original = spoiler
-		? image->original().scaled(
-			{ 40, 40 },
-			Qt::KeepAspectRatio,
-			Qt::SmoothTransformation)
-		: image->original();
 	auto prepared = Prepare(std::move(original), thumbSize, {
-		.options = options | (spoiler ? Option::Blur : Option()),
+		.options = round
+			? (options & ~(Option::RoundCircle | Option::Blur))
+			: (options | (spoiler ? Option::Blur : Option())),
 		.outer = { outerSize, outerSize },
 	});
 	(spoiler ? _spoilered : _regular) = std::make_unique<Image>(
