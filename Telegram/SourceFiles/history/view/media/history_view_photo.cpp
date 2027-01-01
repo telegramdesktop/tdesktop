@@ -1086,7 +1086,7 @@ void Photo::drawGrouped(
 				context.paused);
 		}
 	}
-	if (ttlCovered && !mediaEditor) {
+	if ((ttlCovered || secretCovered) && !mediaEditor) {
 		PaintTtlLabel(
 			p,
 			geometry.topLeft(),
