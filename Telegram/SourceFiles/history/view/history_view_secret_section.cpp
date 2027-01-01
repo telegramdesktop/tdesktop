@@ -157,8 +157,13 @@ SecretWidget::SecretWidget(
 			&& !controller->isLayerShown()
 			&& (Core::App().activeWindow() == &controller->window());
 	}) | rpl::on_next([=](not_null<Shortcuts::Request*> request) {
-		request->check(Shortcuts::Command::Search, 1) && request->handle([=] {
+		using Command = Shortcuts::Command;
+		request->check(Command::Search, 1) && request->handle([=] {
 			searchRequested();
+			return true;
+		});
+		request->check(Command::ShowChatMenu, 1) && request->handle([=] {
+			_topBar->showPeerMenu();
 			return true;
 		});
 	}, lifetime());
