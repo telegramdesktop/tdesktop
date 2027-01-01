@@ -499,11 +499,14 @@ QString GenerateInviteLinkText(const MTPExportedChatInvite &data) {
 	) : label;
 }
 
+bool HasInviteLink(const MTPExportedChatInvite &data) {
+	return (data.type() == mtpc_chatInviteExported)
+		&& !ExtractInviteLink(data).endsWith(Ui::kQEllipsis);
+}
+
 TextWithEntities GenerateInviteLinkLink(const MTPExportedChatInvite &data) {
 	const auto text = GenerateInviteLinkText(data);
-	return ExtractInviteLink(data).endsWith(Ui::kQEllipsis)
-		? TextWithEntities{ .text = text }
-		: tr::link(text, InternalInviteLinkUrl(data));
+	return HasInviteLink(data) ? tr::link(text, 2) : tr::marked(text);
 }
 
 TextWithEntities GenerateInviteLinkChangeText(
@@ -1643,8 +1646,7 @@ void GenerateItems(
 			ClickHandlerPtr additional = nullptr) {
 		auto message = PreparedServiceText{ text };
 		message.links.push_back(fromLink);
-		const auto link = ExtractInviteLink(data);
-		if (link != PublicJoinLink() && !link.endsWith(Ui::kQEllipsis)) {
+		if (HasInviteLink(data)) {
 			message.links.push_back(std::make_shared<UrlClickHandler>(
 				InternalInviteLinkUrl(data)));
 		}
@@ -1776,32 +1778,33 @@ void GenerateItems(
 	const auto createParticipantJoinByRequest = [&](
 			const LogJoinByRequest &data) {
 		const auto user = channel->owner().user(UserId(data.vapproved_by()));
-		const auto linkText = GenerateInviteLinkLink(data.vinvite());
-		const auto text = (linkText.text == PublicJoinLink())
+		const auto &invite = data.vinvite();
+		const auto participant = tr::link(fromName, 1);
+		const auto approver = tr::link(
+			user->name(),
+			HasInviteLink(invite) ? 3 : 2);
+		const auto text = (invite.type() == mtpc_chatInvitePublicJoinRequests)
 			? (channel->isMegagroup()
 				? tr::lng_admin_log_participant_approved_by_request
 				: tr::lng_admin_log_participant_approved_by_request_channel)(
 					tr::now,
 					lt_from,
-					fromLinkText,
+					participant,
 					lt_user,
-					tr::link(user->name(), QString()),
+					approver,
 					tr::marked)
 			: (channel->isMegagroup()
 				? tr::lng_admin_log_participant_approved_by_link
 				: tr::lng_admin_log_participant_approved_by_link_channel)(
 					tr::now,
 					lt_from,
-					fromLinkText,
+					participant,
 					lt_link,
-					linkText,
+					GenerateInviteLinkLink(invite),
 					lt_user,
-					tr::link(user->name(), QString()),
+					approver,
 					tr::marked);
-		addInviteLinkServiceMessage(
-			text,
-			data.vinvite(),
-			user->createOpenLink());
+		addInviteLinkServiceMessage(text, invite, user->createOpenLink());
 	};
 
 	const auto createToggleNoForwards = [&](const LogNoForwards &data) {
