@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/file_utilities.h"
 #include "core/mime_type.h"
+#include "core/shortcuts.h"
 #include "data/data_changes.h"
 #include "data/data_document.h"
 #include "data/data_histories.h"
@@ -56,6 +57,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/shadow.h"
 #include "ui/ui_utility.h"
 #include "window/window_adaptive.h"
+#include "window/window_controller.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_boxes.h"
@@ -146,6 +148,19 @@ SecretWidget::SecretWidget(
 	) | rpl::on_next([=](std::shared_ptr<Ui::ChatTheme> &&theme) {
 		_theme = std::move(theme);
 		controller->setChatStyleTheme(_theme);
+	}, lifetime());
+
+	Shortcuts::Requests(
+	) | rpl::filter([=] {
+		return Ui::AppInFocus()
+			&& Ui::InFocusChain(this)
+			&& !controller->isLayerShown()
+			&& (Core::App().activeWindow() == &controller->window());
+	}) | rpl::on_next([=](not_null<Shortcuts::Request*> request) {
+		request->check(Shortcuts::Command::Search, 1) && request->handle([=] {
+			searchRequested();
+			return true;
+		});
 	}, lifetime());
 
 	refreshTopBarActiveChat();
@@ -881,7 +896,9 @@ void SecretWidget::setupDragArea() {
 }
 
 void SecretWidget::searchRequested() {
-	if (!_composeSearch) {
+	if (_composeSearch) {
+		_composeSearch->setInnerFocus();
+	} else {
 		createComposeSearch(QString());
 	}
 }
