@@ -29,8 +29,7 @@ void RemovedFile::take(
 		}
 		_previousId = last.id;
 		_caption = base::take(last.caption);
-		if (!last.isSticker()
-			&& (field->isHidden() || field->getTextWithTags().empty())) {
+		if (!last.isSticker()) {
 			_previousField = field->getTextWithTags();
 			field->setTextWithTags(_caption);
 		}
@@ -47,10 +46,24 @@ void RemovedFile::restore(
 			files,
 			_previousId,
 			&Ui::PreparedFile::id);
-		if (i != end(files) && i->caption.empty()) {
-			i->caption = _caption;
+		const auto atEnd = (index == files.size());
+		const auto restoreCaption = (i != end(files) && i->caption.empty());
+		const auto promoted = _previousField
+			&& atEnd
+			&& restoreCaption
+			&& (i + 1 == end(files));
+		if (restoreCaption) {
+			i->caption = (promoted && !field->isHidden())
+				? field->getTextWithAppliedMarkdown()
+				: _caption;
 		}
-		if (_previousField && field->getTextWithTags() == _caption) {
+		if (_previousField && !atEnd) {
+			_files.files.front().caption = *_previousField;
+			if (restoreCaption && field->getTextWithTags() == _caption) {
+				field->setTextWithTags({});
+			}
+		} else if (_previousField
+			&& (promoted || field->getTextWithTags() == _caption)) {
 			field->setTextWithTags(*_previousField);
 		}
 	}
