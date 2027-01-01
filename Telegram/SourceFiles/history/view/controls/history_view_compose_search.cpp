@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_saved_messages.h"
 #include "data/data_secret_chat.h"
 #include "data/data_session.h"
+#include "dialogs/ui/chat_search_in.h"
 #include "dialogs/ui/dialogs_layout.h"
 #include "dialogs/dialogs_key.h"
 #include "dialogs/dialogs_search_from_controllers.h" // SearchFromBox
@@ -28,18 +29,23 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
+#include "mainwidget.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_view_request.h"
+#include "ui/dynamic_thumbnails.h"
 #include "ui/effects/show_animation.h"
 #include "ui/widgets/buttons.h"
+#include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/multi_select.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/widgets/shadow.h"
 #include "ui/ui_utility.h"
+#include "window/section_memento.h"
+#include "window/section_widget.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_boxes.h"
@@ -124,6 +130,18 @@ public:
 
 	void loadMoreRows() override;
 
+	void selectSkip(int direction) {
+		_content->selectSkip(direction);
+	}
+	void submit() {
+		if (!_content->hasSelection()) {
+			_content->selectSkip(1);
+		}
+		_content->submitted();
+	}
+	void selectPage(int height, int direction) {
+		_content->selectSkipPage(height, direction);
+	}
 	void setContent(PeerListContent *content);
 	void addItems(gsl::span<const FullMsgId> ids, bool clear);
 	void setQuery(const QString &query);
@@ -425,6 +443,11 @@ List CreateList(
 		content->setVisibleTopBottom(top, top + scroll->height());
 	}, scroll->lifetime());
 
+	content->scrollToRequests(
+	) | rpl::on_next([=](Ui::ScrollToRequest request) {
+		scroll->scrollToY(request.ymin, request.ymax);
+	}, scroll->lifetime());
+
 	delegate->setContent(content);
 	list.controller->setDelegate(delegate);
 	list.controller->setContent(content);
@@ -456,6 +479,268 @@ List CreateList(
 	return list;
 }
 
+class SecretSearchMemento final : public Window::SectionMemento {
+public:
+	SecretSearchMemento(not_null<History*> history, const QString &query)
+	: history(history), query(query) {
+	}
+
+	object_ptr<Window::SectionWidget> createWidget(
+		QWidget *parent,
+		not_null<Window::SessionController*> controller,
+		Window::Column column,
+		const QRect &geometry) override;
+
+	const not_null<History*> history;
+	const QString query;
+};
+
+class SecretSearchSection final : public Window::SectionWidget {
+public:
+	SecretSearchSection(
+		QWidget *parent,
+		not_null<Window::SessionController*> controller,
+		not_null<History*> history,
+		const QString &query);
+
+	bool showInternal(
+		not_null<Window::SectionMemento*> memento,
+		const Window::SectionShow &params) override;
+	bool floatPlayerHandleWheelEvent(QEvent *e) override {
+		return false;
+	}
+	QRect floatPlayerAvailableRect() override {
+		return mapToGlobal(rect());
+	}
+
+private:
+	void doSetInnerFocus() override {
+		_field.setFocusFast();
+	}
+	void paintEvent(QPaintEvent *e) override;
+	void keyPressEvent(QKeyEvent *e) override;
+	void closeSearch();
+	void jumpTo(FullMsgId id);
+
+	const not_null<History*> _history;
+	Ui::IconButton _back;
+	Ui::InputField _field;
+	Ui::CrossButton _clear;
+	Dialogs::ChatSearchIn _in;
+	List _list;
+	Ui::FlatLabel _empty;
+	Api::MessagesSearch _search;
+	base::Timer _searchTimer;
+	MessageIdsList _ids;
+	SecretChats::ViewRequest _jump;
+	base::has_weak_ptr _jumpGuard;
+};
+
+object_ptr<Window::SectionWidget> SecretSearchMemento::createWidget(
+		QWidget *parent,
+		not_null<Window::SessionController*> controller,
+		Window::Column column,
+		const QRect &geometry) {
+	auto result = object_ptr<SecretSearchSection>(
+		parent,
+		controller,
+		history,
+		query);
+	result->setGeometry(geometry);
+	return result;
+}
+
+SecretSearchSection::SecretSearchSection(
+	QWidget *parent,
+	not_null<Window::SessionController*> controller,
+	not_null<History*> history,
+	const QString &query)
+: SectionWidget(parent, controller)
+, _history(history)
+, _back(this, st::historyTopBarBack)
+, _field(this, st::dialogsFilter, tr::lng_dlg_filter())
+, _clear(&_field, st::dialogsCancelSearch)
+, _in(this)
+, _list(CreateList(this, history, rpl::never<not_null<QKeyEvent*>>()))
+, _empty(
+	_list.container.get(),
+	tr::lng_search_messages_none(),
+	st::dialogsEmptyLabel)
+, _search(history)
+, _searchTimer([=] {
+	_search.searchMessages({ .query = _field.getLastText() });
+}) {
+	Expects(history->peer->isSecretChat());
+
+	using Tab = Dialogs::ChatSearchTab;
+	_in.apply(
+		{ { Tab::ThisPeer, Ui::MakeUserpicThumbnail(history->peer) } },
+		Tab::ThisPeer,
+		Dialogs::ChatSearchPeerTabType::Chat,
+		nullptr,
+		QString());
+	_in.cancelInRequests() | rpl::on_next([=] {
+		closeSearch();
+	}, lifetime());
+	_back.setClickedCallback([=] { closeSearch(); });
+	controller->activeChatEntryChanges(
+	) | rpl::on_next([=](const Dialogs::RowDescriptor &entry) {
+		invalidate_weak_ptrs(&_jumpGuard);
+		if (entry.key && entry.key.history() != _history
+			&& controller->content()->firstSection() == this) {
+			controller->content()->closeFirstSection(anim::type::instant);
+		}
+	}, lifetime());
+	_empty.hide();
+	_clear.setClickedCallback([=] {
+		_field.setText(QString());
+		_field.setFocusFast();
+	});
+	_field.setAdditionalMargins(QMargins(0, 0, _clear.width(), 0));
+	_field.cancelled() | rpl::on_next([=] {
+		if (_field.getLastText().isEmpty()) {
+			closeSearch();
+		} else {
+			_field.setText(QString());
+		}
+	}, lifetime());
+	_field.submits() | rpl::on_next([=] {
+		_list.controller->submit();
+	}, lifetime());
+	_field.changes() | rpl::on_next([=] {
+		invalidate_weak_ptrs(&_jumpGuard);
+		_jump.cancel();
+		_ids.clear();
+		_empty.hide();
+		_clear.toggle(!_field.getLastText().isEmpty(), anim::type::normal);
+		_list.controller->addItems({}, true);
+		_searchTimer.cancel();
+		if (_field.getLastText().trimmed().isEmpty()) {
+			_search.searchMessages({});
+		} else {
+			_searchTimer.callOnce(AutoSearchTimeout);
+		}
+	}, lifetime());
+	_search.messagesFounds(
+	) | rpl::on_next([=](const Api::FoundMessages &data) {
+		if (_searchTimer.isActive()) {
+			return;
+		}
+		_ids.insert(end(_ids), begin(data.messages), end(data.messages));
+		_empty.setVisible(_ids.empty()
+			&& !_field.getLastText().trimmed().isEmpty());
+		_list.controller->addItems(_ids, !data.localContinuation);
+	}, lifetime());
+	_list.controller->searchMoreRequests() | rpl::on_next([=] {
+		if (!_ids.empty()) {
+			_search.searchMore();
+		}
+	}, lifetime());
+	_list.controller->showItemRequests() | rpl::on_next([=](FullMsgId id) {
+		if (id && ranges::contains(_ids, id)) {
+			jumpTo(id);
+		}
+	}, lifetime());
+	sizeValue() | rpl::on_next([=](QSize size) {
+		const auto left = _back.width();
+		const auto top = st::topBarHeight;
+		_back.moveToLeft(0, (top - _back.height()) / 2);
+		_field.setGeometryToLeft(
+			left,
+			(top - _field.height()) / 2,
+			std::max(size.width() - left - st::dialogsFilterPadding.x(), 0),
+			_field.height());
+		_clear.moveToRight(0, 0);
+		_empty.moveToLeft(
+			(size.width() - _empty.width()) / 2,
+			(st::dialogsEmptyHeight - _empty.height()) / 2);
+		_in.resizeToWidth(size.width());
+		_in.moveToLeft(0, top);
+		const auto skip = top + _in.height();
+		_list.container->setGeometry(
+			0, skip, size.width(), std::max(size.height() - skip, 0));
+	}, lifetime());
+	_field.setText(query);
+}
+
+bool SecretSearchSection::showInternal(
+		not_null<Window::SectionMemento*> memento,
+		const Window::SectionShow &params) {
+	const auto own = dynamic_cast<SecretSearchMemento*>(memento.get());
+	if (!own || own->history != _history) {
+		return false;
+	}
+	if (!own->query.isEmpty()) {
+		_field.setText(own->query);
+	}
+	doSetInnerFocus();
+	return true;
+}
+
+void SecretSearchSection::paintEvent(QPaintEvent *e) {
+	if (animatingShow()) {
+		SectionWidget::paintEvent(e);
+	} else {
+		QPainter(this).fillRect(e->rect(), st::dialogsBg);
+	}
+}
+
+void SecretSearchSection::keyPressEvent(QKeyEvent *e) {
+	if (e->key() == Qt::Key_Up || e->key() == Qt::Key_Down) {
+		_list.controller->selectSkip(e->key() == Qt::Key_Up ? -1 : 1);
+	} else if (e->key() == Qt::Key_PageUp || e->key() == Qt::Key_PageDown) {
+		_list.controller->selectPage(
+			_list.container->height(),
+			(e->key() == Qt::Key_PageUp) ? -1 : 1);
+	} else {
+		SectionWidget::keyPressEvent(e);
+	}
+}
+
+void SecretSearchSection::closeSearch() {
+	const auto content = controller()->content();
+	if (content->firstSection() == this) {
+		content->closeFirstSection(anim::type::instant);
+	} else {
+		controller()->showBackFromStack();
+	}
+}
+
+void SecretSearchSection::jumpTo(FullMsgId id) {
+	const auto secret = _history->peer->asSecretChat();
+	const auto chat = session().secretChats().chatByRawId(secret->rawId());
+	if (!chat) {
+		return;
+	}
+	invalidate_weak_ptrs(&_jumpGuard);
+	const auto valid = [
+		guard = base::make_weak(&_jumpGuard),
+		visible = chat->viewGuard()
+	] {
+		return guard && visible();
+	};
+	_jump.submit(&session(), [=]() -> SecretChats::Task<> {
+		if (!valid()) {
+			co_return;
+		}
+		const auto slice = co_await chat->materializeAround(
+			id.msg,
+			30,
+			30,
+			valid);
+		if (valid()
+			&& chat->recordAccessible(id.msg)
+			&& ranges::contains(slice.ids, id)) {
+			controller()->showSecretChat(
+				_history,
+				id.msg,
+				Window::SectionShow(
+					Window::SectionShow::Way::ClearStack,
+					anim::type::instant));
+		}
+	});
+}
+
 class TopBar final : public Ui::RpWidget {
 public:
 	TopBar(
@@ -467,7 +752,6 @@ public:
 
 	void setInnerFocus();
 	void setQuery(const QString &query, PeerData *from);
-	[[nodiscard]] QString query() const;
 
 	[[nodiscard]] rpl::producer<SearchRequest> searchRequests() const;
 	[[nodiscard]] rpl::producer<PeerData*> fromValue() const;
@@ -511,10 +795,6 @@ private:
 	rpl::event_stream<not_null<QKeyEvent*>> _keyEvents;
 
 };
-
-QString TopBar::query() const {
-	return _select->getQuery();
-}
 
 TopBar::TopBar(
 	not_null<Ui::RpWidget*> parent,
@@ -1101,12 +1381,10 @@ public:
 		not_null<Window::SessionController*> window,
 		not_null<History*> history,
 		PeerData *from,
-		const QString &query,
-		MaterializeForJump materializeForJump);
+		const QString &query);
 	~Inner();
 
 	void hideAnimated();
-	void cancelPendingJump();
 	void setInnerFocus();
 	void setQuery(const QString &query, PeerData *from);
 	void setTopMsgId(MsgId topMsgId);
@@ -1121,7 +1399,6 @@ public:
 private:
 	void showAnimated();
 	void hideList();
-	[[nodiscard]] bool currentQuery() const;
 
 	const not_null<Window::SessionController*> _window;
 	const not_null<History*> _history;
@@ -1144,8 +1421,6 @@ private:
 	rpl::variable<bool> _filterAllowsFrom = true;
 	Dialogs::Key _calendarChat;
 	Fn<void(FullMsgId, Fn<void()>)> _calendarJump;
-	MaterializeForJump _materializeForJump;
-	base::has_weak_ptr _jumpGuard;
 
 	rpl::event_stream<Activation> _activations;
 	rpl::event_stream<> _destroyRequests;
@@ -1157,8 +1432,7 @@ ComposeSearch::Inner::Inner(
 	not_null<Window::SessionController*> window,
 	not_null<History*> history,
 	PeerData *from,
-	const QString &query,
-	MaterializeForJump materializeForJump)
+	const QString &query)
 : _window(window)
 , _history(history)
 , _topBar(base::make_unique_q<TopBar>(parent, window, history, from, query))
@@ -1171,8 +1445,7 @@ ComposeSearch::Inner::Inner(
 			return e->key() == Qt::Key_PageDown || e->key() == Qt::Key_PageUp;
 		})))
 , _apiSearch(history)
-, _calendarChat(history)
-, _materializeForJump(std::move(materializeForJump)) {
+, _calendarChat(history) {
 	showAnimated();
 
 	rpl::combine(
@@ -1193,7 +1466,6 @@ ComposeSearch::Inner::Inner(
 
 	_topBar->searchRequests(
 	) | rpl::on_next([=](SearchRequest search) {
-		cancelPendingJump();
 		if (search.query.isEmpty() && search.tags.empty()) {
 			if (!search.from || _history->peer->isSelf()) {
 				return;
@@ -1210,11 +1482,6 @@ ComposeSearch::Inner::Inner(
 
 	_topBar->queryChanges(
 	) | rpl::on_next([=] {
-		if (_materializeForJump) {
-			cancelPendingJump();
-			_list.controller->addItems({}, true);
-			_bottomBar->updateTotal(0);
-		}
 		hideList();
 	}, _topBar->lifetime());
 
@@ -1225,7 +1492,6 @@ ComposeSearch::Inner::Inner(
 
 	_topBar->cancelRequests(
 	) | rpl::on_next([=] {
-		cancelPendingJump();
 		if (!_list.container->isHidden()) {
 			Ui::Animations::HideWidgets({ _list.container.get() });
 		} else {
@@ -1235,9 +1501,6 @@ ComposeSearch::Inner::Inner(
 
 	_apiSearch.newFounds(
 	) | rpl::on_next([=] {
-		if (!currentQuery()) {
-			return;
-		}
 		const auto &apiData = _apiSearch.messages();
 		if (apiData.localHasMore) {
 			_pendingJump.data = {};
@@ -1252,9 +1515,6 @@ ComposeSearch::Inner::Inner(
 
 	_apiSearch.nextFounds(
 	) | rpl::on_next([=](int from) {
-		if (!currentQuery()) {
-			return;
-		}
 		const auto &apiData = _apiSearch.messages();
 		const auto ids = gsl::make_span(apiData.messages);
 		_list.controller->addItems(
@@ -1273,10 +1533,6 @@ ComposeSearch::Inner::Inner(
 		_pendingJump.jumps.events() | rpl::filter(rpl::mappers::_1 >= 0),
 		_bottomBar->showItemRequests()
 	) | rpl::on_next([=](BottomBar::Index index) {
-		if (!currentQuery()) {
-			return;
-		}
-		invalidate_weak_ptrs(&_jumpGuard);
 		const auto &apiData = _apiSearch.messages();
 		const auto &messages = apiData.messages;
 		const auto size = int(messages.size());
@@ -1293,23 +1549,12 @@ ComposeSearch::Inner::Inner(
 		}
 		_pendingJump.data = {};
 		const auto id = messages[index];
-		const auto activate = crl::guard(_topBar.get(), [=] {
-			if (const auto item = _history->owner().message(id)) {
-				const auto weak = base::make_weak(_topBar.get());
-				_activations.fire_copy({ item, _apiSearch.request().query });
-				if (weak) {
-					hideList();
-				}
+		if (const auto item = _history->owner().message(id)) {
+			const auto weak = base::make_weak(_topBar.get());
+			_activations.fire_copy({ item, _apiSearch.request().query });
+			if (weak) {
+				hideList();
 			}
-		});
-		if (_materializeForJump) {
-			const auto guard = base::make_weak(&_jumpGuard);
-			_materializeForJump(
-				id.msg,
-				[=] { return bool(guard); },
-				activate);
-		} else {
-			activate();
 		}
 	}, _bottomBar->lifetime());
 
@@ -1324,7 +1569,7 @@ ComposeSearch::Inner::Inner(
 
 	_list.controller->searchMoreRequests(
 	) | rpl::on_next([=] {
-		if (currentQuery() && _apiSearch.canLoadMore()) {
+		if (_apiSearch.canLoadMore()) {
 			_apiSearch.searchMore();
 		}
 	}, _list.container->lifetime());
@@ -1355,7 +1600,6 @@ ComposeSearch::Inner::Inner(
 
 	_bottomBar->showCalendarRequests(
 	) | rpl::on_next([=] {
-		cancelPendingJump();
 		hideList();
 		auto descriptor = Window::SessionController::ShowCalendarDescriptor();
 		descriptor.chat = _calendarChat;
@@ -1441,23 +1685,10 @@ void ComposeSearch::Inner::showAnimated() {
 }
 
 void ComposeSearch::Inner::hideAnimated() {
-	cancelPendingJump();
 	hideList();
 	Ui::Animations::HideWidgets({ _topBar.get(), _bottomBar.get() });
 
 	_destroyRequests.fire({});
-}
-
-void ComposeSearch::Inner::cancelPendingJump() {
-	if (_materializeForJump) {
-		invalidate_weak_ptrs(&_jumpGuard);
-		_pendingJump.data = {};
-	}
-}
-
-bool ComposeSearch::Inner::currentQuery() const {
-	return !_materializeForJump
-		|| _apiSearch.request().query == _topBar->query();
 }
 
 void ComposeSearch::Inner::hideList() {
@@ -1486,15 +1717,13 @@ ComposeSearch::ComposeSearch(
 	not_null<Window::SessionController*> window,
 	not_null<History*> history,
 	PeerData *from,
-	const QString &query,
-	MaterializeForJump materializeForJump)
+	const QString &query)
 : _inner(std::make_unique<Inner>(
 	parent,
 	window,
 	history,
 	from,
-	query,
-	std::move(materializeForJump))) {
+	query)) {
 }
 
 ComposeSearch::~ComposeSearch() {
@@ -1502,10 +1731,6 @@ ComposeSearch::~ComposeSearch() {
 
 void ComposeSearch::hideAnimated() {
 	_inner->hideAnimated();
-}
-
-void ComposeSearch::cancelPendingJump() {
-	_inner->cancelPendingJump();
 }
 
 void ComposeSearch::setInnerFocus() {
@@ -1543,6 +1768,12 @@ rpl::producer<> ComposeSearch::destroyRequests() const {
 
 rpl::lifetime &ComposeSearch::lifetime() {
 	return _inner->lifetime();
+}
+
+std::shared_ptr<Window::SectionMemento> MakeSecretSearch(
+		not_null<History*> history,
+		const QString &query) {
+	return std::make_shared<SecretSearchMemento>(history, query);
 }
 
 } // namespace HistoryView

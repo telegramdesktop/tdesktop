@@ -44,7 +44,6 @@ class Element;
 class TopBarWidget;
 class SecretMemento;
 class ComposeControls;
-class ComposeSearch;
 class EmptyPainter;
 class SendActionPainter;
 
@@ -84,11 +83,6 @@ public:
 	void setInternalState(
 		const QRect &geometry,
 		not_null<SecretMemento*> memento);
-
-	bool searchInChatEmbedded(
-		QString query,
-		Dialogs::Key chat,
-		PeerData *searchFrom = nullptr) override;
 
 	bool confirmSendingFiles(const QStringList &files) override;
 	bool confirmSendingFiles(not_null<const QMimeData*> data) override;
@@ -199,7 +193,6 @@ private:
 	void setupComposeControls();
 	void setupDragArea();
 	void searchRequested();
-	void createComposeSearch(const QString &query);
 	void refreshDeleteChatButton();
 	void confirmDeleteChat();
 	void finishSending();
@@ -242,7 +235,6 @@ private:
 	object_ptr<TopBarWidget> _topBar;
 	object_ptr<Ui::PlainShadow> _topBarShadow;
 	std::unique_ptr<ComposeControls> _composeControls;
-	std::unique_ptr<ComposeSearch> _composeSearch;
 	bool _sendingText = false;
 	int _showGeneration = 0;
 	std::unique_ptr<Ui::FlatButton> _deleteChat;

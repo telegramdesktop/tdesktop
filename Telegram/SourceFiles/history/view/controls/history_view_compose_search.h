@@ -12,6 +12,7 @@ class Key;
 } // namespace Dialogs
 
 namespace Window {
+class SectionMemento;
 class SessionController;
 } // namespace Window
 
@@ -27,6 +28,10 @@ class History;
 
 namespace HistoryView {
 
+[[nodiscard]] std::shared_ptr<Window::SectionMemento> MakeSecretSearch(
+	not_null<History*> history,
+	const QString &query);
+
 void SetupSearchResultMenuShortcut(
 	not_null<Ui::RpWidget*> field,
 	not_null<Window::SessionController*> window,
@@ -35,19 +40,15 @@ void SetupSearchResultMenuShortcut(
 
 class ComposeSearch final {
 public:
-	using MaterializeForJump = Fn<void(MsgId, Fn<bool()>, Fn<void()>)>;
-
 	ComposeSearch(
 		not_null<Ui::RpWidget*> parent,
 		not_null<Window::SessionController*> window,
 		not_null<History*> history,
 		PeerData *from = nullptr,
-		const QString &query = QString(),
-		MaterializeForJump materializeForJump = {});
+		const QString &query = QString());
 	~ComposeSearch();
 
 	void hideAnimated();
-	void cancelPendingJump();
 	void setInnerFocus();
 	void setQuery(const QString &query, PeerData *from = nullptr);
 

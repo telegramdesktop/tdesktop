@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "ui/painter.h"
+#include "ui/text/format_values.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
@@ -32,11 +33,9 @@ SecretSearchRecordRow::SecretSearchRecordRow(
 , _msgId(msgId)
 , _deadline(std::move(deadline))
 , _name(
-		st::dialogsTextStyle,
+		st::semiboldTextStyle,
 		out ? tr::lng_from_you(tr::now) : peer->name())
-, _date(
-		st::dialogsTextStyle,
-		langDateTime(base::unixtime::parse(date)))
+, _date(Ui::FormatDialogsDate(base::unixtime::parse(date)))
 , _text(st::dialogsTextStyle, text) {
 }
 
@@ -71,39 +70,30 @@ void SecretSearchRecordRow::paint(
 		photo.left(),
 		photo.top(),
 		fullRect.width());
-	const auto left = st->textLeft;
-	const auto width = fullRect.width()
-		- left
-		- st->padding.right();
-	const auto nameFg = selected
-		? st::dialogsNameFgOver
-		: st::dialogsNameFg;
-	const auto textFg = selected
-		? st::dialogsTextFgOver
-		: st::dialogsTextFg;
-	const auto dateWidth = _date.maxWidth();
-	p.setPen(dateWidth ? nameFg : textFg);
-	_name.drawLeft(
+	const auto right = fullRect.width() - st->padding.right();
+	const auto dateWidth = st::dialogsDateFont->width(_date);
+	p.setPen(selected ? st::dialogsNameFgOver : st::dialogsNameFg);
+	_name.drawLeftElided(
 		p,
-		left,
-		st->textTop,
-		width - dateWidth,
+		st->nameLeft,
+		st->nameTop,
+		right - st->nameLeft - dateWidth - st::dialogsDateSkip,
 		fullRect.width());
-	p.setPen(selected
-		? st::dialogsTextFgServiceOver
-		: st::dialogsTextFgService);
-	_date.drawRight(
+	p.setFont(st::dialogsDateFont);
+	p.setPen(selected ? st::dialogsDateFgOver : st::dialogsDateFg);
+	Ui::DrawTextRight(
 		p,
-		fullRect.width() - st->padding.right(),
-		st->textTop,
-		dateWidth,
-		fullRect.width());
-	p.setPen(textFg);
+		st->padding.right(),
+		st->nameTop,
+		fullRect.width(),
+		_date,
+		dateWidth);
+	p.setPen(selected ? st::dialogsTextFgOver : st::dialogsTextFg);
 	_text.drawLeftElided(
 		p,
-		left,
-		st->textTop + st::dialogsTextStyle.font->height,
-		width,
+		st->textLeft,
+		st->textTop,
+		right - st->textLeft,
 		fullRect.width());
 }
 

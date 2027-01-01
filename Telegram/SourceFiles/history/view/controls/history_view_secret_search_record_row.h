@@ -33,7 +33,7 @@ private:
 	MsgId _msgId = 0;
 	std::shared_ptr<TimeId> _deadline;
 	Ui::Text::String _name;
-	Ui::Text::String _date;
+	QString _date;
 	Ui::Text::String _text;
 
 };
