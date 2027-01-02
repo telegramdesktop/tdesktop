@@ -361,6 +361,10 @@ private:
 		FullMsgId originItemId,
 		const Window::SectionShow &params,
 		std::optional<TimeId> videoTimestamp = std::nullopt);
+	void requestMissingAndShow(
+		Data::MessagePosition position,
+		const Window::SectionShow &params,
+		Fn<void(bool found)> done);
 	void finishSending(const Api::SendOptions &options);
 	void setupSendingLanding();
 	[[nodiscard]] bool showsSendingItem(not_null<HistoryItem*> item) const;

@@ -4248,9 +4248,36 @@ void ChatWidget::showAtPosition(
 			params,
 			[=] { return _topControls->heightToAppear(); },
 			std::move(done));
-	} else {
-		_inner->showAtPosition(position, params, std::move(done));
+		return;
 	}
+	if (mode() == Mode::History) {
+		done = [=, jumped = std::move(done)](bool found) {
+			if (found) {
+				jumped(true);
+			} else {
+				requestMissingAndShow(position, params, jumped);
+			}
+		};
+	}
+	_inner->showAtPosition(position, params, std::move(done));
+}
+
+void ChatWidget::requestMissingAndShow(
+		Data::MessagePosition position,
+		const Window::SectionShow &params,
+		Fn<void(bool found)> done) {
+	const auto show = [=] {
+		if (_lastShownAt == position.fullId) {
+			_inner->showAtPosition(position, params, done);
+		}
+	};
+	session().api().requestHistory(
+		session().data().history(position.fullId.peer),
+		position.fullId.msg,
+		Data::LoadDirection::Around,
+		crl::guard(this, [=](const MTPmessages_Messages &) {
+			crl::on_main(this, show);
+		}));
 }
 
 void ChatWidget::updateAdaptiveLayout() {
