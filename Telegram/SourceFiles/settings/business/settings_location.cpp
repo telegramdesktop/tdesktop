@@ -93,7 +93,7 @@ Location::Location(
 }
 
 Location::~Location() {
-	if (!Core::Quitting()) {
+	if (!Core::Quitting() && mapSupported()) {
 		save();
 	}
 }
