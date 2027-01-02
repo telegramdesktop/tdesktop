@@ -376,7 +376,11 @@ QString FileNameForSave(
 	const auto kMaskExtension = u".download"_q;
 	for (const auto extension : kBadExtensions) {
 		if (lower.endsWith(extension)) {
-			return result + kMaskExtension;
+			const auto masked = QFileInfo(result + kMaskExtension);
+			return filedialogNextFilename(
+				masked.fileName(),
+				QString(),
+				masked.absolutePath());
 		}
 	}
 #endif // Q_OS_WIN
@@ -1462,8 +1466,7 @@ void DocumentData::save(
 				auto copied = false;
 				const auto &alreadyName = l.name();
 				if (alreadyName != toFile) {
-					QFile(toFile).remove();
-					if (QFile(alreadyName).copy(toFile)) {
+					if (File::CopyReplacing(alreadyName, toFile)) {
 						Platform::File::PostprocessDownloaded(
 							QFileInfo(toFile).absoluteFilePath());
 						copied = true;

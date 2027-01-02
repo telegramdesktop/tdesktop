@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/file_utilities.h"
 
 #include "base/platform/base_platform_file_utilities.h"
+#include "base/platform/base_platform_info.h"
 #include "base/qthelp_regex.h"
 #include "base/unixtime.h"
 #include "core/application.h"
@@ -285,6 +286,31 @@ QString DefaultDownloadPath(not_null<Main::Session*> session) {
 		+ '/'
 		+ DefaultDownloadPathFolder(session)
 		+ '/';
+}
+
+bool CopyReplacing(const QString &from, const QString &to) {
+	if (!QFileInfo::exists(to)) {
+		return QFile::copy(from, to);
+	}
+	const auto part = filedialogNextFilename(
+		u"tg.part"_q,
+		QString(),
+		QFileInfo(to).absolutePath());
+	if (Platform::IsMacStoreBuild()) {
+		auto probe = QFile(part);
+		if (!probe.open(QIODevice::WriteOnly)) {
+			// The sandbox may allow only the chosen file itself.
+			QFile::remove(to);
+			return QFile::copy(from, to);
+		}
+		probe.remove();
+	}
+	if (QFile::copy(from, part)
+		&& base::Platform::RenameWithOverwrite(part, to)) {
+		return true;
+	}
+	QFile::remove(part);
+	return false;
 }
 
 namespace internal {

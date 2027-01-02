@@ -56,6 +56,8 @@ void ShowInFolder(const QString &filepath);
 	not_null<Main::Session*> session);
 [[nodiscard]] QString DefaultDownloadPath(not_null<Main::Session*> session);
 
+[[nodiscard]] bool CopyReplacing(const QString &from, const QString &to);
+
 namespace internal {
 
 inline QString UrlToLocalDefault(const QUrl &url) {

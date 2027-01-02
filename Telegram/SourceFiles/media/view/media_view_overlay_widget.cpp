@@ -3558,8 +3558,7 @@ void OverlayWidget::showSaveAs() {
 				&& document->mediaAccessible()) {
 				auto saved = false;
 				if (bytes.isEmpty()) {
-					QFile(file).remove();
-					saved = QFile(location.name()).copy(file);
+					saved = File::CopyReplacing(location.name(), file);
 				} else {
 					auto output = QFile(file);
 					if (output.open(QIODevice::WriteOnly)
