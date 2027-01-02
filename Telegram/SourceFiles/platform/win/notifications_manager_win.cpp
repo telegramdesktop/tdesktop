@@ -32,6 +32,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "windows_quiethours_h.h"
 #include "styles/style_chat_helpers.h"
 
+#include <crl/crl_async.h>
+
 #include <QtCore/QOperatingSystemVersion>
 
 #include <shellapi.h>
@@ -40,6 +42,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Data.Xml.Dom.h>
 #include <winrt/Windows.UI.Notifications.h>
+
+#include <atomic>
 
 HICON qt_pixmapToWinHICON(const QPixmap &);
 
@@ -272,29 +276,34 @@ void QueryQuietHours() {
 	}
 }
 
-bool FocusAssistBlocks = false;
+std::atomic<bool> FocusAssistBlocks = false;
+
+enum class FocusAssistQuery {
+	Idle,
+	Pending,
+	Unavailable,
+};
+
+FocusAssistQuery FocusAssistActivationFailed(HRESULT error) {
+	if (error != REGDB_E_CLASSNOTREG) {
+		// A temporary COM failure is not evidence that Focus Assist is off.
+		// Keep the cached decision and retry at the next check.
+		return FocusAssistQuery::Idle;
+	}
+	LOG(("Focus Assist: Class not registered, "
+		"disabling queries until restart."));
+	FocusAssistBlocks = false;
+	return FocusAssistQuery::Unavailable;
+}
 
 // Thanks https://www.withinrafael.com/2019/09/19/determine-if-your-app-is-in-a-focus-assist-profiles-priority-list/
-void QueryFocusAssist() {
-	static auto unavailable = false;
-	if (unavailable) {
-		return;
-	}
+FocusAssistQuery ReadFocusAssist(const std::wstring &appUserModelId) {
 	auto error = HRESULT();
 	const auto quietHoursSettings = base::WinRT::TryCreateInstance<
 		IQuietHoursSettings
 	>(CLSID_QuietHoursSettings, CLSCTX_LOCAL_SERVER, nullptr, &error);
 	if (!quietHoursSettings) {
-		if (error == REGDB_E_CLASSNOTREG) {
-			unavailable = true;
-			LOG(("Focus Assist: Class not registered, "
-				"disabling queries until restart."));
-		}
-		if (FocusAssistBlocks) {
-			LOG(("Focus Assist: Unavailable."));
-			FocusAssistBlocks = false;
-		}
-		return;
+		return FocusAssistActivationFailed(error);
 	}
 
 	// On Windows 11 UserSelectedProfile stays unrestricted while Focus
@@ -349,14 +358,14 @@ void QueryFocusAssist() {
 			LOG(("Focus Assist: No profile."));
 			FocusAssistBlocks = false;
 		}
-		return;
+		return FocusAssistQuery::Idle;
 	}
 	if (profileName.endsWith(".alarmsonly", Qt::CaseInsensitive)) {
 		if (!FocusAssistBlocks) {
 			LOG(("Focus Assist: Alarms Only."));
 			FocusAssistBlocks = true;
 		}
-		return;
+		return FocusAssistQuery::Idle;
 	} else if (!profileName.endsWith(".priorityonly", Qt::CaseInsensitive)) {
 		if (!profileName.endsWith(".unrestricted", Qt::CaseInsensitive)) {
 			LOG(("Focus Assist Warning: Unknown profile '%1'"
@@ -366,9 +375,8 @@ void QueryFocusAssist() {
 			LOG(("Focus Assist: Unrestricted."));
 			FocusAssistBlocks = false;
 		}
-		return;
+		return FocusAssistQuery::Idle;
 	}
-	const auto appUserModelId = AppUserModelId::Id();
 	auto blocked = true;
 	const auto guard = gsl::finally([&] {
 		if (FocusAssistBlocks != blocked) {
@@ -383,13 +391,13 @@ void QueryFocusAssist() {
 	com_ptr<IQuietHoursProfile> profile;
 	auto hr = quietHoursSettings->GetProfile(profileId, profile.put());
 	if (FAILED(hr) || !profile) {
-		return;
+		return FocusAssistQuery::Idle;
 	}
 
 	auto apps = base::CoTaskMemStringArray();
 	hr = profile->GetAllowedApps(apps.put_size(), apps.put());
 	if (FAILED(hr) || !apps) {
-		return;
+		return FocusAssistQuery::Idle;
 	}
 	for (const auto &app : apps) {
 		if (app && app.data() == appUserModelId) {
@@ -397,6 +405,33 @@ void QueryFocusAssist() {
 			break;
 		}
 	}
+	return FocusAssistQuery::Idle;
+}
+
+void QueryFocusAssist() {
+	static auto query = std::atomic(FocusAssistQuery::Idle);
+	auto idle = FocusAssistQuery::Idle;
+	if (!query.compare_exchange_strong(idle, FocusAssistQuery::Pending)) {
+		return;
+	}
+	// Notification checks use the last published value while COM is busy.
+	crl::async([appUserModelId = AppUserModelId::Id()] {
+		auto next = FocusAssistQuery::Idle;
+		const auto finish = gsl::finally([&] { query = next; });
+		const auto hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+		const auto initialized = SUCCEEDED(hr);
+		if (!initialized && hr != RPC_E_CHANGED_MODE) {
+			return;
+		}
+		const auto coGuard = gsl::finally([=] {
+			// A successful call (including S_FALSE) must be balanced;
+			// RPC_E_CHANGED_MODE leaves the existing apartment untouched.
+			if (initialized) {
+				CoUninitialize();
+			}
+		});
+		next = ReadFocusAssist(appUserModelId);
+	});
 }
 
 QUERY_USER_NOTIFICATION_STATE UserNotificationState
