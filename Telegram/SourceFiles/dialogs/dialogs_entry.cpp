@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "dialogs/dialogs_indexed_list.h"
 #include "dialogs/dialogs_key.h"
+#include "dialogs/dialogs_row.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
@@ -32,6 +33,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/ui_utility.h"
 
 #include "styles/style_dialogs.h" // st::dialogsTextWidthMin
+
+#include <QtGui/QColorSpace>
+
+#include <cstring>
 
 namespace Dialogs {
 namespace {
@@ -385,6 +390,46 @@ TimeId Entry::adjustedChatListTimeId() const {
 }
 
 void Entry::changedChatListPinHook() {
+}
+
+void Entry::shareUserpicCache(not_null<const Row*> row) {
+	auto &view = row->userpicView();
+	const auto &image = view.cached;
+	if (!view.cloud
+		|| view.cloud->isNull()
+		|| !view.empty.null()
+		|| image.isNull()
+		|| image.format() != QImage::Format_ARGB32_Premultiplied
+		|| image.paintingActive()) {
+		return;
+	}
+	const auto last = _lastUserpicRow.get();
+	_lastUserpicRow = row;
+	if (!last || last == row.get()) {
+		return;
+	}
+
+	// Compare finished images only. The same cloud view can change in place.
+	const auto &other = last->userpicView();
+	const auto &cached = other.cached;
+	if (other.cloud == view.cloud
+		&& other.empty.null()
+		&& other.shape == view.shape
+		&& other.paletteVersion == view.paletteVersion
+		&& cached.size() == image.size()
+		&& cached.format() == image.format()
+		&& !cached.paintingActive()
+		&& cached.bytesPerLine() == image.bytesPerLine()
+		&& cached.devicePixelRatio() == image.devicePixelRatio()
+		&& cached.colorSpace() == image.colorSpace()
+		&& cached.dotsPerMeterX() == image.dotsPerMeterX()
+		&& cached.dotsPerMeterY() == image.dotsPerMeterY()
+		&& cached.offset() == image.offset()
+		&& cached.textKeys().isEmpty()
+		&& image.textKeys().isEmpty()
+		&& !std::memcmp(cached.constBits(), image.constBits(), image.sizeInBytes())) {
+		view.cached = cached;
+	}
 }
 
 RowsByLetter *Entry::chatListLinks(FilterId filterId) {
