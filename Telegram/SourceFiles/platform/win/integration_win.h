@@ -52,11 +52,18 @@ private:
 		WPARAM wParam,
 		LPARAM lParam,
 		LRESULT *result);
+	bool handleVkPacket(
+		HWND hWnd,
+		UINT msg,
+		WPARAM wParam,
+		LPARAM lParam,
+		LRESULT *result);
 
 	void createCustomJumpList();
 	void refreshCustomJumpList();
 	void setupTaskbarButtons(HWND window);
 
+	bool _synthesizingVkPacketUp = false;
 	uint32 _taskbarCreatedMsgId = 0;
 	PowerState _powerState = PowerState::Awake;
 	base::Timer _powerBroadcastTimer;
