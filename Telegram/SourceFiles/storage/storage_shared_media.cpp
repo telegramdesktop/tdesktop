@@ -40,7 +40,14 @@ void SharedMedia::add(SharedMediaAddNew &&query) {
 		for (auto index = 0; index != kSharedMediaTypeCount; ++index) {
 			auto type = static_cast<SharedMediaType>(index);
 			if (query.types.test(type)) {
-				i->second[index].addNew(query.messageId);
+				if (query.newest) {
+					i->second[index].addNew(query.messageId);
+				} else {
+					i->second[index].addExisting(
+						query.messageId,
+						{ query.messageId, query.messageId },
+						true); // incrementCount
+				}
 			}
 		}
 	};

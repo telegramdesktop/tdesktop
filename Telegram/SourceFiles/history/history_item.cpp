@@ -3366,7 +3366,8 @@ void HistoryItem::addToSharedMediaIndex() {
 				topicRootId(),
 				sublistPeerId(),
 				types,
-				id));
+				id,
+				isNewestKnown()));
 			if (types.test(Storage::SharedMediaType::Pinned)) {
 				_history->setHasPinnedMessages(true);
 				if (const auto topic = this->topic()) {
@@ -3397,9 +3398,18 @@ void HistoryItem::removeFromSharedMediaIndex() {
 void HistoryItem::addToMessagesIndex() {
 	if (isRegular()) {
 		if (const auto messages = _history->maybeMessages()) {
-			messages->addNew(id);
+			if (isNewestKnown()) {
+				messages->addNew(id);
+			} else {
+				messages->addExisting(id, { id, id }, true); // incrementCount
+			}
 		}
 	}
+}
+
+bool HistoryItem::isNewestKnown() const {
+	const auto last = _history->lastServerMessage();
+	return last ? (last->id <= id) : _history->lastServerMessageKnown();
 }
 
 void HistoryItem::incrementReplyToTopCounter() {

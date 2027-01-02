@@ -45,12 +45,14 @@ struct SharedMediaAddNew {
 		MsgId topicRootId,
 		PeerId monoforumPeerId,
 		SharedMediaTypesMask types,
-		MsgId messageId)
+		MsgId messageId,
+		bool newest)
 	: peerId(peerId)
 	, topicRootId(topicRootId)
 	, monoforumPeerId(monoforumPeerId)
 	, messageId(messageId)
-	, types(types) {
+	, types(types)
+	, newest(newest) {
 	}
 
 	PeerId peerId = 0;
@@ -58,6 +60,7 @@ struct SharedMediaAddNew {
 	PeerId monoforumPeerId = 0;
 	MsgId messageId = 0;
 	SharedMediaTypesMask types;
+	bool newest = false;
 
 };
 

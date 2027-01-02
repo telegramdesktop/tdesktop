@@ -912,7 +912,14 @@ not_null<HistoryItem*> History::addNewItem(
 	}
 
 	if (!loadedAtBottom() || peer->migrateTo()) {
-		setLastMessage(item);
+		const auto last = lastServerMessage();
+		const auto late = unread
+			&& item->isRegular()
+			&& last
+			&& (last->id > item->id);
+		if (!late) {
+			setLastMessage(item);
+		}
 		if (unread) {
 			const auto type = item->out()
 				? NewAddType::Outgoing

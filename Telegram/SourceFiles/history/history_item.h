@@ -442,6 +442,7 @@ public:
 	void indexAsNewItem();
 	void addToSharedMediaIndex();
 	void addToMessagesIndex();
+	[[nodiscard]] bool isNewestKnown() const;
 	void removeFromSharedMediaIndex();
 
 	struct NotificationTextOptions {

@@ -498,8 +498,11 @@ bool HistoryMessages::anyOf(Fn<bool(MsgId)> check) const {
 	return _chat.anyOf(std::move(check));
 }
 
-void HistoryMessages::addExisting(MsgId messageId, MsgRange noSkipRange) {
-	_chat.addExisting(messageId, noSkipRange);
+void HistoryMessages::addExisting(
+		MsgId messageId,
+		MsgRange noSkipRange,
+		bool incrementCount) {
+	_chat.addExisting(messageId, noSkipRange, incrementCount);
 }
 
 void HistoryMessages::addSlice(
