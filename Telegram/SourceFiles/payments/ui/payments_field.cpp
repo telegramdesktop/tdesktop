@@ -8,7 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "payments/ui/payments_field.h"
 
 #include "base/platform/base_platform_info.h"
-#include "base/qt/qt_common_adapters.h"
+#include "base/qt/qt_string_view.h"
 #include "base/event_filter.h"
 #include "countries/countries_instance.h"
 #include "ui/boxes/country_select_box.h"

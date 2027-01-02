@@ -984,8 +984,8 @@ void Viewport::RendererGL::bindFrame(
 			const auto data = image.constBits();
 			uploadTexture(
 				f,
-				Ui::GL::kFormatRGBA,
-				Ui::GL::kFormatRGBA,
+				GL_RGBA,
+				GL_RGBA,
 				image.size(),
 				tileData.rgbaSize,
 				stride,

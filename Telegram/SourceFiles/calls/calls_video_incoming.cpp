@@ -212,8 +212,8 @@ void Panel::Incoming::RendererGL::paint(
 		if (upload) {
 			uploadTexture(
 				f,
-				Ui::GL::kFormatRGBA,
-				Ui::GL::kFormatRGBA,
+				GL_RGBA,
+				GL_RGBA,
 				data.original.size(),
 				_rgbaSize,
 				data.original.bytesPerLine() / 4,

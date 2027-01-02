@@ -542,8 +542,8 @@ void OverlayWidget::RendererGL::paintTransformedStaticContent(
 			const auto stride = 2;
 			const uint32_t data[4] = { 0 };
 			uploadTexture(
-				Ui::GL::kFormatRGBA,
-				Ui::GL::kFormatRGBA,
+				GL_RGBA,
+				GL_RGBA,
 				QSize(2, 2),
 				_rgbaSize[index],
 				stride,
@@ -553,8 +553,8 @@ void OverlayWidget::RendererGL::paintTransformedStaticContent(
 			const auto stride = image.bytesPerLine() / 4;
 			const auto data = image.constBits();
 			uploadTexture(
-				Ui::GL::kFormatRGBA,
-				Ui::GL::kFormatRGBA,
+				GL_RGBA,
+				GL_RGBA,
 				image.size(),
 				_rgbaSize[index],
 				stride,

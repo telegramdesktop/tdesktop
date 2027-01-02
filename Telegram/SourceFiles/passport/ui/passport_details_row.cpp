@@ -8,7 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "passport/ui/passport_details_row.h"
 
 #include "base/platform/base_platform_info.h"
-#include "base/qt/qt_common_adapters.h"
+#include "base/qt/qt_string_view.h"
 #include "base/invoke_queued.h"
 #include "countries/countries_instance.h"
 #include "lang/lang_keys.h"

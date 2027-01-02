@@ -399,8 +399,8 @@ void Pip::RendererGL::paintTransformedStaticContent(
 		const auto stride = image.bytesPerLine() / 4;
 		const auto data = image.constBits();
 		uploadTexture(
-			Ui::GL::kFormatRGBA,
-			Ui::GL::kFormatRGBA,
+			GL_RGBA,
+			GL_RGBA,
 			image.size(),
 			_rgbaSize,
 			stride,
