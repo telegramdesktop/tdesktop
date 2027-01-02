@@ -48,6 +48,23 @@ struct UserPhotosAddSlice {
 
 };
 
+// The newest page, known photos missing from it were deleted.
+struct UserPhotosSetNewest {
+	UserPhotosSetNewest(
+		UserId userId,
+		std::vector<PhotoId> &&photoIds,
+		int count)
+		: userId(userId)
+		, photoIds(std::move(photoIds))
+		, count(count) {
+	}
+
+	UserId userId = 0;
+	std::vector<PhotoId> photoIds;
+	int count = 0;
+
+};
+
 struct UserPhotosRemoveOne {
 	UserPhotosRemoveOne(
 		UserId userId,
@@ -158,6 +175,7 @@ public:
 	void add(UserPhotosSetBack &&query);
 	void add(UserPhotosAddNew &&query);
 	void add(UserPhotosAddSlice &&query);
+	void add(UserPhotosSetNewest &&query);
 	void remove(UserPhotosRemoveOne &&query);
 	void remove(UserPhotosRemoveAfter &&query);
 	void replace(UserPhotosReplace &&query);
@@ -171,6 +189,9 @@ private:
 		void setBack(PhotoId photoId);
 		void addNew(PhotoId photoId);
 		void addSlice(
+			std::vector<PhotoId> &&photoIds,
+			int count);
+		void setNewest(
 			std::vector<PhotoId> &&photoIds,
 			int count);
 		void removeOne(PhotoId photoId);

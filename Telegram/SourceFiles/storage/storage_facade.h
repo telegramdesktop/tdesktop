@@ -30,6 +30,7 @@ struct SharedMediaSliceUpdate;
 struct UserPhotosSetBack;
 struct UserPhotosAddNew;
 struct UserPhotosAddSlice;
+struct UserPhotosSetNewest;
 struct UserPhotosRemoveOne;
 struct UserPhotosRemoveAfter;
 struct UserPhotosReplace;
@@ -61,6 +62,7 @@ public:
 	void add(UserPhotosSetBack &&query);
 	void add(UserPhotosAddNew &&query);
 	void add(UserPhotosAddSlice &&query);
+	void add(UserPhotosSetNewest &&query);
 	void remove(UserPhotosRemoveOne &&query);
 	void remove(UserPhotosRemoveAfter &&query);
 	void replace(UserPhotosReplace &&query);
