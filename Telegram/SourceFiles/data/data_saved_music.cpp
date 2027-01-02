@@ -30,6 +30,42 @@ constexpr auto kReloadIdsEvery = 30 * crl::time(1000);
 	return item->media()->document();
 }
 
+void SendChange(
+		not_null<Session*> owner,
+		MTPaccount_SaveMusic::Flags flags,
+		not_null<DocumentData*> document,
+		DocumentData *afterDocument = nullptr,
+		bool refreshed = false) {
+	const auto session = &owner->session();
+	session->api().request(MTPaccount_SaveMusic(
+		MTP_flags(flags),
+		document->mtpInput(),
+		afterDocument ? afterDocument->mtpInput() : MTPInputDocument()
+	)).fail([=](const MTP::Error &error) {
+		if (refreshed
+			|| error.code() != 400
+			|| !error.type().startsWith(u"FILE_REFERENCE_"_q)) {
+			return;
+		}
+		auto documents = QVector<MTPInputDocument>{ document->mtpInput() };
+		if (afterDocument) {
+			documents.push_back(afterDocument->mtpInput());
+		}
+		session->api().request(MTPusers_GetSavedMusicByID(
+			session->user()->inputUser(),
+			MTP_vector<MTPInputDocument>(documents)
+		)).done([=](const MTPusers_SavedMusic &result) {
+			result.match([&](const MTPDusers_savedMusic &data) {
+				for (const auto &fresh : data.vdocuments().v) {
+					owner->processDocument(fresh);
+				}
+			}, [](const MTPDusers_savedMusicNotModified &) {
+			});
+			SendChange(owner, flags, document, afterDocument, true);
+		}).send();
+	}).send();
+}
+
 } // namespace
 
 SavedMusic::SavedMusic(not_null<Session*> owner)
@@ -159,11 +195,7 @@ void SavedMusic::remove(not_null<DocumentData*> document) {
 		entry.musicIdToMsg.erase(i);
 	}
 	_myIds.erase(ranges::remove(_myIds, document->id), end(_myIds));
-	_owner->session().api().request(MTPaccount_SaveMusic(
-		MTP_flags(MTPaccount_SaveMusic::Flag::f_unsave),
-		document->mtpInput(),
-		MTPInputDocument()
-	)).send();
+	SendChange(_owner, MTPaccount_SaveMusic::Flag::f_unsave, document);
 	_changed.fire_copy(peerId);
 }
 
@@ -186,15 +218,13 @@ void SavedMusic::reorder(int oldPosition, int newPosition) {
 		? ItemDocument(entry.list[newPosition - 1]).get()
 		: nullptr;
 
-	_owner->session().api().request(MTPaccount_SaveMusic(
-		MTP_flags(afterDocument
+	SendChange(
+		_owner,
+		(afterDocument
 			? MTPaccount_SaveMusic::Flag::f_after_id
 			: MTPaccount_SaveMusic::Flags(0)),
-		document->mtpInput(),
-		afterDocument ? afterDocument->mtpInput() : MTPInputDocument()
-	)).done([=] {
-	}).fail([=](const MTP::Error &error) {
-	}).send();
+		document,
+		afterDocument);
 
 	_changed.fire_copy(peerId);
 }
