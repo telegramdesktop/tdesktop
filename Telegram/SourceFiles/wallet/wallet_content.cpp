@@ -197,7 +197,6 @@ constexpr auto kRecipientSearchLimit = 64;
 constexpr auto kNameBusyRetryDelay = crl::time(500);
 constexpr auto kSendOwnerLookupDelay = crl::time(500);
 constexpr auto kCommentPasswordStateTimeout = 30 * crl::time(1000);
-constexpr auto kHeldSendKeyTimeout = 60 * crl::time(1000);
 constexpr auto kTurnedPublicTail = crl::time(100);
 constexpr auto kCustodyResolveTimeout = 20 * crl::time(1000);
 constexpr auto kSendingRowGlareDuration = crl::time(1450);
@@ -5997,11 +5996,21 @@ void WalletSendCommentBox(
 
 	struct State {
 		bool closed = false;
+		bool turnedPublic = false;
 	};
 	const auto state = box->lifetime().make_state<State>();
 	const auto weak = base::make_weak(box.get());
 	box->boxClosing() | rpl::on_next([=] {
 		state->closed = true;
+	}, box->lifetime());
+	draft->encryptable.value() | rpl::on_next([=](bool encryptable) {
+		auto comment = staged->comment.current();
+		if (encryptable || comment.isPublic) {
+			return;
+		}
+		comment.isPublic = true;
+		state->turnedPublic = true;
+		staged->comment = std::move(comment);
 	}, box->lifetime());
 	const auto save = [=] {
 		if (state->closed || !originValid()) {
@@ -6015,9 +6024,10 @@ void WalletSendCommentBox(
 		auto comment = staged->comment.current();
 		if (!draft->encryptable.current() && !comment.isPublic) {
 			comment.isPublic = true;
-			if (!comment.text.isEmpty()) {
-				turnedPublic();
-			}
+			state->turnedPublic = true;
+		}
+		if (state->turnedPublic && !comment.text.isEmpty()) {
+			turnedPublic();
 		}
 		draft->comment = std::move(comment);
 		if (const auto alive = weak.get()) {
@@ -7342,7 +7352,6 @@ void CollectibleTransferBox(
 				SendError::InsufficientFees,
 				TransferMinNanos(session));
 		} else if (error == SendError::SigningUnavailable
-			|| error == SendError::QuoteExpired
 			|| error == SendError::None) {
 			return QString();
 		}
@@ -7391,11 +7400,15 @@ void CollectibleTransferBox(
 				});
 			},
 			.blocked = [=](SendError error, std::optional<int64> fee) {
-				const auto balance = wallet->balanceNano();
-				return !refusalText(error, fee, balance).isEmpty();
+				const auto asks = (error == SendError::QuoteExpired);
+				return !refusalText(
+					asks ? SendError::None : error,
+					fee,
+					wallet->balanceNano()).isEmpty();
 			},
 			.started = crl::guard(box, started),
 			.sent = sent,
+			.feeShown = true,
 		});
 	preparation->start();
 

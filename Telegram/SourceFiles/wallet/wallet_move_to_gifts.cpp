@@ -332,7 +332,9 @@ void AccountCard::paintEvent(QPaintEvent *e) {
 
 [[nodiscard]] QString MoveRefusalText(SendError error) {
 	const auto failed = tr::lng_wallet_send_error_failed(tr::now);
-	if (QuietError(error)) {
+	if (error == SendError::QuoteExpired) {
+		return SendErrorText(error, kTransferMinNanosDefault);
+	} else if (QuietError(error)) {
 		return QString();
 	} else if (error == SendError::CollectibleRejected) {
 		return ErrorWithType(failed, u"DEPOSIT_EMULATION_REJECTED"_q);
@@ -410,6 +412,7 @@ MoveToGiftsFlow::MoveToGiftsFlow(
 	.started = crl::guard(this, [=](SendStarted value) { started(value); }),
 	.sent = crl::guard(this, [=](SendError error) { sent(error); }),
 	.attempt = attempts(),
+	.feeShown = (_box != nullptr),
 }) {
 	Expects(_collectible->unique != nullptr);
 }

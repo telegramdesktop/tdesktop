@@ -41,9 +41,11 @@ SendPreparation::SendPreparation(SendPreparationDescriptor &&descriptor)
 , _started(std::move(descriptor.started))
 , _sent(std::move(descriptor.sent))
 , _attempt(std::move(descriptor.attempt))
+, _feeShown(descriptor.feeShown)
 , _invalidated(std::move(descriptor.invalidated))
 , _authorization(std::move(descriptor.authorization))
-, _signingWait([=] { fail(SendError::Failed); }) {
+, _signingWait([=] { fail(SendError::Failed); })
+, _heldTimeout([=] { _authorization = {}; }) {
 }
 
 std::optional<int64> SendPreparation::fee() const {
@@ -115,7 +117,8 @@ void SendPreparation::start() {
 			&& !_submitted
 			&& (_estimating.current()
 				|| !_prepared
-				|| (_error.current() != SendError::None));
+				|| ((_error.current() != SendError::None)
+					&& (_error.current() != SendError::QuoteExpired)));
 	}) | rpl::on_next([=] {
 		requote();
 	}, _lifetime);
@@ -190,6 +193,17 @@ void SendPreparation::press() {
 	if (!pressable()) {
 		return;
 	}
+	if (_heldTimeout.isActive()) {
+		_heldTimeout.cancel();
+		const auto &grant = _authorization.grant;
+		if (!grant || !grant->valid() || !_wallet->vault().unlocked()) {
+			_authorization = {};
+		}
+	}
+	_pressedFee = _fee.current();
+	if (_error.current() == SendError::QuoteExpired) {
+		_error = SendError::None;
+	}
 	const auto weak = base::make_weak(this);
 	_sending = true;
 	if (!weak) {
@@ -221,6 +235,9 @@ void SendPreparation::proceed() {
 		}
 	} else if (_blocked(_error.current(), _fee.current())) {
 		stop();
+	} else if (_feeShown
+		&& FeeChangeNeedsConfirmation(_pressedFee, _fee.current())) {
+		askAboutFee();
 	} else {
 		submit();
 	}
@@ -260,6 +277,16 @@ void SendPreparation::awaitSigning() {
 		proceed();
 	}, _signingLifetime);
 	_signingWait.callOnce(kSigningReadyTimeout);
+}
+
+void SendPreparation::askAboutFee() {
+	const auto weak = base::make_weak(this);
+	const auto held = _authorization;
+	fail(SendError::QuoteExpired);
+	if (weak) {
+		_authorization = held;
+		_heldTimeout.callOnce(kHeldSendKeyTimeout);
+	}
 }
 
 void SendPreparation::submit() {

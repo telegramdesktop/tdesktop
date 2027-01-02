@@ -20,6 +20,7 @@ namespace Wallet {
 
 inline constexpr auto kSendRefusalRetries = 3;
 inline constexpr auto kSigningReadyTimeout = 30 * crl::time(1000);
+inline constexpr auto kHeldSendKeyTimeout = 60 * crl::time(1000);
 
 [[nodiscard]] bool FeeChangeNeedsConfirmation(
 	std::optional<int64> shown,
@@ -41,6 +42,7 @@ struct SendPreparationDescriptor {
 	Fn<void(SendStarted)> started;
 	Fn<void(SendError)> sent;
 	Fn<SendCallbacks(SendCallbacks)> attempt;
+	bool feeShown = false;
 };
 
 class SendPreparation final : public base::has_weak_ptr {
@@ -74,6 +76,7 @@ private:
 	void proceed();
 	void acquireKey();
 	void awaitSigning();
+	void askAboutFee();
 	void submit();
 	void stop();
 
@@ -86,14 +89,17 @@ private:
 	const Fn<void(SendStarted)> _started;
 	const Fn<void(SendError)> _sent;
 	const Fn<SendCallbacks(SendCallbacks)> _attempt;
+	const bool _feeShown = false;
 	rpl::producer<> _invalidated;
 	std::shared_ptr<const PreparedSend> _prepared;
 	KeyAuthorization _authorization;
 	base::Timer _signingWait;
+	base::Timer _heldTimeout;
 	rpl::variable<std::optional<int64>> _fee;
 	rpl::variable<SendError> _error = SendError::None;
 	rpl::variable<bool> _estimating = false;
 	rpl::variable<bool> _sending = false;
+	std::optional<int64> _pressedFee;
 	uint64 _owner = 0;
 	uint64 _revision = 0;
 	int _refusals = 0;
