@@ -1681,6 +1681,7 @@ void OverlayWidget::RendererRhi::paintDocumentBubble(
 		_owner->paintDocumentBubbleContent(p, newOuter, newIcon, newOuter);
 	};
 	paintUsingRaster(outer, paintContent, true);
+	_owner->paintRadialLoading(this);
 }
 
 void OverlayWidget::RendererRhi::paintSaveMsg(QRect outer) {
