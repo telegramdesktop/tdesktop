@@ -1063,9 +1063,15 @@ void ReplyKeyboard::resize(int width, int height) {
 			}
 			x += w + _st->buttonSkip();
 
-			button.link->setFullDisplayed(textw >= buttonw);
+			button.fullDisplayed = (textw >= buttonw);
 		}
 		y += buttonHeight;
+	}
+}
+
+void ReplyKeyboard::resizeToWidth(int width) {
+	if (_width != width) {
+		resize(width, naturalHeight());
 	}
 }
 
@@ -1218,6 +1224,7 @@ ClickHandlerPtr ReplyKeyboard::getLink(QPoint point) const {
 					return ClickHandlerPtr();
 				}
 				_savedCoords = point;
+				button.link->setFullDisplayed(button.fullDisplayed);
 				return button.link;
 			}
 		}
@@ -1279,7 +1286,8 @@ void ReplyKeyboard::clickHandlerPressedChanged(
 	if (coords.i >= 0) {
 		auto &button = _rows[coords.i][coords.j];
 		if (pressed) {
-			if (!button.ripple) {
+			if (!button.ripple
+				|| button.rippleSize != button.rect.size()) {
 				const auto sides = RectPart()
 					| (!coords.i ? RectPart::Top : RectPart())
 					| (!coords.j ? RectPart::Left : RectPart())
@@ -1296,6 +1304,7 @@ void ReplyKeyboard::clickHandlerPressedChanged(
 					_st->_st->ripple,
 					std::move(mask),
 					[=] { _st->repaint(_item); });
+				button.rippleSize = button.rect.size();
 			}
 			button.ripple->add(_savedCoords - button.rect.topLeft());
 		} else {
@@ -1339,7 +1348,7 @@ void ReplyKeyboard::Style::paintButton(
 		bool paused) const {
 	const auto &rect = button.rect;
 	paintButtonBg(p, st, rect, button.color, rounding, button.howMuchOver);
-	if (button.ripple) {
+	if (button.ripple && button.rippleSize == rect.size()) {
 		const auto color = st
 			? &st->msgBotKbRippleBg()->c
 			: (button.color != HistoryMessageMarkupButton::Color::Normal)

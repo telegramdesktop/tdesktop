@@ -179,6 +179,7 @@ private:
 	Ui::Text::String _ephemeralText = { 1 };
 	QSize _contentSize;
 	int _topAdded = 0;
+	int _viaAvailable = 0;
 	bool _additionalOnTop = false;
 
 };

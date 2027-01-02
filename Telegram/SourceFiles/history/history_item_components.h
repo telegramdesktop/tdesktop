@@ -604,9 +604,7 @@ public:
 	bool isEnoughSpace(int width, const style::BotKeyboardButton &st) const;
 	void setStyle(std::unique_ptr<Style> &&s);
 	void resize(int width, int height);
-	[[nodiscard]] int width() const {
-		return _width;
-	}
+	void resizeToWidth(int width);
 
 	// what width and height will best fit this keyboard
 	int naturalWidth() const;
@@ -649,8 +647,10 @@ private:
 		HistoryMessageMarkupButton::Type type = {};
 		HistoryMessageMarkupButton::Type iconType = {};
 		HistoryMessageMarkupButton::Color color = {};
+		bool fullDisplayed = true;
 		std::shared_ptr<ReplyMarkupClickHandler> link;
 		mutable std::unique_ptr<Ui::RippleAnimation> ripple;
+		QSize rippleSize;
 	};
 	struct ButtonCoords {
 		int i = 0;

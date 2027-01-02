@@ -1990,8 +1990,7 @@ void Message::draw(QPainter &p, PaintContext context) const {
 		context.highlightPathCache->clear();
 	}
 	if (bubble) {
-		const auto from = displayFromName() ? displayFrom() : nullptr;
-		if (from && (_fromNameVersion < from->nameVersion())) {
+		if (displayFromName()) {
 			fromNameUpdated(g.width());
 		}
 		if (!bubbleless()) {
@@ -3073,6 +3072,7 @@ void Message::paintViaBotIdInfo(
 	const auto item = data();
 	if (!displayFromName() && !displayForwardedFrom()) {
 		if (auto via = item->Get<HistoryMessageVia>()) {
+			via->resize(trect.width());
 			const auto stm = context.messageStyle();
 			p.setFont(st::msgServiceNameFont);
 			p.setPen(stm->msgServiceFg);
@@ -4226,6 +4226,9 @@ TextState Message::textState(
 		if (mediaOnTop) {
 			trect.setY(trect.y() - bubblePadding().top());
 		} else if (inBubble) {
+			if (displayFromName()) {
+				fromNameUpdated(g.width());
+			}
 			if (getStateFromName(point, trect, &result)) {
 				return result;
 			}
@@ -4791,6 +4794,7 @@ bool Message::getStateViaBotIdInfo(
 	const auto item = data();
 	if (const auto via = item->Get<HistoryMessageVia>()) {
 		if (!displayFromName() && !displayForwardedFrom()) {
+			via->resize(trect.width());
 			if (QRect(trect.x(), trect.y(), via->width, st::msgNameFont->height).contains(point)) {
 				outResult->link = via->link;
 				recordLinkRipplePoint(point, trect.topLeft());

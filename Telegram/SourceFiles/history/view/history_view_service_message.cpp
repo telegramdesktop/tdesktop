@@ -685,6 +685,7 @@ void Service::draw(QPainter &p, PaintContext context) const {
 		const auto keyboardPosition = QPoint(
 			g.left() + (g.width() - keyboardWidth) / 2,
 			g.top() + g.height() + st::msgBotKbButton.margin);
+		keyboard->resizeToWidth(keyboardWidth);
 		p.translate(keyboardPosition);
 		keyboard->paint(
 			p,
@@ -845,6 +846,7 @@ TextState Service::textState(QPoint point, StateRequest request) const {
 				g.left() + (g.width() - keyboardWidth) / 2,
 				g.top() + g.height() + st::msgBotKbButton.margin);
 			if (QRect(keyboardPosition, QSize(keyboardWidth, keyboardHeight)).contains(point)) {
+				keyboard->resizeToWidth(keyboardWidth);
 				result.link = keyboard->getLink(point - keyboardPosition);
 				if (result.link) {
 					return result;

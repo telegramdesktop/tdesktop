@@ -244,9 +244,7 @@ int Message::layoutInlineKeyboard(
 		not_null<ReplyKeyboard*> keyboard,
 		int contentWidth) const {
 	const auto width = bubblelessKeyboardWidth(contentWidth);
-	if (bubbleless() && keyboard->width() != width) {
-		keyboard->resize(width, keyboard->naturalHeight());
-	}
+	keyboard->resizeToWidth(width);
 	return width;
 }
 

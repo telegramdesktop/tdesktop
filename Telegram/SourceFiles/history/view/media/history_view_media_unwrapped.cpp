@@ -133,11 +133,11 @@ QSize UnwrappedMedia::countCurrentSize(int newWidth) {
 					: 0);
 			newHeight = std::max(newHeight, minimal);
 		}
-		const auto availw = newWidth
+		_viaAvailable = newWidth
 			- (_additionalOnTop ? 0 : optimalw + st::msgReplyPadding.left())
 			- 2 * st::msgReplyPadding.left();
 		if (via) {
-			via->resize(availw);
+			via->resize(_viaAvailable);
 		}
 	}
 	return { newWidth, newHeight };
@@ -384,6 +384,7 @@ void UnwrappedMedia::drawSurrounding(
 					kMaxForwardedBarLines * st::msgServiceNameFont->height);
 				recty += skip;
 			} else if (via) {
+				via->resize(_viaAvailable);
 				p.setFont(st::msgDateFont);
 				Ui::DrawTextLeft(
 					p,
