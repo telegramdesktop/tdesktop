@@ -957,16 +957,11 @@ void EditFilterBox(
 		const auto palette = [](int i) {
 			return Ui::EmptyUserpic::UserpicColor(i).color2;
 		};
-		const auto upperTitle = [=] {
-			auto value = state->title.current();
-			value.text = Ui::Text::Upper(value.text);
-			return value;
-		};
 		state->title.changes(
 		) | rpl::on_next([=] {
 			tag->context.color = palette(state->colorIndex.current())->c;
 			tag->frame = Ui::ChatsFilterTag(
-				upperTitle(),
+				state->title.current(),
 				tag->context);
 			preview->update();
 		}, preview->lifetime());
@@ -983,7 +978,7 @@ void EditFilterBox(
 			if (progress == 1) {
 				tag->context.color = color->c;
 				tag->frame = Ui::ChatsFilterTag(
-					upperTitle(),
+					state->title.current(),
 					tag->context);
 				if (i == kNoTag) {
 					tag->alpha = 0.;
@@ -1009,7 +1004,7 @@ void EditFilterBox(
 						buttons[now]->setSelectedProgress(progress);
 						tag->context.color = anim::color(c1, c2, progress);
 						tag->frame = Ui::ChatsFilterTag(
-							upperTitle(),
+							state->title.current(),
 							tag->context);
 						tag->alpha = anim::interpolateF(a1, a2, progress);
 						preview->update();

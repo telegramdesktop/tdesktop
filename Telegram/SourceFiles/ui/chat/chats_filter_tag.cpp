@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/chats_filter_tag.h"
 
 #include "ui/text/text_custom_emoji.h"
+#include "ui/text/text_utilities.h"
 #include "ui/emoji_config.h"
 #include "ui/integration.h"
 #include "ui/painter.h"
@@ -170,6 +171,18 @@ bool ScaledCustomEmoji::readyInDefaultState() {
 	return !_frame.isNull() || _wrapped->ready();
 }
 
+[[nodiscard]] TextWithEntities PrepareUpperText(TextWithEntities text) {
+	auto upper = Text::Upper(text.text);
+	if (upper.size() == text.text.size()
+		|| !ranges::contains(
+			text.entities,
+			EntityType::Spoiler,
+			&EntityInText::type)) {
+		text.text = std::move(upper); // A spoiler must cover the whole word.
+	}
+	return text;
+}
+
 [[nodiscard]] TextWithEntities PrepareSmallEmojiText(
 		TextWithEntities text,
 		ChatsFilterTagContext &context) {
@@ -238,12 +251,16 @@ QImage ChatsFilterTag(
 		ChatsFilterTagContext &context) {
 	const auto &roundedFont = st::dialogRowFilterTagStyle.font;
 	const auto additionalWidth = roundedFont->spacew * 3;
+	auto textContext = context.textContext;
+	if (!textContext.repaint) {
+		textContext.repaint = [] {};
+	}
 	auto rich = Text::String(
 		st::dialogRowFilterTagStyle,
-		PrepareSmallEmojiText(text, context),
+		PrepareSmallEmojiText(PrepareUpperText(text), context),
 		kMarkupTextOptions,
 		kQFixedMax,
-		context.textContext);
+		textContext);
 	const auto roundedWidth = rich.maxWidth() + additionalWidth;
 	const auto rect = QRect(0, 0, roundedWidth, roundedFont->height);
 	auto cache = QImage(
@@ -272,6 +289,8 @@ QImage ChatsFilterTag(
 		rich.draw(p, {
 			.position = rect.topLeft() + QPoint(dx, dy),
 			.availableWidth = rich.maxWidth(),
+			.spoiler = Text::DefaultSpoilerCache(),
+			.pausedSpoiler = true,
 		});
 	}
 	return cache;
