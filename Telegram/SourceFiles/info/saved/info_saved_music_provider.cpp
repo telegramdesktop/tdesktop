@@ -94,6 +94,10 @@ std::optional<int> MusicProvider::fullCount() {
 	return _slice.fullCount();
 }
 
+int MusicProvider::skippedAtTop() const {
+	return _slice.skippedAfter().value_or(0);
+}
+
 void MusicProvider::clear() {
 	_layouts.clear();
 	_aroundId = nullptr;

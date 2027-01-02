@@ -189,6 +189,9 @@ public:
 	[[nodiscard]] virtual bool showScrollDateBadge() const {
 		return true;
 	}
+	[[nodiscard]] virtual int skippedAtTop() const {
+		return 0;
+	}
 	virtual bool open(FullMsgId id) {
 		return false;
 	}

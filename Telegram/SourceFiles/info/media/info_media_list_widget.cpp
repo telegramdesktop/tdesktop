@@ -3020,9 +3020,10 @@ void ListWidget::finishReorder() {
 			_reorderState.index,
 			_reorderState.targetIndex);
 		if (_reorderDescriptor.save) {
+			const auto skipped = _provider->skippedAtTop();
 			_reorderDescriptor.save(
-				_reorderState.index,
-				_reorderState.targetIndex,
+				skipped + _reorderState.index,
+				skipped + _reorderState.targetIndex,
 				[=] { /* done */ },
 				[=] { /* fail */ }
 			);

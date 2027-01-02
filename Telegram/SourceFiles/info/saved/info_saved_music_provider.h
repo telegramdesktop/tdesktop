@@ -38,6 +38,7 @@ public:
 	bool isPossiblyMyItem(not_null<const HistoryItem*> item) override;
 
 	std::optional<int> fullCount() override;
+	int skippedAtTop() const override;
 
 	void restart() override;
 	void checkPreload(
