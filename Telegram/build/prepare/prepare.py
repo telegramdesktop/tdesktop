@@ -1,4 +1,4 @@
-import os, sys, pprint, re, json, pathlib, hashlib, subprocess, glob, tempfile, plistlib
+import os, sys, pprint, re, json, pathlib, hashlib, subprocess, glob, tempfile, plistlib, shutil, stat
 
 executePath = os.getcwd()
 sys.dont_write_bytecode = True
@@ -430,7 +430,68 @@ class _GetchWindows:
 
 getch = _Getch()
 
+def unchangedQtTree(folder, built):
+    # The build itself patches Qt submodules. Check for later edits instead.
+    info = os.lstat(folder) if isinstance(folder, pathlib.Path) else folder.stat(follow_symlinks=False)
+    if (info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            or info.st_mtime_ns > built):
+        return False
+    if stat.S_ISDIR(info.st_mode):
+        with os.scandir(folder) as children:
+            return all(unchangedQtTree(child, built) for child in children)
+    return stat.S_ISREG(info.st_mode)
+
+def removeOldQt():
+    root = pathlib.Path(libsDir)
+    keys = root / keysLoc
+    if keys.resolve(strict=True) != keys:
+        return
+    config = 'lib/cmake/Qt6/Qt6Config.cmake'
+    if not (root / ('Qt-' + qt) / config).is_file():
+        return
+
+    current = tuple(map(int, qt.split('.')))
+    for key in keys.glob('qt_*'):
+        match = re.fullmatch(r'qt_([0-9]+\.[0-9]+\.[0-9]+)', key.name)
+        if not match:
+            continue
+        version = match[1]
+        if tuple(map(int, version.split('.'))) >= current:
+            continue
+        source = root / key.name
+        prefix = root / ('Qt-' + version)
+        if not source.is_dir() or not prefix.is_dir():
+            continue
+        if (key.resolve(strict=True) != key or key.stat().st_size != 40
+                or not re.fullmatch(b'[0-9a-f]{40}', key.read_bytes())):
+            continue
+        built = key.stat().st_mtime_ns
+        if not all(unchangedQtTree(p, built) for p in (source, prefix)):
+            continue
+        if not (source / '.git').is_dir() or not (prefix / config).is_file():
+            continue
+        expected = 'CMAKE_INSTALL_PREFIX:PATH=' + prefix.as_posix()
+        buildCache = source / 'CMakeCache.txt'
+        if not buildCache.is_file() or expected.encode() not in buildCache.read_bytes().splitlines():
+            continue
+
+        print('Removing older Qt ' + version)
+        key.unlink()
+        shutil.rmtree(source, onerror=removeReadOnly)
+        shutil.rmtree(prefix, onerror=removeReadOnly)
+
+def removeReadOnly(function, path, error):
+    if function not in (os.unlink, os.remove) or not isinstance(error[1], PermissionError):
+        raise error[1]
+    info = os.lstat(path)
+    if (info.st_nlink != 1 or info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            or not info.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY):
+        raise error[1]
+    os.chmod(path, stat.S_IWRITE)
+    function(path)
+
 def runStages():
+    qtReady = False
     onlyStages = []
     rebuildStale = False
     for arg in sys.argv[1:]:
@@ -507,6 +568,14 @@ def runStages():
             print(prefix + ': FAILED')
             finish(1)
         writeCacheKey(stage)
+        if stage['name'] == 'qt_' + qt:
+            qtReady = True
+
+    if win and qtReady and not onlyStages:
+        try:
+            removeOldQt()
+        except OSError as e:
+            print('Warning: Could not clean up older Qt builds:', e)
 
 if customRunCommand:
     os.chdir(executePath)
