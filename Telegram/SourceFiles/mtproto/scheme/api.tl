@@ -2456,13 +2456,13 @@ inputFeedEvent#6f89170e peer:InputPeer msg_id:int action:string surface:string f
 
 voipModel#1736aece document:Document version:int = VoipModel;
 
-walletStakingInfo#d90a0d4a flags:# halted:flags.0?true deposits_closed:flags.1?true apr:double staked:long available:long pending_ton:long round_closes_at:int daily_profit:flags.2?long monthly_profit:flags.3?long earned_total:flags.4?long = wallet.StakingInfo;
+wallet.stakingInfo#d90a0d4a flags:# halted:flags.0?true deposits_closed:flags.1?true apr:double staked:long available:long pending_ton:long round_closes_at:int daily_profit:flags.2?long monthly_profit:flags.3?long earned_total:flags.4?long = wallet.StakingInfo;
 
-walletStakingPrepared#3ea23faf destination:string value:long body:bytes = wallet.StakingPrepared;
+wallet.stakingPrepared#3ea23faf destination:string value:long body:bytes = wallet.StakingPrepared;
 
-walletStakingActionDeposit#55b9ed3b = WalletStakingAction;
-walletStakingActionWithdraw#f18bd73 = WalletStakingAction;
-walletStakingActionWithdrawPending#34e46ca8 = WalletStakingAction;
+wallet.stakingActionDeposit#55b9ed3b = wallet.StakingAction;
+wallet.stakingActionWithdraw#f18bd73 = wallet.StakingAction;
+wallet.stakingActionWithdrawPending#34e46ca8 = wallet.StakingAction;
 
 inputSimInfo#aa73cfff flags:# ambiguous:flags.1?true subscription_id:flags.0?int carrier:flags.2?string ios_token:flags.3?string = InputSimInfo;
 
@@ -2504,11 +2504,11 @@ videoMessageDisplayMetadata#d42e08eb events:Vector<VideoMessageTrackEvent> = Vid
 
 transcriptionTimestamp#c1032f2 offset:int time_ms:int = TranscriptionTimestamp;
 
-agentModel#d5d43c2a flags:# effort_supported:flags.2?true id:string name:string description:flags.0?string icon_emoji_id:flags.1?long = agent.Model;
+agent.model#d5d43c2a flags:# effort_supported:flags.2?true id:string name:string description:flags.0?string icon_emoji_id:flags.1?long = agent.Model;
 
 agent.models#32d50b38 flags:# models:Vector<agent.Model> next_offset:flags.0?string = agent.Models;
 
-agentProvider#47327c87 flags:# models_searchable:flags.0?true id:string title:string vendor:string key_url:string icon_emoji_id:flags.1?long = agent.Provider;
+agent.provider#47327c87 flags:# models_searchable:flags.0?true id:string title:string vendor:string key_url:string icon_emoji_id:flags.1?long = agent.Provider;
 
 agent.providersNotModified#43f756ad = agent.Providers;
 agent.providers#872297f2 hash:long providers:Vector<agent.Provider> = agent.Providers;
