@@ -278,6 +278,10 @@ struct BackgroundImageFields {
 	int gradientRotation,
 	float64 patternOpacity = 1.,
 	Fn<void(QPainter&,bool)> drawPattern = nullptr);
+[[nodiscard]] QImage TryConvertPatternToAlpha8(QImage pattern);
+[[nodiscard]] QImage PreparePatternForPainting(
+	QImage pattern,
+	bool inverted);
 [[nodiscard]] QImage InvertPatternImage(QImage pattern);
 [[nodiscard]] QImage PreparePatternImage(
 	QImage pattern,

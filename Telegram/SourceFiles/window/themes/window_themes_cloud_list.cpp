@@ -156,12 +156,11 @@ constexpr auto kShowPerRow = 4;
 		const auto good = QSize(
 			std::max(use.width(), 1),
 			std::max(use.height(), 1));
-		auto small = prepared.copy(QRect(
-			QPoint((w - good.width()) / 2, (h - good.height()) / 2),
-			good));
-		if (inverted) {
-			small = Ui::InvertPatternImage(std::move(small));
-		}
+		const auto small = Ui::PreparePatternForPainting(
+			prepared.copy(QRect(
+				QPoint((w - good.width()) / 2, (h - good.height()) / 2),
+				good)),
+			inverted);
 		p.drawImage(QRect(QPoint(), fullsize), small);
 	};
 	auto result = Ui::GenerateBackgroundImage(
