@@ -48,6 +48,7 @@ using SignDataType = TonConnectSignDataType;
 constexpr auto kPressGuard = crl::time(800);
 constexpr auto kPayloadShown = 1024;
 constexpr auto kFieldDepthShown = 8;
+constexpr auto kShownTextLimit = 0x8000; // Ui::Text::String parses no more
 constexpr auto kMinus = QChar(0x2212);
 
 struct State {
@@ -755,6 +756,14 @@ void AddDetailsSkip(not_null<Ui::VerticalLayout*> body) {
 		st::walletConnectSignDataLabel);
 }
 
+[[nodiscard]] bool ShownInFull(
+		not_null<Ui::FlatLabel*> label,
+		const QString &text) {
+	const auto held = label->toTextWithEntities(AllTextSelection).text;
+	return (held.size() < kShownTextLimit)
+		|| (held == TonConnectShownText(text));
+}
+
 [[nodiscard]] object_ptr<Ui::RpWidget> MakeSignDataBubble(
 		not_null<QWidget*> parent,
 		object_ptr<Ui::RpWidget> content,
@@ -818,6 +827,20 @@ void AddSignDataBubble(
 	return result;
 }
 
+void AddSignDataCaption(not_null<Ui::VerticalLayout*> body, bool blind) {
+	body->add(
+		(blind
+			? MakeWarningLabel(
+				body,
+				tr::marked(tr::lng_wallet_connect_sign_blind(tr::now)),
+				st::walletCommentCaptionLabel)
+			: object_ptr<Ui::FlatLabel>(
+				body,
+				tr::lng_wallet_connect_sign_text_about(),
+				st::walletCommentCaptionLabel)),
+		st::walletConnectSignCaptionMargin);
+}
+
 void AddSignDataCell(
 		not_null<Ui::VerticalLayout*> body,
 		std::shared_ptr<Ui::Show> show,
@@ -828,24 +851,14 @@ void AddSignDataCell(
 			body,
 			MakeSignDataLabel(body, data.schema),
 			std::move(copy));
-		body->add(
-			MakeWarningLabel(
-				body,
-				tr::marked(tr::lng_wallet_connect_sign_blind(tr::now)),
-				st::walletCommentCaptionLabel),
-			st::walletConnectSignCaptionMargin);
+		AddSignDataCaption(body, true);
 		return;
 	}
 	AddSignDataBubble(
 		body,
 		MakeSignDataFields(body, data.fields),
 		std::move(copy));
-	body->add(
-		object_ptr<Ui::FlatLabel>(
-			body,
-			tr::lng_wallet_connect_sign_text_about(),
-			st::walletCommentCaptionLabel),
-		st::walletConnectSignCaptionMargin);
+	AddSignDataCaption(body, false);
 }
 
 void AddSignDataContent(
@@ -853,18 +866,15 @@ void AddSignDataContent(
 		std::shared_ptr<Ui::Show> show,
 		const TonConnectSignData &data) {
 	switch (data.type) {
-	case SignDataType::Text:
+	case SignDataType::Text: {
+		auto label = MakeSignDataLabel(body, data.data);
+		const auto full = ShownInFull(label.data(), data.data);
 		AddSignDataBubble(
 			body,
-			MakeSignDataLabel(body, data.data),
+			std::move(label),
 			CopySignData(std::move(show), data));
-		body->add(
-			object_ptr<Ui::FlatLabel>(
-				body,
-				tr::lng_wallet_connect_sign_text_about(),
-				st::walletCommentCaptionLabel),
-			st::walletConnectSignCaptionMargin);
-		return;
+		AddSignDataCaption(body, !full);
+	} return;
 	case SignDataType::Binary:
 		AddSignDataBubble(
 			body,
