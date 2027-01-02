@@ -172,35 +172,14 @@ inline auto DefaultRestrictionValue(
 		ChatRestrictions rights,
 		bool forbidInForums) {
 	if (const auto topic = thread->asTopic()) {
-		using Flag = ChannelDataFlag;
-		const auto mask = Flag()
-			| Flag::Left
-			| Flag::JoinToWrite
-			| Flag::HasLink
-			| Flag::Forbidden
-			| Flag::Creator;
-		if (const auto channel = topic->channel()) {
+		if (topic->channel()) {
 			return rpl::combine(
-				PeerFlagsValue(channel, mask),
-				RestrictionsValue(channel, rights),
-				DefaultRestrictionsValue(channel, rights),
-				AdminRightsValue(channel, ChatAdminRight::ManageTopics),
+				CanSendAnyOfValue(thread->peer(), rights, false),
 				topic->session().changes().topicFlagsValue(
 					topic,
 					TopicUpdate::Flag::Closed),
-				[=](
-						ChannelDataFlags flags,
-						ChatRestrictions sendRestriction,
-						ChatRestrictions defaultSendRestriction,
-						auto,
-						auto) {
-					const auto notAmInFlags = Flag::Left | Flag::Forbidden;
-					const auto allowed = !(flags & notAmInFlags)
-						|| ((flags & Flag::HasLink)
-							&& !(flags & Flag::JoinToWrite));
-					return allowed
-						&& ((flags & Flag::Creator)
-							|| (!sendRestriction && !defaultSendRestriction))
+				[=](bool can, auto) {
+					return can
 						&& (!topic->closed() || topic->canToggleClosed());
 				});
 		}
@@ -284,15 +263,13 @@ inline auto DefaultRestrictionValue(
 			| Flag::MonoforumDisabled;
 		return rpl::combine(
 			PeerFlagsValue(channel, mask),
-			AdminRightValue(
-				channel,
-				ChatAdminRight::PostMessages),
+			AdminRightsValue(channel),
 			channel->unrestrictedByBoostsValue(),
 			RestrictionsValue(channel, rights),
 			DefaultRestrictionsValue(channel, rights),
 			[=](
 					ChannelDataFlags flags,
-					bool postMessagesRight,
+					Data::Flags<ChatAdminRights>::Change adminRights,
 					bool unrestrictedByBoosts,
 					ChatRestrictions sendRestriction,
 					ChatRestrictions defaultSendRestriction) {
@@ -307,13 +284,16 @@ inline auto DefaultRestrictionValue(
 						&& !(flags & Flag::JoinToWrite))
 					|| (flags & Flag::Monoforum);
 				const auto restricted = sendRestriction
-					| (defaultSendRestriction && !unrestrictedByBoosts);
+					| (unrestrictedByBoosts
+						? ChatRestrictions()
+						: defaultSendRestriction);
 				return allowed
 					&& !forumRestriction
-					&& (postMessagesRight
-						|| (flags & Flag::Creator)
+					&& ((flags & Flag::Creator)
+						|| (adminRights.value & ChatAdminRight::PostMessages)
 						|| (!(flags & Flag::Broadcast)
-							&& (rights & ~restricted)));
+							&& ((adminRights.value != ChatAdminRights(0))
+								|| (rights & ~restricted))));
 			});
 	}
 	Unexpected("Peer type in Data::CanSendAnyOfValue.");
