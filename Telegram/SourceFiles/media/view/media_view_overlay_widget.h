@@ -321,6 +321,7 @@ private:
 
 	void toMessage();
 	void saveAs();
+	void showSaveAs();
 	void downloadMedia();
 	void saveCancel();
 	void showInFolder();

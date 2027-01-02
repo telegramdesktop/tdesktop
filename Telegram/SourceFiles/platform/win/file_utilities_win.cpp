@@ -457,7 +457,8 @@ bool Get(
 	const auto result = dialog.exec();
 	CrashReports::ClearAnnotation("file_dialog");
 
-	if (type != Type::ReadFolder) {
+	const auto launched = Core::IsAppLaunched();
+	if (launched && type != Type::ReadFolder) {
 		// Save last used directory for all queries except directory choosing.
 		const auto path = dialog.directory().absolutePath();
 		if (path != cDialogLastPath()) {
@@ -466,7 +467,7 @@ bool Get(
 		}
 	}
 
-	if (result == QDialog::Accepted) {
+	if (launched && result == QDialog::Accepted) {
 		if (type == Type::ReadFiles) {
 			files = dialog.selectedFiles();
 		} else {

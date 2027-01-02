@@ -31,6 +31,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QCoreApplication>
 #include <QtCore/QStandardPaths>
 #include <QtGui/QDesktopServices>
+#include <QtGui/QWindow>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QFileDialog>
 
@@ -341,7 +342,7 @@ void GetOpenPath(
 				result.remoteContent = remoteContent;
 				callback(std::move(result));
 			}
-		} else if (failed) {
+		} else if (failed && Core::IsAppLaunched()) {
 			failed();
 		}
 	});
@@ -371,7 +372,7 @@ void GetOpenPaths(
 				result.remoteContent = remoteContent;
 				callback(std::move(result));
 			}
-		} else if (failed) {
+		} else if (failed && Core::IsAppLaunched()) {
 			failed();
 		}
 	});
@@ -390,7 +391,7 @@ void GetWritePath(
 			if (callback) {
 				callback(std::move(file));
 			}
-		} else if (failed) {
+		} else if (failed && Core::IsAppLaunched()) {
 			failed();
 		}
 	});
@@ -418,7 +419,7 @@ void GetFolder(
 			if (callback) {
 				callback(std::move(files[0]));
 			}
-		} else if (failed) {
+		} else if (failed && Core::IsAppLaunched()) {
 			failed();
 		}
 	});
@@ -495,44 +496,69 @@ bool GetDefault(
 	if (startFile.isEmpty() || startFile.at(0) != '/') {
 		startFile = cDialogLastPath() + '/' + startFile;
 	}
-	QString file;
 
 	const auto resolvedParent = (parent && parent->window()->isVisible())
 		? parent->window()
 		: Core::App().getFileDialogParent();
+	const auto weak = QPointer<QWidget>(resolvedParent);
 	Core::App().notifyFileDialogShown(true);
 	const auto guard = gsl::finally([] {
-		Core::App().notifyFileDialogShown(false);
-	});
-	if (type == Type::ReadFiles) {
-		files = QFileDialog::getOpenFileNames(resolvedParent, caption, startFile, filter);
-		QString path = files.isEmpty() ? QString() : QFileInfo(files.back()).absoluteDir().absolutePath();
-		if (!path.isEmpty() && path != cDialogLastPath()) {
-			cSetDialogLastPath(path);
-			Local::writeSettings();
+		if (Core::IsAppLaunched()) {
+			Core::App().notifyFileDialogShown(false);
 		}
-		return !files.isEmpty();
+	});
+
+	// A child of parent would be deleted if that window closes in exec().
+	QFileDialog dialog(nullptr, caption, startFile, filter);
+	if (resolvedParent) {
+		dialog.createWinId();
+		dialog.windowHandle()->setTransientParent(
+			resolvedParent->window()->windowHandle());
+	}
+	QObject::connect(
+		qApp,
+		&QCoreApplication::aboutToQuit,
+		&dialog,
+		&QDialog::reject);
+
+	if (type == Type::ReadFile) {
+		dialog.setFileMode(QFileDialog::ExistingFile);
+	} else if (type == Type::ReadFiles) {
+		dialog.setFileMode(QFileDialog::ExistingFiles);
 	} else if (type == Type::ReadFolder) {
-		file = QFileDialog::getExistingDirectory(resolvedParent, caption, startFile);
-	} else if (type == Type::WriteFile) {
-		file = QFileDialog::getSaveFileName(resolvedParent, caption, startFile, filter);
+		dialog.setFileMode(QFileDialog::Directory);
+		dialog.setOption(QFileDialog::ShowDirsOnly);
 	} else {
-		file = QFileDialog::getOpenFileName(resolvedParent, caption, startFile, filter);
+		dialog.setFileMode(QFileDialog::AnyFile);
+	}
+	const auto startInfo = QFileInfo(startFile);
+	if (!startInfo.isDir()) {
+		dialog.selectFile(startInfo.fileName());
+	}
+	dialog.setSupportedSchemes({ u"file"_q });
+	if (type == Type::WriteFile) {
+		dialog.setAcceptMode(QFileDialog::AcceptSave);
 	}
 
-	if (file.isEmpty()) {
-		files = QStringList();
+	const auto result = dialog.exec();
+	const auto closed = resolvedParent && !weak;
+	files = (Core::IsAppLaunched() && !closed && result == QDialog::Accepted)
+		? dialog.selectedFiles()
+		: QStringList();
+	if (files.isEmpty()) {
 		return false;
+	}
+	if (type != Type::ReadFiles) {
+		files = files.mid(0, 1);
 	}
 	if (type != Type::ReadFolder) {
 		// Save last used directory for all queries except directory choosing.
-		auto path = QFileInfo(file).absoluteDir().absolutePath();
+		const auto path = QFileInfo(files.back()).absoluteDir().absolutePath();
 		if (!path.isEmpty() && path != cDialogLastPath()) {
 			cSetDialogLastPath(path);
 			Local::writeSettings();
 		}
 	}
-	files = QStringList(file);
 	return true;
 }
 

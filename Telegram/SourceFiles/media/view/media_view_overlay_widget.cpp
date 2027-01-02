@@ -3503,6 +3503,11 @@ void OverlayWidget::notifyFileDialogShown(bool shown) {
 }
 
 void OverlayWidget::saveAs() {
+	// A quit from the dialog destroys the viewer under its handlers.
+	InvokeQueued(qApp, crl::guard(_window, [=] { showSaveAs(); }));
+}
+
+void OverlayWidget::showSaveAs() {
 	if (!contentAccessible()) {
 		return;
 	}
@@ -3535,6 +3540,7 @@ void OverlayWidget::saveAs() {
 			}
 
 			const auto document = _document;
+			const auto weak = base::make_weak(_session);
 			file = FileNameForSave(
 				_session,
 				tr::lng_save_file(tr::now),
@@ -3543,6 +3549,9 @@ void OverlayWidget::saveAs() {
 				name,
 				true,
 				alreadyDir);
+			if (!weak) {
+				return;
+			}
 			if (!file.isEmpty()
 				&& file != location.name()
 				&& _document == document
