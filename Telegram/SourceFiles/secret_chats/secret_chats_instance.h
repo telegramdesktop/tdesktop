@@ -53,6 +53,7 @@ struct MessagesSlice;
 
 namespace SecretChats {
 
+struct DocumentBatch {};
 struct ForwardStep;
 struct UploadKey;
 
@@ -168,7 +169,8 @@ public:
 		MsgId replyTo,
 		bool silent = false,
 		std::shared_ptr<ForwardStep> forward = nullptr,
-		Fn<void(MsgId)> created = nullptr);
+		Fn<void(MsgId)> created = nullptr,
+		std::shared_ptr<DocumentBatch> batch = nullptr);
 	Task<> sendUploadedFile(
 		FullMsgId localId,
 		const Api::RemoteFileInfo &info);
@@ -334,7 +336,8 @@ private:
 
 	void checkExistingDocumentSends();
 	[[nodiscard]] bool tryFinishExistingDocumentSend(
-		ExistingDocumentSend &send);
+		ExistingDocumentSend &send,
+		bool waitForPrevious);
 
 	[[nodiscard]] Task<Chat*> loadStoredChat(SecretChatId id);
 	[[nodiscard]] bool enqueueLive(

@@ -51,13 +51,26 @@ void SendLocation(Api::SendAction action, float64 lat, float64 lon) {
 void SendMusic(
 		Api::MessageToSend &&message,
 		const std::vector<Api::MusicSelectionItem> &items) {
-	Expects(message.action.history->peer->isSecretChat());
+	auto &action = message.action;
+	const auto peer = action.history->peer->asSecretChat();
+	Expects(peer != nullptr);
 
-	message.action.clearDraft = false;
+	action.clearDraft = false;
+	const auto reply = action.replyTo.messageId;
+	const auto replyTo = (reply.peer == peer->id) ? reply.msg : MsgId();
+	const auto silent = ShouldSendSilent(peer, action.options);
+	const auto batch = std::make_shared<DocumentBatch>();
 	for (const auto &item : items) {
-		auto part = Api::MessageToSend(message.action);
-		part.textWithTags = base::take(message.textWithTags);
-		Api::SendExistingDocument(std::move(part), item.document);
+		peer->session().api().sendAction(action);
+		peer->session().secretChats().sendExistingDocument(
+			peer,
+			item.document,
+			base::take(message.textWithTags),
+			replyTo,
+			silent,
+			nullptr,
+			nullptr,
+			batch);
 	}
 }
 

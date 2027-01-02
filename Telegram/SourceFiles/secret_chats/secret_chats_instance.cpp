@@ -41,7 +41,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/toast/toast.h"
 
 namespace SecretChats {
-struct Instance::ExistingDocumentSend {
+struct Instance::ExistingDocumentSend : base::has_weak_ptr {
 	not_null<SecretChatData*> peer;
 	not_null<DocumentData*> document;
 	std::shared_ptr<Data::DocumentMedia> media;
@@ -51,6 +51,8 @@ struct Instance::ExistingDocumentSend {
 	std::shared_ptr<const QString> temporary;
 	std::shared_ptr<ForwardStep> forward;
 	Fn<void(MsgId)> created;
+	std::shared_ptr<DocumentBatch> batch;
+	bool starting = true;
 };
 
 Instance::Instance(not_null<Main::Session*> session)
@@ -524,7 +526,8 @@ void Instance::sendExistingDocument(
 		MsgId replyTo,
 		bool silent,
 		std::shared_ptr<ForwardStep> forward,
-		Fn<void(MsgId)> created) {
+		Fn<void(MsgId)> created,
+		std::shared_ptr<DocumentBatch> batch) {
 	if (const auto sticker
 		= document->sticker(); sticker
 		&& sticker->set
@@ -563,41 +566,54 @@ void Instance::sendExistingDocument(
 		failed();
 		return;
 	}
+	if (!document->mediaAccessible()) {
+		return;
+	}
+	if (!_existingDocumentTracking) {
+		_existingDocumentTracking = true;
+		_session->data().documentLoadProgress(
+		) | rpl::filter([](not_null<DocumentData*> changed) {
+			return !changed->loading();
+		}) | rpl::on_next([=] {
+			checkExistingDocumentSends();
+		}, _lifetime);
+	}
+	// Keep the selection order even while reserving a download path.
 	const auto media = document->createMediaView();
+	const auto reserve = (document->size > Storage::kMaxFileInMemory)
+		&& !media->loaded(false);
+	const auto &send = _existingDocumentSends.emplace_back(
+		std::make_unique<ExistingDocumentSend>(ExistingDocumentSend{
+			.peer = peer,
+			.document = document,
+			.media = media,
+			.caption = std::move(caption),
+			.replyTo = replyTo,
+			.silent = silent,
+			.forward = forward,
+			.created = std::move(created),
+			.batch = std::move(batch),
+		}));
 	const auto weak = base::make_weak(chat);
-	auto begin = [
-		=,
-		caption = std::move(caption),
-		created = std::move(created)
-	](
-			std::shared_ptr<const QString> path) mutable {
-		if (!weak
-			|| weak->state().state != State::Ready
-			|| !document->mediaAccessible()) {
+	const auto begin = [=, entry = base::make_weak(send)](
+			std::shared_ptr<const QString> path) {
+		if (!entry) {
 			return;
 		}
-		if (!_existingDocumentTracking) {
-			_existingDocumentTracking = true;
-			_session->data().documentLoadProgress(
-			) | rpl::filter([](not_null<DocumentData*> changed) {
-				return !changed->loading();
-			}) | rpl::on_next([=] {
-				checkExistingDocumentSends();
-			}, _lifetime);
+		if ((reserve && !path)
+			|| !weak
+			|| weak->state().state != State::Ready
+			|| !document->mediaAccessible()) {
+			std::erase_if(_existingDocumentSends, [&](const auto &item) {
+				return item.get() == entry.get();
+			});
+			if (reserve && !path) {
+				failed();
+			}
+			checkExistingDocumentSends();
+			return;
 		}
-		_existingDocumentSends.push_back(
-			std::make_unique<ExistingDocumentSend>(
-				ExistingDocumentSend{
-					.peer = peer,
-					.document = document,
-					.media = media,
-					.caption = std::move(caption),
-					.replyTo = replyTo,
-					.silent = silent,
-					.temporary = path,
-					.forward = forward,
-					.created = std::move(created),
-				}));
+		entry->temporary = path;
 		if (!media->loaded(false)) {
 			document->save(
 				forward
@@ -605,41 +621,49 @@ void Instance::sendExistingDocument(
 					: document->stickerOrGifOrigin(),
 				path ? *path : QString());
 		}
-		checkExistingDocumentSends();
+		if (entry) {
+			entry->starting = false;
+			checkExistingDocumentSends();
+		}
 	};
-	if (document->size <= Storage::kMaxFileInMemory || media->loaded(false)) {
+	if (!reserve) {
 		begin(nullptr);
 		return;
 	}
 	auto &files = _session->local().secretFileQueue();
 	if (!files.post(
-		[begin, failed, &files]() mutable -> Task<> {
-		auto path = co_await Storage::SecretFileUpload::Reserve(files);
-		if (path) {
-			begin(std::move(path));
-		} else {
-			failed();
-		}
+		[begin, &files]() -> Task<> {
+		begin(co_await Storage::SecretFileUpload::Reserve(files));
 	},
 		0,
 		Storage::SecretChatQueue::Kind::File)) {
-		failed();
+		begin(nullptr);
 		LOG(("SecretChats Error: too many pending file preparations."));
 	}
 }
 
 void Instance::checkExistingDocumentSends() {
+	auto waiting = base::flat_set<DocumentBatch*>();
 	for (auto i = begin(_existingDocumentSends)
 		; i != end(_existingDocumentSends);) {
-		if (tryFinishExistingDocumentSend(**i)) {
+		const auto batch = (*i)->batch.get();
+		if (tryFinishExistingDocumentSend(**i, waiting.contains(batch))) {
 			i = _existingDocumentSends.erase(i);
 		} else {
+			if (batch) {
+				waiting.emplace(batch);
+			}
 			++i;
 		}
 	}
 }
 
-bool Instance::tryFinishExistingDocumentSend(ExistingDocumentSend &send) {
+bool Instance::tryFinishExistingDocumentSend(
+		ExistingDocumentSend &send,
+		bool waitForPrevious) {
+	if (send.starting) {
+		return false;
+	}
 	const auto document = send.document;
 	if (!document->mediaAccessible()
 		|| (send.forward && !send.forward->valid())) {
@@ -657,6 +681,10 @@ bool Instance::tryFinishExistingDocumentSend(ExistingDocumentSend &send) {
 		LOG(("SecretChats Error: could not load document %1 to send."
 			).arg(document->id));
 		return true;
+	}
+	// A failed or cancelled download must settle even behind a slow track.
+	if (waitForPrevious) {
+		return false;
 	}
 	auto file = PrepareExistingDocument(
 		document,
