@@ -8,6 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/linux/main_window_linux.h"
 
 #include "platform/linux/specific_linux.h"
+#include "history/admin_log/history_admin_log_inner.h"
+#include "history/view/history_view_list_widget.h"
 #include "history/history.h"
 #include "history/history_widget.h"
 #include "history/history_inner_widget.h"
@@ -106,9 +108,15 @@ void SendKeySequence(
 		Qt::Key key,
 		Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
 	const auto focused = QApplication::focusWidget();
+	const auto copy = (key == Qt::Key_C)
+		&& (modifiers == Qt::ControlModifier);
+	const auto remove = (key == Qt::Key_Delete);
 	if (qobject_cast<QLineEdit*>(focused)
 		|| qobject_cast<QTextEdit*>(focused)
-		|| dynamic_cast<HistoryInner*>(focused)) {
+		|| dynamic_cast<HistoryInner*>(focused)
+		|| ((copy || remove)
+			&& dynamic_cast<HistoryView::ListWidget*>(focused))
+		|| (copy && dynamic_cast<AdminLog::InnerWidget*>(focused))) {
 		QApplication::postEvent(
 			focused,
 			new QKeyEvent(QEvent::KeyPress, key, modifiers));
@@ -423,6 +431,13 @@ void MainWindow::updateGlobalMenuHook() {
 	} else if (const auto list = dynamic_cast<HistoryInner*>(focused)) {
 		canCopy = list->canCopySelected();
 		canDelete = list->canDeleteSelected();
+	} else if (const auto list = dynamic_cast<HistoryView::ListWidget*>(
+			focused)) {
+		canCopy = list->canCopySelected();
+		canDelete = list->canDeleteSelected();
+	} else if (const auto list = dynamic_cast<AdminLog::InnerWidget*>(
+			focused)) {
+		canCopy = list->canCopySelected();
 	}
 	updateIsActive();
 	const auto logged = (sessionController() != nullptr);
@@ -462,7 +477,9 @@ bool MainWindow::eventFilter(QObject *obj, QEvent *evt) {
 	if (t == QEvent::FocusIn || t == QEvent::FocusOut) {
 		if (qobject_cast<QLineEdit*>(obj)
 			|| qobject_cast<QTextEdit*>(obj)
-			|| dynamic_cast<HistoryInner*>(obj)) {
+			|| dynamic_cast<HistoryInner*>(obj)
+			|| dynamic_cast<HistoryView::ListWidget*>(obj)
+			|| dynamic_cast<AdminLog::InnerWidget*>(obj)) {
 			if (QApplication::focusWidget()) {
 				updateGlobalMenu();
 			}

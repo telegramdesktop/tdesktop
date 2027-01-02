@@ -173,11 +173,13 @@ void SendKeySequence(
 	const auto focused = QApplication::focusWidget();
 	const auto copy = (key == Qt::Key_C)
 		&& (modifiers == Qt::ControlModifier);
+	const auto remove = (key == Qt::Key_Delete);
 	if (qobject_cast<QLineEdit*>(focused)
 		|| qobject_cast<QTextEdit*>(focused)
 		|| qobject_cast<QLabel*>(focused)
 		|| dynamic_cast<HistoryInner*>(focused)
-		|| (copy && dynamic_cast<HistoryView::ListWidget*>(focused))
+		|| ((copy || remove)
+			&& dynamic_cast<HistoryView::ListWidget*>(focused))
 		|| (copy && dynamic_cast<AdminLog::InnerWidget*>(focused))) {
 		QApplication::postEvent(
 			focused,
@@ -344,6 +346,7 @@ void Manager::recomputeState() {
 	} else if (const auto list = dynamic_cast<HistoryView::ListWidget*>(
 			focused)) {
 		canCopy = list->canCopySelected();
+		canDelete = list->canDeleteSelected();
 	} else if (const auto list = dynamic_cast<AdminLog::InnerWidget*>(
 			focused)) {
 		canCopy = list->canCopySelected();

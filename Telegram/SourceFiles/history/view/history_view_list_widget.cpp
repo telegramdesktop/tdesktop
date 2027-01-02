@@ -4208,6 +4208,12 @@ MessageIdsList ListWidget::getSelectedIds() const {
 	return collectSelectedIds();
 }
 
+bool ListWidget::canDeleteSelected() const {
+	const auto items = collectSelectedItems();
+	return !items.empty()
+		&& ranges::all_of(items, &SelectedItem::canDelete);
+}
+
 SelectedItems ListWidget::getSelectedItems() const {
 	return collectSelectedItems();
 }
