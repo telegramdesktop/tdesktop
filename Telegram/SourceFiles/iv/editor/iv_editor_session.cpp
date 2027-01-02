@@ -252,23 +252,42 @@ private:
 		|| (type == PreparedFileType::File);
 }
 
+[[nodiscard]] bool IsAnimatedGif(const PreparedFile &file) {
+	if (!file.information) {
+		return false;
+	}
+	const auto image = std::get_if<Ui::PreparedFileInformation::Image>(
+		&file.information->media);
+	return image
+		&& image->animated
+		&& file.information->filemime == u"image/gif"_q;
+}
+
 [[nodiscard]] PreparedFileType NormalizePreparedFileType(
-		PreparedFileType type,
+		const PreparedFile &file,
 		RequestMediaType requestType,
 		bool replacing) {
+	const auto type = file.type;
 	if (type == PreparedFileType::Music) {
 		return type;
 	}
+	const auto animatedGif = IsAnimatedGif(file);
 	switch (requestType) {
 	case RequestMediaType::File:
 	case RequestMediaType::Audio:
 		return PreparedFileType::File;
 	case RequestMediaType::PhotoVideo:
+		if (animatedGif) {
+			return PreparedFileType::Video;
+		}
 		return (type == PreparedFileType::Photo
 			|| type == PreparedFileType::Video)
 			? type
 			: PreparedFileType::File;
 	case RequestMediaType::PhotoVideoAudio:
+		if (animatedGif) {
+			return PreparedFileType::Video;
+		}
 		return (!replacing && type == PreparedFileType::None)
 			? PreparedFileType::File
 			: type;
@@ -345,7 +364,7 @@ template <typename Container>
 [[nodiscard]] int CountAcceptedPreparedFiles(const Container &files) {
 	auto result = 0;
 	for (const auto &file : files) {
-		if (AcceptedPreparedFileType(file.type)) {
+		if (AcceptedPreparedFileType(file.type) || IsAnimatedGif(file)) {
 			++result;
 		}
 	}
@@ -404,7 +423,7 @@ template <typename Container>
 	if (prepared.forceFile) {
 		return RichPage::BlockKind::File;
 	}
-	if (info.video) {
+	if (info.video || info.animation) {
 		return RichPage::BlockKind::Video;
 	}
 	return RichPage::BlockKind::Unsupported;
@@ -481,6 +500,16 @@ template <typename Container>
 	}, [](const auto &) {
 	});
 	return result;
+}
+
+[[nodiscard]] bool HasAnimatedAttribute(
+		const QVector<MTPDocumentAttribute> &attributes) {
+	return std::any_of(
+		attributes.begin(),
+		attributes.end(),
+		[](const MTPDocumentAttribute &attribute) {
+			return attribute.type() == mtpc_documentAttributeAnimated;
+		});
 }
 
 [[nodiscard]] QVector<MTPInputDocument> ToInputDocumentVector(
@@ -2657,7 +2686,8 @@ private:
 				accepted = int(list.filesToProcess.size());
 				for (const auto &file : list.files) {
 					if (file.type == PreparedFileType::Photo
-						|| file.type == PreparedFileType::Video) {
+						|| file.type == PreparedFileType::Video
+						|| IsAnimatedGif(file)) {
 						++accepted;
 					}
 				}
@@ -2789,7 +2819,7 @@ private:
 		RequestMediaType requestType) {
 		const auto replacing = IsReplacing(insertMode, replaceTarget);
 		file.type = NormalizePreparedFileType(
-			file.type,
+			file,
 			requestType,
 			replacing);
 		const auto batch = findMediaBatch(batchId);
@@ -2843,9 +2873,14 @@ private:
 		pending.left = count;
 		pending.done = std::move(done);
 		for (auto i = 0; i != count; ++i) {
+			auto file = std::move(list.files[i]);
+			file.type = NormalizePreparedFileType(
+				file,
+				RequestMediaType::PhotoVideoAudio,
+				false);
 			prepareAttachment(
 				editor,
-				std::move(list.files[i]),
+				std::move(file),
 				batchId,
 				i,
 				AttachmentInsertMode::Deferred,
@@ -3339,7 +3374,8 @@ private:
 			flags |= Flag::f_video_cover;
 		}
 		if (attachment.blockKind == RichPage::BlockKind::Video
-			&& !attachment.forceFile) {
+			&& !attachment.forceFile
+			&& !HasAnimatedAttribute(attachment.attributes)) {
 			flags |= Flag::f_nosound_video;
 		}
 		auto attributes = !attachment.attributes.isEmpty()
@@ -4386,7 +4422,7 @@ private:
 				queued.insertMode,
 				queued.replaceTarget);
 			const auto type = NormalizePreparedFileType(
-				queued.file.type,
+				queued.file,
 				queued.requestType,
 				replacing);
 			if (AcceptedPreparedFileType(type)
