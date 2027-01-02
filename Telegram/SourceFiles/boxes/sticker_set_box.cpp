@@ -1233,8 +1233,13 @@ void StickerSetBox::Inner::applySet(const TLStickerSet &set) {
 			_setThumbnailType);
 		const auto &sets = owner->stickers().sets();
 		const auto it = sets.find(_setId);
-		if (it != sets.cend()) {
-			const auto set = it->second.get();
+		if (isEmojiSet() && _pack.isEmpty()) {
+			return;
+		}
+		const auto set = isEmojiSet()
+			? owner->stickers().feedSet(data.vset()).get()
+			: (it != sets.cend()) ? it->second.get() : nullptr;
+		if (set) {
 			const auto clientFlags = set->flags
 				& (SetFlag::Featured
 					| SetFlag::NotLoaded
@@ -1242,11 +1247,16 @@ void StickerSetBox::Inner::applySet(const TLStickerSet &set) {
 					| SetFlag::Special
 					| SetFlag::Installed);
 			_setFlags |= clientFlags;
+			if (isEmojiSet()) {
+				_setFlags &= ~SetFlag::NotLoaded;
+			}
 			set->flags = _setFlags;
 			set->installDate = _setInstallDate;
 			set->stickers = _pack;
 			set->emoji = _emoji;
-			set->setThumbnail(_setThumbnail, _setThumbnailType);
+			if (!isEmojiSet()) {
+				set->setThumbnail(_setThumbnail, _setThumbnailType);
+			}
 		}
 	}, [&](const MTPDmessages_stickerSetNotModified &) {
 		LOG(("API Error: Unexpected messages.stickerSetNotModified."));

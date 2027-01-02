@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Data {
 class Session;
+struct EmojiPackCover;
 struct ReactionId;
 } // namespace Data
 
@@ -163,12 +164,12 @@ enum class EmojiPacksSource {
 	Tag,
 	PollOption,
 };
-[[nodiscard]] std::vector<StickerSetIdentifier> CollectEmojiPacks(
+[[nodiscard]] std::vector<Data::EmojiPackCover> CollectEmojiPacks(
 	not_null<HistoryItem*> item,
 	EmojiPacksSource source);
 void AddEmojiPacksAction(
 	not_null<Ui::PopupMenu*> menu,
-	std::vector<StickerSetIdentifier> packIds,
+	std::vector<Data::EmojiPackCover> packIds,
 	EmojiPacksSource source,
 	not_null<Window::SessionController*> controller);
 void AddEmojiPacksAction(

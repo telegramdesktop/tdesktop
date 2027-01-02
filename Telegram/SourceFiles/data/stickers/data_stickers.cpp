@@ -737,13 +737,18 @@ void Stickers::undoInstallLocally(uint64 setId) {
 	set->flags &= ~SetFlag::Installed;
 	set->installDate = TimeId(0);
 
-	auto &order = setsOrderRef();
+	const auto isEmoji = (set->type() == StickersType::Emoji);
+	auto &order = isEmoji ? emojiSetsOrderRef() : setsOrderRef();
 	int currentIndex = order.indexOf(setId);
 	if (currentIndex >= 0) {
 		order.removeAt(currentIndex);
 	}
 
-	session().local().writeInstalledStickers();
+	if (isEmoji) {
+		session().local().writeInstalledCustomEmoji();
+	} else {
+		session().local().writeInstalledStickers();
+	}
 	notifyUpdated(set->type());
 
 	Ui::show(

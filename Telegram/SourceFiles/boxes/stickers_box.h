@@ -55,7 +55,7 @@ public:
 	StickersBox(
 		QWidget*,
 		std::shared_ptr<ChatHelpers::Show> show,
-		const std::vector<StickerSetIdentifier> &emojiSets);
+		const std::vector<Data::EmojiPackCover> &emojiSets);
 	~StickersBox();
 
 	[[nodiscard]] Main::Session &session() const;
@@ -102,6 +102,7 @@ private:
 	void updateTabsGeometry();
 	void switchTab();
 	void installSet(uint64 setId);
+	void loadEmojiSetForInstall(StickerSetIdentifier set);
 	[[nodiscard]] int topSkip() const;
 	void saveChanges();
 
@@ -147,7 +148,8 @@ private:
 
 	const Data::StickersType _attachedType = {};
 	const QVector<MTPStickerSetCovered> _attachedSets;
-	const std::vector<StickerSetIdentifier> _emojiSets;
+	const std::vector<Data::EmojiPackCover> _emojiSets;
+	base::flat_set<uint64> _loadingForInstall;
 
 	ChannelData *_megagroupSet = nullptr;
 

@@ -2349,7 +2349,7 @@ void FillPollOptionPage(
 		menu->addAction(std::move(action));
 	}
 	{
-		auto packIds = std::vector<StickerSetIdentifier>();
+		auto packIds = std::vector<Data::EmojiPackCover>();
 		for (const auto &entity : a->text.entities) {
 			if (entity.type() == EntityType::CustomEmoji) {
 				const auto id = Data::ParseCustomEmojiData(entity.data());
@@ -2358,8 +2358,8 @@ void FillPollOptionPage(
 						&& !ranges::contains(
 							packIds,
 							set->set.id,
-							&StickerSetIdentifier::id)) {
-						packIds.push_back(set->set);
+							[](const auto &pack) { return pack.set.id; })) {
+						packIds.push_back({ set->set, id });
 					}
 				}
 			}
@@ -2805,7 +2805,7 @@ void AddTagPackAction(
 			if (set->set.id) {
 				AddEmojiPacksAction(
 					menu,
-					{ set->set },
+					{ { set->set, custom } },
 					EmojiPacksSource::Tag,
 					controller);
 			}
@@ -2969,7 +2969,7 @@ void ShowWhoReactedMenu(
 						state->addedToBottom = 2;
 						AddEmojiPacksAction(
 							menu->get(),
-							{ set->set },
+							{ { set->set, custom } },
 							EmojiPacksSource::Reaction,
 							controller);
 					}
@@ -3004,10 +3004,10 @@ void ShowWhoReactedMenu(
 	}, lifetime);
 }
 
-std::vector<StickerSetIdentifier> CollectEmojiPacks(
+std::vector<Data::EmojiPackCover> CollectEmojiPacks(
 		not_null<HistoryItem*> item,
 		EmojiPacksSource source) {
-	auto result = std::vector<StickerSetIdentifier>();
+	auto result = std::vector<Data::EmojiPackCover>();
 	const auto owner = &item->history()->owner();
 	const auto push = [&](DocumentId id) {
 		if (const auto set = owner->document(id)->sticker()) {
@@ -3015,8 +3015,8 @@ std::vector<StickerSetIdentifier> CollectEmojiPacks(
 				&& !ranges::contains(
 					result,
 					set->set.id,
-					&StickerSetIdentifier::id)) {
-				result.push_back(set->set);
+					[](const auto &pack) { return pack.set.id; })) {
+				result.push_back({ set->set, id });
 			}
 		}
 	};
@@ -3036,7 +3036,7 @@ std::vector<StickerSetIdentifier> CollectEmojiPacks(
 
 void AddEmojiPacksAction(
 		not_null<Ui::PopupMenu*> menu,
-		std::vector<StickerSetIdentifier> packIds,
+		std::vector<Data::EmojiPackCover> packIds,
 		EmojiPacksSource source,
 		not_null<Window::SessionController*> controller) {
 	if (packIds.empty()) {
@@ -3046,7 +3046,7 @@ void AddEmojiPacksAction(
 	const auto count = int(packIds.size());
 	const auto manager = &controller->session().data().customEmojiManager();
 	const auto name = (count == 1)
-		? TextWithEntities{ manager->lookupSetName(packIds[0].id) }
+		? TextWithEntities{ manager->lookupSetName(packIds[0].set.id) }
 		: TextWithEntities();
 	if (!menu->empty()) {
 		menu->addSeparator();
@@ -3066,6 +3066,9 @@ void AddEmojiPacksAction(
 					TextWithEntities{ name },
 					tr::rich);
 		case EmojiPacksSource::Tag:
+			if (name.text.isEmpty()) {
+				return TextWithEntities{ tr::lng_emoji_view_pack(tr::now) };
+			}
 			return tr::lng_context_animated_tag(
 				tr::now,
 				lt_name,
@@ -3117,7 +3120,7 @@ void AddEmojiPacksAction(
 		// Single used emoji pack.
 		strong->show(Box<StickerSetBox>(
 			strong->uiShow(),
-			packIds.front(),
+			packIds.front().set,
 			Data::StickersType::Emoji));
 	});
 	menu->addAction(std::move(button));

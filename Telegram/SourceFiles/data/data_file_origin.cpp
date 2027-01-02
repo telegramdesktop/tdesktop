@@ -402,4 +402,8 @@ UpdatedFileReferences GetFileReferences(
 	return GetFileReferencesHelper(data);
 }
 
+UpdatedFileReferences GetFileReferences(const MTPVector<MTPDocument> &data) {
+	return GetFileReferencesHelper(data);
+}
+
 } // namespace Data
