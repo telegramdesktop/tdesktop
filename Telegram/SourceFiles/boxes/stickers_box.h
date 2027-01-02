@@ -129,6 +129,7 @@ private:
 
 	object_ptr<Ui::SettingsSlider> _tabs = { nullptr };
 	QList<Section> _tabIndices;
+	std::vector<QString> _tabLabels;
 	bool _ignoreTabActivation = false;
 
 	class CounterWidget;
