@@ -1074,7 +1074,8 @@ void EditStoryFile(
 [[nodiscard]] StoryEditorDone ShowSendBoxWhenEdited(
 		not_null<Window::SessionController*> controller,
 		not_null<PeerData*> peer,
-		uint64 draftId) {
+		uint64 draftId,
+		std::shared_ptr<bool> removeOnPost = nullptr) {
 	const auto drafts = &Drafts(controller);
 	return [=](StoryEditorResult result, Fn<void()> closeEditor) {
 		controller->show(Box(SendStoryBox, SendStoryBoxArgs{
@@ -1090,8 +1091,12 @@ void EditStoryFile(
 			.channelPosts = std::move(result.channelPosts),
 			.source = std::move(result.source),
 			.posted = closeEditor,
-			.uploaded = draftId
-				? Fn<void()>([=] { drafts->remove(draftId); })
+			.uploaded = removeOnPost
+				? Fn<void()>([=] {
+					if (*removeOnPost) {
+						drafts->remove(draftId);
+					}
+				})
 				: nullptr,
 		}));
 	};
@@ -1541,6 +1546,13 @@ void PostStoryDraft(
 	if (!found) {
 		return;
 	}
+	auto removeOnPost = found->removeOnPost.lock();
+	if (removeOnPost) {
+		*removeOnPost = false;
+	} else {
+		removeOnPost = std::make_shared<bool>(true);
+		found->removeOnPost = removeOnPost;
+	}
 	const auto draft = *found;
 	const auto peer = session->data().peer(draft.peer
 		? draft.peer
@@ -1570,7 +1582,11 @@ void PostStoryDraft(
 			},
 			.storyAudioSelected = draft.audio.selected,
 		};
-		const auto done = ShowSendBoxWhenEdited(controller, peer, draft.id);
+		const auto done = ShowSendBoxWhenEdited(
+			controller,
+			peer,
+			draft.id,
+			removeOnPost);
 		const auto &edits = draft.edits;
 		if (!draft.video) {
 			auto image = QImage(draft.mediaPath);
@@ -1686,6 +1702,7 @@ void EditStory(
 				story->caption().entities),
 		},
 		.editing = true,
+		.peer = id.peer,
 		.sceneItems = fromSource ? source.draft.scene : QJsonArray(),
 		.sceneFiles = fromSource ? source.draft.sceneFiles : QStringList(),
 		.storyAudio = fromSource

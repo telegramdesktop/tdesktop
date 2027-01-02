@@ -64,6 +64,7 @@ struct StoryDraft {
 	QColor backgroundTop;
 	QColor backgroundBottom;
 	QImage thumbnail;
+	mutable std::weak_ptr<bool> removeOnPost;
 };
 
 struct StoryDraftSceneFile {

@@ -293,6 +293,7 @@ uint64 StoryDrafts::save(StoryDraft draft, const StoryDraftMedia &media) {
 		draft.date = base::unixtime::now();
 	} else {
 		draft.date = existing->date;
+		draft.removeOnPost = existing->removeOnPost;
 	}
 
 	const auto hasMedia = !media.photo.isNull()
