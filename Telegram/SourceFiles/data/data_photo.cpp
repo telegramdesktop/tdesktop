@@ -425,7 +425,7 @@ void PhotoData::load(
 		progress,
 		_images[existing].progressivePartSize);
 
-	if (size == PhotoSize::Large) {
+	if (size == PhotoSize::Large && _images[valid].loader) {
 		_owner->notifyPhotoLayoutChanged(this);
 	}
 }
