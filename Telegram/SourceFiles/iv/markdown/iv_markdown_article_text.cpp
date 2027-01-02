@@ -172,6 +172,8 @@ public:
 
 	QString tooltip() const override;
 
+	QString dragText() const override;
+
 private:
 	PreparedLink _link;
 
@@ -221,6 +223,12 @@ ClickHandler::TextEntity PreparedLinkClickHandler::getTextEntity() const {
 
 QString PreparedLinkClickHandler::tooltip() const {
 	return TooltipForPreparedLink(_link);
+}
+
+QString PreparedLinkClickHandler::dragText() const {
+	return ExternalDataForLink(_link)
+		? copyToClipboardText()
+		: QString();
 }
 
 [[nodiscard]] int FormulaTextSize(const style::TextStyle &textStyle) {
@@ -760,6 +768,8 @@ public:
 
 	QString tooltip() const override;
 
+	QString dragText() const override;
+
 private:
 	const QString _data;
 
@@ -775,6 +785,10 @@ void InlineButtonClickHandler::onClick(ClickContext context) const {
 
 QString InlineButtonClickHandler::tooltip() const {
 	return InlineButtonTooltip(_data);
+}
+
+QString InlineButtonClickHandler::dragText() const {
+	return InlineButtonUrl(_data);
 }
 
 [[nodiscard]] Ui::Text::CustomEmojiLinkTexts InlineButtonLinkTexts(
