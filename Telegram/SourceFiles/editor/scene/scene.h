@@ -202,7 +202,7 @@ private:
 	StickyGuide _stickyGuideX;
 	StickyGuide _stickyGuideY;
 
-	float64 _currentZoom = 1.;
+	float64 _currentZoom = 0.;
 	int _itemNumber = 0;
 
 	struct {

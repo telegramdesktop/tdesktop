@@ -1162,7 +1162,7 @@ Scene::ItemPtr Scene::itemShared(QGraphicsItem *item) const {
 }
 
 float64 Scene::currentZoom() const {
-	return _currentZoom;
+	return (_currentZoom > 0.) ? _currentZoom : 1.;
 }
 
 void Scene::updateZoom(float64 zoom) {
@@ -1339,10 +1339,12 @@ void Scene::clearRedoList() {
 
 void Scene::save(SaveState state) {
 	_textEdit->finishEditing(true);
-	for (const auto &item : _items) {
-		if (item->isNormalStatus()
-			&& (item->type() == ItemText::Type)) {
-			static_cast<ItemText*>(item.get())->bakeScale();
+	if (_currentZoom > 0.) { // without a view the margins are not real
+		for (const auto &item : _items) {
+			if (item->isNormalStatus()
+				&& (item->type() == ItemText::Type)) {
+				static_cast<ItemText*>(item.get())->bakeScale();
+			}
 		}
 	}
 
