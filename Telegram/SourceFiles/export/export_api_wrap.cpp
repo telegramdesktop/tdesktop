@@ -579,7 +579,6 @@ struct ApiWrap::DialogsProcess : ChatsProcess {
 struct ApiWrap::AbstractMessagesProcess {
 	Fn<bool(DownloadProgress)> fileProgress;
 	Fn<bool(Data::MessagesSlice&&)> handleSlice;
-	FnMut<void()> done;
 
 	FnMut<void(MTPmessages_Messages&&)> requestDone;
 
@@ -601,6 +600,8 @@ struct ApiWrap::ChatProcess : AbstractMessagesProcess {
 	bool ordered = true;
 	bool known = false;
 	bool unfiltered = false;
+	FnMut<void(bool)> done;
+	bool historyUnavailable = false;
 
 	FnMut<bool(const Data::DialogInfo &)> start;
 
@@ -615,6 +616,7 @@ struct ApiWrap::TopicProcess : AbstractMessagesProcess {
 	QString relativePath;
 
 	FnMut<bool(int count)> start;
+	FnMut<void()> done;
 
 	int32 offsetId = 0;
 	int totalCount = 0;
@@ -1720,7 +1722,7 @@ void ApiWrap::requestMessages(
 		FnMut<bool(const Data::DialogInfo &)> start,
 		Fn<bool(DownloadProgress)> progress,
 		Fn<bool(Data::MessagesSlice&&)> slice,
-		FnMut<void()> done) {
+		FnMut<void(bool)> done) {
 	Expects(_chatProcess == nullptr);
 	Expects(_selfId.has_value());
 
@@ -2395,7 +2397,25 @@ void ApiWrap::requestChatMessages(
 			MTP_int(0), // max_id
 			MTP_int(0), // min_id
 			MTP_long(0) // hash
-		)).done(doneHandler).send();
+		)).fail([=](const MTP::Error &error) {
+			Expects(_chatProcess != nullptr);
+
+			if (error.type() != u"CHANNEL_PRIVATE"_q
+				|| realPeerInput.type() != mtpc_inputPeerChannel) {
+				return false;
+			}
+			if (onProbeFailure) {
+				onProbeFailure();
+				return true;
+			}
+			_chatProcess->historyUnavailable = true;
+			base::take(_chatProcess->requestDone)(MTP_messages_messages(
+				MTP_vector<MTPMessage>(0),
+				MTP_vector<MTPForumTopic>(0),
+				MTP_vector<MTPChat>(0),
+				MTP_vector<MTPUser>(0)));
+			return true;
+		}).done(doneHandler).send();
 	} else {
 		splitRequest(realSplitIndex, MTPmessages_GetHistory(
 			realPeerInput,
@@ -3023,7 +3043,7 @@ void ApiWrap::finishMessages() {
 	Expects(!_chatProcess->slice.has_value());
 
 	const auto process = base::take(_chatProcess);
-	process->done();
+	process->done(process->historyUnavailable);
 }
 
 void ApiWrap::requestTopicMessages(

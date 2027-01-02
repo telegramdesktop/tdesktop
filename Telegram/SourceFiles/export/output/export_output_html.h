@@ -77,7 +77,7 @@ public:
 	Result writeDialogsStart(const Data::DialogsInfo &data) override;
 	Result writeDialogStart(const Data::DialogInfo &data) override;
 	Result writeDialogSlice(const Data::MessagesSlice &data) override;
-	Result writeDialogEnd() override;
+	Result writeDialogEnd(bool historyUnavailable) override;
 	Result writeDialogsEnd() override;
 
 	Result finish() override;
