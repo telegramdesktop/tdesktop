@@ -1910,7 +1910,7 @@ QByteArray SerializeMessage(
 		for (const auto &one : data.peers) {
 			values.push_back(Data::NumberToString(one.value));
 		}
-		push("peers", SerializeArray(context, values));
+		pushBare("peers", SerializeArray(context, values));
 	}, [&](const ActionGiftCode &data) {
 		pushAction("gift_code_prize");
 		push("gift_code", data.code);
@@ -2227,7 +2227,7 @@ QByteArray SerializeMessage(
 			}
 		}
 	}, [&](const Invoice &data) {
-		push("invoice_information", SerializeObject(context, {
+		pushBare("invoice_information", SerializeObject(context, {
 			{ "title", SerializeString(data.title) },
 			{ "description", SerializeString(data.description) },
 			{ "amount", NumberToString(data.amount) },
