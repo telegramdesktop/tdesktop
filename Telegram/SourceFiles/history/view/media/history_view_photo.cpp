@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "boxes/send_credits_box.h"
 #include "core/application.h"
+#include "core/click_handler_types.h"
 #include "core/ui_integration.h"
 #include "data/data_auto_download.h"
 #include "data/data_file_click_handler.h"
@@ -276,7 +277,16 @@ void Photo::create(FullMsgId contextId, PeerData *chat) {
 			|| _data->hasExact(PhotoSize::Thumbnail))) {
 		_data->load(PhotoSize::Small, contextId);
 	}
-	if (_spoiler) {
+	if (_spoiler
+		&& _secretCover
+		&& !_sensitiveSpoiler
+		&& !_data->extendedMediaPreview()) {
+		// Use the photo's own download, cancel and open handlers, not
+		// the album leader's spoiler link. Keep copy and drag disabled.
+		for (const auto &link : { _openl, _savel, _cancell }) {
+			link->setProperty(kPhotoLinkMediaProperty, {});
+		}
+	} else if (_spoiler) {
 		createSpoilerLink(_spoiler.get());
 	}
 	_purchasedPriceTag = hasPurchasedTag() ? 1 : 0;
@@ -473,7 +483,8 @@ void Photo::draw(QPainter &p, const PaintContext &context) const {
 			_animation->radial.start(_dataMedia->progress());
 		}
 	}
-	const auto radial = isRadialAnimation();
+	const auto radial = isRadialAnimation()
+		&& (!_secretCover || displayLoading);
 
 	auto rthumb = style::rtlrect(paintx, painty, paintw, painth, width());
 	if (_serviceWidth > 0) {
@@ -552,7 +563,7 @@ void Photo::draw(QPainter &p, const PaintContext &context) const {
 		p.setOpacity(radialOpacity);
 		if (radial || _data->loading()) {
 			sti->historyFileThumbCancel.paintInCenter(p, inner);
-		} else if (ttlCovered || secretCovered) {
+		} else if (ttlCovered || (secretCovered && loaded)) {
 			paintTtlFire(p, inner);
 			PaintTtlSingleViewBadge(p, inner, _realParent, context);
 		} else {
@@ -563,7 +574,7 @@ void Photo::draw(QPainter &p, const PaintContext &context) const {
 			QRect rinner(inner.marginsRemoved(QMargins(st::msgFileRadialLine, st::msgFileRadialLine, st::msgFileRadialLine, st::msgFileRadialLine)));
 			_animation->radial.draw(p, rinner, st::msgFileRadialLine, sti->historyFileThumbRadialFg);
 		} else if ((ttlCovered
-			|| secretCovered)
+			|| (secretCovered && loaded))
 			&& !_data->loading()) {
 			paintTtlCountdown(
 				p,
@@ -894,7 +905,7 @@ TextState Photo::textState(QPoint point, StateRequest request) const {
 
 	if (QRect(paintx, painty, paintw, painth).contains(point)) {
 		ensureDataMediaCreated();
-		result.link = (_spoiler && !_spoiler->revealed)
+		result.link = (_spoiler && _spoiler->link && !_spoiler->revealed)
 			? ((_data->extendedMediaPreview() || _sensitiveSpoiler)
 				? spoilerTagLink()
 				: _spoiler->link)
@@ -976,7 +987,8 @@ void Photo::drawGrouped(
 			_animation->radial.start(_dataMedia->progress());
 		}
 	}
-	const auto radial = isRadialAnimation();
+	const auto radial = isRadialAnimation()
+		&& (!_secretCover || displayLoading);
 
 	const auto revealed = (_spoiler && !mediaEditor)
 		? _spoiler->revealAnimation.value(_spoiler->revealed ? 1. : 0.)
@@ -1060,7 +1072,7 @@ void Photo::drawGrouped(
 			? &sti->historyFileThumbCancel
 			: nullptr;
 		p.setOpacity(backOpacity);
-		const auto ttlIdle = (ttlCovered || secretCovered)
+		const auto ttlIdle = (ttlCovered || (secretCovered && loaded))
 			&& !radial
 			&& !_data->loading()
 			&& !_data->waitingForAlbum();
@@ -1105,7 +1117,7 @@ TextState Photo::getStateGrouped(
 		return {};
 	}
 	ensureDataMediaCreated();
-	auto link = (_spoiler && !_spoiler->revealed)
+	auto link = (_spoiler && _spoiler->link && !_spoiler->revealed)
 		? ((_data->extendedMediaPreview() || _sensitiveSpoiler)
 			? spoilerTagLink()
 			: _spoiler->link)

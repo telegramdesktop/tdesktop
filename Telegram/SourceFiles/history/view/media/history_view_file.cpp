@@ -115,26 +115,30 @@ void File::paintTtlCountdown(
 		int line,
 		const style::color &color,
 		bool paused) const {
-	const auto state = _parent->Get<TtlPaintState>();
-	if (!state) {
+	if (!_parent->Get<TtlPaintState>()) {
 		return;
 	}
-	if (state->countdown
-		&& state->countdown->destroyAt != TtlMediaDestroyAt(
-			_realParent)) {
-		state->countdown = nullptr;
+	const auto destroyAt = TtlMediaDestroyAt(_realParent);
+	if (destroyAt <= 0) {
+		if (_animation) {
+			_animation->countdown = nullptr;
+		}
+		return;
 	}
-	if (!state->countdown) {
-		state->countdown = MakeTtlCountdown(
+	// Album tiles share an element, but each file has its own deadline.
+	ensureAnimation();
+	auto &countdown = _animation->countdown;
+	if (!countdown || countdown->destroyAt != destroyAt) {
+		countdown = MakeTtlCountdown(
 			_realParent,
 			[parent = _parent] { parent->repaint(); });
 	}
-	if (state->countdown) {
+	if (countdown) {
 		Ui::PaintTtlCountdown(
 			p,
 			inner - Margins(line),
 			line,
-			state->countdown.get(),
+			countdown.get(),
 			color,
 			paused);
 	}
@@ -149,7 +153,10 @@ void File::ensureAnimation() const {
 }
 
 void File::checkAnimationFinished() const {
-	if (_animation && !_animation->a_thumbOver.animating() && !_animation->radial.animating()) {
+	if (_animation
+		&& !_animation->countdown
+		&& !_animation->a_thumbOver.animating()
+		&& !_animation->radial.animating()) {
 		if (dataLoaded()) {
 			_animation.reset();
 		}

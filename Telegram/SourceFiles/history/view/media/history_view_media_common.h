@@ -54,7 +54,6 @@ void PaintInterpolatedIcon(
 	Fn<void()> repaint);
 
 struct TtlPaintState : RuntimeComponent<TtlPaintState, Element> {
-	std::unique_ptr<Ui::TtlCountdown> countdown;
 	QImage fireCache;
 };
 

@@ -1323,7 +1323,7 @@ Element::Element(
 	| (countIsTopicRootReply() ? Flag::TopicRootReply : Flag()))
 , _context(delegate->elementContext()) {
 	history()->owner().registerItemView(this);
-	if (data->isTtlCoveredMedia()) {
+	if (data->isTtlCoveredMedia() || data->isSecretCoveredMedia()) {
 		AddComponents(TtlPaintState::Bit());
 	}
 	refreshMedia(replacing);

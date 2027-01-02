@@ -111,6 +111,7 @@ protected:
 
 		Ui::Animations::Simple a_thumbOver;
 		Ui::RadialAnimation radial;
+		std::unique_ptr<Ui::TtlCountdown> countdown;
 	};
 	mutable std::unique_ptr<AnimationData> _animation;
 
