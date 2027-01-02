@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_amount_field.h"
 #include "wallet/wallet_content.h"
 #include "wallet/wallet_fiat.h"
+#include "wallet/wallet_key_protection.h"
 #include "wallet/wallet_session.h"
 #include "wallet/wallet_session_served.h"
 #include "wallet/wallet_staking.h"
@@ -700,7 +701,7 @@ void StakingAmountBox(
 		SetButtonDisabledLook(button, !pressable && !busy);
 	}, button->lifetime());
 	AddBusyFooterSpinner(button, state->busy.value());
-	amountField->submits() | rpl::on_next(submit, amountField->lifetime());
+	SubmitFieldOnEnter(amountField, submit);
 
 	box->setFocusCallback([=] { amountField->setFocusFast(); });
 	press->start();

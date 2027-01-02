@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "wallet/wallet_key_protection.h"
 
+#include "base/event_filter.h"
 #include "base/openssl_help.h"
 #include "base/weak_ptr.h"
 #include "core/application.h"
@@ -21,7 +22,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_domain.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/controls/button_busy.h"
+#include "ui/controls/ton_common.h"
 #include "ui/layers/generic_box.h"
+#include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/fields/password_input.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
@@ -34,6 +37,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_palette.h"
 #include "wallet/wallet_session.h"
 #include "wallet/wallet_unlock.h"
+
+#include <QtWidgets/QTextEdit>
 
 #include "styles/style_chat.h"
 #include "styles/style_layers.h"
@@ -1423,6 +1428,20 @@ void KeyProtectionBox(
 	}, box->lifetime());
 }
 
+void DropRepeatedEnter(not_null<QWidget*> target) {
+	base::install_event_filter(target, [](not_null<QEvent*> e) {
+		if (e->type() != QEvent::KeyPress) {
+			return base::EventFilterResult::Continue;
+		}
+		const auto key = static_cast<QKeyEvent*>(e.get());
+		return (key->isAutoRepeat()
+			&& (key->key() == Qt::Key_Enter
+				|| key->key() == Qt::Key_Return))
+			? base::EventFilterResult::Cancel
+			: base::EventFilterResult::Continue;
+	});
+}
+
 } // namespace
 
 rpl::producer<QString> ProtectionProvider::label() const {
@@ -1533,6 +1552,20 @@ void SubmitBoxOnEnter(not_null<Ui::GenericBox*> box, Fn<void()> submit) {
 			submit();
 		}
 	}, box->lifetime());
+}
+
+void SubmitFieldOnEnter(
+		not_null<Ui::InputField*> field,
+		Fn<void()> submit) {
+	DropRepeatedEnter(field->rawTextEdit());
+	field->submits() | rpl::on_next(std::move(submit), field->lifetime());
+}
+
+void SubmitFieldOnEnter(
+		not_null<Ui::TonAmountInput*> field,
+		Fn<void()> submit) {
+	DropRepeatedEnter(field);
+	field->submits() | rpl::on_next(std::move(submit), field->lifetime());
 }
 
 void SetupSystemPromptBox(

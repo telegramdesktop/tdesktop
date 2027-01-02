@@ -22,6 +22,8 @@ class PasscodeVerification;
 
 namespace Ui {
 class GenericBox;
+class InputField;
+class TonAmountInput;
 } // namespace Ui
 
 namespace Wallet {
@@ -157,6 +159,12 @@ struct KeyProtectionArgs {
 // WHY: a key still held when the previous box closed repeats into this one,
 // so an auto-repeated Enter is not the deliberate press this acts on.
 void SubmitBoxOnEnter(not_null<Ui::GenericBox*> box, Fn<void()> submit);
+void SubmitFieldOnEnter(
+	not_null<Ui::InputField*> field,
+	Fn<void()> submit);
+void SubmitFieldOnEnter(
+	not_null<Ui::TonAmountInput*> field,
+	Fn<void()> submit);
 
 // The layer a provider's system sheet is raised behind: the provider's own
 // title and mark, a spinner while the sheet is up, and Retry beside Cancel

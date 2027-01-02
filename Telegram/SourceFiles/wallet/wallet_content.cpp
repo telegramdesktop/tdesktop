@@ -147,6 +147,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QKeyEvent>
 #include <QtGui/QPainterPath>
 #include <QtSvg/QSvgRenderer>
+#include <QtWidgets/QApplication>
 #include <QtWidgets/QTextEdit>
 
 #include <array>
@@ -197,6 +198,7 @@ constexpr auto kNameBusyRetryDelay = crl::time(500);
 constexpr auto kSendOwnerLookupDelay = crl::time(500);
 constexpr auto kCommentPasswordStateTimeout = 30 * crl::time(1000);
 constexpr auto kHeldSendKeyTimeout = 60 * crl::time(1000);
+constexpr auto kTurnedPublicTail = crl::time(100);
 constexpr auto kCustodyResolveTimeout = 20 * crl::time(1000);
 constexpr auto kSendingRowGlareDuration = crl::time(1450);
 constexpr auto kSendingRowGlarePause = crl::time(1040);
@@ -5979,7 +5981,8 @@ void WalletSendCommentBox(
 		not_null<Ui::GenericBox*> box,
 		std::shared_ptr<SendDraft> draft,
 		Fn<bool()> originValid,
-		rpl::producer<bool> encryptable) {
+		rpl::producer<bool> encryptable,
+		Fn<void()> turnedPublic) {
 	box->setWidth(st::boxWideWidth);
 	box->setTitle(tr::lng_wallet_comment_title());
 	const auto staged = std::make_shared<SendDraft>();
@@ -6010,8 +6013,11 @@ void WalletSendCommentBox(
 		}
 		state->closed = true;
 		auto comment = staged->comment.current();
-		if (!draft->encryptable.current()) {
+		if (!draft->encryptable.current() && !comment.isPublic) {
 			comment.isPublic = true;
+			if (!comment.text.isEmpty()) {
+				turnedPublic();
+			}
 		}
 		draft->comment = std::move(comment);
 		if (const auto alive = weak.get()) {
@@ -7210,7 +7216,7 @@ void WalletSendConfirmBox(
 	}, button->lifetime());
 	AddBusyFooterSpinner(button, std::move(args.busy));
 
-	field->submits() | rpl::on_next(send, field->lifetime());
+	SubmitFieldOnEnter(field, send);
 	box->setFocusCallback([=] { field->setFocusFast(); });
 	AddBoxCloseButton(box);
 }
@@ -7491,7 +7497,7 @@ void CollectibleTransferBox(
 			preparation->estimate();
 		}
 	}, field->lifetime());
-	field->submits() | rpl::on_next(press, field->lifetime());
+	SubmitFieldOnEnter(field, press);
 	preparation->sendingValue() | rpl::on_next([=](bool sending) {
 		field->setDisabled(sending);
 	}, field->lifetime());
@@ -7597,6 +7603,8 @@ void WalletSendBox(
 		rpl::variable<SendError> previewError = SendError::None;
 		rpl::variable<bool> insufficient = false;
 		rpl::variable<bool> unfunded = false;
+		rpl::variable<int> turnedPublic = 0;
+		base::Timer turnedPublicTimer;
 		rpl::variable<bool> canSend = false;
 		rpl::variable<bool> raisable = false;
 		std::shared_ptr<KeyContext> keyContext;
@@ -7614,6 +7622,18 @@ void WalletSendBox(
 		state->draft = initial->draft;
 	}
 	const auto draft = state->draft;
+	state->turnedPublicTimer.setCallback([=] {
+		state->turnedPublic = state->turnedPublic.current() - 1;
+		if (state->turnedPublic.current()) {
+			// After a stall the presses made in it are heard after the timer.
+			state->turnedPublicTimer.callOnce(kTurnedPublicTail);
+		}
+	});
+	const auto markTurnedPublic = [=] {
+		state->turnedPublic = 2;
+		state->turnedPublicTimer.callOnce(
+			QApplication::doubleClickInterval());
+	};
 	const auto previewOwner = wallet->createPreviewOwner(state->previewLifetime);
 	state->senderIdentity = user
 		? std::nullopt
@@ -7676,7 +7696,8 @@ void WalletSendBox(
 			WalletSendCommentBox,
 			draft,
 			originValid,
-			draft->encryptable.value());
+			draft->encryptable.value(),
+			crl::guard(box, markTurnedPublic));
 		const auto raw = editor.data();
 		state->commentBox = base::make_weak(raw);
 		raw->boxClosing() | rpl::on_next([=] {
@@ -8088,6 +8109,9 @@ void WalletSendBox(
 		draft->encryptable = false;
 		auto comment = draft->comment.current();
 		if (!comment.isPublic) {
+			if (!comment.text.isEmpty()) {
+				markTurnedPublic();
+			}
 			comment.isPublic = true;
 			draft->comment = std::move(comment);
 		}
@@ -8375,14 +8399,16 @@ void WalletSendBox(
 		wallet->stateKnownValue(),
 		state->previewError.value(),
 		state->loading.value(),
-		state->loadError.value()
+		state->loadError.value(),
+		state->turnedPublic.value()
 	) | rpl::map([](
 			int64 amount,
 			bool insufficient,
 			bool known,
 			SendError error,
 			bool loading,
-			const QString &loadError) {
+			const QString &loadError,
+			int turnedPublic) {
 		return known
 			&& (amount > 0)
 			&& !insufficient
@@ -8391,7 +8417,8 @@ void WalletSendBox(
 			&& (error != SendError::AmountTooSmall)
 			&& (error != SendError::CommentTooLong)
 			&& (error != SendError::AlreadySending)
-			&& (error != SendError::PreviousUnresolved);
+			&& (error != SendError::PreviousUnresolved)
+			&& !turnedPublic;
 	});
 	state->raisable = rpl::combine(
 		state->amount.value(),
@@ -8721,11 +8748,13 @@ void WalletSendBox(
 	// estimated with, and those are refreshed on their own schedule, for
 	// example while the unlock prompt is still open. None of that is a
 	// change the user made and none of it is shown: the transfer is
-	// prepared again under the same authorization and submitted. The same
-	// holds when the session refuses a signed transfer as stale, which it
-	// does only before anything leaves the device; that retry is bounded
-	// so a refusal that keeps repeating cannot spin forever. When the
-	// user edits what is being sent, the request just stops quietly.
+	// prepared again under the same authorization and submitted. Only a fee
+	// that FeeChangeNeedsConfirmation() does not let pass is asked about
+	// first in the last question. The same holds when the session refuses
+	// a signed transfer as stale, which it does only before anything
+	// leaves the device; that retry is bounded so a refusal that keeps
+	// repeating cannot spin forever. When the user edits what is being
+	// sent, the request just stops quietly.
 	// WHY: the transfer now reports itself where the user is: in the wallet
 	// window's list when the box is there, otherwise in the recipient's
 	// chat, so the box closes instead of reporting anything.
@@ -8782,13 +8811,14 @@ void WalletSendBox(
 		}
 		if (state->heldFee) {
 			if (const auto quote = draft->quote.current()) {
-				const auto shown = *base::take(state->heldFee);
+				const auto shown = *state->heldFee;
 				const auto updated = QuoteConfirmFee(*quote);
 				if (shown.gasless != updated.gasless
 					|| shown.pending != updated.pending
-					|| FeeChangeNeedsConfirmation(
-						shown.feeNano,
-						updated.feeNano)) {
+					|| (!updated.gasless
+						&& FeeChangeNeedsConfirmation(
+							shown.feeNano,
+							updated.feeNano))) {
 					const auto held = state->sendAuthorization;
 					stopSending();
 					state->heldAuthorization = held;
@@ -8936,15 +8966,12 @@ void WalletSendBox(
 			|| !state->canSend.current()) {
 			return;
 		}
-		// WHY: Enter reaches here whatever the button shows, so a press made
-		// while counting waits and checks the displayed fee; this press
-		// answers the previous held press's "review the new fee" refusal.
+		// WHY: each press agrees to the fee shown with it, also Enter while
+		// counting, and answers the previous "review the new fee" refusal.
 		if (state->previewError.current() == SendError::QuoteExpired) {
 			state->previewError = SendError::None;
 		}
-		if (draft->preparing.current()) {
-			state->heldFee = shown;
-		}
+		state->heldFee = shown;
 		startSend();
 	};
 	const auto confirmationClosed = [=](not_null<Ui::GenericBox*> raw) {
@@ -9006,6 +9033,7 @@ void WalletSendBox(
 			}
 			return;
 		} else if (state->sending.current()
+			|| state->turnedPublic.current()
 			|| state->commentBox
 			|| state->confirmBox
 			|| !CommentFits(draft->comment.current().text)) {
@@ -9054,7 +9082,7 @@ void WalletSendBox(
 		SetButtonDisabledLook(button, !canSend && !raisable && !sending);
 	}, button->lifetime());
 	AddBusyFooterSpinner(button, std::move(buttonBusy));
-	amountField->submits() | rpl::on_next(submit, amountField->lifetime());
+	SubmitFieldOnEnter(amountField, submit);
 
 	if (!user) {
 		state->flow = initial;
@@ -12071,16 +12099,7 @@ void WalletBackupDisableBox(
 		st::attentionBoxButton);
 	AddBusyFooterSpinner(button, state->loading.value());
 	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
-	box->events(
-	) | rpl::on_next([=](not_null<QEvent*> e) {
-		if (e->type() != QEvent::KeyPress) {
-			return;
-		}
-		const auto k = static_cast<QKeyEvent*>(e.get());
-		if (k->key() == Qt::Key_Enter || k->key() == Qt::Key_Return) {
-			submit();
-		}
-	}, box->lifetime());
+	SubmitBoxOnEnter(box, submit);
 }
 
 void ShowBackupDisableBox(
