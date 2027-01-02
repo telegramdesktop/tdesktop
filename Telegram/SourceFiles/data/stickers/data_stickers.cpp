@@ -368,7 +368,8 @@ void Stickers::incrementSticker(not_null<DocumentData*> document) {
 
 void Stickers::addSavedGif(
 		std::shared_ptr<ChatHelpers::Show> show,
-		not_null<DocumentData*> document) {
+		not_null<DocumentData*> document,
+		PeerData *notifyPeer) {
 	const auto index = _savedGifs.indexOf(document);
 	if (!index) {
 		return;
@@ -381,10 +382,11 @@ void Stickers::addSavedGif(
 	const auto limits = Data::PremiumLimits(session);
 	if (_savedGifs.size() > limits.gifsCurrent()) {
 		_savedGifs.pop_back();
-		if (show) {
+		if (show || notifyPeer) {
 			_savedMediaLimitReached.fire_copy({
 				.type = SavedMediaLimitEvent::Type::SavedGifs,
 				.document = document,
+				.peer = notifyPeer,
 				.show = std::move(show),
 			});
 		}
@@ -396,7 +398,9 @@ void Stickers::addSavedGif(
 	session->api().updateSavedGifs();
 }
 
-void Stickers::checkSavedGif(not_null<HistoryItem*> item) {
+void Stickers::checkSavedGif(
+		not_null<HistoryItem*> item,
+		bool notifyLimit) {
 	if (item->Has<HistoryMessageForwarded>()
 		|| (!item->out()
 			&& item->history()->peer != session().user())) {
@@ -405,7 +409,10 @@ void Stickers::checkSavedGif(not_null<HistoryItem*> item) {
 	if (const auto media = item->media()) {
 		if (const auto document = media->document()) {
 			if (document->isGifv()) {
-				addSavedGif(nullptr, document);
+				addSavedGif(
+					nullptr,
+					document,
+					notifyLimit ? item->history()->peer.get() : nullptr);
 			}
 		}
 	}

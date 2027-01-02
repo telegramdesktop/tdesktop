@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_chat_participants.h"
 #include "api/api_premium.h"
 #include "api/api_text_entities.h"
+#include "api/api_updates.h"
 #include "api/api_user_names.h"
 #include "apiwrap.h"
 #include "base/platform/base_platform_info.h"
@@ -3290,10 +3291,13 @@ bool Session::updateExistingMessage(const MTPDmessage &data) {
 	if (!existing) {
 		return false;
 	}
+	const auto notifySavedGifLimit = !existing->isLocalUpdateMedia()
+		&& !session().updates().requestingDifference()
+		&& !session().updates().handlingChannelDifference();
 	existing->applySentMessage(data);
 	const auto result = (existing->mainView() != nullptr);
 	if (result) {
-		stickers().checkSavedGif(existing);
+		stickers().checkSavedGif(existing, notifySavedGifLimit);
 	}
 	session().changes().messageUpdated(
 		existing,

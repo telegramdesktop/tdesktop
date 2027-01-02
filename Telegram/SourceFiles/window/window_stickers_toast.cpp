@@ -7,10 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_stickers_toast.h"
 
+#include "base/event_filter.h"
 #include "boxes/premium_limits_box.h"
 #include "boxes/stickers_box.h"
 #include "boxes/transfer_gift_box.h"
 #include "chat_helpers/compose/compose_show.h"
+#include "chat_helpers/tabbed_selector.h"
 #include "data/data_document.h"
 #include "data/data_file_origin.h"
 #include "data/data_premium_limits.h"
@@ -162,6 +164,80 @@ struct ToastPlacement {
 	return show->resolveWindow();
 }
 
+[[nodiscard]] SessionController *ResolveWindowForPeer(
+		not_null<Main::Session*> session,
+		not_null<PeerData*> peer) {
+	auto fallback = (SessionController*)nullptr;
+	for (const auto &controller : session->windows()) {
+		if (controller->activeChatCurrent().peer() == peer) {
+			if (controller->widget()->isActiveWindow()) {
+				return controller;
+			} else if (!fallback) {
+				fallback = controller;
+			}
+		}
+	}
+	return fallback ? fallback : ResolveTargetWindow(session);
+}
+
+void KeepToastAboveTabbedPanel(
+		not_null<SessionController*> controller,
+		not_null<AbstractSectionWidget*> chat,
+		base::weak_ptr<Ui::Toast::Instance> weak) {
+	const auto strong = weak.get();
+	if (!strong) {
+		return;
+	}
+	const auto widget = strong->widget();
+	const auto weakChat = QPointer<AbstractSectionWidget>(chat);
+	const auto weakController = base::make_weak(controller);
+	const auto raiseAbovePanel = [=] {
+		const auto strong = weak.get();
+		const auto strongController = weakController.get();
+		if (!strong || !weakChat || !strongController) {
+			return;
+		}
+		const auto panel = strongController->tabbedSelector()->parentWidget();
+		if (!panel || panel->parentWidget() != weakChat) {
+			return;
+		}
+		const auto &children = weakChat->children();
+		const auto toastIndex = children.indexOf(strong->widget().get());
+		const auto panelIndex = children.indexOf(panel);
+		if (toastIndex >= 0 && panelIndex > toastIndex) {
+			strong->widget()->raise();
+		}
+	};
+	const auto panelLifetime = widget->lifetime().make_state<rpl::lifetime>();
+	const auto watchPanel = [=] {
+		panelLifetime->destroy();
+		const auto strongController = weakController.get();
+		if (!strongController || !weakChat) {
+			return;
+		}
+		const auto panel = strongController->tabbedSelector()->parentWidget();
+		if (!panel || panel->parentWidget() != weakChat) {
+			return;
+		}
+		base::install_event_filter(panel, [=](not_null<QEvent*> e) {
+			if (e->type() == QEvent::Show
+				|| e->type() == QEvent::ZOrderChange) {
+				crl::on_main(widget.get(), raiseAbovePanel);
+			}
+			return base::EventFilterResult::Continue;
+		}, *panelLifetime);
+	};
+	watchPanel();
+	raiseAbovePanel();
+	controller->tabbedSelector()->shownValue(
+	) | rpl::on_next([=](bool shown) {
+		if (shown) {
+			watchPanel();
+			crl::on_main(widget.get(), raiseAbovePanel);
+		}
+	}, widget->lifetime());
+}
+
 [[nodiscard]] ToastPlacement ResolveToastPlacement(
 		not_null<SessionController*> controller,
 		const std::shared_ptr<ChatHelpers::Show> &show) {
@@ -234,10 +310,11 @@ void ShowInChatToast(
 	const auto hostWindow = not_null(placement.parent->window());
 	const auto existing = lastToasts->find(hostWindow);
 	if (existing != lastToasts->end()) {
-		if (const auto previous = base::take(existing->second).get()) {
-			previous->hideAnimated();
-		}
+		const auto previous = base::take(existing->second);
 		lastToasts->erase(existing);
+		if (const auto strong = previous.get()) {
+			strong->hideAnimated();
+		}
 	}
 	config.similarLines = true;
 	config.iconLottieSize = st::toastLottieIconSize;
@@ -296,6 +373,7 @@ void ShowInChatToast(
 		) | rpl::on_next([=] {
 			crl::on_main(widget.get(), update);
 		}, widget->lifetime());
+		KeepToastAboveTabbedPanel(controller, chat, weak);
 		const auto initial = controller->activeChatCurrent();
 		controller->activeChatChanges(
 		) | rpl::on_next([=](Dialogs::Key key) {
@@ -427,9 +505,12 @@ void SetupStickersToasts(not_null<Main::Session*> session) {
 	}, session->lifetime());
 	stickers.savedMediaLimitReached(
 	) | rpl::on_next([=](const Data::SavedMediaLimitEvent &event) {
-		if (const auto controller = ResolveWindowForShow(
-				session,
-				event.show)) {
+		const auto controller = event.show
+			? ResolveWindowForShow(session, event.show)
+			: event.peer
+			? ResolveWindowForPeer(session, event.peer)
+			: nullptr;
+		if (controller) {
 			ShowLimitToast(controller, lastToasts, event);
 		}
 	}, session->lifetime());
