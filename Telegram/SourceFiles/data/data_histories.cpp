@@ -190,6 +190,9 @@ void Histories::clearAll() {
 void Histories::readInbox(not_null<History*> history) {
 	DEBUG_LOG(("Reading: readInbox called."));
 	if (const auto secret = history->peer->asSecretChat()) {
+		if (history->unreadMark()) {
+			changeDialogUnreadMark(history, false);
+		}
 		secret->session().secretChats().readHistory(secret);
 		return;
 	} else if (history->lastServerMessageKnown()) {
