@@ -243,17 +243,6 @@ base::options::toggle ShowChannelJoinedBelowAbout({
 	return AboutValue(
 		peer
 	) | rpl::map([=](TextWithEntities &&value) {
-		if (ShowPeerIdBelowAbout.value()) {
-			using namespace Ui::Text;
-			if (!value.empty()) {
-				value.append("\n\n");
-			}
-			value.append(Italic(u"id: "_q));
-			const auto raw = peer->id.value & PeerId::kChatTypeMask;
-			value.append(Link(
-				Italic(Lang::FormatCountDecimal(raw)),
-				kPeerIdLinkIndex));
-		}
 		if (ShowChannelJoinedBelowAbout.value()) {
 			if (const auto channel = peer->asChannel()) {
 				if (!channel->amCreator() && channel->inviteDate) {
@@ -1728,6 +1717,13 @@ BlockPart DetailsFiller::makeInfo() {
 			AboutWithAdvancedValue(user));
 		setupAboutContextMenu(about.text, AboutWithAdvancedValue(user));
 		SetupAboutPeerIdDrag(about.text, user);
+		if (ShowPeerIdBelowAbout.value()) {
+			const auto raw = peerToUser(user->id).value;
+			addInfoOneLine(
+				tr::marked(u"ID"_q),
+				rpl::single(tr::marked(Lang::FormatCountDecimal(raw))),
+				QString::number(raw));
+		}
 
 		const auto usernameLine = addInfoOneLine(
 			UsernamesSubtext(_peer, tr::lng_info_username_label()),
@@ -1910,6 +1906,13 @@ BlockPart DetailsFiller::makeInfo() {
 		if (!_topic) {
 			setupAboutContextMenu(about.text, AboutWithAdvancedValue(_peer));
 			SetupAboutPeerIdDrag(about.text, _peer);
+			if (ShowPeerIdBelowAbout.value()) {
+				const auto raw = _peer->id.value & PeerId::kChatTypeMask;
+				addInfoOneLine(
+					tr::marked(u"ID"_q),
+					rpl::single(tr::marked(Lang::FormatCountDecimal(raw))),
+					QString::number(raw));
+			}
 		}
 	}
 	raw->toggleOn(tracker.atLeastOneShownValue());
