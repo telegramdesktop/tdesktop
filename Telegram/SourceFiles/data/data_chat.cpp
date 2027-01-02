@@ -568,7 +568,7 @@ void ApplyChatUpdate(
 		chat->invitedByMe.clear();
 		chat->admins.clear();
 		chat->memberRanks.clear();
-		chat->setAdminRights(ChatAdminRights());
+		auto selfAdminRights = ChatAdminRights();
 		const auto selfUserId = session->userId();
 		for (const auto &participant : list) {
 			const auto userId = participant.match([&](const auto &data) {
@@ -601,8 +601,7 @@ void ApplyChatUpdate(
 			}, [&](const MTPDchatParticipantAdmin &data) {
 				chat->admins.emplace(user);
 				if (user->isSelf()) {
-					chat->setAdminRights(
-						chat->defaultAdminRights(user).flags);
+					selfAdminRights = chat->defaultAdminRights(user).flags;
 				}
 				const auto rank = qs(data.vrank().value_or_empty());
 				if (!rank.isEmpty()) {
@@ -615,6 +614,7 @@ void ApplyChatUpdate(
 				}
 			});
 		}
+		chat->setAdminRights(selfAdminRights);
 		if (chat->participants.empty()) {
 			return;
 		}
