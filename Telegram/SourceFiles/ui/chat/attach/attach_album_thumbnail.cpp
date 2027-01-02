@@ -266,16 +266,20 @@ void AlbumThumbnail::prepareAlbumImage() {
 	_albumImageBlurred = QPixmap();
 }
 
+int AlbumThumbnail::captionHeight() const {
+	return (_isCompressedSticker || _caption.isEmpty())
+		? 0
+		: (st::attachPreviewCaptionTopOffset + _caption.lineHeight());
+}
+
 int AlbumThumbnail::photoHeight() const {
-	return _photo.height() / style::DevicePixelRatio();
+	return (_photo.height() / style::DevicePixelRatio()) + captionHeight();
 }
 
 int AlbumThumbnail::fileHeight() const {
 	return _isCompressedSticker
 		? photoHeight()
-		: st::attachPreviewThumbLayout.thumbSize + (_caption.isEmpty()
-			? 0
-			: (st::attachPreviewCaptionTopOffset + _caption.lineHeight()));
+		: st::attachPreviewThumbLayout.thumbSize + captionHeight();
 }
 
 bool AlbumThumbnail::isCompressedSticker() const {
@@ -595,6 +599,7 @@ void AlbumThumbnail::paintPhoto(
 	if (_videoQuality) {
 		PaintVideoQualityBadge(p, rect, _videoQuality);
 	}
+	paintCaption(p, left, top + size.height(), outerWidth);
 }
 
 void AlbumThumbnail::paintFile(
@@ -637,12 +642,22 @@ void AlbumThumbnail::paintFile(
 		outerWidth,
 		_status,
 		_statusWidth);
-	if (!_caption.isEmpty()) {
+	paintCaption(p, left, top + st.thumbSize, outerWidth);
+
+	_lastRectOfModify = QRect(
+		QPoint(left, top),
+		_fileThumb.size() / style::DevicePixelRatio());
+}
+
+void AlbumThumbnail::paintCaption(
+		QPainter &p,
+		int left,
+		int top,
+		int outerWidth) {
+	if (captionHeight()) {
 		p.setPen(_st.files.nameFg);
 		const auto captionLineHeight = _caption.lineHeight();
-		const auto captionTop = top
-			+ st.thumbSize
-			+ st::attachPreviewCaptionTopOffset;
+		const auto captionTop = top + st::attachPreviewCaptionTopOffset;
 		_lastRectOfCaption = QRect(
 			left,
 			captionTop,
@@ -659,10 +674,6 @@ void AlbumThumbnail::paintFile(
 	} else {
 		_lastRectOfCaption = {};
 	}
-
-	_lastRectOfModify = QRect(
-		QPoint(left, top),
-		_fileThumb.size() / style::DevicePixelRatio());
 }
 
 QRect AlbumThumbnail::geometry() const {

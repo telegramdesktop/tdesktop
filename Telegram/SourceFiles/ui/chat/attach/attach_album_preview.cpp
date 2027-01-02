@@ -82,6 +82,7 @@ void AlbumPreview::setCaption(int index, const TextWithTags &caption) {
 	if (oldHeight == newHeight) {
 		return;
 	}
+	_photosHeight += newHeight - oldHeight;
 	const auto firstFileHeight = _thumbs.front()->fileHeight();
 	_hasMixedFileHeights = ranges::any_of(
 		_thumbs,
