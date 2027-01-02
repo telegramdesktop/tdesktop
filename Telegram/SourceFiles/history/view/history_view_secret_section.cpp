@@ -185,6 +185,11 @@ SecretWidget::SecretWidget(
 
 	_inner->replyToMessageRequested(
 	) | rpl::on_next([=](ListWidget::ReplyToMessageRequest request) {
+		if (!request.to.messageId) {
+			_composeControls->cancelReplyMessage();
+			refreshTopBarActiveChat();
+			return;
+		}
 		const auto still = session().data().message(
 			request.to.messageId);
 		if (!still || still->isService()) {
