@@ -4217,6 +4217,23 @@ void ChatWidget::showAtPosition(
 		_inner->overrideInitialScroll(nullptr);
 	}
 	_lastShownAt = position.fullId;
+	_highlightId = 0;
+	_highlight = {};
+	_pendingHighlight = {};
+	if (!params.highlight.empty()
+		&& params.highlight.quoteOffset == kSearchQueryOffsetHint
+		&& !params.highlight.quote.empty()) {
+		if (position.fullId.peer == _history->peer->id) {
+			_highlightId = position.fullId.msg;
+		} else if (const auto migrated = _history->migrateFrom()) {
+			if (position.fullId.peer == migrated->peer->id) {
+				_highlightId = -position.fullId.msg;
+			}
+		}
+		if (_highlightId) {
+			_highlight = params.highlight;
+		}
+	}
 	controller()->setActiveChatEntry(activeChat());
 	const auto ignore = params.silentMissingMessage
 		|| (_repliesRootId
@@ -4622,6 +4639,7 @@ void ChatWidget::saveHistoryScrollState(const ListMemento &state) {
 void ChatWidget::saveState(not_null<ChatMemento*> memento) {
 	memento->setReplies(_replies);
 	memento->setReplyReturns(_cornerButtons.replyReturns());
+	memento->setHighlight(_highlightId, _highlight);
 	_inner->saveState(memento->list());
 	saveHistoryScrollState(*memento->list());
 }
@@ -4825,8 +4843,19 @@ void ChatWidget::restoreState(not_null<ChatMemento*> memento) {
 	setNewsPost(memento->fromNews()
 		? ResolveHighlightId(_history, memento->highlightId())
 		: FullMsgId());
+	const auto highlight = memento->highlightId();
+	const auto keepScroll = highlight
+		&& memento->list()->scrollTopState().item;
+	if (keepScroll) {
+		// A saved viewport means we're returning to a chat section that was
+		// put on the stack, not opening a chat at a message. Keep the scroll
+		// position and only re-apply the search highlight to the message.
+		_highlightId = highlight;
+		_highlight = memento->highlight();
+		_pendingHighlight = ResolveHighlightId(_history, highlight);
+	}
 	_inner->restoreState(memento->list());
-	if (const auto highlight = memento->highlightId()) {
+	if (highlight && !keepScroll) {
 		auto params = Window::SectionShow(
 			Window::SectionShow::Way::Forward,
 			anim::type::instant);
@@ -5941,6 +5970,10 @@ MessagesBarData ChatWidget::listMessagesBar(
 }
 
 void ChatWidget::listContentRefreshed() {
+	if (const auto highlight = _pendingHighlight) {
+		_pendingHighlight = {};
+		_inner->highlightMessage(highlight, _highlight);
+	}
 	injectSponsoredMessages();
 	checkMaybeSendBotStart();
 	refreshAboutView();
