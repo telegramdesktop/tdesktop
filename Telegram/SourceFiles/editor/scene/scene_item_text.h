@@ -129,6 +129,7 @@ private:
 		TextStyle textStyle = TextStyle::Plain;
 		TextTypeface typeface = TextTypeface::Default;
 		TextAlignment alignment = TextAlignment::Center;
+		float64 aspectRatio = 1.;
 	};
 	SavedText _savedState, _keepedState;
 };

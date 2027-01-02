@@ -451,10 +451,7 @@ void ItemShape::save(SaveState state) {
 	saved = {
 		.color = _color,
 		.strokeWidth = _strokeWidth,
-		.bend = _bend,
-		.aspectRatio = (horizontalSize() > 0)
-			? (verticalSize() / horizontalSize())
-			: 1.,
+		.aspectRatio = placement().aspectRatio,
 		.fill = _fill,
 	};
 }
@@ -468,12 +465,9 @@ void ItemShape::restore(SaveState state) {
 		: _savedShape;
 	_color = saved.color;
 	_strokeWidth = saved.strokeWidth;
-	_bend = saved.bend;
 	_fill = saved.fill;
-	ItemBase::restore(state);
 	setAspectRatio(saved.aspectRatio);
-	updateArrowFrame();
-	update();
+	ItemBase::restore(state);
 }
 
 } // namespace Editor

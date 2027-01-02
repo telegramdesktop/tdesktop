@@ -758,9 +758,15 @@ float64 ItemText::editScale() const {
 	if (natural.width() <= 0) {
 		return 1.;
 	}
+	if (isHandling()) {
+		return visibleRect().width() / natural.width();
+	}
 	const auto handleMargin = std::max(
 		innerRect().width() - contentRect().width(),
 		0.);
+	if (natural.width() + handleMargin < minimumSize()) {
+		return 1.; // the minimum made the width, not a resize
+	}
 	return std::max(size() - handleMargin, 1.) / natural.width();
 }
 
@@ -836,12 +842,10 @@ void ItemText::setAlignment(TextAlignment alignment) {
 }
 
 void ItemText::mouseReleaseEvent(QGraphicsSceneMouseEvent *event) {
-	const auto resized = isHandling()
-		&& (event->button() == Qt::LeftButton);
-	ItemBase::mouseReleaseEvent(event);
-	if (resized) {
+	if (isHandling() && (event->button() == Qt::LeftButton)) {
 		bakeScale();
 	}
+	ItemBase::mouseReleaseEvent(event);
 }
 
 void ItemText::mouseDoubleClickEvent(QGraphicsSceneMouseEvent *event) {
@@ -987,6 +991,7 @@ void ItemText::save(SaveState state) {
 		.textStyle = _textStyle,
 		.typeface = _typeface,
 		.alignment = _alignment,
+		.aspectRatio = placement().aspectRatio,
 	};
 }
 
@@ -1010,6 +1015,7 @@ void ItemText::restore(SaveState state) {
 	if (changed) {
 		renderContent();
 	}
+	setAspectRatio(saved.aspectRatio);
 	ItemBase::restore(state);
 }
 

@@ -160,6 +160,7 @@ protected:
 		float64 vertical,
 		bool allowBelowMinimum = false);
 	[[nodiscard]] bool fitsMinimumSize() const;
+	[[nodiscard]] float64 minimumSize() const;
 	void setVerticalMinimumEnabled(bool enabled);
 	[[nodiscard]] bool isHandling() const;
 	void resetDragging();
@@ -244,8 +245,7 @@ private:
 	base::unique_qptr<Ui::PopupMenu> _menu;
 
 	struct {
-		Data data;
-		float64 zValue = 0.;
+		Placement placement;
 		NumberedItem::Status status;
 	} _saved, _keeped;
 

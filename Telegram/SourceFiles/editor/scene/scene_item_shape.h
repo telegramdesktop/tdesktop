@@ -86,7 +86,6 @@ private:
 	struct SavedShape {
 		QColor color;
 		float64 strokeWidth = 0.;
-		float64 bend = 0.;
 		float64 aspectRatio = 1.;
 		bool fill = false;
 	};

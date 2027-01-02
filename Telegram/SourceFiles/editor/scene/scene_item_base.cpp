@@ -758,6 +758,10 @@ bool ItemBase::fitsMinimumSize() const {
 		&& (_verticalSize >= verticalMinimum());
 }
 
+float64 ItemBase::minimumSize() const {
+	return _sizeLimits.min;
+}
+
 float64 ItemBase::scaledHandleSize() const {
 	return _scaledHandleSize;
 }
@@ -886,11 +890,9 @@ void ItemBase::applyData(const Data &data) {
 }
 
 void ItemBase::save(SaveState state) {
-	const auto z = zValue();
 	auto &saved = (state == SaveState::Keep) ? _keeped : _saved;
 	saved = {
-		.data = generateData(),
-		.zValue = z,
+		.placement = placement(),
 		.status = status(),
 	};
 }
@@ -900,17 +902,19 @@ void ItemBase::restore(SaveState state) {
 		return;
 	}
 	const auto &saved = (state == SaveState::Keep) ? _keeped : _saved;
-	applyData(saved.data);
+	auto placement = saved.placement;
+	placement.scale = scale();
+	placement.aspectRatio = _aspectRatio; // the content may have changed it
+	applyPlacement(placement);
 	if (const auto owner = static_cast<Scene*>(scene())) {
 		updateZoom(owner->currentZoom());
 	}
-	setZValue(saved.zValue);
 	setStatus(saved.status);
 }
 
 bool ItemBase::hasState(SaveState state) const {
 	const auto &saved = (state == SaveState::Keep) ? _keeped : _saved;
-	return saved.zValue;
+	return saved.placement.zValue;
 }
 
 } // namespace Editor
