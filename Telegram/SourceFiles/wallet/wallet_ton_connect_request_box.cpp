@@ -334,7 +334,7 @@ struct Destinations {
 			cell,
 			object_ptr<Ui::FlatLabel>(
 				cell,
-				message.comment,
+				TonConnectShownText(message.comment),
 				st::walletCommentLabel),
 			st::windowBgOver));
 	} else if (!message.payload.isEmpty()) {
@@ -749,7 +749,9 @@ void AddDetailsSkip(not_null<Ui::VerticalLayout*> body) {
 		const QString &text) {
 	return object_ptr<Ui::FlatLabel>(
 		parent,
-		rpl::single(Ui::Text::Wrapped(tr::marked(text), EntityType::Code)),
+		rpl::single(Ui::Text::Wrapped(
+			tr::marked(TonConnectShownText(text)),
+			EntityType::Code)),
 		st::walletConnectSignDataLabel);
 }
 
@@ -793,8 +795,9 @@ void AddSignDataBubble(
 
 [[nodiscard]] TextWithEntities SignDataFieldText(
 		const TonConnectSignDataField &field) {
-	auto result = Ui::Text::Colorized(field.name + QChar(':'));
-	result.append(QChar(' ')).append(field.value);
+	auto result = Ui::Text::Colorized(
+		TonConnectShownText(field.name) + QChar(':'));
+	result.append(QChar(' ')).append(TonConnectShownText(field.value));
 	return Ui::Text::Wrapped(std::move(result), EntityType::Code);
 }
 

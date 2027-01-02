@@ -200,6 +200,7 @@ struct TonConnectResponse {
 	const QString &name);
 [[nodiscard]] bool TonConnectRequestIdValid(const QString &id);
 [[nodiscard]] QString TonConnectDappName(const QString &name);
+[[nodiscard]] QString TonConnectShownText(const QString &text);
 [[nodiscard]] bool TonConnectProofDomainAllowed(
 	const QString &domain,
 	const QString &ownershipDomain);

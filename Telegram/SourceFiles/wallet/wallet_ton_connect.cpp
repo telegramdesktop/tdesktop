@@ -385,6 +385,21 @@ QString TonConnectDappName(const QString &name) {
 	return Sanitize(name, QString());
 }
 
+QString TonConnectShownText(const QString &text) {
+	auto result = QString();
+	result.reserve(text.size());
+	for (const auto ch : text) {
+		if (IsBidiControl(ch)) {
+			const auto code = int(ch.unicode());
+			result.append(
+				u"[U+%1]"_q.arg(code, 4, 16, QChar('0')).toUpper());
+		} else {
+			result.append(ch);
+		}
+	}
+	return result;
+}
+
 bool TonConnectProofDomainAllowed(
 		const QString &domain,
 		const QString &ownershipDomain) {
