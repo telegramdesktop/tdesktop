@@ -1864,8 +1864,13 @@ void Chat::refreshWindowReplies() {
 			continue;
 		}
 		if (const auto reply = item->Get<HistoryMessageReply>()) {
-			if (!reply->resolvedMessage
-				&& reply->messageId()
+			if (!reply->messageId()) {
+				if (const auto target = itemByRandomId(
+						record.replyToRandomId)) {
+					item->applyReplyTo(target->id);
+					reply->updateData(item, true);
+				}
+			} else if (!reply->resolvedMessage
 				&& session().data().message(_peer->id, reply->messageId())) {
 				reply->updateData(item, true);
 			}
