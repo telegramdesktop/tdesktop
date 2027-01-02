@@ -82,7 +82,11 @@ void SetupPickerInput(
 		const auto type = e->type();
 		if (type == QEvent::Wheel) {
 			const auto w = static_cast<QWheelEvent*>(e.get());
-			pickerAt(int(w->position().x()))->handleWheelEvent(w);
+			const auto picker = pickerAt(int(w->position().x()));
+			if (w->angleDelta().y() || w->pixelDelta().y()) {
+				state->keyboard = picker;
+			}
+			picker->handleWheelEvent(w);
 		} else if (type == QEvent::MouseButtonPress
 			|| type == QEvent::MouseButtonDblClick) {
 			const auto m = static_cast<QMouseEvent*>(e.get());
