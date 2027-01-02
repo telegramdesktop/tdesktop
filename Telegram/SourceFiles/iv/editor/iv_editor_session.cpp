@@ -95,6 +95,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <algorithm>
 #include <deque>
+#include <map>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -151,7 +152,8 @@ struct ComposeThreadEntry {
 }
 
 [[nodiscard]] auto &ComposeThreads() {
-	static auto result = base::flat_map<ComposeThreadKey, ComposeThreadEntry>();
+	// Entries never move: the fields of chats listen to them.
+	static auto result = std::map<ComposeThreadKey, ComposeThreadEntry>();
 	return result;
 }
 
@@ -163,7 +165,7 @@ struct ComposeThreadEntry {
 	}
 	for (auto i = begin(threads); i != end(threads);) {
 		i = SessionByUniqueId(i->first.sessionId)
-			? (i + 1)
+			? std::next(i)
 			: threads.erase(i);
 	}
 	return threads[key];
