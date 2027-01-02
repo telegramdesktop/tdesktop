@@ -14,11 +14,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/abstract_box.h" // Ui::show().
 #include "calls/group/calls_choose_join_as.h"
 #include "calls/group/calls_group_call.h"
-#include "calls/group/calls_group_call.h"
 #include "calls/group/calls_group_common.h"
 #include "calls/group/calls_group_panel.h"
 #include "calls/group/calls_group_rtmp.h"
-#include "calls/calls_call.h"
 #include "calls/calls_call.h"
 #include "calls/calls_panel.h"
 #include "chat_helpers/compose/compose_show.h"

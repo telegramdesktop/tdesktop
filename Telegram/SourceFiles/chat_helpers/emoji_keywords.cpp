@@ -10,7 +10,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "base/platform/base_platform_info.h"
 #include "core/application.h"
-#include "core/application.h"
 #include "core/core_settings.h"
 #include "emoji_suggestions_helper.h"
 #include "lang/lang_cloud_manager.h"

@@ -22,7 +22,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_file_click_handler.h"
 #include "data/data_media_types.h"
 #include "data/data_session.h"
-#include "data/data_session.h"
 #include "data/data_stories.h"
 #include "data/data_todo_list.h"
 #include "data/data_user.h"

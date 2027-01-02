@@ -18,7 +18,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "dialogs/dialogs_main_list.h"
 #include "history/history.h"
-#include "history/history.h"
 #include "history/history_unread_things.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"

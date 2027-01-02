@@ -31,7 +31,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/message_field.h"
 #include "chat_helpers/stickers_emoji_pack.h"
 #include "core/application.h"
-#include "core/application.h"
 #include "core/click_handler_types.h"
 #include "core/file_utilities.h"
 #include "core/phone_click_handler.h"

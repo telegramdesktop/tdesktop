@@ -12,7 +12,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_cloud_file.h"
 #include "data/data_file_origin.h"
 #include "data/data_peer.h"
-#include "data/data_peer.h"
 #include "data/data_photo_media.h"
 #include "data/data_session.h"
 #include "main/main_session.h"

@@ -19,7 +19,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/vertical_list.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
-#include "window/window_session_controller.h"
 
 #include "styles/style_intro.h"
 #include "styles/style_settings.h"

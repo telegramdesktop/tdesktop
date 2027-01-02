@@ -14,7 +14,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_icon.h"
 #include "info/profile/info_profile_members_controllers.h"
 #include "info/profile/info_profile_values.h"
-#include "info/profile/info_profile_values.h"
 #include "info/profile/info_profile_widget.h"
 #include "info/info_content_widget.h"
 #include "info/info_controller.h"

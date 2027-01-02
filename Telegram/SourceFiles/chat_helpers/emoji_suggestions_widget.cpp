@@ -11,7 +11,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/integration.h"
 #include "chat_helpers/emoji_keywords.h"
 #include "core/application.h"
-#include "core/application.h"
 #include "core/core_settings.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/stickers/data_stickers.h"

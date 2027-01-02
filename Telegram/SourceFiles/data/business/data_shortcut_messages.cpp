@@ -10,7 +10,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_hash.h"
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
-#include "apiwrap.h"
 #include "data/business/data_business_info.h"
 #include "data/data_messages.h"
 #include "data/data_peer.h"

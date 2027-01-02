@@ -21,7 +21,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer.h"
 #include "data/data_session.h"
 #include "dialogs/ui/dialogs_stories_content.h"
-#include "dialogs/ui/dialogs_stories_content.h"
 #include "ffmpeg/ffmpeg_frame_generator.h"
 #include "info/channel_statistics/earn/earn_icons.h"
 #include "lottie/lottie_common.h"

@@ -8,7 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_todo_list.h"
 
 #include "api/api_text_entities.h"
-#include "api/api_text_entities.h"
 #include "data/data_session.h"
 #include "history/history_item.h"
 #include "main/main_session.h"

@@ -6,7 +6,6 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/peers/edit_peer_requests_box.h"
-#include "boxes/peers/edit_peer_requests_box.h"
 
 #include "api/api_invite_links.h"
 #include "apiwrap.h"
