@@ -1694,38 +1694,46 @@ void Reactions::repaintCollected() {
 }
 
 void Reactions::pollCollected() {
-	auto toRequest = base::flat_map<not_null<PeerData*>, QVector<MTPint>>();
-	_pollingItems = std::move(_pollItems);
-	for (const auto &item : _pollingItems) {
-		toRequest[item->history()->peer].push_back(MTP_int(item->id));
+	if (_pollItems.empty()) {
+		return;
+	}
+	const auto peer = (*begin(_pollItems))->history()->peer;
+	_pollingItems.clear();
+	auto ids = QVector<MTPint>();
+	for (auto i = begin(_pollItems); i != end(_pollItems);) {
+		if ((*i)->history()->peer == peer) {
+			_pollingItems.emplace(*i);
+			ids.push_back(MTP_int((*i)->id));
+			i = _pollItems.erase(i);
+		} else {
+			++i;
+		}
 	}
 	auto &api = _owner->session().api();
-	for (const auto &[peer, ids] : toRequest) {
-		const auto finalize = [=] {
-			const auto now = crl::now();
-			for (const auto &item : base::take(_pollingItems)) {
-				const auto last = item->lastReactionsRefreshTime();
-				if (last && last + kPollEach <= now) {
-					item->updateReactions(nullptr);
-				}
+	const auto finalize = [=] {
+		const auto now = crl::now();
+		for (const auto &item : base::take(_pollingItems)) {
+			const auto last = item->lastReactionsRefreshTime();
+			if (last && last + kPollEach <= now) {
+				item->updateReactions(nullptr);
 			}
-			_pollRequestId = 0;
-			if (!_pollItems.empty()) {
-				crl::on_main(&_owner->session(), [=] {
-					pollCollected();
-				});
-			}
-		};
-		_pollRequestId = api.request(MTPmessages_GetMessagesReactions(
-			peer->input(),
-			MTP_vector<MTPint>(ids)
-		)).done([=](const MTPUpdates &result) {
-			_owner->session().api().applyUpdates(result);
-			finalize();
-		}).fail([=] {
-			finalize();
-		}).send();
-	}
+		}
+		_pollRequestId = 0;
+		if (!_pollItems.empty()) {
+			crl::on_main(&_owner->session(), [=] {
+				pollCollected();
+			});
+		}
+	};
+	_pollRequestId = api.request(MTPmessages_GetMessagesReactions(
+		peer->input(),
+		MTP_vector<MTPint>(ids)
+	)).done([=](const MTPUpdates &result) {
+		_owner->session().api().applyUpdates(result);
+		finalize();
+	}).fail([=] {
+		finalize();
+	}).send();
 }
 
 bool Reactions::sending(not_null<HistoryItem*> item) const {
