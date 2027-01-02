@@ -171,39 +171,31 @@ inline auto DefaultRestrictionValue(
 		not_null<Thread*> thread,
 		ChatRestrictions rights,
 		bool forbidInForums) {
-	if (const auto topic = thread->asTopic()) {
+	const auto topic = thread->asTopic();
+	if (const auto channel = topic ? topic->channel() : nullptr) {
 		using Flag = ChannelDataFlag;
 		const auto mask = Flag()
 			| Flag::Left
 			| Flag::JoinToWrite
 			| Flag::HasLink
 			| Flag::Forbidden
-			| Flag::Creator;
-		if (const auto channel = topic->channel()) {
-			return rpl::combine(
-				PeerFlagsValue(channel, mask),
-				RestrictionsValue(channel, rights),
-				DefaultRestrictionsValue(channel, rights),
-				AdminRightsValue(channel, ChatAdminRight::ManageTopics),
-				topic->session().changes().topicFlagsValue(
-					topic,
-					TopicUpdate::Flag::Closed),
-				[=](
-						ChannelDataFlags flags,
-						ChatRestrictions sendRestriction,
-						ChatRestrictions defaultSendRestriction,
-						auto,
-						auto) {
-					const auto notAmInFlags = Flag::Left | Flag::Forbidden;
-					const auto allowed = !(flags & notAmInFlags)
-						|| ((flags & Flag::HasLink)
-							&& !(flags & Flag::JoinToWrite));
-					return allowed
-						&& ((flags & Flag::Creator)
-							|| (!sendRestriction && !defaultSendRestriction))
-						&& (!topic->closed() || topic->canToggleClosed());
-				});
-		}
+			| Flag::Creator
+			| Flag::Broadcast
+			| Flag::Monoforum
+			| Flag::MonoforumDisabled;
+		return rpl::combine(
+			PeerFlagsValue(channel, mask),
+			RestrictionsValue(channel, rights),
+			DefaultRestrictionsValue(channel, rights),
+			AdminRightsValue(channel),
+			channel->unrestrictedByBoostsValue(),
+			topic->session().frozenValue(),
+			topic->session().changes().topicFlagsValue(
+				topic,
+				TopicUpdate::Flag::Closed),
+			[=](const auto &...) {
+				return CanSendAnyOf(topic, rights);
+			});
 	}
 	return CanSendAnyOfValue(thread->peer(), rights, forbidInForums);
 }
