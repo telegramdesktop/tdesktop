@@ -13,7 +13,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/session/session_show.h"
 #include "main/main_session.h"
 #include "ui/layers/generic_box.h"
+#include "ui/text/text.h"
 #include "ui/delayed_activation.h"
+#include "ui/emoji_config.h"
 #include "wallet/wallet_content.h"
 #include "wallet/wallet_engine.h"
 #include "wallet/wallet_panel.h"
@@ -388,14 +390,30 @@ QString TonConnectDappName(const QString &name) {
 QString TonConnectShownText(const QString &text) {
 	auto result = QString();
 	result.reserve(text.size());
-	for (const auto ch : text) {
-		if (IsBidiControl(ch)) {
-			const auto code = int(ch.unicode());
+	const auto end = text.cend();
+	for (auto ch = text.cbegin(); ch != end;) {
+		auto length = 0;
+		if (Ui::Emoji::Find(ch, end, &length)) {
+			result.append(ch, length);
+			ch += length;
+			continue;
+		}
+		const auto pair = ch->isHighSurrogate()
+			&& (ch + 1 != end)
+			&& (ch + 1)->isLowSurrogate();
+		const auto code = pair
+			? uint(QChar::surrogateToUcs4(*ch, *(ch + 1)))
+			: uint(ch->unicode());
+		const auto size = pair ? 2 : 1;
+		if (IsBidiControl(*ch)
+			|| Ui::Text::IsBad(*ch)
+			|| (code >= 0xE0000)) { // a label skips tags outside of emoji
 			result.append(
 				u"[U+%1]"_q.arg(code, 4, 16, QChar('0')).toUpper());
 		} else {
-			result.append(ch);
+			result.append(ch, size);
 		}
+		ch += size;
 	}
 	return result;
 }
