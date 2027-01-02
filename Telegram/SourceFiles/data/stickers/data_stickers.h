@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 class HistoryItem;
 class DocumentData;
+class PeerData;
 
 namespace Main {
 class Session;
@@ -50,6 +51,7 @@ struct SavedMediaLimitEvent {
 	};
 	Type type = Type::SavedGifs;
 	DocumentData *document = nullptr;
+	PeerData *peer = nullptr;
 	std::shared_ptr<ChatHelpers::Show> show;
 };
 [[nodiscard]] StickerType ThumbnailTypeFromPhotoSize(
@@ -241,8 +243,11 @@ public:
 
 	void addSavedGif(
 		std::shared_ptr<ChatHelpers::Show> show,
-		not_null<DocumentData*> document);
-	void checkSavedGif(not_null<HistoryItem*> item);
+		not_null<DocumentData*> document,
+		PeerData *notifyPeer = nullptr);
+	void checkSavedGif(
+		not_null<HistoryItem*> item,
+		bool notifyLimit = false);
 
 	void applyArchivedResult(
 		const MTPDmessages_stickerSetInstallResultArchive &d);

@@ -282,6 +282,7 @@ Session::Session(
 						data().stickers().notifyUpdated(Type::Masks);
 						data().stickers().notifyUpdated(Type::Emoji);
 						data().stickers().notifySavedGifsUpdated();
+						api().updateSavedGifs();
 					},
 					[=] { local().readFeaturedSets(); },
 				}).dispatch();
