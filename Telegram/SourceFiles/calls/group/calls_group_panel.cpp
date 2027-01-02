@@ -2997,6 +2997,9 @@ void Panel::refreshTitle() {
 		}, _title->lifetime());
 	}
 	if (!_subtitle && mode() == PanelMode::Default) {
+		if (!_members) {
+			setupMembers();
+		}
 		_subtitle.create(
 			widget(),
 			rpl::single(
