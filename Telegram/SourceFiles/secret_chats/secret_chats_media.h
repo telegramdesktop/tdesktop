@@ -43,9 +43,6 @@ struct MaterializedMedia {
 	const HistoryRecord &record,
 	SecretChatId chatId);
 
-[[nodiscard]] bool MediaIsPhoto(
-	const SecretApi::MTPDecryptedMessageMedia &media);
-
 [[nodiscard]] QByteArray MediaThumbBytes(
 	const SecretApi::MTPDecryptedMessageMedia &media);
 

@@ -535,7 +535,6 @@ private:
 	Task<> destroyExpiredRecords();
 	Task<> applyHistoryCounts();
 	[[nodiscard]] Task<bool> logAppend(HistoryRecord &record);
-	Task<> logUpdate(const HistoryRecord &record);
 	[[nodiscard]] Task<bool> outboxLogAppend(const OutboxOp &op);
 	[[nodiscard]] Task<bool> outboxLogUpdate(const OutboxOp &op);
 	Task<bool> outboxLogRemove(uint64 randomId);

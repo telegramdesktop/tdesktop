@@ -755,15 +755,6 @@ std::shared_ptr<FilePrepareResult> PrepareExistingDocument(
 	return result;
 }
 
-bool MediaIsPhoto(const SecretApi::MTPDecryptedMessageMedia &media) {
-	return media.match([](
-		const SecretApi::MTPDdecryptedMessageMediaPhoto &) {
-		return true;
-	}, [](const SecretApi::MTPDdecryptedMessageMediaPhoto8 &) {
-		return true;
-	}, [](const auto &) { return false; });
-}
-
 QByteArray MediaThumbBytes(const SecretApi::MTPDecryptedMessageMedia &media) {
 	const auto fields = ReadFileFields(media);
 	return fields ? fields->thumb : QByteArray();

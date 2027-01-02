@@ -444,18 +444,6 @@ void Reader::updateRequest(not_null<Frame*> frame) {
 	}
 }
 
-QImage Reader::frameOriginal() const {
-	const auto frame = frameToShow();
-	if (!frame) {
-		return {};
-	} else if (const auto &video = frame->video) {
-		return internal::RasterFrame(video.get());
-	}
-	auto result = frame->original;
-	result.detach();
-	return result;
-}
-
 bool Reader::ready() const {
 	if (_width && _height) {
 		return true;

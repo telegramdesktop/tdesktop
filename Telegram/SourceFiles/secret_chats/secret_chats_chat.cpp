@@ -1926,10 +1926,6 @@ Task<bool> Chat::logAppend(HistoryRecord &record) {
 	co_return co_await writeRecord(record, false);
 }
 
-Task<> Chat::logUpdate(const HistoryRecord &record) {
-	co_await writeHead(record);
-}
-
 Task<bool> Chat::outboxLogAppend(const OutboxOp &op) {
 	co_return co_await _owner->logOutbox(
 		id(),

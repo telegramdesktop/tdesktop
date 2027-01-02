@@ -101,7 +101,6 @@ public:
 		moveToNextFrame();
 		return result;
 	}
-	[[nodiscard]] QImage frameOriginal() const;
 	bool moveToNextFrame() {
 		return moveToNextShow();
 	}

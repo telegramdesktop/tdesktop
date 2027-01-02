@@ -189,8 +189,6 @@ public:
 		not_null<GameData*> game);
 	not_null<HistoryItem*> addNewLocalMessage(not_null<HistoryItem*> item);
 
-	void addCreatedOlderLocalSlice(
-		const std::vector<not_null<HistoryItem*>> &items);
 	void addCreatedLocalSliceBefore(
 		MsgId beforeId,
 		const std::vector<not_null<HistoryItem*>> &items);
