@@ -21,7 +21,6 @@ namespace tgcalls {
 class GroupInstanceInterface;
 struct GroupInstanceDescriptor;
 struct GroupLevelsUpdate;
-struct GroupParticipantDescription;
 class VideoCaptureInterface;
 struct VideoChannelDescription;
 enum class VideoCodecName;
@@ -33,7 +32,6 @@ class GlobalShortcutValue;
 } // namespace base
 
 namespace Webrtc {
-class MediaDevices;
 class VideoTrack;
 enum class VideoState;
 } // namespace Webrtc

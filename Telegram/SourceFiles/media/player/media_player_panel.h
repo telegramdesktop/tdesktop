@@ -24,8 +24,6 @@ class Shadow;
 namespace Media {
 namespace Player {
 
-class CoverWidget;
-
 class Panel : public Ui::RpWidget, private Info::AbstractController {
 public:
 	Panel(

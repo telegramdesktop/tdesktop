@@ -23,8 +23,6 @@ class Instance;
 
 namespace details {
 
-struct ConnectionOptions;
-
 class AbstractConnection;
 
 inline constexpr auto kTestModeDcIdShift = 10000;

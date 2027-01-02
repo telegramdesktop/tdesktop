@@ -7,8 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-class WindowListDelegate;
-
 namespace HistoryView {
 class ListWidget;
 } // namespace HistoryView

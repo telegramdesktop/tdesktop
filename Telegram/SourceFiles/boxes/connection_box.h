@@ -16,7 +16,6 @@ namespace Ui {
 class Show;
 class BoxContent;
 class InputField;
-class PortInput;
 class PasswordInput;
 class Checkbox;
 template <typename Enum>
