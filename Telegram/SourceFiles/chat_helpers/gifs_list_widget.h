@@ -33,7 +33,6 @@ class Result;
 
 namespace Ui {
 class PopupMenu;
-class RoundButton;
 class TabbedSearch;
 } // namespace Ui
 
@@ -239,7 +238,7 @@ private:
 	UserData *_searchBot = nullptr;
 	mtpRequestId _searchBotRequestId = 0;
 	PeerData *_inlineQueryPeer = nullptr;
-	QString _inlineQuery, _inlineNextQuery, _inlineNextOffset;
+	QString _inlineQuery, _inlineNextQuery;
 	mtpRequestId _inlineRequestId = 0;
 
 	rpl::event_stream<FileChosen> _fileChosen;

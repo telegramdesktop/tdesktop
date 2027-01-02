@@ -18,23 +18,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/cached_round_corners.h"
 #include "ui/rp_widget.h"
 
-namespace Api {
-struct SendOptions;
-} // namespace Api
-
 namespace Ui {
 class ScrollArea;
-class IconButton;
-class LinkButton;
-class RoundButton;
-class FlatLabel;
-class RippleAnimation;
-class PopupMenu;
 } // namespace Ui
-
-namespace Dialogs {
-struct EntryState;
-} // namespace Dialogs
 
 namespace Window {
 class SessionController;
@@ -109,7 +95,6 @@ private:
 	void startOpacityAnimation(bool hiding);
 	void prepareCache();
 
-	class Container;
 	void opacityAnimationCallback();
 
 	void hideFinished();
@@ -129,8 +114,6 @@ private:
 	int _contentMaxHeight = 0;
 	int _contentHeight = 0;
 
-	int _width = 0;
-	int _height = 0;
 	int _bottom = 0;
 
 	std::unique_ptr<Ui::PanelAnimation> _showAnimation;
@@ -151,7 +134,7 @@ private:
 
 	UserData *_inlineBot = nullptr;
 	PeerData *_inlineQueryPeer = nullptr;
-	QString _inlineQuery, _inlineNextQuery, _inlineNextOffset;
+	QString _inlineQuery, _inlineNextQuery;
 	mtpRequestId _inlineRequestId = 0;
 
 	rpl::event_stream<bool> _requesting;

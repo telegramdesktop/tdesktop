@@ -45,8 +45,6 @@ Widget::Widget(
 	st::emojiPanBg))
 , _inlineRequestTimer([=] { onInlineRequest(); }) {
 	resize(QRect(0, 0, st::emojiPanWidth, _contentHeight).marginsAdded(innerPadding()).size());
-	_width = width();
-	_height = height();
 
 	_scroll->resize(st::emojiPanWidth - st::roundRadiusSmall, _contentHeight);
 
@@ -124,7 +122,6 @@ void Widget::updateContentHeight() {
 	_contentHeight = contentHeight;
 
 	resize(QRect(0, 0, innerRect().width(), _contentHeight).marginsAdded(innerPadding()).size());
-	_height = height();
 	moveToLeft(0, resultTop);
 
 	if (was > _contentHeight) {
@@ -365,7 +362,7 @@ void Widget::inlineBotChanged() {
 	}
 
 	_api.request(base::take(_inlineRequestId)).cancel();
-	_inlineQuery = _inlineNextQuery = _inlineNextOffset = QString();
+	_inlineQuery = _inlineNextQuery = QString();
 	_inlineBot = nullptr;
 	_inlineCache.clear();
 	_inner->inlineBotChanged();
@@ -498,7 +495,6 @@ bool Widget::refreshInlineRows(int *added) {
 		if (!it->second->results.empty() || !it->second->switchPmText.isEmpty()) {
 			entry = it->second.get();
 		}
-		_inlineNextOffset = it->second->nextOffset;
 	}
 	if (!entry) prepareCache();
 	auto result = _inner->refreshInlineRows(_inlineQueryPeer, _inlineBot, entry, false);

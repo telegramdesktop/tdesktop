@@ -25,12 +25,8 @@ struct SendOptions;
 } // namespace Api
 
 namespace Ui {
-class ScrollArea;
-class IconButton;
-class LinkButton;
 class RoundButton;
 class FlatLabel;
-class RippleAnimation;
 class PopupMenu;
 class PathShiftGradient;
 } // namespace Ui

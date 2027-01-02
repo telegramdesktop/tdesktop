@@ -292,7 +292,7 @@ void GifsListWidget::cancelGifsSearch() {
 		_inlineRequestId = 0;
 	}
 	_inlineRequestTimer.stop();
-	_inlineQuery = _inlineNextQuery = _inlineNextOffset = QString();
+	_inlineQuery = _inlineNextQuery = QString();
 	_inlineCache.clear();
 	refreshInlineRows(nullptr, true);
 }
@@ -945,7 +945,6 @@ bool GifsListWidget::refreshInlineRows(int32 *added) {
 	auto entry = (const InlineCacheEntry*)nullptr;
 	if (it != _inlineCache.cend()) {
 		entry = it->second.get();
-		_inlineNextOffset = it->second->nextOffset;
 	}
 	auto result = refreshInlineRows(entry, false);
 	if (added) *added = result;
