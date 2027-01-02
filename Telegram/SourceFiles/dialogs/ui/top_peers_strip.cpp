@@ -400,12 +400,12 @@ void TopPeersStrip::stripMouseReleaseEvent(QMouseEvent *e) {
 	_pressCancelled.fire({});
 
 	_lastMousePosition = e->globalPosition().toPoint();
-	const auto guard = gsl::finally([&] {
+	const auto guard = gsl::finally(crl::guard(this, [&] {
 		_mouseDownPosition = std::nullopt;
 
 		// Opening a chat from _clicks could start dragging reentrantly.
 		_dragging = false;
-	});
+	}));
 
 	const auto pressed = clearPressed();
 	if (finishDragging()) {
