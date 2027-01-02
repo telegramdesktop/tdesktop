@@ -230,8 +230,10 @@ void ExceptionRow::paintStatusText(
 			.outerWidth = outerWidth,
 			.availableWidth = availableWidth,
 			.palette = &st::defaultTextPalette,
+			.spoiler = Ui::Text::DefaultSpoilerCache(),
 			.now = crl::now(),
 			.pausedEmoji = false,
+			.pausedSpoiler = true,
 			.elisionLines = 1,
 		});
 	}

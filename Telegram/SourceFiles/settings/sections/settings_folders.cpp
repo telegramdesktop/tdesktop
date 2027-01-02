@@ -337,12 +337,17 @@ void FilterRowButton::paintEvent(QPaintEvent *e) {
 	const auto availableWidth = buttonsLeft - left;
 
 	p.setPen(st::contactsNameFg);
-	_title.drawLeftElided(
-		p,
-		left,
-		st::contactsPadding.top() + st::contactsNameTop,
-		availableWidth,
-		width());
+	_title.draw(p, {
+		.position = {
+			left,
+			st::contactsPadding.top() + st::contactsNameTop,
+		},
+		.outerWidth = width(),
+		.availableWidth = availableWidth,
+		.spoiler = Ui::Text::DefaultSpoilerCache(),
+		.pausedSpoiler = true,
+		.elisionLines = 1,
+	});
 
 	p.setFont(st::contactsStatusFont);
 	p.setPen(st::contactsStatusFg);

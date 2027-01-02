@@ -325,8 +325,10 @@ void ChatsFiltersTabs::paintEvent(QPaintEvent *e) {
 					.position = QPoint(labelLeft + iconExtra, _st.labelTop),
 					.outerWidth = width(),
 					.availableWidth = section.label.maxWidth(),
+					.spoiler = Text::DefaultSpoilerCache(),
 					.now = now,
 					.pausedEmoji = _emojiPaused && _emojiPaused(),
+					.pausedSpoiler = true,
 				});
 			}
 			{

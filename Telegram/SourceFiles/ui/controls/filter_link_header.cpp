@@ -215,6 +215,8 @@ private:
 			.outerWidth = available,
 			.availableWidth = available,
 			.align = style::al_left,
+			.spoiler = Text::DefaultSpoilerCache(),
+			.pausedSpoiler = true,
 			.elisionLines = 1,
 		});
 	};
@@ -586,8 +588,18 @@ object_ptr<RoundButton> FilterLinkProcessButton(
 		const auto top = st->textTop - label->y();
 		const auto available = use - badgeWithSkip;
 
+		auto palette = st::defaultTextPalette;
+		palette.spoilerFg = st->textFg;
 		p.setPen(st->textFg);
-		label->text.drawLeftElided(p, left, top, available + skip, width);
+		label->text.draw(p, {
+			.position = { left, top },
+			.outerWidth = width,
+			.availableWidth = available + skip,
+			.palette = &palette,
+			.spoiler = Text::DefaultSpoilerCache(),
+			.pausedSpoiler = true,
+			.elisionLines = 1,
+		});
 		if (hasBadge) {
 			p.setPen(Qt::NoPen);
 			p.setBrush(st->textFg);

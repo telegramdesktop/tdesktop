@@ -306,12 +306,19 @@ void NewsPill::paintEvent(QPaintEvent *e) {
 	const auto titleTop = (height() - font->height) / 2;
 	p.setPen(fg);
 	if (!_marked.isEmpty()) {
+		auto palette = st::defaultTextPalette;
+		if (_selected) {
+			palette.spoilerFg = fg;
+		}
 		_marked.draw(p, {
 			.position = QPoint(titleLeft, titleTop),
 			.outerWidth = width(),
 			.availableWidth = available,
+			.palette = &palette,
+			.spoiler = Ui::Text::DefaultSpoilerCache(),
 			.now = crl::now(),
 			.pausedEmoji = _paused(),
+			.pausedSpoiler = true,
 			.elisionLines = 1,
 		});
 	} else {
