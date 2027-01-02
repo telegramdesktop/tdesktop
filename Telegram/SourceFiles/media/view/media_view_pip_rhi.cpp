@@ -1101,7 +1101,7 @@ void Pip::RendererRhi::paintUsingRaster(
 	if (raster.width() < size.width()
 		|| raster.height() < size.height()) {
 		raster = QImage(size, QImage::Format_ARGB32_Premultiplied);
-		raster.setDevicePixelRatio(_factor);
+		raster.setDevicePixelRatio(_ifactor);
 		if (!transparent
 			&& (raster.width() > size.width()
 				|| raster.height() > size.height())) {

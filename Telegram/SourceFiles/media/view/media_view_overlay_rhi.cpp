@@ -846,7 +846,7 @@ void OverlayWidget::RendererRhi::paintUsingRaster(
 	}
 	const auto size = rect.size() * _ifactor;
 	auto raster = QImage(size, QImage::Format_ARGB32_Premultiplied);
-	raster.setDevicePixelRatio(_factor);
+	raster.setDevicePixelRatio(_ifactor);
 	raster.fill(Qt::transparent);
 	{
 		auto painter = QPainter(&raster);
