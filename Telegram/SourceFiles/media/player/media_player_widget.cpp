@@ -132,9 +132,9 @@ Widget::Widget(
 		const auto volume = (Core::App().settings().songVolume() > 0)
 			? 0.
 			: Core::App().settings().rememberedSongVolume();
+		mixer()->setSongVolume(volume);
 		Core::App().settings().setSongVolume(volume);
 		Core::App().saveSettingsDelayed();
-		mixer()->setSongVolume(volume);
 	});
 	Core::App().settings().songVolumeChanges(
 	) | rpl::on_next([=] {
