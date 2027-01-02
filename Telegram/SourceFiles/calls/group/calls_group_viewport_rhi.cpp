@@ -1945,7 +1945,7 @@ void Viewport::RendererRhi::validateDatas() {
 void Viewport::RendererRhi::validateOutlineAnimation(
 		not_null<VideoTile*> tile,
 		TileData &data) {
-	const auto outline = tile->row()->speaking();
+	const auto outline = !_owner->_fullscreen && tile->row()->speaking();
 	if (data.outline == outline) {
 		return;
 	}
