@@ -73,6 +73,11 @@ Type AutoPlayTypeFromDocument(not_null<DocumentData*> document) {
 	if (user > 0) {
 		return user;
 	}
+	if (type == Type::Photo || type == Type::File) {
+		if (const auto limit = data.exceptionDownloadLimit(source)) {
+			return limit;
+		}
+	}
 	const auto fallback = Defaults().bytesLimit(source, type);
 	return (fallback > 0) ? fallback : kDefaultMaxSize;
 }
@@ -232,6 +237,19 @@ int64 Full::bytesLimit(Source source, Type type) const {
 	return setOrDefault(source, type).bytesLimit(type);
 }
 
+void Full::setExceptionDownloadLimit(Source source, int64 bytesLimit) {
+	const auto index = static_cast<int>(source);
+	Expects(index >= 0 && index < kSourcesCount);
+	_exceptionDownloadLimits[index].setBytesLimit(bytesLimit);
+}
+
+int64 Full::exceptionDownloadLimit(Source source) const {
+	const auto index = static_cast<int>(source);
+	Expects(index >= 0 && index < kSourcesCount);
+	const auto &limit = _exceptionDownloadLimits[index];
+	return limit.hasValue() ? limit.bytesLimit() : 0;
+}
+
 void Full::setPeerOverride(PeerId peerId, Override value) {
 	if (value == Override::Default) {
 		_peerOverrides.remove(peerId);
@@ -258,6 +276,12 @@ QByteArray Full::serialize() const {
 	size += kSourcesCount * kTypesCount * sizeof(qint32);
 	size += sizeof(qint32);
 	size += _peerOverrides.size() * (sizeof(quint64) + sizeof(qint8));
+	const auto hasExceptionLimits = ranges::any_of(
+		_exceptionDownloadLimits,
+		[](const Single &limit) { return limit.hasValue(); });
+	if (hasExceptionLimits) {
+		size += kSourcesCount * sizeof(qint32);
+	}
 	result.reserve(size);
 	{
 		auto buffer = QBuffer(&result);
@@ -274,6 +298,12 @@ QByteArray Full::serialize() const {
 			stream
 				<< SerializePeerId(peerId)
 				<< qint8(static_cast<char>(override));
+		}
+		// Optional v3 tail. Older readers ignore bytes after the overrides.
+		if (hasExceptionLimits) {
+			for (const auto &limit : _exceptionDownloadLimits) {
+				stream << limit.serialize();
+			}
 		}
 	}
 	return result;
@@ -338,7 +368,18 @@ bool Full::setFromSerialized(const QByteArray &serialized) {
 			}
 		}
 	}
+	if (version == kVersion && !stream.atEnd()) {
+		for (auto &limit : temp._exceptionDownloadLimits) {
+			auto value = qint32();
+			stream >> value;
+			if (stream.status() != QDataStream::Ok
+				|| !limit.setFromSerialized(value)) {
+				return false;
+			}
+		}
+	}
 	_data = temp._data;
+	_exceptionDownloadLimits = temp._exceptionDownloadLimits;
 	_peerOverrides = std::move(temp._peerOverrides);
 	return true;
 }
