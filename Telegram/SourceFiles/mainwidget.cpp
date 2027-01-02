@@ -52,7 +52,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_chat_section.h"
 #include "history/view/history_view_pinned_section.h"
 #include "history/view/history_view_scheduled_section.h"
-#include "history/view/history_view_secret_section.h"
+#include "history/view/controls/history_view_compose_search.h"
 #include "history/view/history_view_service_message.h"
 #include "history/history_drag_area.h"
 #include "history/history_item_helpers.h" // GetErrorForSending.
@@ -906,6 +906,17 @@ void MainWidget::searchMessages(
 		const QString &query,
 		Dialogs::Key inChat,
 		PeerData *searchFrom) {
+	if (const auto history = inChat.history(); history
+		&& history->peer->isSecretChat()) {
+		// Keep local queries out of hashtag resolution and global search.
+		auto section = HistoryView::MakeSecretSearch(history, query);
+		if (_dialogs && windowId().type != Window::SeparateType::News) {
+			showFirstSection(std::move(section), anim::type::instant);
+		} else {
+			controller()->showSection(std::move(section));
+		}
+		return;
+	}
 	const auto complex = Data::HashtagWithUsernameFromQuery(query);
 	if (!complex.username.isEmpty()) {
 		_controller->showPeerByLink(Window::PeerByLinkInfo{
@@ -916,9 +927,7 @@ void MainWidget::searchMessages(
 		return;
 	}
 	auto tags = Data::SearchTagsFromQuery(query);
-	const auto secretChat = inChat.history()
-		&& inChat.history()->peer->isSecretChat();
-	const auto key = (tags.empty() || inChat.sublist() || secretChat)
+	const auto key = (tags.empty() || inChat.sublist())
 		? inChat
 		: session().data().history(session().user());
 	const auto id = windowId();
@@ -931,7 +940,6 @@ void MainWidget::searchMessages(
 		&& (id.type != Window::SeparateType::News)
 		&& (id.type != Window::SeparateType::Archive || key.folder())
 		&& (id.type != Window::SeparateType::Forum || matches)
-		&& !secretChat
 		&& (!ForceComposeSearchOneColumn.value()
 			|| !isOneColumn()
 			|| (inChat.peer()
@@ -957,10 +965,6 @@ void MainWidget::searchMessages(
 					.history = sublist->owningHistory(),
 					.sublist = sublist,
 				}));
-		} else if (secretChat) {
-			controller()->showSection(
-				std::make_shared<HistoryView::SecretMemento>(
-					inChat.history()));
 		}
 		if ((!_mainSection
 			|| !_mainSection->searchInChatEmbedded(query, key, searchFrom))

@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/file_utilities.h"
 #include "core/mime_type.h"
+#include "core/shortcuts.h"
 #include "data/data_changes.h"
 #include "data/data_document.h"
 #include "data/data_histories.h"
@@ -30,7 +31,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "history/view/controls/history_view_compose_controls.h"
-#include "history/view/controls/history_view_compose_search.h"
 #include "history/view/history_view_list_widget.h"
 #include "history/view/history_view_service_message.h"
 #include "history/view/history_view_top_bar_widget.h"
@@ -56,6 +56,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/shadow.h"
 #include "ui/ui_utility.h"
 #include "window/window_adaptive.h"
+#include "window/window_controller.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_boxes.h"
@@ -148,6 +149,24 @@ SecretWidget::SecretWidget(
 		controller->setChatStyleTheme(_theme);
 	}, lifetime());
 
+	Shortcuts::Requests(
+	) | rpl::filter([=] {
+		return Ui::AppInFocus()
+			&& Ui::InFocusChain(this)
+			&& !controller->isLayerShown()
+			&& (Core::App().activeWindow() == &controller->window());
+	}) | rpl::on_next([=](not_null<Shortcuts::Request*> request) {
+		using Command = Shortcuts::Command;
+		request->check(Command::Search, 1) && request->handle([=] {
+			searchRequested();
+			return true;
+		});
+		request->check(Command::ShowChatMenu, 1) && request->handle([=] {
+			_topBar->showPeerMenu();
+			return true;
+		});
+	}, lifetime());
+
 	refreshTopBarActiveChat();
 
 	_topBar->move(0, 0);
@@ -192,9 +211,6 @@ SecretWidget::SecretWidget(
 		}
 		replyToMessage(std::move(request.to));
 		_composeControls->focus();
-		if (_composeSearch) {
-			_composeSearch->hideAnimated();
-		}
 	}, _inner->lifetime());
 
 	session().changes().historyUpdates(
@@ -881,95 +897,7 @@ void SecretWidget::setupDragArea() {
 }
 
 void SecretWidget::searchRequested() {
-	if (!_composeSearch) {
-		createComposeSearch(QString());
-	}
-}
-
-void SecretWidget::createComposeSearch(const QString &query) {
-	const auto update = [=] {
-		if (_composeSearch) {
-			_composeControls->hide();
-		} else if (!_deleteChat) {
-			_composeControls->show();
-		}
-		updateControlsGeometry();
-	};
-	const auto secret = _peer->asSecretChat();
-	const auto jump = std::make_shared<SecretChats::ViewRequest>();
-	auto materialize = [=](
-			MsgId msgId,
-			Fn<bool()> requested,
-			Fn<void()> done) {
-		const auto chat = session().secretChats().chatByRawId(
-			secret->rawId());
-		if (!chat) {
-			return;
-		}
-		const auto weak = base::make_weak(this);
-		const auto valid = [=, visible = chat->viewGuard()] {
-			return weak
-				&& requested()
-				&& visible()
-				&& controller()->activeChatCurrent().history() == _history;
-		};
-		jump->submit(&session(), [=]() -> SecretChats::Task<> {
-			if (!valid()) {
-				co_return;
-			}
-			const auto slice = co_await chat->materializeAround(
-				msgId,
-				30,
-				30,
-				valid);
-			const auto id = FullMsgId(secret->id, msgId);
-			if (valid()
-				&& chat->recordAccessible(msgId)
-				&& ranges::contains(slice.ids, id)) {
-				done();
-			}
-		});
-	};
-	_composeSearch = std::make_unique<ComposeSearch>(
-		this,
-		controller(),
-		_history,
-		nullptr,
-		query,
-		std::move(materialize));
-
-	update();
-	doSetInnerFocus();
-
-	using Activation = ComposeSearch::Activation;
-	_composeSearch->activations(
-	) | rpl::on_next([=](Activation activation) {
-		showAtPosition(activation.item->position());
-	}, _composeSearch->lifetime());
-
-	_composeSearch->destroyRequests(
-	) | rpl::take(1) | rpl::on_next([=] {
-		_composeSearch = nullptr;
-
-		update();
-		doSetInnerFocus();
-	}, _composeSearch->lifetime());
-}
-
-bool SecretWidget::searchInChatEmbedded(
-		QString query,
-		Dialogs::Key chat,
-		PeerData *searchFrom) {
-	const auto history = chat.history();
-	if (!history || history != _history) {
-		return false;
-	} else if (_composeSearch) {
-		_composeSearch->setQuery(query);
-		_composeSearch->setInnerFocus();
-		return true;
-	}
-	createComposeSearch(query);
-	return true;
+	controller()->searchInChat(_history);
 }
 
 Dialogs::RowDescriptor SecretWidget::activeChat() const {
@@ -1068,24 +996,6 @@ bool SecretWidget::listScrollTo(int top, bool syntetic) {
 }
 
 void SecretWidget::listCancelRequest() {
-	if (_composeSearch) {
-		const auto hasSelection = [&] {
-			if (!_inner) {
-				return false;
-			}
-			if (!_inner->getSelectedItems().empty()) {
-				return true;
-			}
-			const auto selectedText = _inner->getSelectedText();
-			return !selectedText.rich.text.isEmpty();
-		};
-		if (hasSelection()) {
-			clearSelected();
-		} else {
-			_composeSearch->hideAnimated();
-		}
-		return;
-	}
 	if (_inner
 		&& (!_inner->getSelectedItems().empty()
 			|| !_inner->getSelectedText().rich.text.isEmpty())) {
@@ -1189,9 +1099,6 @@ void SecretWidget::listSelectionChanged(SelectedItems &&items) {
 		}
 	}
 	_topBar->showSelected(state);
-	if ((state.count > 0) && _composeSearch) {
-		_composeSearch->hideAnimated();
-	}
 	if (items.empty()) {
 		doSetInnerFocus();
 	}
@@ -1539,9 +1446,6 @@ void SecretWidget::restoreState(not_null<SecretMemento*> memento) {
 	if (_history->unreadMark()) {
 		session().data().histories().changeDialogUnreadMark(_history, false);
 	}
-	if (_composeSearch) {
-		_composeSearch->cancelPendingJump();
-	}
 	_inner->restoreState(memento->list());
 	if (const auto highlight = memento->highlightId()) {
 		const auto item = session().data().message(
@@ -1560,9 +1464,6 @@ void SecretWidget::showAtEnd() {
 void SecretWidget::showAtPosition(
 		Data::MessagePosition position,
 		FullMsgId originItemId) {
-	if (_composeSearch) {
-		_composeSearch->cancelPendingJump();
-	}
 	_lastShownAt = position.fullId;
 	controller()->setActiveChatEntry(activeChat());
 	_inner->showAtPosition(
@@ -1603,11 +1504,7 @@ void SecretWidget::checkActivation() {
 }
 
 void SecretWidget::doSetInnerFocus() {
-	if (_composeSearch
-		&& _inner->getSelectedText().rich.text.isEmpty()
-		&& _inner->getSelectedItems().empty()) {
-		_composeSearch->setInnerFocus();
-	} else if (!_inner->getSelectedText().rich.text.isEmpty()
+	if (!_inner->getSelectedText().rich.text.isEmpty()
 		|| !_inner->getSelectedItems().empty()
 		|| !_composeControls->focus()) {
 		_inner->setFocus();

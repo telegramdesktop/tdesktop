@@ -254,7 +254,9 @@ void ChatSearchIn::Section::update() {
 ChatSearchIn::ChatSearchIn(QWidget *parent)
 : RpWidget(parent) {
 	_in.clicks.events() | rpl::on_next([=] {
-		showMenu();
+		if (_tabs.size() > 1) {
+			showMenu();
+		}
 	}, lifetime());
 }
 
@@ -424,10 +426,12 @@ void ChatSearchIn::updateSection(
 				- 2 * st::dialogsSearchInDownSkip
 				- st::dialogsSearchInDown.width()
 				- x;
-			const auto use = std::min(section->text.maxWidth(), available);
-			const auto iconx = x + use + st::dialogsSearchInDownSkip;
-			const auto icony = st::dialogsSearchInDownTop;
-			st::dialogsSearchInDown.paint(p, iconx, icony, outer);
+			if (section != &_in || _tabs.size() > 1) {
+				const auto use = std::min(section->text.maxWidth(), available);
+				const auto iconx = x + use + st::dialogsSearchInDownSkip;
+				const auto icony = st::dialogsSearchInDownTop;
+				st::dialogsSearchInDown.paint(p, iconx, icony, outer);
+			}
 			p.setPen(st::windowBoldFg);
 			section->text.draw(p, {
 				.position = QPoint(x, st::dialogsSearchInNameTop),
