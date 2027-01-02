@@ -2203,6 +2203,29 @@ void History::checkAddAllToUnreadMentions() {
 
 void History::addToSharedMedia(
 		const std::vector<not_null<HistoryItem*>> &items) {
+	addToSharedMedia(items, {
+		loadedAtTop() ? 0 : minMsgId(),
+		loadedAtBottom() ? ServerMaxMsgId : maxMsgId(),
+	});
+}
+
+void History::addReceivedToSharedMedia(const std::vector<MsgId> &ids) {
+	auto items = std::vector<not_null<HistoryItem*>>();
+	items.reserve(ids.size());
+	for (const auto &id : ids) {
+		if (const auto item = owner().message(peer, id)) {
+			items.push_back(item);
+		}
+	}
+	if (!items.empty()) {
+		const auto [min, max] = ranges::minmax(ids);
+		addToSharedMedia(items, { min, max });
+	}
+}
+
+void History::addToSharedMedia(
+		const std::vector<not_null<HistoryItem*>> &items,
+		MsgRange noSkipRange) {
 	std::vector<MsgId> medias[Storage::kSharedMediaTypeCount];
 	auto topicsWithPinned = base::flat_set<not_null<Data::ForumTopic*>>();
 	for (const auto &item : items) {
@@ -2225,8 +2248,6 @@ void History::addToSharedMedia(
 			}
 		}
 	}
-	const auto from = loadedAtTop() ? 0 : minMsgId();
-	const auto till = loadedAtBottom() ? ServerMaxMsgId : maxMsgId();
 	for (auto i = 0; i != Storage::kSharedMediaTypeCount; ++i) {
 		if (!medias[i].empty()) {
 			const auto type = static_cast<Storage::SharedMediaType>(i);
@@ -2236,7 +2257,7 @@ void History::addToSharedMedia(
 				PeerId(0), // monoforumPeerId
 				type,
 				std::move(medias[i]),
-				{ from, till }));
+				noSkipRange));
 			if (type == Storage::SharedMediaType::Pinned) {
 				setHasPinnedMessages(true);
 			}

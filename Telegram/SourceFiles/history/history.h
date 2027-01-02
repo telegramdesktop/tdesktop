@@ -102,6 +102,7 @@ public:
 	[[nodiscard]] Data::HistoryMessages &messages();
 	[[nodiscard]] const Data::HistoryMessages &messages() const;
 	[[nodiscard]] Data::HistoryMessages *maybeMessages();
+	void addReceivedToSharedMedia(const std::vector<MsgId> &ids);
 
 	[[nodiscard]] HistoryStreamedDrafts &streamedDrafts();
 	[[nodiscard]] HistoryStreamedDrafts *streamedDraftsIfExists() const;
@@ -667,6 +668,9 @@ private:
 	void checkAddAllToUnreadMentions();
 
 	void addToSharedMedia(const std::vector<not_null<HistoryItem*>> &items);
+	void addToSharedMedia(
+		const std::vector<not_null<HistoryItem*>> &items,
+		MsgRange noSkipRange);
 	void addEdgesToSharedMedia();
 
 	void addItemsToLists(const std::vector<not_null<HistoryItem*>> &items);

@@ -4037,6 +4037,7 @@ void ApiWrap::requestHistory(
 					callback(result);
 				}
 			}
+			history->addReceivedToSharedMedia(parsed.messageIds);
 			history->messages().addReceivedSlice(
 				std::move(parsed.messageIds),
 				parsed.noSkipRange,
