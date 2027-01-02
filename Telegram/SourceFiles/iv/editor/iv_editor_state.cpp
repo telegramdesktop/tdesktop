@@ -4206,11 +4206,13 @@ auto State::joinListWithSiblings(const BlockPath &list, bool startExplicit)
 		return std::nullopt;
 	}
 	const auto joinNext = (list.index + 1 < int(blocks->size()))
+		&& (*blocks)[list.index + 1].anchorId.isEmpty()
 		&& ListsJoinSeamlessly(
 			(*blocks)[list.index],
 			(*blocks)[list.index + 1],
 			false);
 	const auto joinPrevious = (list.index > 0)
+		&& (*blocks)[list.index].anchorId.isEmpty()
 		&& ListsJoinSeamlessly(
 			(*blocks)[list.index - 1],
 			(*blocks)[list.index],
@@ -8870,6 +8872,19 @@ bool State::insertBlocksAfterActiveWithContextUnchecked(
 	}
 	seedInsertedBlocks(blocks, context.selected);
 	if (removeSource) {
+		auto &source = (*destination)[insertAt];
+		if (context.preserveParagraphAnchors
+			&& source.kind == BlockKind::Paragraph) {
+			auto &inserted = blocks.front();
+			const auto item = (inserted.kind == BlockKind::List)
+				? &inserted.listItems.front()
+				: nullptr;
+			auto &anchor = item ? item->anchorId : inserted.anchorId;
+			auto &text = item ? item->text : inserted.text;
+			anchor = std::move(source.anchorId);
+			text.anchorId = std::move(source.text.anchorId);
+			text.anchorIds = std::move(source.text.anchorIds);
+		}
 		destination->erase(destination->begin() + insertAt);
 	}
 	const auto count = int(blocks.size());
@@ -8947,7 +8962,24 @@ State::ActiveTextBlockActionResult State::applyActiveTextBlockAction(
 		const auto lineStart = hadSelection
 			? -1
 			: int(context.before.text.lastIndexOf('\n'));
+		const auto preserveTrailingLine = context.preserveParagraphAnchors
+			&& !hadSelection
+			&& context.after.text.endsWith('\n');
 		ExpandInsertContextToActiveLine(context);
+		if (context.preserveParagraphAnchors
+			&& context.before.text.isEmpty()
+			&& StringIsEmpty(context.selected.text)) {
+			const auto leaf = candidate.activeLeafPath();
+			const auto owner = leaf ? candidate.block(leaf->block) : nullptr;
+			if (owner && owner->kind == BlockKind::Paragraph
+				&& (!owner->anchorId.isEmpty()
+					|| !owner->text.anchorId.isEmpty()
+					|| !owner->text.anchorIds.empty())) {
+				return CheckedMutationResult<ActiveTextBlockActionResult>{
+					.result = result, // Empty converted lines can lose anchors on export.
+				};
+			}
+		}
 		const auto cursorInLine = hadSelection
 			? 0
 			: (beforeSize - (lineStart + 1));
@@ -8980,6 +9012,9 @@ State::ActiveTextBlockActionResult State::applyActiveTextBlockAction(
 			}
 		}
 		blocks.push_back(std::move(made));
+		if (preserveTrailingLine && context.after.text.isEmpty()) {
+			blocks.push_back(MakeParagraphBlock());
+		}
 		const auto applied = candidate.insertBlocksAfterActiveUnchecked(
 			std::move(blocks),
 			context);

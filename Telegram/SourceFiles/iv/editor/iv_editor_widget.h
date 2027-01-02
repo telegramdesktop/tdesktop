@@ -637,6 +637,13 @@ private:
 	[[nodiscard]] bool handleSubmitShortcut(QKeyEvent *e);
 
 	[[nodiscard]] bool handleFieldInputRule(QKeyEvent *e);
+	struct InputRuleInsert {
+		State::ActiveTextInsertContext context;
+		HistoryEntry before;
+	};
+	void insertBlock(
+		State::InsertAction action,
+		std::optional<InputRuleInsert> inputRule);
 	[[nodiscard]] bool undoLastInputRule();
 
 	[[nodiscard]] bool handleInsertSuggestionsKey(QKeyEvent *e);
