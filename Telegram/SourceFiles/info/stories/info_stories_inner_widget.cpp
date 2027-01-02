@@ -98,6 +98,7 @@ EditAlbumBox::EditAlbumBox(
 				albumId))).get()))
 , _changes(Data::StoryAlbumUpdate{ .peer = peer, .albumId = albumId })
 , _reload(std::move(reload)) {
+	const auto marked = lifetime().make_state<base::flat_set<StoryId>>();
 	_content->selectedListValue(
 	) | rpl::on_next([=](const SelectedItems &selection) {
 		const auto stories = &_window->session().data().stories();
@@ -109,12 +110,15 @@ EditAlbumBox::EditAlbumBox(
 		now.removed.reserve(ids.size());
 		for (const auto &entry : selection.list) {
 			const auto id = StoryIdFromMsgId(entry.globalId.itemId.msg);
+			marked->emplace(id);
 			if (!ids.remove(id)) {
 				now.added.push_back(id);
 			}
 		}
 		for (const auto id : ids) {
-			now.removed.push_back(id);
+			if (marked->contains(id)) {
+				now.removed.push_back(id);
+			}
 		}
 		_changes = std::move(now);
 	}, lifetime());

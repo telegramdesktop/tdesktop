@@ -42,28 +42,20 @@ rpl::producer<StoriesIdsSlice> AlbumStoriesIds(
 			const auto &loaded = stories->albumIds(peerId, albumId);
 			const auto sorted = RespectingPinned(loaded);
 			const auto count = stories->albumIdsCount(peerId, albumId);
-			auto i = ranges::find(sorted, aroundId);
-			if (i == end(sorted)) {
-				i = begin(sorted);
-			}
-			const auto hasBefore = int(i - begin(sorted));
-			const auto hasAfter = int(end(sorted) - i);
-			if (hasAfter < limit) {
+			const auto i = ranges::find(sorted, aroundId);
+			const auto from = (i != end(sorted)) ? int(i - begin(sorted)) : 0;
+			// The center may be deleted while the list is shown far below it.
+			const auto till = std::max(from + limit, state->slice.size());
+			if (till > int(sorted.size())) {
 				stories->albumIdsLoadMore(peerId, albumId);
 			}
-			const auto takeBefore = std::min(hasBefore, limit);
-			const auto takeAfter = std::min(hasAfter, limit);
-			auto ids = std::vector<StoryId>();
-			ids.reserve(takeBefore + takeAfter);
-			for (auto j = i - takeBefore; j != i + takeAfter; ++j) {
-				ids.push_back(*j);
-			}
-			const auto added = int(ids.size());
+			const auto added = std::min(till, int(sorted.size()));
+			// Grid columns and reorder positions count from the first story.
 			state->slice = StoriesIdsSlice(
-				std::move(ids),
+				std::vector<StoryId>(begin(sorted), begin(sorted) + added),
 				count,
-				(hasBefore - takeBefore),
-				count - (hasBefore - takeBefore) - added);
+				count - added,
+				0);
 			consumer.put_next_copy(state->slice);
 		};
 		const auto schedule = [=] {

@@ -250,13 +250,16 @@ void Provider::markLayoutsStale() {
 }
 
 void Provider::clearStaleLayouts() {
+	const auto keepSelection = (_addingToAlbumId != 0);
 	for (auto i = _layouts.begin(); i != _layouts.end();) {
 		if (i->second.stale) {
 			_peer->owner().stories().unregisterPolling(
 				{ _peer->id, i->first },
 				Data::Stories::Polling::Chat);
 			_layoutRemoved.fire(i->second.item.get());
-			const auto taken = _items.take(i->first);
+			const auto taken = keepSelection
+				? std::nullopt
+				: _items.take(i->first);
 			i = _layouts.erase(i);
 		} else {
 			++i;
@@ -292,22 +295,14 @@ void Provider::storyRemoved(not_null<Data::Story*> story) {
 	Expects(story->peer() == _peer);
 
 	const auto id = story->id();
-	if (const auto i = _layouts.find(id); i != end(_layouts)) {
-		_layoutRemoved.fire(i->second.item.get());
-		// The list widget handles layoutRemoved() synchronously and may
-		// refresh its height from there, which can reach refreshViewer()
-		// -> refreshRows() -> fillSections() -> clearStaleLayouts() before
-		// we get back here, erasing this very entry (and unregistering
-		// its polling), so look it up again and unregister only if we
-		// are the ones erasing it.
-		if (const auto j = _layouts.find(id); j != end(_layouts)) {
-			_peer->owner().stories().unregisterPolling(
-				story,
-				Data::Stories::Polling::Chat);
-			_layouts.erase(j);
-		}
+	// The list may refresh itself from layoutRemoved(), without this story.
+	const auto item = _items.take(id);
+	if (const auto node = _layouts.extract(id)) {
+		_peer->owner().stories().unregisterPolling(
+			story,
+			Data::Stories::Polling::Chat);
+		_layoutRemoved.fire(node.mapped().item.get());
 	}
-	_items.remove(id);
 }
 
 BaseLayout *Provider::getLayout(
