@@ -530,7 +530,7 @@ if customRunCommand:
 stage('patches', """
     git clone https://github.com/desktop-app/patches.git
     cd patches
-    git checkout a1b5377c2cf931e91f97058c1be33a07e5fba7f3
+    git checkout af2f9d47a893584f9fbc384c4ad2a59d6166e3fb
 mac:
     sed -i '' "s/10.13/$MACOSX_DEPLOYMENT_TARGET/g" macos_meson_*.txt
     git clone https://github.com/desktop-app/qt6_highsierra_patches.git qt6_highsierra
@@ -1218,9 +1218,9 @@ win:
 """)
 
 stage('ffmpeg', """
-    git clone -b release/8.1 https://github.com/FFmpeg/FFmpeg.git ffmpeg
+    git clone -b release/9.1 https://github.com/FFmpeg/FFmpeg.git ffmpeg
     cd ffmpeg
-    git checkout ffe6cbcbb34c2e352d18ca16b998e4887354a418
+    git checkout 6642cd76fc7925f84ae6a00836c11ad6174d6d02
 depends:cache_keys/opus
 depends:patches/ffmpeg/*.patch
 win:
@@ -1398,6 +1398,7 @@ mac:
 """)
 
 stage('libheif', """
+depends:cache_keys/ffmpeg
 depends:patches/libheif.patch
     git clone -b v1.23.7 https://github.com/strukturag/libheif.git
     cd libheif
@@ -1806,6 +1807,7 @@ stage('tg_owt', """
     cd tg_owt
     git checkout 6ead2b16525ec47a88c5fabce5169c5267577df7
     git submodule update --init --recursive
+depends:cache_keys/ffmpeg
 depends:cache_keys/opus
 win:
     SET MOZJPEG_PATH=$LIBS_DIR/mozjpeg
